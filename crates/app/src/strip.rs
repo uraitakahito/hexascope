@@ -1,11 +1,13 @@
 //! 時の帯（中央の下）。期間を棒に分けた金額（芯の [`bars`](usagescope_core::bars)）と、時の窓（[`Window`]）と、
 //! 再生の ▶/■。
 //!
-//! - 帯の上で、窓の無い所を引くと窓を作り、窓の中を引くと動かし、窓の端の近く（[`EDGE_GRAB`] の内）を引くと、その端を動かす。
-//!   引き始めると、再生は止める。
+//! - 帯の上で、窓の無い所を引くと窓を作り、窓の中を引くと動かし、窓の端の近く（[`EDGE_GRAB`] の内。狭い窓では、窓の幅の
+//!   4 分の 1 の内）を引くと、その端を動かす。引き始めると、再生は止める。
 //! - 帯を 2 度押すと窓を外す。Esc も、窓が在れば窓を外す（空間の選びを外すのは、窓の無い時の Esc）。外すと、再生も止める。
 //! - ▶ か Space で再生し、■ か Space で止める。再生は、[`crate::App::poll`] に渡された時刻の差で進める（画面は自分で時計を
-//!   読まない）。終わりに着けば止める（窓は終わりに残す）。
+//!   読まない）。始めた後の初めの 1 歩は進めず（読むのにかかった時などを数えない）、1 歩は [`STEP_MAX_MS`] までの時の分だけ
+//!   進める（隠れた tab から戻った時に、終わりへ飛ばない）。終わりに着けば止める（窓は終わりに残す）。
+//! - 鍵（Space・Esc）を取るのは、どの部品にも focus が無く、選び（combo）などの popup が開いていない時だけ。
 //!
 //! 窓を動かす・端を動かす・再生の 1 歩の決まりは芯（`usagescope_core::timeline`）の純な計算。ここは描いて、指を渡すだけ。
 use egui::{CursorIcon, Key, Modifiers, Rect, Sense, Stroke, pos2};
@@ -17,8 +19,11 @@ use crate::theme::{ACCENT, BG, LINE, OUTSIDE};
 /// 帯の高さ（画面の点の単位）。
 pub(crate) const HEIGHT: f32 = 72.0;
 
-/// 窓の端を掴める、端からの距離（画面の点の単位）。
+/// 窓の端を掴める、端からの距離（画面の点の単位）。狭い窓では、窓の幅の 4 分の 1 に縮める（中を掴んで動かせるように）。
 pub(crate) const EDGE_GRAB: f32 = 5.0;
+
+/// 再生の 1 歩で数える時の上限（ミリ秒）。
+pub(crate) const STEP_MAX_MS: i64 = 250;
 
 /// 再生の button の字（止めている時・再生している時）。
 pub(crate) const PLAY: &str = "▶ 再生";
@@ -41,6 +46,8 @@ pub(crate) struct Strip {
     pub(crate) window: Option<Window>,
     pub(crate) playing: bool,
     grip: Option<Grip>,
+    /// 再生を始めたばかり（次の 1 歩は進めない）。
+    begun: bool,
     /// 最後に描いた棒の枠（画面の点の単位。試験が、帯の上の所を時刻から決める）。
     pub(crate) rect: Option<Rect>,
     /// 初めの状態の窓と再生（入口の URL の `window`・`play`）。初めの答えが届いた時に効かせる。
@@ -68,8 +75,7 @@ impl Strip {
             Some((window, play)) => {
                 self.window = window.and_then(|w| w.kept(span));
                 if play {
-                    self.window = Some(play_from(self.window, span));
-                    self.playing = true;
+                    self.play(span);
                 }
             }
             None => {
@@ -89,22 +95,34 @@ impl Strip {
         self.start = None;
     }
 
-    /// 再生する・止める。再生は [`play_from`] の窓から。
+    /// 再生を始める（[`play_from`] の窓から）。次の 1 歩は進めない。
+    fn play(&mut self, span: Span) {
+        self.window = Some(play_from(self.window, span));
+        self.playing = true;
+        self.begun = true;
+    }
+
+    /// 再生する・止める。
     pub(crate) fn toggle(&mut self, span: Span) {
         if self.playing {
             self.playing = false;
         } else {
-            self.window = Some(play_from(self.window, span));
-            self.playing = true;
+            self.play(span);
         }
     }
 
-    /// 再生している間、`elapsed_ms` 経た分だけ窓を進める。終わりに着けば止める。
+    /// 再生している間、`elapsed_ms` 経た分（[`STEP_MAX_MS`] まで）だけ窓を進める。始めた後の初めの 1 歩は進めない。
+    /// 終わりに着けば止める。
     pub(crate) fn tick(&mut self, span: Span, elapsed_ms: i64) {
         if !self.playing {
             return;
         }
-        let (window, done) = step(play_from(self.window, span), span, elapsed_ms);
+        let elapsed = if std::mem::take(&mut self.begun) {
+            0
+        } else {
+            elapsed_ms.min(STEP_MAX_MS)
+        };
+        let (window, done) = step(play_from(self.window, span), span, elapsed);
         self.window = Some(window);
         if done {
             self.playing = false;
@@ -112,7 +130,12 @@ impl Strip {
     }
 
     /// 鍵: Space で再生する・止める。Esc は、窓が在れば窓を外す（その Esc は、空間の選びには渡さない）。
+    /// 部品に focus が在る時（Space は、その部品を押す）と、popup が開いている時（Esc は、それを閉じる）は取らない。
     pub(crate) fn keys(&mut self, ui: &mut egui::Ui, span: Span) {
+        let focused = ui.memory(|m| m.focused().is_some());
+        if focused || egui::Popup::is_any_open(ui.ctx()) {
+            return;
+        }
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
             self.toggle(span);
         }
@@ -237,7 +260,9 @@ impl Lane {
     fn grip(&self, window: Option<Window>, x: f32) -> Grip {
         if let Some(w) = window {
             let (start, end) = ((x - self.x(w.from_ms)).abs(), (x - self.x(w.to_ms)).abs());
-            if start.min(end) <= EDGE_GRAB {
+            // 狭い窓では、端を掴む所を窓の幅の 4 分の 1 に縮め、中を掴めるようにする。
+            let grab = EDGE_GRAB.min((self.x(w.to_ms) - self.x(w.from_ms)) / 4.0);
+            if start.min(end) <= grab {
                 return Grip::Edge(if start <= end { Edge::Start } else { Edge::End });
             }
             if self.x(w.from_ms) < x && x < self.x(w.to_ms) {

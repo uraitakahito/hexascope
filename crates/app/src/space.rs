@@ -73,7 +73,8 @@ impl Lens {
         self.window.is_none_or(|w| w.contains(t_ms))
     }
 
-    /// 時刻 `t_ms` の、期間の初めからの秒（GPU に送る形。1 年の期間の終わりの近くでも、2 秒より細かい）。
+    /// 時刻 `t_ms` の、期間の初めからの秒（GPU に送る形）。f32 なので、1 年の期間の終わりの近くで 2 秒ほどの細かさ。だから
+    /// 窓の端から 1 秒ほどの内の点は、CPU（ミリ秒で見る [`Lens::inside`]）と GPU で、内外が違いうる。
     fn seconds(&self, t_ms: i64) -> f32 {
         ((t_ms - self.base_ms) as f64 / 1000.0) as f32
     }
