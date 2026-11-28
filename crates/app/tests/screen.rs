@@ -9,10 +9,13 @@ use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+
 use usagescope_app::{
-    App, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
+    App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots, Start,
+    Status,
 };
-use usagescope_core::{Answer, Dim, Eye};
+use usagescope_core::{Answer, Dim, Eye, Matrix, Rect, project};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -162,6 +165,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             selected: String::new(),
             renderer: "",
             drawn: 0,
+            probe: String::new(),
             truncated: "false",
             as_of: String::new(),
         }
@@ -256,6 +260,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             selected: String::new(),
             renderer: "",
             drawn: 0,
+            probe: String::new(),
             truncated: "false",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
@@ -617,6 +622,13 @@ fn spot(harness: &Harness<'_, App>, i: usize) -> Pos2 {
     at.unwrap()
 }
 
+/// 最後に描いた空間の、点 `i` の深さ。
+fn depth(harness: &Harness<'_, App>, i: usize) -> f32 {
+    let d = harness.state().depth(i);
+    assert!(d.is_some(), "点 {i} の深さが在る");
+    d.unwrap()
+}
+
 /// 指を `at` に乗せて、押して離す。
 fn click_at(harness: &mut Harness<'_, App>, at: Pos2) {
     harness.hover_at(at);
@@ -817,6 +829,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             selected: String::new(),
             renderer: "painter",
             drawn: 4,
+            probe: opened.state().status().probe.clone(),
             truncated: "false",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
@@ -936,9 +949,16 @@ fn 空間で描いた点の数を持ち_散布図では_0() {
         status.drawn, 4,
         "既定の目では、箱の中の点はみな写って描かれる"
     );
+    // いちばん手前に描いた点の中心: 4 点のうち目に近い点の、写った位置（印の字は画面の点の単位の x,y。小数 1 桁）。
+    let nearest = (0..4)
+        .min_by(|a, b| depth(&harness, *a).total_cmp(&depth(&harness, *b)))
+        .unwrap();
+    let at = spot(&harness, nearest);
+    assert_eq!(status.probe, format!("{:.1},{:.1}", at.x, at.y));
     let mut harness = harness;
     press(&mut harness, "散布図");
     assert_eq!(harness.state().status().drawn, 0);
+    assert_eq!(harness.state().status().probe, "");
 }
 
 #[test]
@@ -1037,4 +1057,137 @@ fn 空間でも_行が_0_の時はその旨の字_知らせの帯も出す() {
         "castlist に届きません（サーバーが castlist に聞けません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。"
     ));
     assert!(shown(&harness, "X: モデル"));
+}
+
+/// 描き手が受けた 1 枚。
+#[derive(Clone, Debug)]
+struct Drawn {
+    rect: egui::Rect,
+    matrix: Matrix,
+    distance: f32,
+    /// 点を受けた枚だけ、その点の位置。
+    fresh: Option<Vec<[f32; 3]>>,
+}
+
+/// 受けた枚を控えるだけの描き手（GPU の描き手の代わり。点は描かない）。
+#[derive(Clone, Debug, Default)]
+struct Recorder(Arc<Mutex<Vec<Drawn>>>);
+
+impl Renderer for Recorder {
+    fn draw(&mut self, _painter: &egui::Painter, scene: Scene<'_>) {
+        self.0.lock().unwrap().push(Drawn {
+            rect: scene.rect,
+            matrix: scene.matrix,
+            distance: scene.distance,
+            fresh: scene.fresh.map(|dots| dots.at.clone()),
+        });
+    }
+}
+
+impl Recorder {
+    /// 前に見た後に受けた枚の数と、その中で点を受けた枚の点の数（受けた順）。見た枚は捨てる。
+    fn take(&self) -> (usize, Vec<usize>) {
+        let drawn: Vec<Drawn> = self.0.lock().unwrap().drain(..).collect();
+        let sent = drawn
+            .iter()
+            .filter_map(|d| d.fresh.as_ref().map(Vec::len))
+            .collect();
+        (drawn.len(), sent)
+    }
+
+    /// 最後に受けた枚と、それまでに最後に受けた点の位置。
+    fn last(&self) -> Option<(Drawn, Vec<[f32; 3]>)> {
+        let drawn = self.0.lock().unwrap();
+        let last = drawn.last()?.clone();
+        let at = drawn.iter().rev().find_map(|d| d.fresh.clone())?;
+        Some((last, at))
+    }
+}
+
+/// 描き手を渡して、空間で開き、見本の答えを読んだ画面。
+fn handed(recorder: &Recorder) -> Harness<'static, App> {
+    let mut app =
+        App::starting(Start::parse("#view=space")).with_renderer(Box::new(recorder.clone()));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    harness(app)
+}
+
+#[test]
+fn 描き手を渡すと_空間の点はそれが描き_印は_gpu() {
+    let recorder = Recorder::default();
+    let mut harness = handed(&recorder);
+    let status = harness.state().status();
+    assert_eq!((status.renderer, status.drawn), ("gpu", 4));
+    let (frames, sent) = recorder.take();
+    assert_eq!(
+        (frames > 0, sent),
+        (true, vec![4]),
+        "初めの枚で、4 つの点を受ける"
+    );
+    // 散布図には、描き手を使わない（印も空）。
+    // 切り替えを押す間の枚は、まだ空間を描くので捨て、散布図で欄を選び替える間に呼ばれないことを見る。
+    press(&mut harness, "散布図");
+    assert_eq!(harness.state().status().renderer, "");
+    recorder.take();
+    choose(&mut harness, "色", "役割");
+    assert_eq!(recorder.take(), (0, vec![]), "散布図では描き手を呼ばない");
+    press(&mut harness, "空間");
+    assert_eq!(harness.state().status().renderer, "gpu");
+    // 描き手を渡さない画面は Painter で描く（印は painter）。
+    assert_eq!(space(answer(sample())).state().status().renderer, "painter");
+}
+
+#[test]
+fn 描き手に点を送るのは_答えか割り当てが替わった時だけ_毎枚は目の行列だけ() {
+    let recorder = Recorder::default();
+    let mut harness = handed(&recorder);
+    assert_eq!(recorder.take().1, vec![4], "初めの答え");
+    // 目を回す・寄る・画面を行き来する: 点は送らない（毎枚の行列は受ける）。
+    turned(&mut harness);
+    wheel_at(&mut harness, MIDDLE, 120.0);
+    press(&mut harness, "散布図");
+    press(&mut harness, "空間");
+    let (frames, sent) = recorder.take();
+    assert_eq!((frames > 0, sent), (true, vec![]), "目を動かした枚");
+    // 読み直しの答え（行が 1 つ増えた）: 送る。
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(with_new_row_first());
+    harness.run();
+    assert_eq!(recorder.take().1, vec![5], "読み直しの答え");
+    // 空間の欄の替わり: 送る。
+    choose(&mut harness, "Z 軸", "文脈の長さ");
+    assert_eq!(recorder.take().1, vec![5], "欄の替わり");
+    // 散布図の欄の替わりでは、空間の点は替わらないので送らない。
+    press(&mut harness, "散布図");
+    choose(&mut harness, "色", "役割");
+    press(&mut harness, "空間");
+    let (frames, sent) = recorder.take();
+    assert_eq!((frames > 0, sent), (true, vec![]), "散布図の欄の替わり");
+}
+
+#[test]
+fn 描き手が受ける行列は芯の目の行列で_それで写した位置が画面の点の位置() {
+    let recorder = Recorder::default();
+    let mut harness = handed(&recorder);
+    turned(&mut harness);
+    let last = recorder.last();
+    assert!(last.is_some(), "描き手が、点と目の行列を受けている");
+    let (drawn, at) = last.unwrap();
+    let eye = harness.state().eye();
+    let area = Rect::new(
+        [drawn.rect.left(), drawn.rect.top()],
+        [drawn.rect.right(), drawn.rect.bottom()],
+    );
+    assert_eq!(drawn.matrix, eye.matrix(area.aspect()));
+    assert_eq!(drawn.distance, eye.distance());
+    for (i, p) in at.iter().enumerate() {
+        let s = project(&drawn.matrix, *p, area).map(|s| pos2(s.x, s.y));
+        assert_eq!(s, harness.state().spot(i), "点 {i}");
+    }
+    // 描き手で描いても、点は押して選べる（選びは CPU の写し）。
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
 }

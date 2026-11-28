@@ -7,7 +7,7 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use usagescope_core::{Answer, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
 
-use crate::space::Room;
+use crate::space::{Renderer, Room};
 use crate::state::{
     Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
 };
@@ -102,6 +102,12 @@ impl App {
             room: Room::new(start.space),
             ..Self::default()
         }
+    }
+
+    /// 空間の点の描き手を渡す（wasm の入口が GPU の描き手を渡す）。渡さなければ、点も egui の Painter で描く（native の試験）。
+    pub fn with_renderer(mut self, renderer: Box<dyn Renderer>) -> Self {
+        self.room.renderer = Some(renderer);
+        self
     }
 
     /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、
@@ -201,6 +207,11 @@ impl App {
         self.room.spot(i)
     }
 
+    /// 最後に描いた空間の、点 `i` の深さ（目からの距離の向きの値。写らない点・まだ描いていない点は無い）。
+    pub fn depth(&self, i: usize) -> Option<f32> {
+        self.room.depth(i)
+    }
+
     /// 今の状態（`data-` の欄に書く物）。
     pub fn status(&self) -> Status {
         let loaded = self.loaded.as_ref();
@@ -241,9 +252,12 @@ impl App {
             } else {
                 String::new()
             },
-            // 2b の空間は、いつも egui の Painter で描く。
-            renderer: if space { "painter" } else { "" },
+            renderer: if space { self.room.renderer() } else { "" },
             drawn: if space { self.room.drawn } else { 0 },
+            probe: match (space, self.room.probe) {
+                (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
+                _ => String::new(),
+            },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }

@@ -351,6 +351,9 @@ pub struct Status {
     pub renderer: &'static str,
     /// 空間で描いた点の数（目の前に写った点）。散布図の時は 0。
     pub drawn: usize,
+    /// 空間で、いちばん手前に描いた点の中心（画面の点の単位の `x,y`。e2e が、その画素に点が描かれたかを見る）。
+    /// 描いた点が無い時と、散布図の時は空。
+    pub probe: String,
     /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
     pub truncated: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。

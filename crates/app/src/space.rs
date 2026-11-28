@@ -1,5 +1,8 @@
-//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・点を、egui の Painter で描く。
+//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・選んだ点と指を乗せた点の枠を、egui の Painter で描く。
 //! 引いて回す・輪で寄る・2 度押して目を既定に戻す・点に指を乗せると中身の小さな枠・押して選ぶと右の盤に中身。
+//!
+//! 点を描くのは、渡された描き手（[`Renderer`]。wasm の入口が GPU の描き手を渡す）。渡されていなければ（native の試験）、
+//! 点も egui の Painter で描く。
 //!
 //! 目と写しと選びと目盛りは芯（`usagescope_core::space`）の純な計算。ここは、それを描いて、指の操作を目に渡すだけ。
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
@@ -48,14 +51,21 @@ fn axis_color(k: usize) -> Color32 {
     }
 }
 
+/// 点の塗りの濃さ（欄の色に掛ける。Painter でも GPU でも同じ）。
+pub const FILL: f32 = 0.88;
+
+/// 点の縁の色（白の 3 割。`Color32::WHITE.gamma_multiply(0.3)` と同じ値）。縁は、塗りの円の外側に、太さ 1（画面の点の単位）で描く。
+pub const EDGE: Color32 = Color32::from_rgba_premultiplied(77, 77, 77, 77);
+
 /// 点ごとの、空間の値（欄の割り当てか答えが替わった時だけ作り直す）。
 #[derive(Debug, Default)]
-struct Dots {
-    /// 箱の中の位置。
-    at: Vec<[f32; 3]>,
-    color: Vec<Color32>,
-    /// 目の距離の所での半径（2D の点と同じ決まり）。
-    radius: Vec<f32>,
+pub struct Dots {
+    /// 箱の中の位置（芯の [`positions`]）。
+    pub at: Vec<[f32; 3]>,
+    /// 目の距離の所での半径（画面の点の単位。2D の点と同じ決まり。遠近は [`Eye::apparent`]）。
+    pub radius: Vec<f32>,
+    /// 塗りの色（欄の色に [`FILL`] を掛けた物）。
+    pub fill: Vec<Color32>,
 }
 
 impl Dots {
@@ -63,12 +73,69 @@ impl Dots {
         let n = view.len();
         Self {
             at: positions(view, slots.axes()),
-            color: (0..n)
-                .map(|i| theme::color(view.color(slots.color, i)))
-                .collect(),
             radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
+            fill: (0..n)
+                .map(|i| theme::color(view.color(slots.color, i)).gamma_multiply(FILL))
+                .collect(),
         }
     }
+}
+
+/// 描き手に渡す、1 枚の空間。
+#[derive(Debug)]
+pub struct Scene<'a> {
+    /// 描く枠（画面の点の単位）。
+    pub rect: egui::Rect,
+    /// 目の行列（芯の [`Eye::matrix`]。CPU の写し [`project`] と同じ物）。
+    pub matrix: Matrix,
+    /// 目の距離（点の半径の遠近の決まり [`Eye::apparent`] に使う）。
+    pub distance: f32,
+    /// 点の値。点を作り直した枚（答えか割り当てが替わった後の初めの枚）だけ在る。ほかの枚は無く、描き手は前に受けた点を描く。
+    pub fresh: Option<&'a Dots>,
+}
+
+/// 空間の点の描き手（wasm では GPU）。軸・格子・字・選んだ点と指を乗せた点の枠は、描き手に依らず Painter で描く。
+pub trait Renderer: std::fmt::Debug {
+    /// 1 枚の点を描く（`painter` に描く物を足す）。空間を描く枚ごとに 1 度呼ぶ。
+    fn draw(&mut self, painter: &egui::Painter, scene: Scene<'_>);
+}
+
+/// 点の値。無ければ作る。返す真偽は、いま作ったか（描き手に点を送り直すか）。
+/// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。
+fn dots<'a>(kept: &'a mut Option<Dots>, view: &View, slots: SpaceSlots) -> (&'a Dots, bool) {
+    let fresh = kept.is_none();
+    (kept.get_or_insert_with(|| Dots::new(view, slots)), fresh)
+}
+
+/// 指の構え: 指の位置と、目と、描く枠。これが前の枚と同じなら、指の下の点も同じ。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Aim {
+    at: Pos2,
+    eye: Eye,
+    area: Rect,
+}
+
+/// 指の下の点。前の枚と同じ構えで、点を作り直していなければ（`fresh` が偽）、前の結果を使い、`pick` を呼ばない
+/// （全点を写し直すのは、指か目が動いた枚と、点が替わった枚だけ）。指が空間の上に無ければ無い。
+fn aim(
+    memo: &mut Option<(Aim, Option<usize>)>,
+    now: Option<Aim>,
+    fresh: bool,
+    pick: impl FnOnce(&Aim) -> Option<usize>,
+) -> Option<usize> {
+    let Some(now) = now else {
+        *memo = None;
+        return None;
+    };
+    if let Some((before, hit)) = *memo
+        && before == now
+        && !fresh
+    {
+        return hit;
+    }
+    let hit = pick(&now);
+    *memo = Some((now, hit));
+    hit
 }
 
 /// 空間の画面の状態（割り当て・目・選んだ点・点ごとの値）。
@@ -83,10 +150,18 @@ pub(crate) struct Room {
     pub(crate) chosen: Option<(Chosen, usize)>,
     /// 点ごとの値。無ければ、描く前に作る。
     dots: Option<Dots>,
-    /// 最後に描いた、点ごとの画面の上の位置（写らない点は無い）。
-    spots: Vec<Option<Pos2>>,
+    /// 最後に描いた枠と目の行列（点の画面の上の位置は、これで写して引く）。
+    last: Option<(Rect, Matrix)>,
+    /// 描いた点の数を数えた時の目と枠（描き手の道で、同じなら数え直さない）。
+    counted: Option<(Eye, Rect)>,
     /// 最後に描いた点の数（目の前に写った点）。
     pub(crate) drawn: usize,
+    /// 最後に描いた点のうち、いちばん手前の点の中心（描いた点が無ければ無い）。
+    pub(crate) probe: Option<Pos2>,
+    /// 前の枚の指の構えと、その時の指の下の点。
+    aimed: Option<(Aim, Option<usize>)>,
+    /// 点の描き手。無ければ、点も Painter で描く。
+    pub(crate) renderer: Option<Box<dyn Renderer>>,
 }
 
 impl Room {
@@ -107,7 +182,6 @@ impl Room {
     /// 新しい答え。目は保ち、選んだ点は鍵で引き直す（無くなっていれば選びを外す）。
     pub(crate) fn answered(&mut self, view: &View) {
         self.dots = None;
-        self.spots.clear();
         self.chosen = self
             .chosen
             .take()
@@ -116,7 +190,25 @@ impl Room {
 
     /// 最後に描いた、点 `i` の画面の上の位置。
     pub(crate) fn spot(&self, i: usize) -> Option<Pos2> {
-        self.spots.get(i).copied().flatten()
+        let (area, m) = self.last?;
+        let at = *self.dots.as_ref()?.at.get(i)?;
+        project(&m, at, area).map(|s| pos2(s.x, s.y))
+    }
+
+    /// 最後に描いた空間の、点 `i` の深さ（写らない点・まだ描いていない点は無い）。
+    pub(crate) fn depth(&self, i: usize) -> Option<f32> {
+        let (area, m) = self.last?;
+        let at = *self.dots.as_ref()?.at.get(i)?;
+        project(&m, at, area).map(|s| s.depth)
+    }
+
+    /// 点を描く道（`data-renderer`）。描き手が在れば `gpu`、無ければ `painter`。
+    pub(crate) fn renderer(&self) -> &'static str {
+        if self.renderer.is_some() {
+            "gpu"
+        } else {
+            "painter"
+        }
     }
 
     /// 選んだ点の鍵の字。選んでいなければ空。
@@ -194,63 +286,120 @@ impl Room {
         let painter = ui.painter_at(frame);
         scaffold(&painter, view, slots, &m, area);
 
-        let dots = self.dots.get_or_insert_with(|| Dots::new(view, slots));
-        // 写して、奥の点から描く（手前の点が、奥の点に隠れない）。
-        self.spots.clear();
-        let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
-        for (i, p) in dots.at.iter().enumerate() {
-            let spot = project(&m, *p, area).map(|s| (s, pos2(s.x, s.y)));
-            self.spots.push(spot.map(|(_, at)| at));
-            if let Some((s, at)) = spot {
-                drawn.push((s.depth, i, at, self.eye.apparent(dots.radius[i], s.depth)));
+        let (dots, fresh) = dots(&mut self.dots, view, slots);
+        let eye = self.eye;
+        self.last = Some((area, m));
+        match self.renderer.as_mut() {
+            Some(renderer) => {
+                // 描いた点の数（目の前に写る点。GPU も同じ決まりで、目の手前の点を描かない）。数え直すのは、目か枠か
+                // 点が替わった枚だけ。
+                if fresh || self.counted != Some((eye, area)) {
+                    let (drawn, probe) = count(&m, area, dots);
+                    self.drawn = drawn;
+                    self.probe = probe;
+                    self.counted = Some((eye, area));
+                }
+                renderer.draw(
+                    &painter,
+                    Scene {
+                        rect: frame,
+                        matrix: m,
+                        distance: eye.distance(),
+                        fresh: fresh.then_some(dots),
+                    },
+                );
+            }
+            None => {
+                let (drawn, probe) = paint(&painter, &eye, &m, area, dots);
+                self.drawn = drawn;
+                self.probe = probe;
+                self.counted = None;
             }
         }
-        drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
-        self.drawn = drawn.len();
-        let edge = Stroke::new(1.0, Color32::WHITE.gamma_multiply(0.3));
-        painter.extend(drawn.iter().map(|(_, i, at, r)| {
-            Shape::Circle(egui::epaint::CircleShape {
-                center: *at,
-                radius: *r,
-                fill: dots.color[*i].gamma_multiply(0.88),
-                stroke: edge,
-            })
-        }));
 
-        // 指の下の点（重なれば目に近い方。芯の選びの決まり）。
-        let hover = response
-            .hover_pos()
-            .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+        // 指の下の点（重なれば目に近い方。芯の選びの決まり）。選び直すのは、指か目が動いた枚と、点が替わった枚だけ。
+        let now = response.hover_pos().map(|at| Aim { at, eye, area });
+        let hover = aim(&mut self.aimed, now, fresh, |now| {
+            pick(
+                &now.eye,
+                now.area,
+                &dots.at,
+                &dots.radius,
+                [now.at.x, now.at.y],
+            )
+        });
         // 押して選ぶ: 押した所（指で触る画面では、離した枚に指の位置が無いことがあるので、押した所で見る）に
         // 点が在る時だけ、選びを替える。2 度押しの枚は替えない。
         if response.clicked() && !double {
             let pressed = response
                 .interact_pointer_pos()
-                .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+                .and_then(|at| pick(&eye, area, &dots.at, &dots.radius, [at.x, at.y]));
             if let Some(key) = pressed.and_then(|i| Chosen::of(view, i).map(|key| (key, i))) {
                 self.chosen = Some(key);
             }
         }
-        let ring = |i: usize, color: Color32| {
-            if let Some(at) = self.spots.get(i).copied().flatten() {
-                let depth = drawn
-                    .iter()
-                    .find(|d| d.1 == i)
-                    .map_or(self.eye.distance(), |d| d.0);
-                let r = self.eye.apparent(dots.radius[i], depth);
-                painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, color));
-            }
+        // 点 `i` を写した所と、描いた半径。
+        let seen = |i: usize| {
+            let s = project(&m, *dots.at.get(i)?, area)?;
+            Some((pos2(s.x, s.y), eye.apparent(dots.radius[i], s.depth)))
         };
-        if let Some((_, i)) = self.chosen {
-            ring(i, ACCENT);
+        if let Some((at, r)) = self.chosen.as_ref().and_then(|(_, i)| seen(*i)) {
+            painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, ACCENT));
         }
-        if let Some(i) = hover {
-            ring(i, FG);
-            if let Some(at) = self.spot(i) {
-                tooltip(&painter, frame, at, view, i);
+        if let Some((i, (at, r))) = hover.and_then(|i| seen(i).map(|s| (i, s))) {
+            painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, FG));
+            tooltip(&painter, frame, at, view, i);
+        }
+    }
+}
+
+/// 目の前に写る点の数と、いちばん手前の点の中心（描き手の道。GPU も同じ決まりで、目の手前の点を描かない）。
+fn count(m: &Matrix, area: Rect, dots: &Dots) -> (usize, Option<Pos2>) {
+    let mut drawn = 0;
+    let mut nearest: Option<(f32, Pos2)> = None;
+    for p in &dots.at {
+        if let Some(s) = project(m, *p, area) {
+            drawn += 1;
+            if nearest.is_none_or(|(d, _)| s.depth < d) {
+                nearest = Some((s.depth, pos2(s.x, s.y)));
             }
         }
     }
+    (drawn, nearest.map(|(_, at)| at))
+}
+
+/// 点を Painter で描く（描き手の無い時）。写して、奥の点から描く（手前の点が、奥の点に隠れない）。返すのは、描いた点の数
+/// （目の前に写った点）と、いちばん手前の点の中心。
+fn paint(
+    painter: &egui::Painter,
+    eye: &Eye,
+    m: &Matrix,
+    area: Rect,
+    dots: &Dots,
+) -> (usize, Option<Pos2>) {
+    let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
+    for (i, p) in dots.at.iter().enumerate() {
+        if let Some(s) = project(m, *p, area) {
+            drawn.push((
+                s.depth,
+                i,
+                pos2(s.x, s.y),
+                eye.apparent(dots.radius[i], s.depth),
+            ));
+        }
+    }
+    drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let edge = Stroke::new(1.0, EDGE);
+    painter.extend(drawn.iter().map(|(_, i, at, r)| {
+        Shape::Circle(egui::epaint::CircleShape {
+            center: *at,
+            radius: *r,
+            fill: dots.fill[*i],
+            stroke: edge,
+        })
+    }));
+    // 奥から並べたので、終わりがいちばん手前。
+    (drawn.len(), drawn.last().map(|d| d.2))
 }
 
 /// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の字（X・Y・Z）・3 本の軸の目盛りの字（重なる字は間引く）。
@@ -381,5 +530,126 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
             kept.push(rect.expand(LABEL_GAP));
         }
         taken.extend(kept);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use usagescope_core::{Answer, Dim};
+
+    /// 行が 2 つ（点も 2 つ）の答え。
+    fn answer() -> Answer {
+        let body = serde_json::json!({
+            "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            "actors": ["se.1", "tpm.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "rows": {
+                "t": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"], "actor": [0, 1], "model": [0, 0],
+                "role": [0, 0], "key": [0, 0], "agent": [0, 0], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
+                "outputTokens": [10, 20], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0],
+                "turns": [1, 2], "maxContext": [0, 0]
+            }
+        });
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
+        let view = View::new(&answer());
+        let mut room = Room::new(SpaceSlots::default());
+        let fresh = |room: &mut Room| dots(&mut room.dots, &view, room.slots).1;
+        // 初めの枚は送る。次の枚からは、目を動かしても送らない。
+        assert!(fresh(&mut room), "初めの枚");
+        assert!(!fresh(&mut room), "2 枚目");
+        room.eye.drag(30.0, 10.0);
+        room.eye.zoom(50.0, 1.0);
+        assert!(!fresh(&mut room), "目を動かした枚");
+        // 新しい答え（読み直し・期間の替わり）: 送る。
+        room.answered(&view);
+        assert!(fresh(&mut room), "新しい答えの後の初めの枚");
+        assert!(!fresh(&mut room), "新しい答えの後の 2 枚目");
+        // 割り当ての替わり: 送る。
+        room.slots.z = Dim::Turns;
+        room.reassigned();
+        assert!(fresh(&mut room), "割り当てを替えた後の初めの枚");
+        assert!(!fresh(&mut room), "割り当てを替えた後の 2 枚目");
+    }
+
+    #[test]
+    fn 描き手が無ければ_painter_在れば_gpu() {
+        #[derive(Debug)]
+        struct Nothing;
+        impl Renderer for Nothing {
+            fn draw(&mut self, _: &egui::Painter, _: Scene<'_>) {}
+        }
+        let mut room = Room::new(SpaceSlots::default());
+        assert_eq!(room.renderer(), "painter");
+        room.renderer = Some(Box::new(Nothing));
+        assert_eq!(room.renderer(), "gpu");
+    }
+
+    fn aim_at(x: f32, eye: Eye) -> Option<Aim> {
+        Some(Aim {
+            at: Pos2::new(x, 300.0),
+            eye,
+            area: Rect::new([0.0, 0.0], [800.0, 600.0]),
+        })
+    }
+
+    #[test]
+    fn 指の下の点を選び直すのは_指か目が動いた枚と_点が替わった枚だけ() {
+        let mut memo = None;
+        let mut calls = 0;
+        let mut hover = |memo: &mut Option<(Aim, Option<usize>)>, now: Option<Aim>, fresh: bool| {
+            aim(memo, now, fresh, |a| {
+                calls += 1;
+                Some(a.at.x as usize)
+            })
+        };
+        let eye = Eye::default();
+        assert_eq!(
+            hover(&mut memo, aim_at(10.0, eye), false),
+            Some(10),
+            "初めの枚"
+        );
+        // 同じ構え: 前の結果を使う（選び直さない）。
+        assert_eq!(
+            hover(&mut memo, aim_at(10.0, eye), false),
+            Some(10),
+            "同じ構え"
+        );
+        assert_eq!(
+            hover(&mut memo, aim_at(10.0, eye), false),
+            Some(10),
+            "同じ構え"
+        );
+        // 指が動いた・目が動いた・点が替わった: 選び直す。
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, eye), false),
+            Some(11),
+            "指が動いた"
+        );
+        let mut turned = eye;
+        turned.drag(5.0, 0.0);
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, turned), false),
+            Some(11),
+            "目が動いた"
+        );
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, turned), true),
+            Some(11),
+            "点が替わった"
+        );
+        // 指が空間の外: 無い（選ばない）。戻れば選び直す。
+        assert_eq!(hover(&mut memo, None, false), None, "指が外");
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, turned), false),
+            Some(11),
+            "指が戻った"
+        );
+        drop(hover);
+        assert_eq!(calls, 5, "選んだのは、初め・指・目・点・戻りの 5 枚だけ");
     }
 }
