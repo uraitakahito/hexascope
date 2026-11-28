@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { SAMPLE, body, collectProblems, expectCounts, expectSlots, openReady, pngColors } from './helpers';
 
-test('#view=space で開くと、空間の画面を既定の割り当てで出し、Painter で描く（console の誤りと CSP の違反は 0）', async ({ page }) => {
+test('#view=space で開くと、空間の画面を既定の割り当てで出し、点を GPU で描く（console の誤りと CSP の違反は 0）', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/#view=space');
   await expect(body(page)).toHaveAttribute('data-view', 'space');
@@ -11,7 +11,7 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   await expectSlots(page, 'model', 'role', 'cost', 'turns');
   await expect(body(page)).toHaveAttribute('data-z', 'outputTokens');
   await expectCounts(page, SAMPLE.month);
-  await expect(body(page)).toHaveAttribute('data-renderer', 'painter');
+  await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
   // 点が本当に描かれている: 描いた点の数は、点の数と同じ（既定の目では、箱の中の点はみな写る）。
   await expect(body(page)).toHaveAttribute('data-drawn', String(SAMPLE.month.points));
   // まだ点を選んでいない。
@@ -38,7 +38,7 @@ test('#view=space&z=turns&x=role で、空間の割り当てが替わる', async
   await expectSlots(page, 'role', 'role', 'cost', 'turns');
   await expect(body(page)).toHaveAttribute('data-z', 'turns');
   await expectCounts(page, SAMPLE.month);
-  await expect(body(page)).toHaveAttribute('data-renderer', 'painter');
+  await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
   expect(problems).toEqual([]);
 });
 

@@ -461,3 +461,124 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
         taken.extend(kept);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use usagescope_core::{Answer, Dim};
+
+    /// 行が 2 つ（点も 2 つ）の答え。
+    fn answer() -> Answer {
+        let body = serde_json::json!({
+            "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            "actors": ["se.1", "tpm.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "rows": {
+                "t": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"], "actor": [0, 1], "model": [0, 0],
+                "role": [0, 0], "key": [0, 0], "agent": [0, 0], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
+                "outputTokens": [10, 20], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0],
+                "turns": [1, 2], "maxContext": [0, 0]
+            }
+        });
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
+        let view = View::new(&answer());
+        let mut room = Room::new(SpaceSlots::default());
+        let fresh = |room: &mut Room| dots(&mut room.dots, &view, room.slots).1;
+        // 初めの枚は送る。次の枚からは、目を動かしても送らない。
+        assert!(fresh(&mut room), "初めの枚");
+        assert!(!fresh(&mut room), "2 枚目");
+        room.eye.drag(30.0, 10.0);
+        room.eye.zoom(50.0, 1.0);
+        assert!(!fresh(&mut room), "目を動かした枚");
+        // 新しい答え（読み直し・期間の替わり）: 送る。
+        room.answered(&view);
+        assert!(fresh(&mut room), "新しい答えの後の初めの枚");
+        assert!(!fresh(&mut room), "新しい答えの後の 2 枚目");
+        // 割り当ての替わり: 送る。
+        room.slots.z = Dim::Turns;
+        room.reassigned();
+        assert!(fresh(&mut room), "割り当てを替えた後の初めの枚");
+        assert!(!fresh(&mut room), "割り当てを替えた後の 2 枚目");
+    }
+
+    #[test]
+    fn 描き手が無ければ_painter_在れば_gpu() {
+        #[derive(Debug)]
+        struct Nothing;
+        impl Renderer for Nothing {
+            fn draw(&mut self, _: &egui::Painter, _: Scene<'_>) {}
+        }
+        let mut room = Room::new(SpaceSlots::default());
+        assert_eq!(room.renderer(), "painter");
+        room.renderer = Some(Box::new(Nothing));
+        assert_eq!(room.renderer(), "gpu");
+    }
+
+    fn aim_at(x: f32, eye: Eye) -> Option<Aim> {
+        Some(Aim {
+            at: Pos2::new(x, 300.0),
+            eye,
+            area: Rect::new([0.0, 0.0], [800.0, 600.0]),
+        })
+    }
+
+    #[test]
+    fn 指の下の点を選び直すのは_指か目が動いた枚と_点が替わった枚だけ() {
+        let mut memo = None;
+        let mut calls = 0;
+        let mut hover = |memo: &mut Option<(Aim, Option<usize>)>, now: Option<Aim>, fresh: bool| {
+            aim(memo, now, fresh, |a| {
+                calls += 1;
+                Some(a.at.x as usize)
+            })
+        };
+        let eye = Eye::default();
+        assert_eq!(
+            hover(&mut memo, aim_at(10.0, eye), false),
+            Some(10),
+            "初めの枚"
+        );
+        // 同じ構え: 前の結果を使う（選び直さない）。
+        assert_eq!(
+            hover(&mut memo, aim_at(10.0, eye), false),
+            Some(10),
+            "同じ構え"
+        );
+        assert_eq!(
+            hover(&mut memo, aim_at(10.0, eye), false),
+            Some(10),
+            "同じ構え"
+        );
+        // 指が動いた・目が動いた・点が替わった: 選び直す。
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, eye), false),
+            Some(11),
+            "指が動いた"
+        );
+        let mut turned = eye;
+        turned.drag(5.0, 0.0);
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, turned), false),
+            Some(11),
+            "目が動いた"
+        );
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, turned), true),
+            Some(11),
+            "点が替わった"
+        );
+        // 指が空間の外: 無い（選ばない）。戻れば選び直す。
+        assert_eq!(hover(&mut memo, None, false), None, "指が外");
+        assert_eq!(
+            hover(&mut memo, aim_at(11.0, turned), false),
+            Some(11),
+            "指が戻った"
+        );
+        drop(hover);
+        assert_eq!(calls, 5, "選んだのは、初め・指・目・点・戻りの 5 枚だけ");
+    }
+}
