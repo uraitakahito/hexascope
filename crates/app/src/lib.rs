@@ -4,6 +4,7 @@
 //! - [`state`]: 画面の状態のうち、描かない物（期間・画面・割り当て・選んだ点の鍵・初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く今の状態）。
 //! - [`app`]: 画面（[`App`]）。HTTP を持たない: 読めた答えと読めなかった訳は、外から渡す（[`App::loaded`]・[`App::failed`]）。
 //!   「今の時刻」も、外から渡す（[`App::poll`]）。
+//! - `panes`: 中央の割り（散布図・空間・表の tab。egui_tiles）。
 //! - `space`: 空間の画面（3D。軸の箱を egui の Painter で描き、目を回す・寄る・点を選ぶ）。点を描くのは、渡された描き手
 //!   （[`Renderer`]）。渡されていなければ、点も Painter で描く。
 //! - `gpu`（wasm の時だけ）: 空間の点を GPU で描く描き手（eframe の wgpu の callback）。
@@ -14,6 +15,7 @@
 pub mod app;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+mod panes;
 mod space;
 pub mod state;
 mod strip;

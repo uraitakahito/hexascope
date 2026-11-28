@@ -7,6 +7,8 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   const problems = collectProblems(page);
   await openReady(page, '/#view=space');
   await expect(body(page)).toHaveAttribute('data-view', 'space');
+  // 画面の割り: 上の tab の箱は空間を開き、下は表。
+  await expect(body(page)).toHaveAttribute('data-panes', 'space,table');
   // 空間の既定の割り当て: X = モデル・Y = 役割・Z = 出力トークン・色 = 金額・大きさ = 回の数。
   await expectSlots(page, 'model', 'role', 'cost', 'turns');
   await expect(body(page)).toHaveAttribute('data-z', 'outputTokens');
@@ -55,5 +57,13 @@ test('散布図で開くと、data-view は scatter で、data-z・data-selected
   await expect(body(page)).toHaveAttribute('data-z', '');
   await expect(body(page)).toHaveAttribute('data-selected', '');
   await expect(body(page)).toHaveAttribute('data-renderer', '');
+  expect(problems).toEqual([]);
+});
+
+test('既定の割りでは、散布図と表が見える（data-panes）', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/');
+  await expect(body(page)).toHaveAttribute('data-panes', 'scatter,table');
+  await expect(body(page)).toHaveAttribute('data-view', 'scatter');
   expect(problems).toEqual([]);
 });

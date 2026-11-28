@@ -130,12 +130,9 @@ impl Strip {
     }
 
     /// 鍵: Space で再生する・止める。Esc は、窓が在れば窓を外す（その Esc は、空間の選びには渡さない）。
-    /// 部品に focus が在る時（Space は、その部品を押す）と、popup が開いている時（Esc は、それを閉じる）は取らない。
+    /// 呼ぶのは、部品に focus が無く、popup が開いていない時だけ（[`crate::app::keys_free`]。focus の在る部品は Space で
+    /// 押され、開いた popup は Esc で閉じる）。
     pub(crate) fn keys(&mut self, ui: &mut egui::Ui, span: Span) {
-        let focused = ui.memory(|m| m.focused().is_some());
-        if focused || egui::Popup::is_any_open(ui.ctx()) {
-            return;
-        }
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)) {
             self.toggle(span);
         }

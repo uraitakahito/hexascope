@@ -384,7 +384,7 @@ pub struct Status {
     pub rows: usize,
     /// 点（まとめた行）の数。
     pub points: usize,
-    /// 今の画面の id（`scatter`・`space`）。
+    /// 最後に触った図の id（`scatter`・`space`）。
     pub view: &'static str,
     /// 割り当てた欄の id（今の画面の割り当て）。
     pub x: &'static str,
@@ -413,6 +413,8 @@ pub struct Status {
     pub inside: usize,
     /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
     pub truncated: &'static str,
+    /// 見えている枚（`scatter`・`space`・`table` の順で、見えている物を `,` でつなぐ）。
+    pub panes: String,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
     pub as_of: String,
 }

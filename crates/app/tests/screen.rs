@@ -171,6 +171,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             playing: false,
             inside: 0,
             truncated: "false",
+            panes: "scatter,table".to_owned(),
             as_of: String::new(),
         }
     );
@@ -270,6 +271,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             playing: false,
             inside: 4,
             truncated: "false",
+            panes: "scatter,table".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
     );
@@ -843,6 +845,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             playing: false,
             inside: 4,
             truncated: "false",
+            panes: "space,table".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
     );
@@ -900,11 +903,12 @@ fn 押した点の中身を右の盤に出し_鍵を印に書く() {
             .map(|s| s.distance(*p))
             .fold(f32::MAX, f32::min)
     };
+    // 空間の枚の隅（上の tab の箱の中。下の表の枚より上）。
     let corner = [
-        pos2(260.0, 120.0),
-        pos2(1020.0, 120.0),
-        pos2(260.0, 700.0),
-        pos2(1020.0, 700.0),
+        pos2(260.0, 140.0),
+        pos2(1020.0, 140.0),
+        pos2(260.0, 470.0),
+        pos2(1020.0, 470.0),
     ]
     .into_iter()
     .max_by(|a, b| far(a).total_cmp(&far(b)))
@@ -937,11 +941,12 @@ fn 点を選び_何も無い所を_2_度押すと_目は戻り_選びは残る()
             .map(|s| s.distance(*p))
             .fold(f32::MAX, f32::min)
     };
+    // 空間の枚の隅（上の tab の箱の中。下の表の枚より上）。
     let corner = [
-        pos2(260.0, 120.0),
-        pos2(1020.0, 120.0),
-        pos2(260.0, 700.0),
-        pos2(1020.0, 700.0),
+        pos2(260.0, 140.0),
+        pos2(1020.0, 140.0),
+        pos2(260.0, 470.0),
+        pos2(1020.0, 470.0),
     ]
     .into_iter()
     .max_by(|a, b| far(a).total_cmp(&far(b)))
@@ -1670,5 +1675,211 @@ fn 狭い窓は_中を引くと動く() {
         harness.state().window().map(|w| w.width()),
         Some(DAY),
         "幅は保つ"
+    );
+}
+
+// ---- 画面の割り（散布図・空間・表） ----
+
+/// tab の名。
+const SCATTER_TAB: &str = "散布図（2D）";
+const SPACE_TAB: &str = "空間（3D）";
+const TABLE_TAB: &str = "表";
+/// 表の枚の字（表は次の段）。
+const TABLE_LATER: &str = "表は次の段で出す";
+
+#[test]
+fn 初めの割りは_上に散布図と空間の_tab_下に表() {
+    let harness = loaded(answer(sample()));
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            status.panes,
+            status.view,
+            [SCATTER_TAB, SPACE_TAB, TABLE_TAB, TABLE_LATER].map(|label| shown(&harness, label)),
+        ),
+        ("scatter,table".to_owned(), "scatter", [true; 4])
+    );
+    // 開いている tab の枚だけを描く: 散布図の軸の名は在り、空間の軸の名は無い。
+    assert!(shown(&harness, "横: 時刻"));
+    assert!(!shown(&harness, "X: モデル"));
+}
+
+#[test]
+fn 上の帯の空間は_空間の_tab_を開き_最後に触った図にする() {
+    let mut harness = loaded(answer(sample()));
+    press(&mut harness, "空間");
+    let status = harness.state().status();
+    assert_eq!(
+        (status.panes, status.view, shown(&harness, "X: モデル")),
+        ("space,table".to_owned(), "space", true)
+    );
+    // #view=space で開くと、初めから空間の tab。
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    assert_eq!(app.status().panes, "space,table");
+}
+
+#[test]
+fn tab_を開くと最後に触った図になり_左の盤はその図の割り当てを替える() {
+    let mut harness = loaded(answer(sample()));
+    harness.get_by_label(SPACE_TAB).click();
+    harness.run();
+    let opened = (harness.state().screen(), harness.state().status().panes);
+    choose(&mut harness, "X 軸", "席");
+    let space = harness.state().space_slots().x;
+    let scatter = harness.state().slots().x;
+    harness.get_by_label(SCATTER_TAB).click();
+    harness.run();
+    assert_eq!(
+        (opened, space, scatter, harness.state().screen()),
+        (
+            (Screen::Space, "space,table".to_owned()),
+            Dim::Actor,
+            Dim::Time,
+            Screen::Scatter
+        )
+    );
+}
+
+/// `tab` の名の tab を押して、`to` まで引いて離す。
+fn drag_tab(harness: &mut Harness<'_, App>, tab: &str, to: Pos2) {
+    let from = harness.get_by_label(tab).rect().center();
+    harness.hover_at(from);
+    harness.drag_at(from);
+    for k in 1..=12 {
+        harness.hover_at(from + (to - from) * (k as f32 / 12.0));
+    }
+    harness.drop_at(to);
+    harness.run();
+}
+
+/// 上の tab の箱の、図の枚の右の 4 分の 1・高さの真ん中（散布図を開いている時に量る）。枚の左は tab の左、枚の真ん中は
+/// 散布図の横の軸の名の真ん中、枚の下は横の軸の名の上。
+fn right_of_views(harness: &Harness<'_, App>) -> Pos2 {
+    let tab = harness.get_by_label(SCATTER_TAB).rect();
+    let axis = harness.get_by_label("横: 時刻").rect();
+    let (left, right) = (tab.left(), 2.0 * axis.center().x - tab.left());
+    pos2(
+        left + (right - left) * 0.875,
+        (tab.bottom() + axis.top()) / 2.0,
+    )
+}
+
+/// 空間の tab を、散布図の枚の右の端へ引いて、左右に並べる。
+fn split_side_by_side(harness: &mut Harness<'_, App>) {
+    let to = right_of_views(harness);
+    drag_tab(harness, SPACE_TAB, to);
+}
+
+#[test]
+fn 左右に並べると両方の図が見え_中を押した図が最後に触った図になる() {
+    let mut harness = loaded(answer(sample()));
+    split_side_by_side(&mut harness);
+    // 引いて離した tab の図（空間）が、最後に触った図。
+    let dropped = (harness.state().status().panes, harness.state().screen());
+    // 空間の点（右の枚）を押す: 空間になり、その点を選ぶ。
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    let space = (harness.state().screen(), harness.state().status().selected);
+    // 散布図の枚（左）の中を押す: 散布図になる。
+    let inside_scatter = harness.get_by_label("横: 時刻").rect().center_top() - vec2(0.0, 60.0);
+    click_at(&mut harness, inside_scatter);
+    let scatter = harness.state().screen();
+    assert_eq!(
+        (dropped, space, scatter),
+        (
+            ("scatter,space,table".to_owned(), Screen::Space),
+            (Screen::Space, KEY_2.to_owned()),
+            Screen::Scatter
+        )
+    );
+}
+
+#[test]
+fn 引いて離した_tab_の図が最後に触った図になり_見えている_tab_を押してもなる() {
+    let mut harness = loaded(answer(sample()));
+    // 散布図の tab を、右へ引いて並べる（離した後に新しく見えたのは空間だが、触ったのは散布図）。
+    let to = right_of_views(&harness);
+    drag_tab(&mut harness, SCATTER_TAB, to);
+    let dropped = (harness.state().status().panes, harness.state().screen());
+    // 見えている空間の tab を押す。
+    harness.get_by_label(SPACE_TAB).click();
+    harness.run();
+    let clicked = harness.state().screen();
+    assert_eq!(
+        (dropped, clicked),
+        (
+            ("scatter,space,table".to_owned(), Screen::Scatter),
+            Screen::Space
+        )
+    );
+}
+
+#[test]
+fn 並べた空間の印は_散布図を触っても出したまま() {
+    let mut harness = loaded(answer(sample()));
+    split_side_by_side(&mut harness);
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    let inside_scatter = harness.get_by_label("横: 時刻").rect().center_top() - vec2(0.0, 60.0);
+    click_at(&mut harness, inside_scatter);
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            status.view,
+            status.selected,
+            status.z,
+            status.renderer,
+            status.drawn,
+            status.probe.is_empty()
+        ),
+        (
+            "scatter",
+            KEY_2.to_owned(),
+            "outputTokens",
+            "painter",
+            4,
+            false
+        )
+    );
+}
+
+#[test]
+fn 選びが開いている時の_esc_は_空間の選びも外さない() {
+    let mut harness = space(answer(sample()));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    harness.get_by_role_and_label(Role::ComboBox, "色").click();
+    harness.run();
+    let open = egui::Popup::is_any_open(&harness.ctx);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(
+        (
+            open,
+            harness.state().status().selected,
+            egui::Popup::is_any_open(&harness.ctx)
+        ),
+        (true, KEY_2.to_owned(), false)
+    );
+}
+
+#[test]
+fn 図が見えていない時は_左の盤がその旨を出し_空間の印は空() {
+    let mut harness = space(answer(sample()));
+    // 表の tab を、上の tab の箱の帯（空間の tab の右）へ引いて、その箱の tab にする（図はどれも見えない）。
+    let to = harness.get_by_label(SPACE_TAB).rect().right_center() + vec2(60.0, 0.0);
+    drag_tab(&mut harness, TABLE_TAB, to);
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            status.panes,
+            shown(&harness, "図が見えていない"),
+            combo(&harness, "X 軸"),
+            status.z,
+            status.drawn
+        ),
+        ("table".to_owned(), true, false, "", 0)
     );
 }
