@@ -1109,8 +1109,11 @@ fn 描き手を渡すと_空間の点はそれが描き_印は_gpu() {
         "初めの枚で、4 つの点を受ける"
     );
     // 散布図には、描き手を使わない（印も空）。
+    // 切り替えを押す間の枚は、まだ空間を描くので捨て、散布図で欄を選び替える間に呼ばれないことを見る。
     press(&mut harness, "散布図");
     assert_eq!(harness.state().status().renderer, "");
+    recorder.take();
+    choose(&mut harness, "色", "役割");
     assert_eq!(recorder.take(), (0, vec![]), "散布図では描き手を呼ばない");
     press(&mut harness, "空間");
     assert_eq!(harness.state().status().renderer, "gpu");

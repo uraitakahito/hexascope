@@ -1,22 +1,353 @@
 //! 空間の点を GPU で描く描き手（wasm の時だけ）。eframe の wgpu（WebGPU。無ければ WebGL2）に、egui の paint callback で描く。
-use eframe::egui_wgpu;
+//!
+//! - 1 点 = 1 instance（位置・半径・塗りの色）。4 つの頂点の四角を、fragment shader で円に切る。
+//! - 点を GPU に送るのは、点が替わった時（答えか割り当てが替わった後の初めの枚。[`Scene::fresh`]）だけ。毎枚は、目の行列などの
+//!   小さな uniform だけを送る。
+//! - 写しは芯の [`usagescope_core::Eye::matrix`] の行列をそのまま使う（WGSL では `vec4(p, 1.0) * m`）ので、CPU の写し
+//!   （[`usagescope_core::project`]。指の下の点の選び・枠・字）と同じ所に点が写る。半径も [`usagescope_core::Eye::apparent`]
+//!   と同じ遠近の決まり。
+//! - 重なりは深さの buffer（[`DEPTH_BITS`]）で決める（手前の点が、奥の点を隠す）。見た目（塗りの濃さ・白の縁）は Painter と同じ。
+use std::sync::Arc;
 
-use crate::space::{Renderer, Scene};
+use eframe::egui_wgpu::{self, wgpu};
+use usagescope_core::Matrix;
+use usagescope_core::space::NEAR;
+
+use crate::space::{Dots, EDGE, Renderer, Scene};
 
 /// 深さの buffer の bit の数（eframe の `WebOptions::depth_buffer` と、点の pipeline の深さの形）。
 pub(crate) const DEPTH_BITS: u8 = 24;
 
-/// GPU の描き手。
+/// 点 1 つ（instance 1 つ）。
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct Instance {
+    /// 箱の中の位置。
+    at: [f32; 3],
+    /// 目の距離の所での半径（画面の点の単位）。
+    radius: f32,
+    /// 塗りの色（egui の色。premultiplied の gamma の値）。
+    fill: [u8; 4],
+}
+
+/// 毎枚送る値。
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniform {
+    /// 芯の目の行列（行ごと）。
+    matrix: Matrix,
+    /// 描く枠の幅と高さ（画面の点の単位）・画面の点あたりの画素の数・目の距離。
+    frame: [f32; 4],
+    /// 縁の色（premultiplied。0〜1）。
+    edge: [f32; 4],
+    /// 写す深さの手前の限り（芯の `NEAR`）・縁の太さ（画面の点の単位）・使わない・使わない。
+    misc: [f32; 4],
+}
+
+const SHADER: &str = r#"
+struct U {
+    m: mat4x4<f32>,
+    frame: vec4<f32>,
+    edge: vec4<f32>,
+    misc: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: U;
+
+struct Out {
+    @builtin(position) pos: vec4<f32>,
+    // 円の中心からの位置（画素）。
+    @location(0) off: vec2<f32>,
+    // 塗りの円の半径（画素）。
+    @location(1) r: f32,
+    @location(2) fill: vec4<f32>,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) v: u32, @location(0) at: vec3<f32>, @location(1) radius: f32,
+      @location(2) fill: vec4<f32>) -> Out {
+    var corners = array<vec2<f32>, 4>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
+    let corner = corners[v];
+    // 芯の行列は行ごとの配列なので、列ごとに読む mat4x4 では、左から掛ける（CPU の写しと同じ値）。
+    let clip = vec4<f32>(at, 1.0) * u.m;
+    // 芯の Eye::apparent と同じ遠近: 半径 × 目の距離 / 深さ（深さは NEAR より手前を NEAR として見る）。
+    let ppp = u.frame.z;
+    let r = radius * u.frame.w / max(clip.w, u.misc.x) * ppp;
+    // 四角は、塗りの円と縁と、縁の端を滑らかにする 1 画素を覆う。
+    let reach = r + u.misc.y * ppp + 1.0;
+    let shift = corner * reach / ppp * 2.0 / u.frame.xy * clip.w;
+    var out: Out;
+    out.pos = vec4<f32>(clip.x + shift.x, clip.y + shift.y, clip.z, clip.w);
+    out.off = corner * reach;
+    out.r = r;
+    out.fill = fill;
+    return out;
+}
+
+// Painter の円と同じ見た目: 半径までを塗り、その外に太さ misc.y の縁（塗りの外側）。端は 1 画素で滑らかにする。
+fn shade(i: Out) -> vec4<f32> {
+    let d = length(i.off);
+    let width = u.misc.y * u.frame.z;
+    let cover = clamp(i.r + width + 0.5 - d, 0.0, 1.0);
+    if (cover <= 0.0) {
+        discard;
+    }
+    let rim = clamp(d - i.r + 0.5, 0.0, 1.0);
+    return mix(i.fill, u.edge, rim) * cover;
+}
+
+// 描く先が gamma の形（eframe が選ぶ Rgba8Unorm・Bgra8Unorm）の時。egui の色をそのまま出す。
+@fragment
+fn fs_gamma(i: Out) -> @location(0) vec4<f32> {
+    return shade(i);
+}
+
+fn linear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c < vec3<f32>(0.04045));
+}
+
+// 描く先が sRGB の形の時（GPU が gamma に戻す）。premultiplied のまま、色を linear にして出す。
+@fragment
+fn fs_linear(i: Out) -> @location(0) vec4<f32> {
+    let c = shade(i);
+    if (c.a <= 0.0) {
+        return c;
+    }
+    return vec4<f32>(linear(c.rgb / c.a) * c.a, c.a);
+}
+"#;
+
+/// GPU に置く物（eframe の描き手の `callback_resources` に置き、callback が引く）。
+struct Resources {
+    pipeline: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    instances: wgpu::Buffer,
+    /// `instances` に入る点の数。
+    capacity: usize,
+    /// GPU に在る点の数と、その版（[`Gpu::version`] と同じなら、送り直さない）。
+    count: u32,
+    version: u64,
+}
+
+/// 初めに取る、点の buffer の大きさ（点の数）。足りなければ、2 の冪で取り直す。
+const FIRST_CAPACITY: usize = 1024;
+
+fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("usagescope の点"),
+        size: (capacity * size_of::<Instance>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// GPU の描き手。点の値（CPU の側）を持ち、替わるたびに版を進める。GPU に送るのは、版が替わった枚の callback だけ
+/// （egui が枚を捨てて描き直しても、点は描き手に残るので、次の枚で送る）。
 #[derive(Debug)]
-pub(crate) struct Gpu {}
+pub(crate) struct Gpu {
+    points: Arc<Vec<Instance>>,
+    version: u64,
+}
 
 impl Gpu {
     /// eframe の wgpu の描き手（`CreationContext::wgpu_render_state`）に、点の pipeline と buffer を作って置く。
-    pub(crate) fn new(_state: &egui_wgpu::RenderState) -> Self {
-        Self {}
+    pub(crate) fn new(state: &egui_wgpu::RenderState) -> Self {
+        let device = &state.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("usagescope の点"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("usagescope の点"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("usagescope の点"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Unorm8x4];
+        let fragment = if state.target_format.is_srgb() {
+            "fs_linear"
+        } else {
+            "fs_gamma"
+        };
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("usagescope の点"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(fragment),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: state.target_format,
+                    // egui と同じ premultiplied の重ね方。
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            // 深さの buffer は eframe が持つ（WebOptions の depth_buffer。毎枚、消してから egui を描く）。
+            depth_stencil: egui_wgpu::depth_format_from_bits(DEPTH_BITS, 0).map(|format| {
+                wgpu::DepthStencilState {
+                    format,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("usagescope の目"),
+            size: size_of::<Uniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("usagescope の目"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        state.renderer.write().callback_resources.insert(Resources {
+            pipeline,
+            uniform,
+            bind,
+            instances: instance_buffer(device, FIRST_CAPACITY),
+            capacity: FIRST_CAPACITY,
+            count: 0,
+            version: 0,
+        });
+        Self {
+            points: Arc::default(),
+            version: 0,
+        }
+    }
+
+    /// 点の値を、instance の並びにする。
+    fn instances(dots: &Dots) -> Vec<Instance> {
+        dots.at
+            .iter()
+            .zip(&dots.radius)
+            .zip(&dots.fill)
+            .map(|((at, radius), fill)| Instance {
+                at: *at,
+                radius: *radius,
+                fill: fill.to_array(),
+            })
+            .collect()
     }
 }
 
 impl Renderer for Gpu {
-    fn draw(&mut self, _painter: &egui::Painter, _scene: Scene<'_>) {}
+    fn draw(&mut self, painter: &egui::Painter, scene: Scene<'_>) {
+        if let Some(dots) = scene.fresh {
+            self.points = Arc::new(Self::instances(dots));
+            self.version += 1;
+        }
+        let edge = EDGE.to_normalized_gamma_f32();
+        let uniform = Uniform {
+            matrix: scene.matrix,
+            frame: [
+                scene.rect.width(),
+                scene.rect.height(),
+                painter.ctx().pixels_per_point(),
+                scene.distance,
+            ],
+            edge,
+            misc: [NEAR, 1.0, 0.0, 0.0],
+        };
+        painter.add(egui_wgpu::Callback::new_paint_callback(
+            scene.rect,
+            Draw {
+                uniform,
+                points: Arc::clone(&self.points),
+                version: self.version,
+            },
+        ));
+    }
+}
+
+/// 1 枚の点の描き（egui の paint callback）。
+struct Draw {
+    uniform: Uniform,
+    points: Arc<Vec<Instance>>,
+    version: u64,
+}
+
+impl egui_wgpu::CallbackTrait for Draw {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        _encoder: &mut wgpu::CommandEncoder,
+        resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let Some(r) = resources.get_mut::<Resources>() else {
+            return Vec::new();
+        };
+        queue.write_buffer(&r.uniform, 0, bytemuck::bytes_of(&self.uniform));
+        // 点を送るのは、版が替わった時だけ。
+        if r.version != self.version {
+            if self.points.len() > r.capacity {
+                r.capacity = self.points.len().next_power_of_two();
+                r.instances = instance_buffer(device, r.capacity);
+            }
+            if !self.points.is_empty() {
+                queue.write_buffer(&r.instances, 0, bytemuck::cast_slice(&self.points));
+            }
+            r.count = u32::try_from(self.points.len()).unwrap_or(u32::MAX);
+            r.version = self.version;
+        }
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &egui_wgpu::CallbackResources,
+    ) {
+        let Some(r) = resources.get::<Resources>() else {
+            return;
+        };
+        if r.count == 0 {
+            return;
+        }
+        pass.set_pipeline(&r.pipeline);
+        pass.set_bind_group(0, &r.bind, &[]);
+        pass.set_vertex_buffer(0, r.instances.slice(..));
+        pass.draw(0..4, 0..r.count);
+    }
 }

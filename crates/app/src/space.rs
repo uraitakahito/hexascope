@@ -1,4 +1,4 @@
-//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・点を、egui の Painter で描く。
+//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・選んだ点と指を乗せた点の枠を、egui の Painter で描く。
 //! 引いて回す・輪で寄る・2 度押して目を既定に戻す・点に指を乗せると中身の小さな枠・押して選ぶと右の盤に中身。
 //!
 //! 点を描くのは、渡された描き手（[`Renderer`]。wasm の入口が GPU の描き手を渡す）。渡されていなければ（native の試験）、
@@ -103,7 +103,8 @@ pub trait Renderer: std::fmt::Debug {
 /// 点の値。無ければ作る。返す真偽は、いま作ったか（描き手に点を送り直すか）。
 /// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。
 fn dots<'a>(kept: &'a mut Option<Dots>, view: &View, slots: SpaceSlots) -> (&'a Dots, bool) {
-    (kept.get_or_insert_with(|| Dots::new(view, slots)), false)
+    let fresh = kept.is_none();
+    (kept.get_or_insert_with(|| Dots::new(view, slots)), fresh)
 }
 
 /// 指の構え: 指の位置と、目と、描く枠。これが前の枚と同じなら、指の下の点も同じ。
@@ -122,9 +123,19 @@ fn aim(
     fresh: bool,
     pick: impl FnOnce(&Aim) -> Option<usize>,
 ) -> Option<usize> {
-    // 形だけ: まだ毎枚選び直す。
-    let _ = (&memo, fresh);
-    now.and_then(|now| pick(&now))
+    let Some(now) = now else {
+        *memo = None;
+        return None;
+    };
+    if let Some((before, hit)) = *memo
+        && before == now
+        && !fresh
+    {
+        return hit;
+    }
+    let hit = pick(&now);
+    *memo = Some((now, hit));
+    hit
 }
 
 /// 空間の画面の状態（割り当て・目・選んだ点・点ごとの値）。
@@ -139,8 +150,10 @@ pub(crate) struct Room {
     pub(crate) chosen: Option<(Chosen, usize)>,
     /// 点ごとの値。無ければ、描く前に作る。
     dots: Option<Dots>,
-    /// 最後に描いた、点ごとの画面の上の位置（写らない点は無い）。
-    spots: Vec<Option<Pos2>>,
+    /// 最後に描いた枠と目の行列（点の画面の上の位置は、これで写して引く）。
+    last: Option<(Rect, Matrix)>,
+    /// 描いた点の数を数えた時の目と枠（描き手の道で、同じなら数え直さない）。
+    counted: Option<(Eye, Rect)>,
     /// 最後に描いた点の数（目の前に写った点）。
     pub(crate) drawn: usize,
     /// 前の枚の指の構えと、その時の指の下の点。
@@ -167,7 +180,6 @@ impl Room {
     /// 新しい答え。目は保ち、選んだ点は鍵で引き直す（無くなっていれば選びを外す）。
     pub(crate) fn answered(&mut self, view: &View) {
         self.dots = None;
-        self.spots.clear();
         self.chosen = self
             .chosen
             .take()
@@ -176,14 +188,18 @@ impl Room {
 
     /// 最後に描いた、点 `i` の画面の上の位置。
     pub(crate) fn spot(&self, i: usize) -> Option<Pos2> {
-        self.spots.get(i).copied().flatten()
+        let (area, m) = self.last?;
+        let at = *self.dots.as_ref()?.at.get(i)?;
+        project(&m, at, area).map(|s| pos2(s.x, s.y))
     }
 
     /// 点を描く道（`data-renderer`）。描き手が在れば `gpu`、無ければ `painter`。
     pub(crate) fn renderer(&self) -> &'static str {
-        // 形だけ: まだ描き手に依らず、点も Painter で描く。
-        let _ = &self.renderer;
-        "painter"
+        if self.renderer.is_some() {
+            "gpu"
+        } else {
+            "painter"
+        }
     }
 
     /// 選んだ点の鍵の字。選んでいなければ空。
@@ -261,36 +277,40 @@ impl Room {
         let painter = ui.painter_at(frame);
         scaffold(&painter, view, slots, &m, area);
 
-        let (dots, _fresh) = dots(&mut self.dots, view, slots);
-        // 写して、奥の点から描く（手前の点が、奥の点に隠れない）。
-        self.spots.clear();
-        let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
-        for (i, p) in dots.at.iter().enumerate() {
-            let spot = project(&m, *p, area).map(|s| (s, pos2(s.x, s.y)));
-            self.spots.push(spot.map(|(_, at)| at));
-            if let Some((s, at)) = spot {
-                drawn.push((s.depth, i, at, self.eye.apparent(dots.radius[i], s.depth)));
+        let (dots, fresh) = dots(&mut self.dots, view, slots);
+        let eye = self.eye;
+        self.last = Some((area, m));
+        match self.renderer.as_mut() {
+            Some(renderer) => {
+                // 描いた点の数（目の前に写る点。GPU も同じ決まりで、目の手前の点を描かない）。数え直すのは、目か枠か
+                // 点が替わった枚だけ。
+                if fresh || self.counted != Some((eye, area)) {
+                    self.drawn = dots
+                        .at
+                        .iter()
+                        .filter(|p| project(&m, **p, area).is_some())
+                        .count();
+                    self.counted = Some((eye, area));
+                }
+                renderer.draw(
+                    &painter,
+                    Scene {
+                        rect: frame,
+                        matrix: m,
+                        distance: eye.distance(),
+                        fresh: fresh.then_some(dots),
+                    },
+                );
+            }
+            None => {
+                self.drawn = paint(&painter, &eye, &m, area, dots);
+                self.counted = None;
             }
         }
-        drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
-        self.drawn = drawn.len();
-        let edge = Stroke::new(1.0, EDGE);
-        painter.extend(drawn.iter().map(|(_, i, at, r)| {
-            Shape::Circle(egui::epaint::CircleShape {
-                center: *at,
-                radius: *r,
-                fill: dots.fill[*i],
-                stroke: edge,
-            })
-        }));
 
-        // 指の下の点（重なれば目に近い方。芯の選びの決まり）。
-        let now = response.hover_pos().map(|at| Aim {
-            at,
-            eye: self.eye,
-            area,
-        });
-        let hover = aim(&mut self.aimed, now, _fresh, |now| {
+        // 指の下の点（重なれば目に近い方。芯の選びの決まり）。選び直すのは、指か目が動いた枚と、点が替わった枚だけ。
+        let now = response.hover_pos().map(|at| Aim { at, eye, area });
+        let hover = aim(&mut self.aimed, now, fresh, |now| {
             pick(
                 &now.eye,
                 now.area,
@@ -304,31 +324,51 @@ impl Room {
         if response.clicked() && !double {
             let pressed = response
                 .interact_pointer_pos()
-                .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+                .and_then(|at| pick(&eye, area, &dots.at, &dots.radius, [at.x, at.y]));
             if let Some(key) = pressed.and_then(|i| Chosen::of(view, i).map(|key| (key, i))) {
                 self.chosen = Some(key);
             }
         }
-        let ring = |i: usize, color: Color32| {
-            if let Some(at) = self.spots.get(i).copied().flatten() {
-                let depth = drawn
-                    .iter()
-                    .find(|d| d.1 == i)
-                    .map_or(self.eye.distance(), |d| d.0);
-                let r = self.eye.apparent(dots.radius[i], depth);
-                painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, color));
-            }
+        // 点 `i` を写した所と、描いた半径。
+        let seen = |i: usize| {
+            let s = project(&m, *dots.at.get(i)?, area)?;
+            Some((pos2(s.x, s.y), eye.apparent(dots.radius[i], s.depth)))
         };
-        if let Some((_, i)) = self.chosen {
-            ring(i, ACCENT);
+        if let Some((at, r)) = self.chosen.as_ref().and_then(|(_, i)| seen(*i)) {
+            painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, ACCENT));
         }
-        if let Some(i) = hover {
-            ring(i, FG);
-            if let Some(at) = self.spot(i) {
-                tooltip(&painter, frame, at, view, i);
-            }
+        if let Some((i, (at, r))) = hover.and_then(|i| seen(i).map(|s| (i, s))) {
+            painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, FG));
+            tooltip(&painter, frame, at, view, i);
         }
     }
+}
+
+/// 点を Painter で描く（描き手の無い時）。写して、奥の点から描く（手前の点が、奥の点に隠れない）。返すのは、描いた点の数
+/// （目の前に写った点）。
+fn paint(painter: &egui::Painter, eye: &Eye, m: &Matrix, area: Rect, dots: &Dots) -> usize {
+    let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
+    for (i, p) in dots.at.iter().enumerate() {
+        if let Some(s) = project(m, *p, area) {
+            drawn.push((
+                s.depth,
+                i,
+                pos2(s.x, s.y),
+                eye.apparent(dots.radius[i], s.depth),
+            ));
+        }
+    }
+    drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let edge = Stroke::new(1.0, EDGE);
+    painter.extend(drawn.iter().map(|(_, i, at, r)| {
+        Shape::Circle(egui::epaint::CircleShape {
+            center: *at,
+            radius: *r,
+            fill: dots.fill[*i],
+            stroke: edge,
+        })
+    }));
+    drawn.len()
 }
 
 /// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の字（X・Y・Z）・3 本の軸の目盛りの字（重なる字は間引く）。
