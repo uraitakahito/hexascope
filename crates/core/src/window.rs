@@ -9,9 +9,17 @@ pub const WINDOW_DAYS: i64 = 31;
 /// - 最後の窓は短くてよい。
 /// - `from >= to` は窓 0 個。
 pub fn windows(from: OffsetDateTime, to: OffsetDateTime) -> Vec<(OffsetDateTime, OffsetDateTime)> {
-    // 空の実装（試験を先に書くための形）。
-    let _ = (from, to, Duration::days(WINDOW_DAYS));
-    Vec::new()
+    let mut out = Vec::new();
+    let mut start = from;
+    while start < to {
+        // 時刻の型の端を越える足し算は、期間の終わりで止める。
+        let end = start
+            .checked_add(Duration::days(WINDOW_DAYS))
+            .map_or(to, |end| end.min(to));
+        out.push((start, end));
+        start = end;
+    }
+    out
 }
 
 #[cfg(test)]

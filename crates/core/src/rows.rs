@@ -7,6 +7,11 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+/// 役割と課題を読むラベルの鍵。課題は `tpm.subject` を先に見て、無ければ `tpm.key`。
+const ROLE: &str = "tpm.role";
+const SUBJECT: &str = "tpm.subject";
+const KEY: &str = "tpm.key";
+
 /// 役割・課題のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
 pub const NO_NAME: &str = "（無し）";
 
@@ -15,16 +20,15 @@ pub const MAIN: &str = "main";
 
 /// 役割の名（ラベル `tpm.role`）。無ければ無い。
 pub fn role(labels: &HashMap<String, String>) -> Option<&str> {
-    // 空の実装（試験を先に書くための形）。
-    let _ = labels;
-    None
+    labels.get(ROLE).map(String::as_str)
 }
 
 /// 課題の名（ラベル `tpm.subject`。無ければ `tpm.key`）。どちらも無ければ無い。
 pub fn key(labels: &HashMap<String, String>) -> Option<&str> {
-    // 空の実装（試験を先に書くための形）。
-    let _ = labels;
-    None
+    labels
+        .get(SUBJECT)
+        .or_else(|| labels.get(KEY))
+        .map(String::as_str)
 }
 
 /// 行を、途中までで切った訳。
@@ -133,9 +137,32 @@ pub struct Meta {
     pub castlist_calls: u32,
 }
 
+/// 名の表（初めて出た順に番号を振る）。
+#[derive(Debug, Default)]
+struct Table {
+    names: Vec<String>,
+    index: HashMap<String, u32>,
+}
+
+impl Table {
+    fn number(&mut self, name: &str) -> u32 {
+        if let Some(n) = self.index.get(name) {
+            return *n;
+        }
+        let n = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
+        self.names.push(name.to_owned());
+        self.index.insert(name.to_owned(), n);
+        n
+    }
+}
+
 /// 行を足していく物。頁を受けるたびに、行を列に移す（元の行は持たない）。
 #[derive(Debug, Default)]
 pub struct Builder {
+    models: Table,
+    roles: Table,
+    keys: Table,
+    agents: Table,
     rows: Columns,
 }
 
@@ -156,15 +183,55 @@ impl Builder {
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
     /// アクターは頁をまたいで持たない。`actors` に無いアクターの行と、ラベルの無い行は、役割も課題も [`NO_NAME`]。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
-        // 空の実装（試験を先に書くための形）。
-        let _ = (rows.into_iter().count(), actors);
+        // この頁のアクター → （役割の番号, 課題の番号）。
+        let mut seats: HashMap<&str, (u32, u32)> = HashMap::with_capacity(actors.len());
+        for actor in actors {
+            let role = self.roles.number(role(actor.labels).unwrap_or(NO_NAME));
+            let key = self.keys.number(key(actor.labels).unwrap_or(NO_NAME));
+            seats.insert(actor.id, (role, key));
+        }
+        for row in rows {
+            let (role, key) = match seats.get(row.actor_id) {
+                Some(seat) => *seat,
+                None => (self.roles.number(NO_NAME), self.keys.number(NO_NAME)),
+            };
+            let columns = &mut self.rows;
+            columns.t.push(row.t);
+            columns.model.push(self.models.number(row.model));
+            columns.role.push(role);
+            columns.key.push(key);
+            columns
+                .agent
+                .push(self.agents.number(row.agent.unwrap_or(MAIN)));
+            columns.cost_micro_usd.push(row.cost_micro_usd);
+            columns.input_tokens.push(row.input_tokens);
+            columns.output_tokens.push(row.output_tokens);
+            columns.cache_read_tokens.push(row.cache_read_tokens);
+            columns.cache_write_tokens.push(
+                row.cache_write_5m_tokens
+                    .saturating_add(row.cache_write_1h_tokens),
+            );
+            columns.turns.push(row.turns);
+            columns.max_context.push(row.max_context);
+        }
     }
 
     /// 答えにする。
     pub fn finish(self, meta: Meta) -> Answer {
-        // 空の実装（試験を先に書くための形）。
-        let _ = meta;
-        Answer::default()
+        Answer {
+            as_of: meta.as_of,
+            from: meta.from,
+            to: meta.to,
+            truncated: meta.cut.is_some(),
+            truncated_by: meta.cut,
+            windows: meta.windows,
+            castlist_calls: meta.castlist_calls,
+            models: self.models.names,
+            roles: self.roles.names,
+            keys: self.keys.names,
+            agents: self.agents.names,
+            rows: self.rows,
+        }
     }
 }
 

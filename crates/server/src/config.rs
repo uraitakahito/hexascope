@@ -27,13 +27,35 @@ impl Settings {
     /// 名から値を引く関数で読む（試験は環境変数を使わずに呼ぶ）。空の値は、無いのと同じ。
     pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let get = |name: &str| get(name).filter(|v| !v.is_empty());
-        // 空の実装（試験を先に書くための形）: 聞く先は、確かめずに、そのまま持つ。
-        let castlist = get("USAGESCOPE_CASTLIST_URL").unwrap_or_default();
+        let name = "USAGESCOPE_CASTLIST_URL";
+        let value = get(name)
+            .ok_or_else(|| format!("{name} が無い（聞く先を http://<host>:<port> の形で書く）"))?;
+        let castlist = parse_base(&value).map_err(|rule| format!("{name} は {rule}"))?;
         Ok(Self {
             listen: get("USAGESCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
         })
     }
+}
+
+/// `http://<host>:<port>`（後ろの `/` は無くてよい）を、後ろの `/` の無い形にそろえる。path・利用者の名・`https://` は受けない。
+fn parse_base(url: &str) -> Result<String, String> {
+    let rule = || format!("http://<host>:<port> の形（{url}）");
+    let addr = url
+        .strip_prefix("http://")
+        .map(|rest| rest.strip_suffix('/').unwrap_or(rest))
+        .ok_or_else(rule)?;
+    let (host, port) = addr.rsplit_once(':').ok_or_else(rule)?;
+    let host_ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+    let port_ok =
+        port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0);
+    if !host_ok || !port_ok {
+        return Err(rule());
+    }
+    Ok(format!("http://{addr}"))
 }
 
 #[cfg(test)]

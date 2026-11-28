@@ -6,10 +6,10 @@
 pub mod config;
 mod errors;
 mod guard;
-// 空の実装の間は、まだ使わない物が在る。
-#[allow(dead_code)]
 mod rows;
+mod upstream;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -72,16 +72,15 @@ pub fn app(settings: &Settings) -> Router {
 
 /// 動かす Router（守りの層と、中継の道の上限の設定を渡す）。
 pub fn app_with(settings: &Settings, config: Config) -> Router {
-    // 空の実装（試験を先に書くための形）: 中継の道は、まだ無い。時間切れは、どの道も同じ。
-    let _ = settings;
+    let relay = Arc::new(rows::Relay::new(&settings.castlist, &config));
+    let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
     Router::new()
         .route("/", get(home))
         .route("/healthz", get(healthz))
+        .route(rows::PATH, get(rows::rows))
+        .with_state(relay)
         .layer(middleware::from_fn(guard::limit))
-        .layer(middleware::from_fn_with_state(
-            config.timeout,
-            guard::timeout,
-        ))
+        .layer(middleware::from_fn_with_state(timeouts, guard::timeout))
         .layer(middleware::from_fn(guard::guard))
         // 一番外に置く。guard が断った答えにも付く。
         .layer(middleware::from_fn(guard::stamp))

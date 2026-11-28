@@ -1885,16 +1885,21 @@ dependencies = [
 name = "usagescope"
 version = "0.1.0"
 dependencies = [
+ "aws-smithy-http-client",
+ "aws-smithy-types",
  "axum",
+ "castlist_client",
  "http-body 1.1.0",
  "http-body-util",
  "libc",
+ "serde",
  "serde_json",
  "time",
  "tokio",
  "tower",
  "tracing",
  "tracing-subscriber",
+ "usagescope-core",
 ]
 
 [[package]]

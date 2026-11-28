@@ -26,7 +26,8 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "使い方: usagescope-server（環境変数 USAGESCOPE_LISTEN で起きる）";
+const USAGE: &str =
+    "使い方: usagescope-server（環境変数 USAGESCOPE_LISTEN・USAGESCOPE_CASTLIST_URL で起きる）";
 
 /// 起きて、止める合図まで受け続ける。
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
@@ -41,9 +42,10 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
     tracing::info!(
-        "usagescope {} listen={}",
+        "usagescope {} listen={} castlist={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
+        settings.castlist,
     );
 
     // container の中では PID 1 になる。PID 1 は、受け口を作らないと止める合図を無視する。

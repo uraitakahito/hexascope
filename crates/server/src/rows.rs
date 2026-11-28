@@ -1,10 +1,32 @@
 //! `GET /api/rows?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）の、素の中継。
 //!
-//! まだ、上限の定数と、castlist を読む順の並びの形だけ（空の実装）。道は、まだ無い。
+//! 聞かれるたびに castlist を読み、小さな形（列ごとの配列。[`usagescope_core::Answer`]）にして返す。何も覚えない
+//! （控えも cache も持たない）。
+//!
+//! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
+//!   頁を受けたら、その場で列に移し、元の行は持たない。
+//! - castlist を読むのは 1 度に 1 つ（[`Queue`]）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
+//! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
+//! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
+use std::sync::Arc;
 use std::time::Duration;
 
+use aws_smithy_types::DateTime;
+use aws_smithy_types::date_time::Format;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant;
+use usagescope_core::{Actor, Builder, Cut, Meta, Row, windows};
+
+use crate::Config;
+use crate::errors::{Text, reply};
+use crate::upstream::{Castlist, Failed};
 
 /// この道の path。
 pub(crate) const PATH: &str = "/api/rows";
@@ -67,10 +89,222 @@ impl Queue {
     /// 読む順を待つ。並びが一杯なら、待たずに断る。`deadline` までに順が来なければ、断る。
     /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、席は空く。
     async fn enter(&self, deadline: Instant) -> Result<Turn<'_>, Refusal> {
-        // 空の実装（試験を先に書くための形）。
-        let _ = (deadline, &self.seats, &self.gate);
-        Err(Refusal::Busy)
+        let seat = self.seats.try_acquire().map_err(|_| Refusal::Busy)?;
+        match tokio::time::timeout_at(deadline, self.gate.acquire()).await {
+            Ok(Ok(gate)) => Ok(Turn {
+                _seat: seat,
+                _gate: gate,
+            }),
+            // 期限が来た（閉じた semaphore の誤りは、閉じないので起きない）。
+            _ => Err(Refusal::Waited),
+        }
     }
+}
+
+/// 中継の道が持つ物。
+#[derive(Debug)]
+pub(crate) struct Relay {
+    castlist: Castlist,
+    queue: Queue,
+    budget: Duration,
+    max_pages: usize,
+}
+
+impl Relay {
+    /// `castlist` は聞く先（`http://<host>:<port>`）。
+    pub(crate) fn new(castlist: &str, config: &Config) -> Self {
+        Self {
+            castlist: Castlist::new(castlist, config.upstream_timeout),
+            queue: Queue::new(MAX_WAITING),
+            budget: config.upstream_budget,
+            max_pages: config.max_pages,
+        }
+    }
+}
+
+/// 引数。
+#[derive(Debug, Deserialize)]
+pub(crate) struct Params {
+    from: Option<String>,
+    to: Option<String>,
+}
+
+fn invalid(message: &Text) -> Response {
+    reply(StatusCode::BAD_REQUEST, "ValidationException", message)
+}
+
+fn unavailable(key: &'static str) -> Response {
+    tracing::info!(reason = key, path = PATH, "refused");
+    reply(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Unavailable",
+        &Text::new(key),
+    )
+}
+
+fn bad_gateway() -> Response {
+    reply(
+        StatusCode::BAD_GATEWAY,
+        "BadGateway",
+        &Text::new("errors.upstream"),
+    )
+}
+
+/// 時刻を、UTC の RFC 3339 の字にする。
+fn utc(t: OffsetDateTime) -> String {
+    t.to_offset(UtcOffset::UTC)
+        .format(&Rfc3339)
+        .unwrap_or_default()
+}
+
+/// castlist に渡す時刻。
+fn smithy(t: OffsetDateTime) -> DateTime {
+    DateTime::from_secs_and_nanos(t.unix_timestamp(), t.nanosecond())
+}
+
+/// castlist の答えの時刻を、RFC 3339 の字にする。字にできない時刻（年が 4 桁に収まらない）は、読めない答え。
+fn text(t: &DateTime) -> Result<String, Failed> {
+    t.fmt(Format::DateTime).map_err(|e| {
+        tracing::warn!(upstream = "castlist", error = %e, "呼ぶ先の答えの時刻を読めない");
+        Failed
+    })
+}
+
+/// `GET /api/rows`。
+pub(crate) async fn rows(
+    State(relay): State<Arc<Relay>>,
+    params: Result<Query<Params>, QueryRejection>,
+) -> Response {
+    // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
+    let deadline = Instant::now() + relay.budget;
+    let unreadable = || invalid(&Text::new("errors.rows.time"));
+    let Ok(Query(params)) = params else {
+        return unreadable();
+    };
+    let (Some(from), Some(to)) = (params.from, params.to) else {
+        return invalid(&Text::new("errors.rows.missing"));
+    };
+    let (Ok(from), Ok(to)) = (
+        OffsetDateTime::parse(&from, &Rfc3339),
+        OffsetDateTime::parse(&to, &Rfc3339),
+    ) else {
+        return unreadable();
+    };
+    if to - from > time::Duration::days(MAX_RANGE_DAYS) {
+        return invalid(&Text::new("errors.rows.tooLong").with_n(MAX_RANGE_DAYS.unsigned_abs()));
+    }
+
+    let windows = windows(from, to);
+    let mut builder = Builder::new();
+    let mut meta = Meta {
+        from: utc(from),
+        to: utc(to),
+        windows: u32::try_from(windows.len()).unwrap_or(u32::MAX),
+        ..Meta::default()
+    };
+    // 窓が無い（`from >= to`）なら、castlist を呼ばず、並びもしない。
+    let turn = if windows.is_empty() {
+        None
+    } else {
+        match relay.queue.enter(deadline).await {
+            Ok(turn) => Some(turn),
+            Err(Refusal::Busy) => return unavailable("errors.rows.busy"),
+            Err(Refusal::Waited) => return unavailable("errors.rows.waited"),
+        }
+    };
+    if turn.is_some() {
+        if read(&relay, &windows, deadline, &mut builder, &mut meta)
+            .await
+            .is_err()
+        {
+            return bad_gateway();
+        }
+        if let Some(cut) = meta.cut {
+            tracing::warn!(
+                ?cut,
+                rows = builder.len(),
+                calls = meta.castlist_calls,
+                from = meta.from,
+                to = meta.to,
+                "行を途中で切った"
+            );
+        }
+    }
+    let body = serde_json::to_vec(&builder.finish(meta)).expect("答えは JSON にできる");
+    // 読む順は、答えを JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。
+    drop(turn);
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// 窓ごとに、頁の印が無くなるまで読み、行を `builder` に移す。上限（頁の数・`deadline`）で止めた時は、`meta.cut` に訳を入れる。
+async fn read(
+    relay: &Relay,
+    windows: &[(OffsetDateTime, OffsetDateTime)],
+    deadline: Instant,
+    builder: &mut Builder,
+    meta: &mut Meta,
+) -> Result<(), Failed> {
+    let mut calls = 0usize;
+    for (from, to) in windows {
+        let mut next = None;
+        loop {
+            // まだ読む物が在るのに、頁の上限に当たった。
+            if calls == relay.max_pages {
+                meta.cut = Some(Cut::Pages);
+                return Ok(());
+            }
+            let call = relay
+                .castlist
+                .usage_page(smithy(*from), smithy(*to), PAGE_SIZE, next);
+            let Ok(page) = tokio::time::timeout_at(deadline, call).await else {
+                meta.cut = Some(Cut::Time);
+                return Ok(());
+            };
+            let page = page?;
+            calls += 1;
+            meta.castlist_calls = u32::try_from(calls).unwrap_or(u32::MAX);
+            meta.as_of = Some(text(&page.as_of)?);
+            let actors: Vec<Actor> = page
+                .actors
+                .iter()
+                .map(|actor| Actor {
+                    id: &actor.id,
+                    labels: &actor.labels,
+                })
+                .collect();
+            let mut rows = Vec::with_capacity(page.usage.len());
+            for row in &page.usage {
+                rows.push(Row {
+                    actor_id: &row.actor_id,
+                    model: &row.model,
+                    agent: row.agent.as_deref(),
+                    t: text(&row.to_at)?,
+                    cost_micro_usd: row.cost_micro_usd,
+                    input_tokens: row.input_tokens,
+                    output_tokens: row.output_tokens,
+                    cache_read_tokens: row.cache_read_tokens,
+                    cache_write_5m_tokens: row.cache_write5m_tokens,
+                    cache_write_1h_tokens: row.cache_write1h_tokens,
+                    turns: row.turns,
+                    max_context: row.max_context,
+                });
+            }
+            builder.page(rows, &actors);
+            // 頁（castlist の行）は、ここで捨てる。
+            next = page.next_token;
+            if next.is_none() {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
