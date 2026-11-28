@@ -124,9 +124,11 @@ impl Layout {
 
     /// `data-panes` の字（見えている枚の id を `,` でつなぐ）。
     pub(crate) fn text(&self) -> String {
-        // 形だけ（Pane::id は、中身で使う）。
-        let _ = Pane::id;
-        String::new()
+        self.visible()
+            .into_iter()
+            .map(Pane::id)
+            .collect::<Vec<_>>()
+            .join(",")
     }
 }
 

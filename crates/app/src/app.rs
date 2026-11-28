@@ -544,8 +544,16 @@ impl App {
         };
         let before = self.layout.visible();
         self.layout.tree.ui(&mut panes, ui);
-        // 最後に触った図: 形だけ（まだ替えない）。
-        let _ = (before, panes.touched);
+        // 最後に触った図: この枚で押した図か、tab を開いて新たに見えた図。
+        let opened = self
+            .layout
+            .visible()
+            .into_iter()
+            .filter(|pane| !before.contains(pane))
+            .find_map(Pane::screen);
+        if let Some(screen) = panes.touched.or(opened) {
+            self.screen = screen;
+        }
     }
 }
 
