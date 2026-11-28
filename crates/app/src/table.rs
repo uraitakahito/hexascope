@@ -61,6 +61,8 @@ pub(crate) struct Sheet {
     listed: Option<Key>,
     /// 前の枚で選んでいた点（替われば、その行まで巻く）。
     seen: Option<usize>,
+    /// 選んだ行まで巻いた数（試験が見る）。
+    pub(crate) scrolls: u64,
 }
 
 impl Sheet {
@@ -154,6 +156,7 @@ impl Sheet {
             self.seen = now;
             if let Some(row) = now.and_then(|i| self.rows.iter().position(|r| *r == i)) {
                 table = table.scroll_to_row(row as u64, Some(Align::Center));
+                self.scrolls += 1;
             }
         }
         let mut cells = Cells {

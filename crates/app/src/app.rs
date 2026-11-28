@@ -264,6 +264,11 @@ impl App {
         self.ring
     }
 
+    /// 表を、選んだ点の行まで巻いた数（試験が、巻いたかを見る）。
+    pub fn table_scrolls(&self) -> u64 {
+        self.sheet.scrolls
+    }
+
     /// 表で明るくしている行（選んだ点の、表の上の行の番号。選んだ点が表に無ければ無い）。
     pub fn chosen_row(&self) -> Option<usize> {
         let (_, i) = self.room.chosen.as_ref()?;

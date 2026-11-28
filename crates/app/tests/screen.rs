@@ -2106,3 +2106,60 @@ fn 散布図でも_窓の外と絞りで隠した点は押しても選ばず_選
         (String::new(), KEY_2.to_owned(), None)
     );
 }
+
+// ---- review-22: 表を巻く時・空の答え・絞りの送り直し ----
+
+#[test]
+fn 行を押しても表は巻かず_図で選ぶと巻き_読み直しで同じ点なら巻かない() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    let start = harness.state().table_scrolls();
+    // 表の行を押す: その行は指の下に在るので、巻かない。
+    harness.get_by_label(KEY_0).click();
+    harness.run();
+    let row = harness.state().table_scrolls() - start;
+    // 空間で点を選ぶ: 表をその行まで巻く。
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    let plot = harness.state().table_scrolls() - start;
+    // 読み直し（前に行が足され、点の番号がずれる）: 同じ点を選んだままなので、巻かない。
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(with_new_row_first());
+    harness.run();
+    let reload = harness.state().table_scrolls() - start;
+    assert_eq!(
+        (row, plot, reload, harness.state().status().selected),
+        (0, 1, 1, KEY_2.to_owned())
+    );
+}
+
+#[test]
+fn 行が_0_の答えでは_表の行の数は_0() {
+    let mut harness = loaded(answer(sample()));
+    let before = harness.state().status().listed;
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(empty());
+    harness.run();
+    assert_eq!((before, harness.state().status().listed), (4, 0));
+}
+
+#[test]
+fn 絞りが同じ決まりのままなら_空間の点を送り直さない() {
+    let recorder = Recorder::default();
+    let mut harness = handed(&recorder);
+    recorder.take();
+    type_filter(&mut harness, "opus");
+    let opus = recorder.take().1;
+    // 後ろに空白を足しても、絞りの決まりは同じ（前後の空白は見ない）。
+    harness.get_by_role(Role::TextInput).type_text(" ");
+    harness.run();
+    let space = recorder.take().1;
+    assert_eq!(
+        (opus, space, harness.state().status().filter),
+        (vec![4], vec![], "opus ".to_owned())
+    );
+}
