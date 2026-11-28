@@ -447,4 +447,58 @@ mod tests {
             assert_eq!(Window::parse(bad), None, "{bad:?}");
         }
     }
+
+    #[test]
+    fn 狭い窓_短い期間_逆さの期間でも_落ちない() {
+        let s = span(7);
+        let m = 5 * 60_000;
+        // 10 分より狭い窓（URL から入りうる）を、期間の両端に置いて、両方の端を引く。
+        let head = win(T0, T0 + m);
+        assert_eq!(
+            head.edged(s, Edge::Start, T0 + H),
+            head,
+            "始めは、終わりの 10 分前より後へ行かない（期間の初めで止まる）"
+        );
+        assert_eq!(head.edged(s, Edge::End, T0), win(T0, T0 + WINDOW_MIN_MS));
+        let tail = win(T0 + 7 * D - m, T0 + 7 * D);
+        assert_eq!(
+            tail.edged(s, Edge::Start, T0 + 7 * D),
+            win(T0 + 7 * D - WINDOW_MIN_MS, T0 + 7 * D)
+        );
+        assert_eq!(
+            tail.edged(s, Edge::End, T0),
+            tail,
+            "終わりは、始めの 10 分後より前へ行かない（期間の終わりで止まる）"
+        );
+        // 5 分の期間: 引くと期間の全体、端を引いても期間の全体のまま。
+        let short = Span {
+            from_ms: T0,
+            to_ms: T0 + m,
+        };
+        let all = win(T0, T0 + m);
+        assert_eq!(Window::drawn(short, T0, T0 + 60_000), all);
+        assert_eq!(all.edged(short, Edge::Start, T0 + m), all);
+        assert_eq!(all.edged(short, Edge::End, T0), all);
+        // 逆さの期間: 空の窓（期間の初めの所）。
+        let reversed = Span {
+            from_ms: T0 + D,
+            to_ms: T0,
+        };
+        assert_eq!(Window::drawn(reversed, T0, T0 + H), win(T0 + D, T0 + D));
+    }
+
+    #[test]
+    fn 期間より広い窓を動かすと_期間に合わせる() {
+        let s = span(7);
+        assert_eq!(win(T0 - D, T0 + 9 * D).moved(s, H), win(T0, T0 + 7 * D));
+    }
+
+    #[test]
+    fn 期間の外の窓からの再生は_初めから() {
+        let s = span(7);
+        assert_eq!(
+            play_from(Some(win(T0 - 3 * D, T0 - 2 * D)), s),
+            win(T0, T0 + PLAY_WIDTH_MS)
+        );
+    }
 }

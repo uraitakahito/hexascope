@@ -806,4 +806,23 @@ mod tests {
             (Screen::Space, Period::Week, "tpm")
         );
     }
+
+    #[test]
+    fn 入口の引数の_play_は後の物_壊れた_percent_と_window_の_percent() {
+        assert!(!Start::parse("#play=1&play=0").play, "後の物");
+        assert!(Start::parse("#play=0&play=1").play);
+        assert_eq!(
+            Start::parse("#filter=%+A"),
+            Start::default(),
+            "% の後が 16 進の 2 字でない"
+        );
+        assert_eq!(
+            Start::parse("#window=2026-11-01T00%3A00%3A00Z%2F2026-11-02T00%3A00%3A00Z").window,
+            Some(Window {
+                from_ms: 1_793_491_200_000,
+                to_ms: 1_793_577_600_000
+            }),
+            "encodeURIComponent で作った link"
+        );
+    }
 }
