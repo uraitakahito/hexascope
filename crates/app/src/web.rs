@@ -1,7 +1,7 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
 //! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
-//! 今の時刻を画面に渡し、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
+//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -102,7 +102,12 @@ impl eframe::App for Shell {
             self.written = Some(status);
         }
         // 画面を描いている間だけ、次の読み直しの時を見る（隠れた tab では、ブラウザが描くのを止める）。
-        ui.ctx().request_repaint_after(TICK);
+        // 再生している間は、すぐ描き直す（窓を進める時刻は、次の枚の poll で渡る）。
+        if self.app.playing() {
+            ui.ctx().request_repaint();
+        } else {
+            ui.ctx().request_repaint_after(TICK);
+        }
     }
 }
 
@@ -124,7 +129,8 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
 }
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
-/// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・`data-truncated`・`data-as-of`）。
+/// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
+/// `data-probe-outside`・`data-window`・`data-playing`・`data-inside`・`data-truncated`・`data-as-of`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -147,6 +153,11 @@ fn write(status: &Status) {
         ("renderer", status.renderer.to_owned()),
         ("drawn", status.drawn.to_string()),
         ("probe", status.probe.clone()),
+        // `probeOutside` は、属性の名では `data-probe-outside`。
+        ("probeOutside", status.probe_outside.clone()),
+        ("window", status.window.clone()),
+        ("playing", status.playing.to_string()),
+        ("inside", status.inside.to_string()),
         ("truncated", status.truncated.to_owned()),
         // `asOf` は、属性の名では `data-as-of`。
         ("asOf", status.as_of.clone()),

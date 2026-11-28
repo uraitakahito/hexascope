@@ -256,12 +256,27 @@ pub fn pick(
     radii: &[f32],
     at: [f32; 2],
 ) -> Option<usize> {
+    pick_by(eye, rect, points, radii, at, |_| true)
+}
+
+/// [`pick`] と同じ決まりで、`keep` が真の番号の点だけから選ぶ（時の窓の外の点を、指で選ばない）。
+pub fn pick_by(
+    eye: &Eye,
+    rect: Rect,
+    points: &[[f32; 3]],
+    radii: &[f32],
+    at: [f32; 2],
+    keep: impl Fn(usize) -> bool,
+) -> Option<usize> {
     let m = eye.matrix(rect.aspect());
     // （番号, 深さ）: 指の下を覆う点と、遊びの内の点。
     let mut under: Option<(usize, f32)> = None;
     let mut slack: Option<(usize, f32)> = None;
     let closer = |best: Option<(usize, f32)>, depth: f32| best.is_none_or(|(_, d)| depth < d);
     for (i, p) in points.iter().enumerate() {
+        if !keep(i) {
+            continue;
+        }
         let Some(s) = project(&m, *p, rect) else {
             continue;
         };
@@ -997,6 +1012,24 @@ mod tests {
         assert_eq!(pick(&eye, WIDE, &[[f32::NAN; 3]], &[r], c), None);
         // 半径の数が足りない点は、半径 0 として見る。
         assert_eq!(pick(&eye, WIDE, &points, &[], c), Some(0));
+    }
+
+    #[test]
+    fn 選びは_keep_が偽の点を飛ばし_その下の点を選ぶ() {
+        let eye = Eye::default();
+        let f = forward(&eye);
+        let c = WIDE.center();
+        // どちらも枠の中心に写る。2 つ目が目に近い。
+        let points = [[0.0, 0.0, 0.0], scaled(f, -1.0)];
+        let radii = [5.0, 5.0];
+        assert_eq!(
+            (
+                pick_by(&eye, WIDE, &points, &radii, c, |_| true),
+                pick_by(&eye, WIDE, &points, &radii, c, |i| i != 1),
+                pick_by(&eye, WIDE, &points, &radii, c, |_| false),
+            ),
+            (Some(1), Some(0), None)
+        );
     }
 
     /// 位置がどれも箱の内か。

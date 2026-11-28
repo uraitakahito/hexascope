@@ -54,6 +54,15 @@ fn count(length: i64, width: i64) -> usize {
 }
 
 impl Span {
+    /// 答えの期間（`from`・`to`。RFC 3339）を読む。読めない・始めが終わりより後か同じなら無い。
+    pub fn parse(from: &str, to: &str) -> Option<Self> {
+        let span = Self {
+            from_ms: rfc3339_ms(from)?,
+            to_ms: rfc3339_ms(to)?,
+        };
+        (span.from_ms < span.to_ms).then_some(span)
+    }
+
     /// 長さ（ミリ秒）。
     pub fn len(&self) -> i64 {
         self.to_ms - self.from_ms
@@ -87,6 +96,12 @@ pub fn bars(span: Span, points: &[Point]) -> Bars {
     }
 }
 
+/// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。読めなければ無い。
+fn rfc3339_ms(t: &str) -> Option<i64> {
+    let t = OffsetDateTime::parse(t, &Rfc3339).ok()?;
+    i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
+}
+
 /// 時の窓 `[from_ms, to_ms)`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
@@ -105,13 +120,9 @@ impl Window {
     /// `<始め>/<終わり>`（RFC 3339 を `/` でつないだ字）を読む。読めない・始めが終わりより後なら無い。
     pub fn parse(text: &str) -> Option<Self> {
         let (from, to) = text.split_once('/')?;
-        let ms = |t: &str| {
-            let t = OffsetDateTime::parse(t, &Rfc3339).ok()?;
-            i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
-        };
         let window = Self {
-            from_ms: ms(from)?,
-            to_ms: ms(to)?,
+            from_ms: rfc3339_ms(from)?,
+            to_ms: rfc3339_ms(to)?,
         };
         (window.from_ms < window.to_ms).then_some(window)
     }
@@ -508,6 +519,29 @@ mod tests {
     fn 期間より広い窓を動かすと_期間に合わせる() {
         let s = span(7);
         assert_eq!(win(T0 - D, T0 + 9 * D).moved(s, H), win(T0, T0 + 7 * D));
+    }
+
+    #[test]
+    fn 答えの期間を読む_読めない_逆さ_空の期間は無い() {
+        assert_eq!(
+            Span::parse("2026-11-01T00:00:00Z", "2026-11-08T00:00:00Z"),
+            Some(span(7))
+        );
+        assert_eq!(
+            Span::parse("2026-11-01T09:00:00+09:00", "2026-11-01T10:00:00.5+09:00"),
+            Some(Span {
+                from_ms: T0,
+                to_ms: T0 + H + 500
+            })
+        );
+        for (from, to) in [
+            ("x", "2026-11-08T00:00:00Z"),
+            ("2026-11-01T00:00:00Z", ""),
+            ("2026-11-08T00:00:00Z", "2026-11-01T00:00:00Z"),
+            ("2026-11-01T00:00:00Z", "2026-11-01T00:00:00Z"),
+        ] {
+            assert_eq!(Span::parse(from, to), None, "{from:?}・{to:?}");
+        }
     }
 
     #[test]

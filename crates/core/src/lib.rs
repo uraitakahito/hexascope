@@ -18,8 +18,8 @@ pub mod window;
 pub use dim::{Dim, Kind};
 pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{
-    Axes, Eye, Label, Matrix, Rect, Scale, Spot, Tick, labels, pick, positions, project, scales,
-    spread, ticks,
+    Axes, Eye, Label, Matrix, Rect, Scale, Spot, Tick, labels, pick, pick_by, positions, project,
+    scales, spread, ticks,
 };
 pub use timeline::{
     BAR_HOURS, BARS_MAX, Bars, Edge, PLAY_MS, PLAY_WIDTH_MS, Span, WINDOW_MIN_MS, Window, bar_ms,
