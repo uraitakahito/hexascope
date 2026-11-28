@@ -259,23 +259,28 @@ pub struct View {
     keys: Order,
     actors: Order,
     agents: Order,
+    /// 欄ごとの座標の幅（[`Dim::ALL`] と同じ並び）。作る時に 1 度だけ量る（点ごとの色と大きさが、何度も引く）。
+    ranges: [(f64, f64); Dim::ALL.len()],
 }
 
 impl View {
-    /// 答えから作る（行をまとめ、カテゴリの並びを決める）。
+    /// 答えから作る（行をまとめ、カテゴリの並びを決め、欄ごとの幅を量る）。
     pub fn new(answer: &Answer) -> Self {
         let points = merge(answer);
         let order = |table: &[String], of: Pick| {
             Order::new(table, points.iter().map(|p| (of(p), p.cost_micro_usd)))
         };
-        Self {
+        let mut view = Self {
             models: order(&answer.models, |p| p.model),
             roles: order(&answer.roles, |p| p.role),
             keys: order(&answer.keys, |p| p.key),
             actors: order(&answer.actors, |p| p.actor),
             agents: order(&answer.agents, |p| p.agent),
             points,
-        }
+            ranges: Default::default(),
+        };
+        view.ranges = Dim::ALL.map(|dim| view.measure(dim));
+        view
     }
 
     /// 点（まとめた行）。
@@ -355,6 +360,12 @@ impl View {
     /// 欄の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
     /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
     pub fn range(&self, dim: Dim) -> (f64, f64) {
+        // `Dim::ALL` は、欄を書いた順（番号の順）に並ぶ。
+        self.ranges[dim as usize]
+    }
+
+    /// 欄の座標の幅を量る（どの点も見る）。
+    fn measure(&self, dim: Dim) -> (f64, f64) {
         if let Some((order, _)) = self.order(dim) {
             return (-0.5, order.names.len().max(1) as f64 - 0.5);
         }

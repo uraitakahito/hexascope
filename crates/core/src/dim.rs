@@ -40,7 +40,7 @@ pub enum Dim {
 }
 
 impl Dim {
-    /// どの欄も（画面の選びに出す順）。
+    /// どの欄も（画面の選びに出す順。欄を書いた順と同じで、`欄 as usize` が、ここでの位置）。
     pub const ALL: [Dim; 13] = [
         Dim::Time,
         Dim::Model,
@@ -178,6 +178,10 @@ mod tests {
             ),
         ];
         assert_eq!(table.map(|row| row.0), Dim::ALL, "選びに出す順");
+        // 並びは、欄の番号の順（欄ごとの値を、この並びの配列で持つ所が在る）。
+        for (n, dim) in Dim::ALL.into_iter().enumerate() {
+            assert_eq!(dim as usize, n, "{dim:?}");
+        }
         for (dim, id, label, kind, log) in table {
             assert_eq!(dim.id(), id, "{dim:?}");
             assert_eq!(dim.label(), label, "{dim:?}");
