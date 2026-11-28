@@ -2072,16 +2072,17 @@ fn 散布図で点を押すと選び_表のその行を明るくし_esc_で外�
     let mut harness = loaded(answer(sample()));
     let at = scatter_spot(&harness, 3);
     click_at(&mut harness, at);
+    // 選ぶと右の盤が出て、散布図は狭くなる: 枠は、押した後の点の所に在る。
     let chosen = (
         harness.state().status().selected,
         harness.state().chosen_row(),
-        harness.state().scatter_ring(),
+        harness.state().scatter_ring() == Some(scatter_spot(&harness, 3)),
     );
     harness.key_press(egui::Key::Escape);
     harness.run();
     assert_eq!(
         (chosen, harness.state().status().selected),
-        ((KEY_3.to_owned(), Some(2), Some(at)), String::new())
+        ((KEY_3.to_owned(), Some(2), true), String::new())
     );
 }
 

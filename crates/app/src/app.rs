@@ -17,7 +17,7 @@ use usagescope_core::{
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
+    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
 };
 use crate::strip::{self, Strip};
 use crate::table::Sheet;
@@ -109,6 +109,8 @@ pub struct App {
     hovered: Option<usize>,
     /// 最後に描いた散布図の、図の座標と画面の写し。
     plotted: Option<egui_plot::PlotTransform>,
+    /// 最後に描いた散布図で、選んだ点の枠を描いた所。
+    ring: Option<Pos2>,
     /// 絞りの字（表の枚の上の欄）。
     filter: String,
     /// 絞りの版（絞りの字か答えが替わるたびに進める。表の行を拾い直す）。
@@ -257,9 +259,9 @@ impl App {
         )
     }
 
-    /// 最後に描いた散布図で、選んだ点の枠を描いた所（選んだ点の中心）。まだ形だけ（無い）。
+    /// 最後に描いた散布図で、選んだ点の枠を描いた所（選んだ点の中心）。描いていなければ無い。
     pub fn scatter_ring(&self) -> Option<Pos2> {
-        None
+        self.ring
     }
 
     /// 表で明るくしている行（選んだ点の、表の上の行の番号。選んだ点が表に無ければ無い）。
@@ -358,11 +360,7 @@ impl App {
                 None => "false",
             },
             z: if seen { self.room.slots.z.id() } else { "" },
-            selected: if seen {
-                self.room.selected()
-            } else {
-                String::new()
-            },
+            selected: self.room.selected(),
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
             probe: match (seen, self.room.probe) {
@@ -398,14 +396,20 @@ impl App {
         // 鍵を画面が取れるか（どの部品にも focus が無く、popup が開いていない）。部品を描く前に見る（開いた選びは、Esc で
         // 同じ枚の内に閉じるので、後で見ると開いていなかったことになる）。
         let free = keys_free(ui);
-        self.room.keys = free;
-        if free && let Some(span) = self.span() {
-            self.strip.keys(ui, span);
+        if free {
+            if let Some(span) = self.span() {
+                self.strip.keys(ui, span);
+            }
+            // 選びを外すのは Esc（どちらの図でも。窓が在れば、時の帯がその Esc を先に取って窓を外す）。
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.room.chosen = None;
+            }
         }
         self.top(ui);
         self.notices(ui);
         if let Some(loaded) = &self.loaded {
-            if self.layout.visible().contains(&Pane::Space) {
+            // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。
+            if self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space) {
                 self.room.detail(ui, &loaded.view);
             }
             self.side(ui);
@@ -611,6 +615,7 @@ impl App {
             },
             bounds: &mut self.bounds,
             plotted: &mut self.plotted,
+            ring: &mut self.ring,
             hovered: &mut self.hovered,
             matched: &self.matched,
             sheet: &mut self.sheet,
@@ -640,6 +645,7 @@ struct Panes<'a> {
     lens: Lens,
     bounds: &'a mut Option<[f64; 4]>,
     plotted: &'a mut Option<egui_plot::PlotTransform>,
+    ring: &'a mut Option<Pos2>,
     hovered: &'a mut Option<usize>,
     /// 点ごとに、絞りに合うか。
     matched: &'a [bool],
@@ -673,7 +679,7 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
             .inner_margin(8.0)
             .show(ui, |ui| match pane {
                 Pane::Scatter => {
-                    let (bounds, hovered, plotted) = scatter(
+                    let drawn = scatter(
                         ui,
                         self.view,
                         self.slots,
@@ -681,10 +687,12 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                         self.dots,
                         self.lens.window,
                         self.matched,
+                        &mut self.room.chosen,
                     );
-                    *self.bounds = Some(bounds);
-                    *self.hovered = hovered;
-                    *self.plotted = Some(plotted);
+                    *self.bounds = Some(drawn.bounds);
+                    *self.hovered = drawn.hovered;
+                    *self.plotted = Some(drawn.transform);
+                    *self.ring = drawn.ring;
                 }
                 Pane::Space => self.room.show(ui, self.view, self.lens, self.matched),
                 Pane::Table => {
@@ -840,7 +848,8 @@ fn grid(
 
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
 /// 時の窓の外の点は、灰で薄く、窓の内の点の下に描き、指で選ばない。絞りに合わない点（`matched` が偽）は描かず、指で選ばない。
-/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）と、指の下の点と、図の座標と画面の写し。
+/// 点を押すと、その点を選ぶ（空間と表と同じ選び。押した所の点が無ければ、選びは替えない）。選んだ点には枠を描く。
+#[allow(clippy::too_many_arguments)]
 fn scatter(
     ui: &mut egui::Ui,
     view: &View,
@@ -849,7 +858,8 @@ fn scatter(
     dots: &Dots,
     window: Option<Window>,
     matched: &[bool],
-) -> ([f64; 4], Option<usize>, egui_plot::PlotTransform) {
+    chosen: &mut Option<(Chosen, usize)>,
+) -> Scattered {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
     let (x, y) = (pad(view.range(slots.x)), pad(view.range(slots.y)));
@@ -876,8 +886,16 @@ fn scatter(
     let frame = *plot.transform.frame();
     let painter = ui.painter_at(frame);
     let pointer = plot.response.hover_pos();
-    // 指にいちばん近い点（番号・距離・画面の上の位置）。
+    // 押した所（2 度押しの枚は、範囲を戻すだけで、選びは替えない）。
+    let pressed = (plot.response.clicked() && !plot.response.double_clicked())
+        .then(|| plot.response.interact_pointer_pos())
+        .flatten();
+    // 指にいちばん近い点と、押した所にいちばん近い点（番号・距離・画面の上の位置）。
     let mut nearest: Option<(usize, f32, Pos2)> = None;
+    let mut hit: Option<(usize, f32, Pos2)> = None;
+    // 選んだ点の、画面の上の位置と半径（窓の外の灰の点でも描く。絞りで隠した点には描かない）。
+    let mut ring: Option<(Pos2, f32)> = None;
+    let chosen_i = chosen.as_ref().map(|(_, i)| *i);
     let mut shapes = Vec::with_capacity(dots.order.len());
     // 窓の外の点（先に描くので、窓の内の点の下になる）。
     let mut faint = Vec::new();
@@ -894,6 +912,9 @@ fn scatter(
             continue;
         }
         let radius = dots.radius[i];
+        if chosen_i == Some(i) {
+            ring = Some((pos, radius));
+        }
         if !window.is_none_or(|w| w.contains(points[i].t_ms)) {
             faint.push(egui::Shape::circle_filled(
                 pos,
@@ -907,26 +928,51 @@ fn scatter(
             radius,
             dots.color[i].gamma_multiply(0.55),
         ));
-        if let Some(pointer) = pointer {
-            let distance = pointer.distance(pos);
-            if distance < radius + 4.0 && nearest.is_none_or(|(_, best, _)| distance < best) {
-                nearest = Some((i, distance, pos));
+        // 指の下の点と、押した点（窓の内で、絞りに合う点だけ。円から 4 点の内でいちばん近い点）。
+        for (at, best) in [(pointer, &mut nearest), (pressed, &mut hit)] {
+            if let Some(at) = at {
+                let distance = at.distance(pos);
+                if distance < radius + 4.0 && best.is_none_or(|(_, d, _)| distance < d) {
+                    *best = Some((i, distance, pos));
+                }
             }
         }
     }
     painter.extend(faint);
     painter.extend(shapes);
+    if let Some((i, _, at)) = hit
+        && let Some(key) = Chosen::of(view, i)
+    {
+        *chosen = Some((key, i));
+        ring = Some((at, dots.radius[i]));
+    }
+    if let Some((at, radius)) = ring {
+        painter.circle_stroke(at, radius + 3.0, Stroke::new(2.0, ACCENT));
+    }
     if let Some((i, _, pos)) = nearest {
         painter.circle_stroke(pos, dots.radius[i] + 3.0, Stroke::new(2.0, FG));
         tooltip(&painter, frame, pos, view, i);
     }
     let bounds = plot.transform.bounds();
     let (min, max) = (bounds.min(), bounds.max());
-    (
-        [min[0], max[0], min[1], max[1]],
-        nearest.map(|(i, _, _)| i),
-        plot.transform,
-    )
+    Scattered {
+        bounds: [min[0], max[0], min[1], max[1]],
+        hovered: nearest.map(|(i, _, _)| i),
+        transform: plot.transform,
+        ring: ring.map(|(at, _)| at),
+    }
+}
+
+/// 散布図を描いた結果。
+struct Scattered {
+    /// いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
+    bounds: [f64; 4],
+    /// 指の下の点。
+    hovered: Option<usize>,
+    /// 図の座標と画面の写し。
+    transform: egui_plot::PlotTransform,
+    /// 選んだ点の枠を描いた所。
+    ring: Option<Pos2>,
 }
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
