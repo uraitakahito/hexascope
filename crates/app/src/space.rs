@@ -140,16 +140,18 @@ pub trait Renderer: std::fmt::Debug {
 }
 
 /// 点の値。無ければ作る。返す真偽は、いま作ったか（描き手に点を送り直すか）。
-/// 点を作り直すのは、答えか割り当てか絞りが替わった時だけ（[`Room::answered`]・[`Room::reassigned`]・[`Room::refiltered`]
-/// が点の値を捨てる）。時の窓が替わっても作り直さない。
+/// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。絞りが
+/// 替わった時は、見せる点だけを替えて送り直す（[`Room::refiltered`]）。時の窓が替わっても作り直さず、送り直さない。
 fn dots<'a>(
     kept: &'a mut Option<Dots>,
     view: &View,
     slots: SpaceSlots,
     lens: Lens,
     matched: &[bool],
+    resend: &mut bool,
 ) -> (&'a Dots, bool) {
-    let fresh = kept.is_none();
+    // 作り直した時と、見せる点（絞り）を替えた時に送り直す。
+    let fresh = kept.is_none() | std::mem::take(resend);
     (
         kept.get_or_insert_with(|| Dots::new(view, slots, lens, matched)),
         fresh,
@@ -216,6 +218,8 @@ pub(crate) struct Room {
     aimed: Option<(Aim, Option<usize>)>,
     /// 点の描き手。無ければ、点も Painter で描く。
     pub(crate) renderer: Option<Box<dyn Renderer>>,
+    /// 見せる点（絞り）を替えたので、次の枚で描き手に点を送り直す。
+    resend: bool,
 }
 
 impl Room {
@@ -234,8 +238,14 @@ impl Room {
     }
 
     /// 絞りが替わった（点の値を作り直し、描き手に送り直す）。選びは保つ。
-    pub(crate) fn refiltered(&mut self) {
-        self.dots = None;
+    pub(crate) fn refiltered(&mut self, matched: &[bool]) {
+        // 位置と色は作り直さず、見せる点だけを替えて、描き手に送り直す。
+        if let Some(dots) = &mut self.dots {
+            dots.shown = (0..dots.at.len())
+                .map(|i| matched.get(i).copied().unwrap_or(true))
+                .collect();
+            self.resend = true;
+        }
     }
 
     /// 新しい答え。目は保ち、選んだ点は鍵で引き直す（無くなっていれば選びを外す）。
@@ -344,7 +354,7 @@ impl Room {
         let painter = ui.painter_at(frame);
         scaffold(&painter, view, slots, &m, area);
 
-        let (dots, fresh) = dots(&mut self.dots, view, slots, lens, matched);
+        let (dots, fresh) = dots(&mut self.dots, view, slots, lens, matched, &mut self.resend);
         let eye = self.eye;
         self.last = Some((area, m));
         // 点 `i` が時の窓の内か。
@@ -407,6 +417,8 @@ impl Room {
                 .and_then(|at| pick_by(&eye, area, &dots.at, &dots.radius, [at.x, at.y], hit));
             if let Some(key) = pressed.and_then(|i| Chosen::of(view, i).map(|key| (key, i))) {
                 self.chosen = Some(key);
+                // 表（と散布図の枠）に効くのは次の枚なので、すぐ描き直す。
+                ui.ctx().request_repaint();
             }
         }
         // 点 `i` を写した所と、描いた半径。
@@ -664,8 +676,17 @@ mod tests {
     fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
         let view = View::new(&answer());
         let mut room = Room::new(SpaceSlots::default());
-        let fresh =
-            |room: &mut Room| dots(&mut room.dots, &view, room.slots, Lens::default(), &[]).1;
+        let fresh = |room: &mut Room| {
+            dots(
+                &mut room.dots,
+                &view,
+                room.slots,
+                Lens::default(),
+                &[],
+                &mut room.resend,
+            )
+            .1
+        };
         // 初めの枚は送る。次の枚からは、目を動かしても送らない。
         assert!(fresh(&mut room), "初めの枚");
         assert!(!fresh(&mut room), "2 枚目");

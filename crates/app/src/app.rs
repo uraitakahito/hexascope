@@ -11,7 +11,8 @@
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use usagescope_core::{
-    Answer, Bars, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, Span, View, Window, bars, ramp,
+    Answer, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Span, View, Window, bars,
+    ramp,
 };
 
 use crate::panes::{Layout, Pane};
@@ -117,6 +118,8 @@ pub struct App {
     filtered: u64,
     /// 点ごとに、絞りに合うか（今の答えの点の並び）。
     matched: Vec<bool>,
+    /// `matched` を引いた絞りの決まり（字を替えても、決まりが同じなら引き直さない）。
+    matcher: Option<Matcher>,
     /// 表の枚。
     sheet: Sheet,
 }
@@ -178,20 +181,27 @@ impl App {
             as_of: answer.as_of,
             span,
         });
+        // 新しい答え: 点が替わったので、決まりが同じでも引き直す。
+        self.matcher = None;
         self.refilter();
     }
 
-    /// 絞りの字か答えが替わった: 点ごとに合うかを引き直す（名は欄ごとに 1 度だけ引く）。空間の点は送り直す。
+    /// 絞りの字か答えが替わった: 点ごとに合うかを引き直す（名は欄ごとに 1 度だけ引く）。字が替わっても、絞りの決まりが
+    /// 前と同じ（前後の空白だけ・合う名が同じ）なら、何もしない。空間は、見せる点を替えて送り直す（位置と色は作り直さない）。
     fn refilter(&mut self) {
         let Some(loaded) = &self.loaded else {
             return;
         };
         let matcher = loaded.view.matcher(&self.filter);
+        if self.matcher.as_ref() == Some(&matcher) {
+            return;
+        }
         self.matched = (0..loaded.view.len())
             .map(|i| matcher.hit(&loaded.view, i))
             .collect();
+        self.matcher = Some(matcher);
         self.filtered += 1;
-        self.room.refiltered();
+        self.room.refiltered(&self.matched);
     }
 
     /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間を選び替えていたら、
@@ -593,12 +603,8 @@ impl App {
             }
             return;
         };
-        if loaded.view.is_empty() {
-            ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
-            return;
-        }
         let window = self.strip.window;
-        // 表の行（答え・窓・絞り・並びが替わった時だけ拾い直す）。
+        // 表の行（答え・窓・絞り・並びが替わった時だけ拾い直す）。行が 0 の答えでも拾い直す（data-listed を 0 にする）。
         self.sheet.refresh(
             &loaded.view,
             self.generation,
@@ -606,6 +612,10 @@ impl App {
             self.filtered,
             &self.matched,
         );
+        if loaded.view.is_empty() {
+            ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
+            return;
+        }
         let mut panes = Panes {
             view: &loaded.view,
             slots: self.slots,
@@ -950,6 +960,8 @@ fn scatter(
     {
         *chosen = Some((key, i));
         ring = Some((at, dots.radius[i]));
+        // 表（と右の盤）に効くのは次の枚なので、すぐ描き直す。
+        ui.ctx().request_repaint();
     }
     if let Some((at, radius)) = ring {
         painter.circle_stroke(at, radius + 3.0, Stroke::new(2.0, ACCENT));

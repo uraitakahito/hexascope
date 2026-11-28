@@ -59,8 +59,8 @@ pub(crate) struct Sheet {
     pub(crate) rows: Vec<usize>,
     /// `rows` を拾った時の鍵。
     listed: Option<Key>,
-    /// 前の枚で選んでいた点（替われば、その行まで巻く）。
-    seen: Option<usize>,
+    /// 前の枚で選んでいた点の鍵（替われば、その行まで巻く。点の番号でなく鍵で見るので、読み直しで番号がずれても巻かない）。
+    seen: Option<Chosen>,
     /// 選んだ行まで巻いた数（試験が見る）。
     pub(crate) scrolls: u64,
 }
@@ -142,6 +142,7 @@ impl Sheet {
                 .size(11.5),
         );
         let now = chosen.as_ref().map(|(_, i)| *i);
+        let key = chosen.as_ref().map(|(key, _)| key);
         let mut table = Table::new()
             .id_salt("points")
             .num_rows(self.rows.len() as u64)
@@ -151,9 +152,9 @@ impl Sheet {
                     .to_vec(),
             )
             .headers([HeaderRow::new(22.0)]);
-        // 選んだ点が替わったら、その行まで巻く。
-        if now != self.seen {
-            self.seen = now;
+        // 選んだ点が替わったら（図で選んだ時。表の行を押した時は、もう `seen` にしてある）、その行まで巻く。
+        if key != self.seen.as_ref() {
+            self.seen = key.cloned();
             if let Some(row) = now.and_then(|i| self.rows.iter().position(|r| *r == i)) {
                 table = table.scroll_to_row(row as u64, Some(Align::Center));
                 self.scrolls += 1;
@@ -175,7 +176,13 @@ impl Sheet {
         if let Some(i) = row
             && let Some(key) = Chosen::of(view, i)
         {
+            // 押した行は指の下に在るので、巻かない。
+            self.seen = Some(key.clone());
             *chosen = Some((key, i));
+        }
+        // 並びか選びか絞りが替わった: 表と図に効くのは次の枚なので、すぐ描き直す。
+        if header.is_some() || row.is_some() || edited {
+            ui.ctx().request_repaint();
         }
         edited
     }
