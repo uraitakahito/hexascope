@@ -1,8 +1,8 @@
-//! 画面の状態のうち、描かない物: 期間・欄の割り当て・初めの状態（URL の `#` の引数）・次に読む問い・読めなかった訳・
-//! `data-` の欄に書く今の状態。
+//! 画面の状態のうち、描かない物: 期間・画面（散布図・空間）・欄の割り当て・選んだ点の鍵・初めの状態（URL の `#` の引数）・
+//! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use usagescope_core::{Answer, Dim};
+use usagescope_core::{Answer, Axes, Dim, View};
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
 pub const REFRESH_MS: i64 = 600_000;
@@ -43,7 +43,38 @@ impl Period {
     }
 }
 
-/// 欄の割り当て（X 軸・Y 軸・色・大きさ）。
+/// 画面（上の帯で切り替える）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Screen {
+    /// 2D の散布図（初めの画面）。
+    #[default]
+    Scatter,
+    /// 3D の空間。
+    Space,
+}
+
+impl Screen {
+    /// 選べる画面（上の帯に出す順）。
+    pub const ALL: [Screen; 2] = [Screen::Scatter, Screen::Space];
+
+    /// id（URL の `#view=` と、`data-view` の欄に書く）。
+    pub fn id(self) -> &'static str {
+        match self {
+            Screen::Scatter => "scatter",
+            Screen::Space => "space",
+        }
+    }
+
+    /// 上の帯に出す名。
+    pub fn label(self) -> &'static str {
+        match self {
+            Screen::Scatter => "散布図",
+            Screen::Space => "空間",
+        }
+    }
+}
+
+/// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさ）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots {
     pub x: Dim,
@@ -64,11 +95,49 @@ impl Default for Slots {
     }
 }
 
-/// 初めの状態（期間と欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
+/// 空間の欄の割り当て（X 軸・Y 軸・Z 軸・色・大きさ）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpaceSlots {
+    pub x: Dim,
+    pub y: Dim,
+    pub z: Dim,
+    pub color: Dim,
+    pub size: Dim,
+}
+
+impl Default for SpaceSlots {
+    /// 既定の割り当て（中身は空）。
+    fn default() -> Self {
+        Self {
+            x: Dim::Time,
+            y: Dim::Time,
+            z: Dim::Time,
+            color: Dim::Time,
+            size: Dim::Time,
+        }
+    }
+}
+
+impl SpaceSlots {
+    /// 3 つの軸の欄。
+    pub fn axes(&self) -> Axes {
+        Axes {
+            x: self.x,
+            y: self.y,
+            z: self.z,
+        }
+    }
+}
+
+/// 初めの状態（期間・画面・欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub period: Period,
+    pub screen: Screen,
+    /// 散布図の割り当て。
     pub slots: Slots,
+    /// 空間の割り当て。
+    pub space: SpaceSlots,
 }
 
 impl Start {
@@ -101,6 +170,35 @@ impl Start {
                 .unwrap_or(*slot);
         }
         start
+    }
+}
+
+/// 点のまとめの鍵（席の名・10 分の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    actor: String,
+    /// 10 分の枠の番号（UNIX の時刻を枠の長さで割った物）。
+    frame: i64,
+    model: String,
+    agent: String,
+}
+
+impl Chosen {
+    /// 点 `i` の鍵（中身は空）。
+    pub fn of(view: &View, i: usize) -> Option<Self> {
+        let _ = (view, i);
+        None
+    }
+
+    /// この鍵の点の番号（中身は空）。
+    pub fn find(&self, view: &View) -> Option<usize> {
+        let _ = view;
+        None
+    }
+
+    /// 1 つの字にした鍵（中身は空）。
+    pub fn text(&self) -> String {
+        String::new()
     }
 }
 
@@ -193,11 +291,19 @@ pub struct Status {
     pub rows: usize,
     /// 点（まとめた行）の数。
     pub points: usize,
-    /// 割り当てた欄の id。
+    /// 今の画面の id（`scatter`・`space`）。
+    pub view: &'static str,
+    /// 割り当てた欄の id（今の画面の割り当て）。
     pub x: &'static str,
     pub y: &'static str,
     pub color: &'static str,
     pub size: &'static str,
+    /// 空間の Z 軸の欄の id。散布図の時は空。
+    pub z: &'static str,
+    /// 選んだ点の鍵の字（[`Chosen::text`]）。選んでいない時と、散布図の時は空。
+    pub selected: String,
+    /// 空間の点を描いた道（`painter`）。散布図の時は空。
+    pub renderer: &'static str,
     /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
     pub truncated: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
@@ -257,6 +363,7 @@ mod tests {
                 color: Dim::Role,
                 size: Dim::Turns,
             },
+            ..Start::default()
         };
         assert_eq!(
             Start::parse("#days=7&x=model&y=cost&color=role&size=turns"),
@@ -351,6 +458,7 @@ mod tests {
                     size: Dim::Turns,
                     ..Slots::default()
                 },
+                ..Start::default()
             }
         );
         // 同じ名が 2 度在れば、後の物（後の物が読めなければ、前の物のまま）。

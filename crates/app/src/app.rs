@@ -4,9 +4,11 @@
 //! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
-use usagescope_core::{Answer, Cut, Dim, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
+use usagescope_core::{Answer, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
 
-use crate::state::{Failure, Period, REFRESH_MS, Request, Slots, Start, Status};
+use crate::state::{
+    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
+};
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
@@ -53,11 +55,25 @@ impl Dots {
     }
 }
 
+/// 空間の画面の状態（割り当て・目・選んだ点）。
+#[derive(Debug, Default)]
+struct Room {
+    slots: SpaceSlots,
+    eye: Eye,
+    /// 選んだ点の鍵と、今の答えでの、その点の番号。
+    chosen: Option<(Chosen, usize)>,
+}
+
 /// 画面。
 #[derive(Debug, Default)]
 pub struct App {
     period: Period,
+    /// 今の画面。
+    screen: Screen,
+    /// 散布図の割り当て。
     slots: Slots,
+    /// 空間の画面の状態。
+    room: Room,
     /// 前に読めた答え（届かなくなっても、出したままにする）。
     loaded: Option<Loaded>,
     /// いちばん新しい読みが届かなかったなら、その訳。
@@ -88,7 +104,12 @@ impl App {
     pub fn starting(start: Start) -> Self {
         Self {
             period: start.period,
+            screen: start.screen,
             slots: start.slots,
+            room: Room {
+                slots: start.space,
+                ..Room::default()
+            },
             ..Self::default()
         }
     }
@@ -162,9 +183,30 @@ impl App {
         self.period
     }
 
-    /// 欄の割り当て。
+    /// 今の画面。
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    /// 散布図の欄の割り当て。
     pub fn slots(&self) -> Slots {
         self.slots
+    }
+
+    /// 空間の欄の割り当て。
+    pub fn space_slots(&self) -> SpaceSlots {
+        self.room.slots
+    }
+
+    /// 空間の目。
+    pub fn eye(&self) -> Eye {
+        self.room.eye
+    }
+
+    /// 最後に描いた空間の、点 `i` の画面の上の位置（中身は空）。
+    pub fn spot(&self, i: usize) -> Option<Pos2> {
+        let _ = i;
+        None
     }
 
     /// 今の状態（`data-` の欄に書く物）。
@@ -179,6 +221,7 @@ impl App {
             },
             rows: loaded.map_or(0, |l| l.rows),
             points: loaded.map_or(0, |l| l.view.len()),
+            view: self.screen.id(),
             x: self.slots.x.id(),
             y: self.slots.y.id(),
             color: self.slots.color.id(),
@@ -188,6 +231,14 @@ impl App {
                 Some(Cut::Time) => "time",
                 None => "false",
             },
+            z: "",
+            selected: self
+                .room
+                .chosen
+                .as_ref()
+                .map(|(chosen, _)| chosen.text())
+                .unwrap_or_default(),
+            renderer: "",
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
@@ -204,11 +255,20 @@ impl App {
             .show(ui, |ui| self.center(ui));
     }
 
-    /// 上の帯: 名・期間の選び・「読み直す」・読めた時刻と行の数。
+    /// 上の帯: 名・画面の切り替え（散布図・空間）・期間の選び・「読み直す」・読めた時刻と行の数。
     fn top(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").exact_size(40.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(RichText::new("usagescope").strong().size(15.0));
+                ui.separator();
+                for screen in Screen::ALL {
+                    if ui
+                        .selectable_label(self.screen == screen, screen.label())
+                        .clicked()
+                    {
+                        self.screen = screen;
+                    }
+                }
                 ui.separator();
                 ui.label(mute("期間"));
                 for period in Period::ALL {
