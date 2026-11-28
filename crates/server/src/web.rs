@@ -1,6 +1,6 @@
-//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/usagescope.js`・`/usagescope_bg.wasm`。
+//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/favicon.svg`・`/usagescope.js`・`/usagescope_bg.wasm`。
 //!
-//! 配る file は、binary に埋め込む。HTML・CSS・起こす script は `web-src/` の物。`usagescope.js` と `usagescope_bg.wasm` は、
+//! 配る file は、binary に埋め込む。HTML・CSS・起こす script・tab の印は `web-src/` の物。`usagescope.js` と `usagescope_bg.wasm` は、
 //! 画面の crate を build した物（`ci/build-web.sh` が `web/` に置く）で、無ければ `build.rs` が代わりの物を用意する（[`KIND`]）。
 //! どれも `Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、`If-None-Match` が合えば 304 で返す
 //! （ブラウザは毎回確かめ、変わっていなければ本文を取り直さない）。
@@ -24,7 +24,7 @@ pub(crate) struct Asset {
 }
 
 /// 配る file。
-pub(crate) const ASSETS: [Asset; 5] = [
+pub(crate) const ASSETS: [Asset; 6] = [
     Asset {
         path: "/",
         content_type: "text/html; charset=utf-8",
@@ -40,6 +40,12 @@ pub(crate) const ASSETS: [Asset; 5] = [
         content_type: "text/javascript; charset=utf-8",
         body: include_bytes!("../web-src/boot.js"),
     },
+    // tab の印。HTML が指す（無いと、ブラウザが `/favicon.ico` を取りに来て、console に 404 の誤りが出る）。
+    Asset {
+        path: "/favicon.svg",
+        content_type: "image/svg+xml",
+        body: include_bytes!("../web-src/favicon.svg"),
+    },
     Asset {
         path: "/usagescope.js",
         content_type: "text/javascript; charset=utf-8",
@@ -54,7 +60,7 @@ pub(crate) const ASSETS: [Asset; 5] = [
 ];
 
 /// 配る file ごとの `ETag`（[`ASSETS`] と同じ並び。初めて要る時に 1 度だけ量る）。
-static ETAGS: LazyLock<[HeaderValue; 5]> = LazyLock::new(|| {
+static ETAGS: LazyLock<[HeaderValue; 6]> = LazyLock::new(|| {
     ASSETS.map(|asset| HeaderValue::from_str(&etag(asset.body)).expect("ETag は header に書ける字"))
 });
 

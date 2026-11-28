@@ -1,6 +1,6 @@
 //! usagescope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
-//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm。
+//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
 //! `web.rs`）と、画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
 //! data は持たない（控えも cache も無い）。
 pub mod config;
