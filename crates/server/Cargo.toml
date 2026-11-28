@@ -40,6 +40,8 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "registry"] }
 
 [dev-dependencies]
+# gzip で返った答えを、試験が開いて中身を比べる（tests/web.rs）。lock に前からある版。
+flate2 = "1"
 # memory の測り（tests/rows_memory.rs）が、起こした binary の memory の山（getrusage）を読む。lock に前からある版（tokio が使う物）。
 libc = "0.2"
 # memory の測りが、見本の行の時刻を組む。

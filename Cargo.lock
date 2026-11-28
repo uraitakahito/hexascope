@@ -3708,6 +3708,7 @@ dependencies = [
  "aws-smithy-types",
  "axum",
  "castlist_client",
+ "flate2",
  "http-body 1.1.0",
  "http-body-util",
  "libc",

@@ -26,3 +26,38 @@ pub(crate) fn matches(if_none_match: &str, etag: &str) -> bool {
     let _ = (if_none_match, etag);
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etag_は_中身の_sha_256_の頭の_16_字を_囲んだ字() {
+        // SHA-256("") = e3b0c442 98fc1c14 …、SHA-256("abc") = ba7816bf 8f01cfea …
+        assert_eq!(etag(b""), "\"e3b0c44298fc1c14\"");
+        assert_eq!(etag(b"abc"), "\"ba7816bf8f01cfea\"");
+    }
+
+    #[test]
+    fn if_none_match_の突き合わせ() {
+        let etag = "\"ba7816bf8f01cfea\"";
+        for sent in [
+            "\"ba7816bf8f01cfea\"",
+            "W/\"ba7816bf8f01cfea\"",
+            "\"0000000000000000\", \"ba7816bf8f01cfea\"",
+            "\"0000000000000000\",W/\"ba7816bf8f01cfea\"  ",
+            "*",
+        ] {
+            assert!(matches(sent, etag), "{sent}");
+        }
+        for sent in [
+            "",
+            "\"0000000000000000\"",
+            "ba7816bf8f01cfea",
+            "\"ba7816bf\"",
+            "\"ba7816bf8f01cfea",
+        ] {
+            assert!(!matches(sent, etag), "{sent}");
+        }
+    }
+}
