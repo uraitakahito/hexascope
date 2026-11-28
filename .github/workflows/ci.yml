@@ -8,6 +8,10 @@ on:
     - cron: "0 0 * * 1"
 permissions:
   contents: read
+env:
+  # 秘密の走査の道具（job image）。release.yml と同じ値にする。
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
 # action は commit の SHA で固定する（tag は後から中身が替わりうる）。
 jobs:
   test:
@@ -127,6 +131,27 @@ jobs:
       # castlist から取った定義（model/）が固めた digest と合うか、そこから作った crate（crates/castlist-client/）が、入れてある物と同じか。
       # Smithy の CLI は版と digest を固めて取る（JRE を同梱しているので Java は要らない）。生成器は公開から 2 日たった物だけ。
       - run: ci/gen.sh --check
+  image:
+    if: github.event_name != 'schedule'
+    # 動かす機械（Apple Container の動く Apple silicon）と同じ CPU の種類（arm64）で作る。
+    runs-on: ubuntu-24.04-arm
+    # image の中で、画面（egui）の wasm の build と、それを埋め込む server の release の build（lto）を、cache 無しで初めから流す。
+    # ほかの job より長くかかるので、時間切れは長めに取る（止まった build を、既定の 6 時間は待たない）。
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 出どころの記録（provenance・SBOM）は付けない。付ける時は、中身を見てから。
+      - run: docker build --provenance=false --sbom=false -t usagescope:ci -f Containerfile .
+      - name: gitleaks を入れる（版と checksum を固定）
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+      - name: image に、入ってよい物だけが入っているか（中身の一覧・設定・秘密の走査）
+        run: ci/check-image.sh usagescope:ci
+      - name: 空の image の中で起き、build した画面を配り、castlist に届き、断るべき物を断り、止めて起こし直せるか
+        run: ci/smoke-image.sh usagescope:ci
   advisories:
     runs-on: ubuntu-latest
     steps:
