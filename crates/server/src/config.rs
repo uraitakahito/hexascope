@@ -22,3 +22,32 @@ impl Settings {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(pairs: &[(&str, &str)]) -> Settings {
+        Settings::read(|name| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    }
+
+    #[test]
+    fn 何も書かなければ既定() {
+        assert_eq!(read(&[]).listen, "0.0.0.0:8080");
+        assert_eq!(DEFAULT_LISTEN, "0.0.0.0:8080");
+    }
+
+    #[test]
+    fn 書いた値を使い_空の値は無いのと同じ() {
+        assert_eq!(
+            read(&[("USAGESCOPE_LISTEN", "127.0.0.1:18814")]).listen,
+            "127.0.0.1:18814"
+        );
+        assert_eq!(read(&[("USAGESCOPE_LISTEN", "")]).listen, "0.0.0.0:8080");
+    }
+}
