@@ -438,7 +438,7 @@ mod tests {
         }
         // 知らない名・`=` の無い物・空の組。
         for hash in [
-            "#z=model",
+            "#w=model",
             "#Days=7",
             "#days",
             "#x",
@@ -465,6 +465,165 @@ mod tests {
         assert_eq!(Start::parse("#days=7&days=90").period, Period::Quarter);
         assert_eq!(Start::parse("#days=7&days=8").period, Period::Week);
         assert_eq!(Start::parse("#x=model&x=actor").slots.x, Dim::Actor);
+    }
+
+    #[test]
+    fn 画面は散布図と空間_初めは散布図() {
+        assert_eq!(Screen::ALL, [Screen::Scatter, Screen::Space]);
+        assert_eq!(Screen::default(), Screen::Scatter);
+        assert_eq!(
+            Screen::ALL.map(|screen| (screen.id(), screen.label())),
+            [("scatter", "散布図"), ("space", "空間")]
+        );
+    }
+
+    #[test]
+    fn 空間の既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさは回の数() {
+        let space = SpaceSlots::default();
+        assert_eq!(
+            space,
+            SpaceSlots {
+                x: Dim::Model,
+                y: Dim::Role,
+                z: Dim::OutputTokens,
+                color: Dim::Cost,
+                size: Dim::Turns,
+            }
+        );
+        assert_eq!(
+            space.axes(),
+            Axes {
+                x: Dim::Model,
+                y: Dim::Role,
+                z: Dim::OutputTokens,
+            }
+        );
+        assert_eq!(Start::default().screen, Screen::Scatter);
+        assert_eq!(Start::default().space, space);
+    }
+
+    #[test]
+    fn hash_の_view_で開く画面が決まり_欄の引数は_その画面の割り当てに効く() {
+        let space = |slots: SpaceSlots| Start {
+            screen: Screen::Space,
+            space: slots,
+            ..Start::default()
+        };
+        assert_eq!(Start::parse("#view=space"), space(SpaceSlots::default()));
+        assert_eq!(
+            Start::parse("#view=scatter"),
+            Start::default(),
+            "散布図は既定の画面"
+        );
+        // 空間で開くなら、x などは空間の割り当てに効き、散布図の割り当ては既定のまま。並びは問わない。
+        let want = space(SpaceSlots {
+            x: Dim::Role,
+            y: Dim::Actor,
+            z: Dim::Turns,
+            color: Dim::Model,
+            size: Dim::Cost,
+        });
+        for hash in [
+            "#view=space&x=role&y=actor&z=turns&color=model&size=cost",
+            "#x=role&y=actor&z=turns&color=model&size=cost&view=space",
+            "size=cost&color=model&view=space&z=turns&y=actor&x=role",
+        ] {
+            let start = Start::parse(hash);
+            assert_eq!(start, want, "{hash}");
+            assert_eq!(start.slots, Slots::default(), "{hash}");
+        }
+        // 散布図で開くなら、x などは散布図の割り当てに効く。z は空間の割り当て（散布図に Z は無い）。
+        assert_eq!(
+            Start::parse("#view=scatter&x=role&z=turns"),
+            Start {
+                slots: Slots {
+                    x: Dim::Role,
+                    ..Slots::default()
+                },
+                space: SpaceSlots {
+                    z: Dim::Turns,
+                    ..SpaceSlots::default()
+                },
+                ..Start::default()
+            }
+        );
+        // 期間とも一緒に書ける。
+        let start = Start::parse("#days=90&view=space&z=maxContext");
+        assert_eq!(start.period, Period::Quarter);
+        assert_eq!(start.screen, Screen::Space);
+        assert_eq!(start.space.z, Dim::MaxContext);
+    }
+
+    #[test]
+    fn hash_の_view_と_z_の知らない値は読み飛ばし_そこは既定のまま() {
+        for hash in [
+            "#view=Space",
+            "#view=3d",
+            "#view=",
+            "#view",
+            "#View=space",
+            "#z=nope",
+            "#z=Turns",
+            "#z=",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        // 後の物が読めなければ、前の物のまま。読めない画面の名では、x は既定の画面（散布図）に効く。
+        assert_eq!(Start::parse("#view=space&view=nope").screen, Screen::Space);
+        assert_eq!(
+            Start::parse("#view=space&view=scatter").screen,
+            Screen::Scatter
+        );
+        assert_eq!(Start::parse("#z=turns&z=nope").space.z, Dim::Turns);
+        let start = Start::parse("#view=nope&x=role");
+        assert_eq!(start.screen, Screen::Scatter);
+        assert_eq!(start.slots.x, Dim::Role);
+        assert_eq!(start.space, SpaceSlots::default());
+    }
+
+    /// 席・時刻・モデル・手伝いの種類の、行 1 つの答え。
+    fn one(actor: &str, t: &str, model: &str, agent: &str) -> Answer {
+        let body = serde_json::json!({
+            "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            "actors": ["other.1", actor], "models": ["other", model], "roles": ["se"], "keys": ["t-1"],
+            "agents": ["other", agent],
+            "rows": {
+                "t": ["2026-11-01T00:00:00Z", t], "actor": [0, 1], "model": [0, 1], "role": [0, 0],
+                "key": [0, 0], "agent": [0, 1], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
+                "outputTokens": [0, 0], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0],
+                "turns": [1, 1], "maxContext": [0, 0]
+            }
+        });
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn 選んだ点の鍵は_席と_10_分の枠と_モデルと手伝いの種類の名で決まり_1_つの字にできる() {
+        let view = View::new(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
+        // 時刻は、10 分の枠の初め（UTC）。
+        assert_eq!(
+            Chosen::of(&view, 1).map(|chosen| chosen.text()).as_deref(),
+            Some("se.1|2026-11-27T10:00:00Z|m|Explore")
+        );
+        let chosen = Chosen::of(&view, 1).unwrap();
+        assert_eq!(chosen.find(&view), Some(1));
+        assert_ne!(Chosen::of(&view, 0), Some(chosen.clone()));
+        assert_eq!(Chosen::of(&view, 2), None, "無い点");
+        // 同じ鍵の点は、名の表の番号や点の並びが違う答えでも見つかる（同じ枠の内の、違う時刻でも）。
+        let mut other = one("se.1", "2026-11-27T10:01:00Z", "m", "Explore");
+        other.actors.reverse();
+        other.rows.actor = vec![1, 0];
+        assert_eq!(chosen.find(&View::new(&other)), Some(1));
+        // 鍵のどれかが違えば、別の点。
+        for answer in [
+            one("se.2", "2026-11-27T10:07:30Z", "m", "Explore"),
+            one("se.1", "2026-11-27T10:10:00Z", "m", "Explore"),
+            one("se.1", "2026-11-27T10:07:30Z", "m2", "Explore"),
+            one("se.1", "2026-11-27T10:07:30Z", "m", "main"),
+        ] {
+            assert_eq!(chosen.find(&View::new(&answer)), None);
+        }
     }
 
     #[test]

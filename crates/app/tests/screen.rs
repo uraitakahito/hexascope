@@ -5,11 +5,14 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use egui::accesskit::Role;
+use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
-use usagescope_app::{App, Failure, Period, REFRESH_MS, Request, Slots, Start, Status};
-use usagescope_core::{Answer, Dim};
+use usagescope_app::{
+    App, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
+};
+use usagescope_core::{Answer, Dim, Eye};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -94,9 +97,24 @@ fn shown(harness: &Harness<'_, App>, label: &str) -> bool {
 
 /// 欄の選び（名 `slot`）を開いて、`item` を選ぶ。
 fn choose(harness: &mut Harness<'_, App>, slot: &str, item: &str) {
+    assert!(combo(harness, slot), "欄の選び「{slot}」が在る");
     harness.get_by_role_and_label(Role::ComboBox, slot).click();
     harness.run();
     harness.get_by_label(item).click();
+    harness.run();
+}
+
+/// その名の欄の選びが在るか。
+fn combo(harness: &Harness<'_, App>, slot: &str) -> bool {
+    harness
+        .query_by_role_and_label(Role::ComboBox, slot)
+        .is_some()
+}
+
+/// その名の部品（上の帯の切り替えなど）を押す。
+fn press(harness: &mut Harness<'_, App>, label: &str) {
+    assert!(shown(harness, label), "「{label}」が在る");
+    harness.get_by_label(label).click();
     harness.run();
 }
 
@@ -569,4 +587,400 @@ fn 読んでいる間は_読み直すを_2_度打てない() {
     // 前の行を出したまま読む（読んでいる字には戻らない）。
     assert!(shown(&harness, "横: 時刻"));
     assert!(!shown(&harness, READING));
+}
+
+// ---- 空間の画面 ----
+
+/// 空間の軸の名（既定の割り当て）。
+const SPACE_AXES: [&str; 3] = ["X: モデル", "Y: 役割", "Z: 出力トークン"];
+/// 選んだ点の盤の題と、選んでいない時の字。
+const CHOSEN: &str = "選んだ点";
+const CHOOSE_HINT: &str = "点を押すと、ここに中身を出す";
+
+/// 見本の点 2（`tpm.1`・2026-11-28 09:00・claude-opus-5-5・main。行 3 の 1 行だけ）の鍵の字と、盤に出る中身の字。
+const KEY_2: &str = "tpm.1|2026-11-28T09:00:00Z|claude-opus-5-5|main";
+const FIELDS_2: [&str; 5] = ["2026-11-28 09:00", "$2.50", "4,000", "150,000", "120,000"];
+
+/// 空間の画面で、読めた見本を出した画面。
+fn space(answer: Answer) -> Harness<'static, App> {
+    let mut harness = loaded(answer);
+    press(&mut harness, "空間");
+    harness
+}
+
+/// 最後に描いた空間の、点 `i` の画面の上の位置。
+fn spot(harness: &Harness<'_, App>, i: usize) -> Pos2 {
+    let at = harness.state().spot(i);
+    assert!(at.is_some(), "点 {i} が空間に写る");
+    at.unwrap()
+}
+
+/// 指を `at` に乗せて、押して離す。
+fn click_at(harness: &mut Harness<'_, App>, at: Pos2) {
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run();
+}
+
+/// 指を `at` に乗せて、2 度続けて押す（同じ枠の内で押すので、間は 2 度押しの限りより短い）。
+fn double_click_at(harness: &mut Harness<'_, App>, at: Pos2) {
+    harness.hover_at(at);
+    harness.run();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness
+        .input_mut()
+        .events
+        .extend([button(true), button(false), button(true), button(false)]);
+    harness.run();
+}
+
+/// 空間の真ん中あたり（左の盤・右の盤・上の帯の外）。
+const MIDDLE: Pos2 = pos2(640.0, 450.0);
+
+/// `from` から `by` だけ引く。
+fn drag(harness: &mut Harness<'_, App>, from: Pos2, by: egui::Vec2) {
+    harness.hover_at(from);
+    harness.drag_at(from);
+    for k in 1..=8 {
+        harness.hover_at(from + by * (k as f32 / 8.0));
+    }
+    harness.drop_at(from + by);
+    harness.run();
+}
+
+/// 指を `at` に乗せて、輪を上へ回す。
+fn wheel_at(harness: &mut Harness<'_, App>, at: Pos2, up: f32) {
+    harness.hover_at(at);
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, up),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+}
+
+/// 引いて回した目（既定の目とは違う）。
+fn turned(harness: &mut Harness<'_, App>) -> Eye {
+    drag(harness, MIDDLE, vec2(120.0, 40.0));
+    let eye = harness.state().eye();
+    assert_ne!(eye, Eye::default(), "引くと目が回る");
+    eye
+}
+
+/// 見本の答えの JSON の、前に行を 1 つ足す（新しい席 `new.1`。前から在った点の並びの番号が 1 つずれる）。
+fn with_new_row_first() -> Answer {
+    let mut json = sample();
+    json["actors"].as_array_mut().unwrap().push(json!("new.1"));
+    let row = [
+        ("t", json!("2026-11-28T08:00:00Z")),
+        ("actor", json!(2)),
+        ("model", json!(1)),
+        ("role", json!(0)),
+        ("key", json!(0)),
+        ("agent", json!(0)),
+        ("costMicroUsd", json!(70_000)),
+        ("inputTokens", json!(5)),
+        ("outputTokens", json!(70)),
+        ("cacheReadTokens", json!(700)),
+        ("cacheWriteTokens", json!(7)),
+        ("turns", json!(1)),
+        ("maxContext", json!(7000)),
+    ];
+    for (column, value) in row {
+        json["rows"][column]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, value);
+    }
+    answer(json)
+}
+
+/// 見本の答えから、行 `k` を除く。
+fn without_row(k: usize) -> Answer {
+    let mut json = sample();
+    for (_, column) in json["rows"].as_object_mut().unwrap() {
+        column.as_array_mut().unwrap().remove(k);
+    }
+    answer(json)
+}
+
+#[test]
+fn 画面を切り替えると_軸の名が替わり_散布図に戻すと元の軸の名() {
+    let mut harness = loaded(answer(sample()));
+    assert_eq!(harness.state().screen(), Screen::Scatter);
+    assert!(shown(&harness, "散布図") && shown(&harness, "空間"));
+    assert!(shown(&harness, "横: 時刻"));
+    press(&mut harness, "空間");
+    assert_eq!(harness.state().screen(), Screen::Space);
+    for label in SPACE_AXES {
+        assert!(shown(&harness, label), "{label}");
+    }
+    assert!(!shown(&harness, "横: 時刻"));
+    assert!(!shown(&harness, "縦: 金額 (USD)"));
+    press(&mut harness, "散布図");
+    assert_eq!(harness.state().screen(), Screen::Scatter);
+    assert!(shown(&harness, "横: 時刻"));
+    for label in SPACE_AXES {
+        assert!(!shown(&harness, label), "{label}");
+    }
+}
+
+#[test]
+fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさは回の数() {
+    let mut harness = loaded(answer(sample()));
+    assert!(!combo(&harness, "Z 軸"), "散布図に Z 軸は無い");
+    press(&mut harness, "空間");
+    for slot in ["X 軸", "Y 軸", "Z 軸", "色", "大きさ"] {
+        assert!(combo(&harness, slot), "{slot}");
+    }
+    assert_eq!(
+        harness.state().space_slots(),
+        SpaceSlots {
+            x: Dim::Model,
+            y: Dim::Role,
+            z: Dim::OutputTokens,
+            color: Dim::Cost,
+            size: Dim::Turns,
+        }
+    );
+    // 凡例の題も、空間の割り当て。
+    assert!(shown(&harness, "色: 金額 (USD)"));
+    assert!(shown(&harness, "大きさ: 回の数"));
+    assert!(!shown(&harness, "色: モデル"));
+    // 散布図の割り当ては、既定のまま。
+    assert_eq!(harness.state().slots(), Slots::default());
+}
+
+#[test]
+fn 行き来しても_割り当ては画面ごとに残る() {
+    let mut harness = loaded(answer(sample()));
+    choose(&mut harness, "X 軸", "回の数");
+    press(&mut harness, "空間");
+    // 空間は、空間の既定の割り当てで始まる（散布図で選んだ物は効かない）。
+    assert!(shown(&harness, "X: モデル"));
+    choose(&mut harness, "X 軸", "席");
+    choose(&mut harness, "Z 軸", "文脈の長さ");
+    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 文脈の長さ"));
+    press(&mut harness, "散布図");
+    assert!(shown(&harness, "横: 回の数"));
+    assert_eq!(
+        harness.state().slots(),
+        Slots {
+            x: Dim::Turns,
+            ..Slots::default()
+        }
+    );
+    let status = harness.state().status();
+    assert_eq!((status.view, status.x, status.z), ("scatter", "turns", ""));
+    press(&mut harness, "空間");
+    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 文脈の長さ"));
+    assert_eq!(
+        harness.state().space_slots(),
+        SpaceSlots {
+            x: Dim::Actor,
+            z: Dim::MaxContext,
+            ..SpaceSlots::default()
+        }
+    );
+    let status = harness.state().status();
+    assert_eq!(
+        (status.view, status.x, status.y, status.z),
+        ("space", "actor", "role", "maxContext")
+    );
+}
+
+#[test]
+fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
+    let opened = space(answer(sample()));
+    assert_eq!(
+        opened.state().status(),
+        Status {
+            state: "ready",
+            rows: 5,
+            points: 4,
+            view: "space",
+            x: "model",
+            y: "role",
+            color: "cost",
+            size: "turns",
+            z: "outputTokens",
+            selected: String::new(),
+            renderer: "painter",
+            truncated: "false",
+            as_of: "2026-11-28T12:34:56.789Z".to_owned(),
+        }
+    );
+    // 初めの状態で空間を開く（まだ読んでいない）。x などは空間の割り当てに効く。
+    let mut app = App::starting(Start::parse("#view=space&x=role&z=turns"));
+    assert_eq!(app.screen(), Screen::Space);
+    assert_eq!(app.slots(), Slots::default());
+    assert!(app.poll(NOW).is_some());
+    let status = app.status();
+    assert_eq!(
+        (
+            status.state,
+            status.view,
+            status.x,
+            status.y,
+            status.z,
+            status.color,
+            status.size,
+            status.renderer
+        ),
+        (
+            "loading", "space", "role", "role", "turns", "cost", "turns", "painter"
+        )
+    );
+    app.loaded(answer(sample()));
+    let harness = harness(app);
+    for label in ["X: 役割", "Y: 役割", "Z: 回の数"] {
+        assert!(shown(&harness, label), "{label}");
+    }
+}
+
+#[test]
+fn 押した点の中身を右の盤に出し_鍵を印に書く() {
+    let mut harness = space(answer(sample()));
+    assert!(shown(&harness, CHOSEN));
+    assert!(shown(&harness, CHOOSE_HINT));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    for field in FIELDS_2 {
+        assert!(shown(&harness, field), "{field}");
+    }
+    assert!(!shown(&harness, CHOOSE_HINT));
+    // 散布図には、選んだ点の盤も印も無い。空間に戻すと、選んだまま。
+    press(&mut harness, "散布図");
+    assert!(!shown(&harness, CHOSEN));
+    assert_eq!(harness.state().status().selected, "");
+    press(&mut harness, "空間");
+    assert_eq!(harness.state().status().selected, KEY_2);
+    // 点の無い所を押すと、選びを外す（点から遠い、空間の隅）。
+    let spots: Vec<Pos2> = (0..4).map(|i| spot(&harness, i)).collect();
+    let far = |p: &Pos2| {
+        spots
+            .iter()
+            .map(|s| s.distance(*p))
+            .fold(f32::MAX, f32::min)
+    };
+    let corner = [
+        pos2(260.0, 120.0),
+        pos2(1020.0, 120.0),
+        pos2(260.0, 780.0),
+        pos2(1020.0, 780.0),
+    ]
+    .into_iter()
+    .max_by(|a, b| far(a).total_cmp(&far(b)))
+    .unwrap();
+    assert!(far(&corner) > 40.0, "{corner:?} は点から遠い");
+    click_at(&mut harness, corner);
+    assert_eq!(harness.state().status().selected, "");
+    assert!(shown(&harness, CHOOSE_HINT));
+}
+
+#[test]
+fn 引くと回り_輪で寄り_2_度押すと目が既定に戻る() {
+    let mut harness = space(answer(sample()));
+    assert_eq!(harness.state().eye(), Eye::default());
+    let eye = turned(&mut harness);
+    // 右へ引くと、水平の角が増える（掴んで回す向き）。下へ引くと、上から見下ろす向き。
+    assert!(eye.yaw() > Eye::default().yaw(), "{eye:?}");
+    assert!(eye.pitch() > Eye::default().pitch(), "{eye:?}");
+    wheel_at(&mut harness, MIDDLE, 120.0);
+    assert!(
+        harness.state().eye().distance() < eye.distance(),
+        "輪を上へ回すと寄る: {:?}",
+        harness.state().eye()
+    );
+    double_click_at(&mut harness, MIDDLE);
+    assert_eq!(harness.state().eye(), Eye::default());
+}
+
+#[test]
+fn 空間の欄を替えると目は既定に戻り_読み直しと期間の替わりでは保つ() {
+    let mut harness = space(answer(sample()));
+    let eye = turned(&mut harness);
+    // 読み直し: 目を保つ。
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(answer(sample()));
+    harness.run();
+    assert_eq!(harness.state().eye(), eye, "読み直し");
+    // 期間の替わり: 目を保つ。
+    press(&mut harness, "7 日");
+    assert!(harness.state_mut().poll(NOW + 2000).is_some());
+    harness.state_mut().loaded(answer(sample()));
+    harness.run();
+    assert_eq!(harness.state().eye(), eye, "期間の替わり");
+    // 画面を行き来しても、目を保つ。
+    press(&mut harness, "散布図");
+    press(&mut harness, "空間");
+    assert_eq!(harness.state().eye(), eye, "画面の行き来");
+    // 空間の欄を替える: 既定に戻す。
+    choose(&mut harness, "Z 軸", "文脈の長さ");
+    assert_eq!(harness.state().eye(), Eye::default(), "欄の替わり");
+}
+
+#[test]
+fn 選んだ点は鍵で持ち_前に行が足された答えでも同じ点_その点が無くなれば選びを外す() {
+    let mut harness = space(answer(sample()));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    // 前に行が 1 つ足された答え: 点の並びの番号は 1 つずれるが、同じ点を選んだまま。
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(with_new_row_first());
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.rows, status.points), (6, 5));
+    assert_eq!(status.selected, KEY_2);
+    for field in FIELDS_2 {
+        assert!(shown(&harness, field), "{field}");
+    }
+    // その点（行 3 の 1 行だけ）が無い答え: 選びを外す。
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 2000).is_some());
+    harness.state_mut().loaded(without_row(3));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.rows, status.points), (4, 3));
+    assert_eq!(status.selected, "");
+    assert!(shown(&harness, CHOOSE_HINT));
+    assert!(!shown(&harness, "4,000"));
+}
+
+#[test]
+fn 空間でも_行が_0_の時はその旨の字_知らせの帯も出す() {
+    let harness = space(empty());
+    assert!(shown(&harness, NO_ROWS));
+    for label in SPACE_AXES {
+        assert!(!shown(&harness, label), "{label}");
+    }
+    assert!(combo(&harness, "Z 軸"));
+    assert_eq!(harness.state().status().view, "space");
+    // 途中までの帯と、届かない時の帯。
+    let mut harness = space(cut("pages"));
+    assert!(shown(
+        &harness,
+        "途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。"
+    ));
+    assert!(shown(&harness, "X: モデル"));
+    assert!(harness.state_mut().poll(NOW + REFRESH_MS).is_some());
+    harness.state_mut().failed(Failure::Castlist);
+    harness.run();
+    assert!(shown(
+        &harness,
+        "castlist に届きません（サーバーが castlist に聞けません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。"
+    ));
+    assert!(shown(&harness, "X: モデル"));
 }
