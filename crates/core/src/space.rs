@@ -1012,6 +1012,24 @@ mod tests {
         assert_eq!(pick(&eye, WIDE, &points, &[], c), Some(0));
     }
 
+    #[test]
+    fn 選びは_keep_が偽の点を飛ばし_その下の点を選ぶ() {
+        let eye = Eye::default();
+        let f = forward(&eye);
+        let c = WIDE.center();
+        // どちらも枠の中心に写る。2 つ目が目に近い。
+        let points = [[0.0, 0.0, 0.0], scaled(f, -1.0)];
+        let radii = [5.0, 5.0];
+        assert_eq!(
+            (
+                pick_by(&eye, WIDE, &points, &radii, c, |_| true),
+                pick_by(&eye, WIDE, &points, &radii, c, |i| i != 1),
+                pick_by(&eye, WIDE, &points, &radii, c, |_| false),
+            ),
+            (Some(1), Some(0), None)
+        );
+    }
+
     /// 位置がどれも箱の内か。
     fn inside_box(points: &[[f32; 3]]) {
         for p in points {

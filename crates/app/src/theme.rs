@@ -48,3 +48,55 @@ pub fn apply(ctx: &egui::Context) {
         style.spacing.button_padding = vec2(8.0, 4.0);
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use usagescope_core::{PALETTE, ramp};
+
+    /// 成分（赤・緑・青）ごとの差の、いちばん大きい物。
+    fn gap(a: [f32; 3], b: [f32; 3]) -> f32 {
+        (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max)
+    }
+
+    fn rgb(c: Color32) -> [f32; 3] {
+        [c.r(), c.g(), c.b()].map(f32::from)
+    }
+
+    /// 地の上に、濃さ `alpha` で描いた色（egui と GPU の重ね方。gamma の値のまま混ぜる）。
+    fn over_bg(c: [f32; 3], alpha: f32) -> [f32; 3] {
+        let bg = rgb(BG);
+        [0, 1, 2].map(|k| c[k] * alpha + bg[k] * (1.0 - alpha))
+    }
+
+    #[test]
+    fn 窓の外の灰は_地とも_どの点の色とも_40_より離れる() {
+        let gray = rgb(OUTSIDE);
+        let drawn = over_bg(gray, OUTSIDE_FADE);
+        let bg = rgb(BG);
+        assert!(gap(gray, bg) > 40.0, "灰と地: {}", gap(gray, bg));
+        assert!(
+            gap(drawn, bg) > 40.0,
+            "地に描いた灰と地: {}",
+            gap(drawn, bg)
+        );
+        // 点の色: カテゴリの 7 色と、連なる色（両端を含め 21 か所）。点の塗りの濃さは、空間の点の物（88%）。
+        let colors = PALETTE
+            .into_iter()
+            .chain((0..=20).map(|k| ramp(k as f32 / 20.0)))
+            .map(|c| c.map(f32::from));
+        for color in colors {
+            assert!(
+                gap(gray, color) > 40.0,
+                "灰と {color:?}: {}",
+                gap(gray, color)
+            );
+            let seen = over_bg(color, crate::FILL);
+            assert!(
+                gap(drawn, seen) > 40.0,
+                "地に描いた灰と、地に描いた {color:?}: {}",
+                gap(drawn, seen)
+            );
+        }
+    }
+}

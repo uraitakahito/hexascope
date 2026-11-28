@@ -74,3 +74,16 @@ impl Strip {
 fn width_text(_ms: i64) -> String {
     String::new()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 棒の幅の字() {
+        let hour = 3_600_000;
+        assert_eq!(width_text(hour), "1 時間");
+        assert_eq!(width_text(3 * hour), "3 時間");
+        assert_eq!(width_text(24 * hour), "1 日");
+    }
+}
