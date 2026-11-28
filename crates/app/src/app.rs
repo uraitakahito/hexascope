@@ -249,6 +249,7 @@ impl App {
             },
             renderer: if space { self.room.renderer() } else { "" },
             drawn: if space { self.room.drawn } else { 0 },
+            probe: String::new(),
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
