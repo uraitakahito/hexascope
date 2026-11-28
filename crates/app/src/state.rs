@@ -2,7 +2,7 @@
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use usagescope_core::{Answer, Axes, Dim, FRAME_SECONDS, View};
+use usagescope_core::{Answer, Axes, Dim, FRAME_SECONDS, View, Window};
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
 pub const REFRESH_MS: i64 = 600_000;
@@ -130,7 +130,7 @@ impl SpaceSlots {
 }
 
 /// 初めの状態（期間・画面・欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub period: Period,
     pub screen: Screen,
@@ -138,6 +138,12 @@ pub struct Start {
     pub slots: Slots,
     /// 空間の割り当て。
     pub space: SpaceSlots,
+    /// 時の窓（`window=<始め>/<終わり>`。RFC 3339）。
+    pub window: Option<Window>,
+    /// 開いたら再生する（`play=1`）。
+    pub play: bool,
+    /// 絞りの字（`filter=<字>`。`%` の形の字は戻す）。
+    pub filter: String,
 }
 
 impl Start {
@@ -160,6 +166,26 @@ impl Start {
                         .into_iter()
                         .find(|period| period.days().to_string() == value);
                     start.period = period.unwrap_or(start.period);
+                    continue;
+                }
+                "window" => {
+                    start.window = unescape(value)
+                        .and_then(|v| Window::parse(&v))
+                        .or(start.window);
+                    continue;
+                }
+                "play" => {
+                    start.play = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => start.play,
+                    };
+                    continue;
+                }
+                "filter" => {
+                    if let Some(text) = unescape(value) {
+                        start.filter = text;
+                    }
                     continue;
                 }
                 "view" => {
@@ -199,6 +225,28 @@ impl Start {
         put(&mut start.space.z, z);
         start
     }
+}
+
+/// URL の `%` の形（`%E5%BD%B9` など）を戻す（`+` は空白にしない。`#` の後ろは form の形でないため）。形が壊れている・UTF-8 にならない字は無い。
+fn unescape(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = bytes.get(i + 1..i + 3)?;
+            // from_str_radix は頭の + を受けるので、先に 16 進の 2 字かを見る。
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// 点のまとめの鍵（席の名・10 分の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ
@@ -734,5 +782,57 @@ mod tests {
         assert_eq!(read(400, body), Err(Failure::Status(400)));
         assert_eq!(read(404, b""), Err(Failure::Status(404)));
         assert_eq!(read(204, b""), Err(Failure::Status(204)));
+    }
+
+    #[test]
+    fn 入口の引数の_window_play_filter() {
+        let start =
+            Start::parse("#window=2026-11-01T00:00:00Z/2026-11-02T00:00:00Z&play=1&filter=opus");
+        assert_eq!(
+            start.window,
+            Some(Window {
+                from_ms: 1_793_491_200_000,
+                to_ms: 1_793_577_600_000
+            })
+        );
+        assert!(start.play);
+        assert_eq!(start.filter, "opus");
+        // % の形の字は戻す（日本語・空白・& など）。
+        assert_eq!(Start::parse("#filter=%E5%BD%B9%20a%26b").filter, "役 a&b");
+        // 読めない窓・1 でない play・壊れた % の形は、読み飛ばす（既定のまま）。
+        for hash in [
+            "#window=x/y",
+            "#window=2026-11-02T00:00:00Z/2026-11-01T00:00:00Z",
+            "#play=yes",
+            "#play=0",
+            "#filter=%E5%",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        // ほかの引数と並べても、効き方は替わらない。
+        let start = Start::parse("#view=space&filter=tpm&days=7");
+        assert_eq!(
+            (start.screen, start.period, start.filter.as_str()),
+            (Screen::Space, Period::Week, "tpm")
+        );
+    }
+
+    #[test]
+    fn 入口の引数の_play_は後の物_壊れた_percent_と_window_の_percent() {
+        assert!(!Start::parse("#play=1&play=0").play, "後の物");
+        assert!(Start::parse("#play=0&play=1").play);
+        assert_eq!(
+            Start::parse("#filter=%+A"),
+            Start::default(),
+            "% の後が 16 進の 2 字でない"
+        );
+        assert_eq!(
+            Start::parse("#window=2026-11-01T00%3A00%3A00Z%2F2026-11-02T00%3A00%3A00Z").window,
+            Some(Window {
+                from_ms: 1_793_491_200_000,
+                to_ms: 1_793_577_600_000
+            }),
+            "encodeURIComponent で作った link"
+        );
     }
 }

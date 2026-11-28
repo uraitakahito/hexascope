@@ -5,11 +5,13 @@
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
 //! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）。
 //! - [`view`] は、画面の計算。行をまとめて点にし（[`merge`]）、点を図の上の座標・目盛りの字・色・大きさに写す（[`View`]）。
+//! - [`timeline`] は、時の帯の計算。期間を棒に分けて額を足す（[`bars`]）・時の窓（[`Window`]）の内外と操作・再生の 1 歩（[`step`]）。
 //! - [`space`] は、3D の空間の計算。目（[`Eye`]）と、その行列・点を画面に写す（[`project`]）・指に近い点を選ぶ（[`pick`]）・
 //!   点の 3D の位置（[`positions`]）・軸の写し（[`Scale`]）と目盛りの字の間引き（[`labels`]）。
 pub mod dim;
 pub mod rows;
 pub mod space;
+pub mod timeline;
 pub mod view;
 pub mod window;
 
@@ -18,6 +20,10 @@ pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, k
 pub use space::{
     Axes, Eye, Label, Matrix, Rect, Scale, Spot, Tick, labels, pick, positions, project, scales,
     spread, ticks,
+};
+pub use timeline::{
+    BAR_HOURS, BARS_MAX, Bars, Edge, PLAY_MS, PLAY_WIDTH_MS, Span, WINDOW_MIN_MS, Window, bar_ms,
+    bars, play_from, step,
 };
 pub use view::{
     COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, PALETTE, Point, RADIUS_MAX,

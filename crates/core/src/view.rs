@@ -588,6 +588,21 @@ impl View {
         }
     }
 
+    /// 点 `i` が絞りの字 `needle` に合うか（モデル・役割・課題・席・手伝いの種類の名のどれかが、その字を含む。大文字と
+    /// 小文字は見ない。空の字は、みな合う）。
+    pub fn matches(&self, i: usize, needle: &str) -> bool {
+        if i >= self.len() {
+            return false;
+        }
+        if needle.is_empty() {
+            return true;
+        }
+        let needle = needle.to_lowercase();
+        [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent]
+            .into_iter()
+            .any(|dim| self.text(dim, i).to_lowercase().contains(&needle))
+    }
+
     /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。
     pub fn color(&self, dim: Dim, i: usize) -> Rgb {
         match (self.order(dim), self.points.get(i)) {
@@ -1362,5 +1377,45 @@ mod tests {
         assert_eq!(view.marks(Dim::Time, 9.0, 1.0), None);
         assert_eq!(view.marks(Dim::Time, f64::NAN, 1.0), None);
         assert_eq!(view.marks(Dim::Model, f64::NEG_INFINITY, 1.0), None);
+    }
+
+    #[test]
+    fn 絞りの字は_カテゴリの名のどれかに含めば合い_大文字小文字を見ない() {
+        let view = View::new(&answer(&[
+            R {
+                actor: "t-sf5x-swe.1",
+                model: "claude-opus-5-5",
+                role: "software-engineer",
+                key: "AI-46",
+                agent: "main",
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T11:05:00Z",
+                actor: "tpm",
+                model: "claude-haiku-5-5",
+                role: "tpm",
+                key: "t-1",
+                agent: "Explore",
+                ..BASE
+            },
+        ]));
+        let at = |model: &str| {
+            (0..view.len())
+                .find(|i| view.text(Dim::Model, *i) == model)
+                .unwrap()
+        };
+        let (opus, haiku) = (at("claude-opus-5-5"), at("claude-haiku-5-5"));
+        assert!(view.matches(opus, ""), "空の字は、みな合う");
+        assert!(view.matches(haiku, ""));
+        assert!(view.matches(opus, "OPUS"), "モデル・大文字");
+        assert!(!view.matches(haiku, "opus"));
+        assert!(view.matches(opus, "swe.1"), "席");
+        assert!(view.matches(opus, "software"), "役割");
+        assert!(view.matches(opus, "ai-46"), "課題");
+        assert!(view.matches(haiku, "explore"), "手伝いの種類");
+        assert!(!view.matches(opus, "explore"));
+        assert!(!view.matches(opus, "nothing"));
+        assert!(!view.matches(99, ""), "無い点は合わない");
     }
 }
