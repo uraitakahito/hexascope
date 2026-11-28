@@ -107,6 +107,8 @@ pub struct App {
     polled_at: Option<i64>,
     /// 最後の枚で、散布図の指の下に在った点。
     hovered: Option<usize>,
+    /// 最後に描いた散布図の、図の座標と画面の写し。
+    plotted: Option<egui_plot::PlotTransform>,
     /// 絞りの字（表の枚の上の欄）。
     filter: String,
     /// 絞りの版（絞りの字か答えが替わるたびに進める。表の行を拾い直す）。
@@ -244,6 +246,20 @@ impl App {
     /// 最後に描いた時の帯の、棒の枠（帯を出していなければ無い）。
     pub fn strip(&self) -> Option<Rect> {
         self.strip.rect
+    }
+
+    /// 最後に描いた散布図の、点 `i` の画面の上の位置（試験が、押す所を決める）。散布図を描いていなければ無い。
+    pub fn scatter_spot(&self, i: usize) -> Option<Pos2> {
+        let [x, y] = *self.dots.as_ref()?.at.get(i)?;
+        Some(
+            self.plotted?
+                .position_from_point(&egui_plot::PlotPoint::new(x, y)),
+        )
+    }
+
+    /// 最後に描いた散布図で、選んだ点の枠を描いた所（選んだ点の中心）。まだ形だけ（無い）。
+    pub fn scatter_ring(&self) -> Option<Pos2> {
+        None
     }
 
     /// 表で明るくしている行（選んだ点の、表の上の行の番号。選んだ点が表に無ければ無い）。
@@ -594,6 +610,7 @@ impl App {
                 window,
             },
             bounds: &mut self.bounds,
+            plotted: &mut self.plotted,
             hovered: &mut self.hovered,
             matched: &self.matched,
             sheet: &mut self.sheet,
@@ -622,6 +639,7 @@ struct Panes<'a> {
     room: &'a mut Room,
     lens: Lens,
     bounds: &'a mut Option<[f64; 4]>,
+    plotted: &'a mut Option<egui_plot::PlotTransform>,
     hovered: &'a mut Option<usize>,
     /// 点ごとに、絞りに合うか。
     matched: &'a [bool],
@@ -655,7 +673,7 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
             .inner_margin(8.0)
             .show(ui, |ui| match pane {
                 Pane::Scatter => {
-                    let (bounds, hovered) = scatter(
+                    let (bounds, hovered, plotted) = scatter(
                         ui,
                         self.view,
                         self.slots,
@@ -666,6 +684,7 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                     );
                     *self.bounds = Some(bounds);
                     *self.hovered = hovered;
+                    *self.plotted = Some(plotted);
                 }
                 Pane::Space => self.room.show(ui, self.view, self.lens, self.matched),
                 Pane::Table => {
@@ -821,7 +840,7 @@ fn grid(
 
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
 /// 時の窓の外の点は、灰で薄く、窓の内の点の下に描き、指で選ばない。絞りに合わない点（`matched` が偽）は描かず、指で選ばない。
-/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）と、指の下の点。
+/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）と、指の下の点と、図の座標と画面の写し。
 fn scatter(
     ui: &mut egui::Ui,
     view: &View,
@@ -830,7 +849,7 @@ fn scatter(
     dots: &Dots,
     window: Option<Window>,
     matched: &[bool],
-) -> ([f64; 4], Option<usize>) {
+) -> ([f64; 4], Option<usize>, egui_plot::PlotTransform) {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
     let (x, y) = (pad(view.range(slots.x)), pad(view.range(slots.y)));
@@ -903,7 +922,11 @@ fn scatter(
     }
     let bounds = plot.transform.bounds();
     let (min, max) = (bounds.min(), bounds.max());
-    ([min[0], max[0], min[1], max[1]], nearest.map(|(i, _, _)| i))
+    (
+        [min[0], max[0], min[1], max[1]],
+        nearest.map(|(i, _, _)| i),
+        plot.transform,
+    )
 }
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。

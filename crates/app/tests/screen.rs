@@ -895,10 +895,12 @@ fn 押した点の中身を右の盤に出し_鍵を印に書く() {
         assert!(shown(&harness, field), "{field}");
     }
     assert!(!shown(&harness, CHOOSE_HINT));
-    // 散布図には、選んだ点の盤も印も無い。空間に戻すと、選んだまま。
+    // 選びは画面の物: 散布図にしても、選んだ点の盤と印は残る。空間に戻しても、選んだまま。
     press(&mut harness, "散布図");
-    assert!(!shown(&harness, CHOSEN));
-    assert_eq!(harness.state().status().selected, "");
+    assert_eq!(
+        (shown(&harness, CHOSEN), harness.state().status().selected),
+        (true, KEY_2.to_owned())
+    );
     press(&mut harness, "空間");
     assert_eq!(harness.state().status().selected, KEY_2);
     // 点の無い所を押しても、選びは外さない（点から遠い、空間の隅）。外すのは Esc。
@@ -2034,5 +2036,72 @@ fn 絞りの字の欄で_space_を打つと字に入り_再生しない() {
     assert_eq!(
         (harness.state().status().filter, harness.state().playing()),
         ("opus ".to_owned(), false)
+    );
+}
+
+// ---- 選びは画面の物（散布図と表でも） ----
+
+/// 最後に描いた散布図の、点 `i` の画面の上の位置。
+fn scatter_spot(harness: &Harness<'_, App>, i: usize) -> Pos2 {
+    let at = harness.state().scatter_spot(i);
+    assert!(at.is_some(), "点 {i} が散布図に写る");
+    at.unwrap()
+}
+
+#[test]
+fn 初めの割りで行を押すと_右の盤に中身を出し_散布図に枠を描く() {
+    let mut harness = loaded(answer(sample()));
+    let before = (shown(&harness, CHOSEN), harness.state().scatter_ring());
+    harness.get_by_label(KEY_2).click();
+    harness.run();
+    let at = scatter_spot(&harness, 2);
+    assert_eq!(
+        (
+            before,
+            harness.state().status().selected,
+            shown(&harness, CHOSEN),
+            FIELDS_2.map(|text| shown(&harness, text)),
+            harness.state().scatter_ring()
+        ),
+        ((false, None), KEY_2.to_owned(), true, [true; 5], Some(at))
+    );
+}
+
+#[test]
+fn 散布図で点を押すと選び_表のその行を明るくし_esc_で外す() {
+    let mut harness = loaded(answer(sample()));
+    let at = scatter_spot(&harness, 3);
+    click_at(&mut harness, at);
+    let chosen = (
+        harness.state().status().selected,
+        harness.state().chosen_row(),
+        harness.state().scatter_ring(),
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(
+        (chosen, harness.state().status().selected),
+        ((KEY_3.to_owned(), Some(2), Some(at)), String::new())
+    );
+}
+
+#[test]
+fn 散布図でも_窓の外と絞りで隠した点は押しても選ばず_選んだ隠れた点に枠は描かない() {
+    // 点 0・1（2026-11-27）は窓の外。
+    let mut harness = started(&format!("#window={NOV_28}"));
+    let outside = scatter_spot(&harness, 0);
+    click_at(&mut harness, outside);
+    let after_outside = harness.state().status().selected;
+    // 点 2 を選んでから、合わない字で絞る: 選んだまま、枠は描かない。
+    let at = scatter_spot(&harness, 2);
+    click_at(&mut harness, at);
+    type_filter(&mut harness, "haiku");
+    assert_eq!(
+        (
+            after_outside,
+            harness.state().status().selected,
+            harness.state().scatter_ring()
+        ),
+        (String::new(), KEY_2.to_owned(), None)
     );
 }
