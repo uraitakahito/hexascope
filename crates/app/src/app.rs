@@ -1,0 +1,537 @@
+//! 画面。上の帯（名・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・左の盤（欄の割り当てと凡例）・
+//! 中央（散布図）。
+//!
+//! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
+//! 外（wasm の入口か、試験）から渡す。
+use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
+use usagescope_core::{Answer, Cut, Dim, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
+
+use crate::state::{Failure, Period, REFRESH_MS, Request, Slots, Status};
+use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG};
+
+/// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
+const LEGEND_NAMES: usize = 12;
+
+/// 読めた答え（図にした物と、帯に出す欄）。
+#[derive(Debug)]
+struct Loaded {
+    view: View,
+    /// まとめる前の行の数。
+    rows: usize,
+    /// 途中までなら、その訳。
+    cut: Option<Cut>,
+    /// castlist が答えた時刻（RFC 3339）。
+    as_of: Option<String>,
+}
+
+/// 点ごとの、図の上の値（欄の割り当てか答えが替わった時だけ作り直す）。
+#[derive(Debug, Default)]
+struct Dots {
+    /// 描く順（大きい点から。小さい点が、大きい点の下に隠れない）の、点の番号。
+    order: Vec<usize>,
+    at: Vec<[f64; 2]>,
+    color: Vec<Color32>,
+    radius: Vec<f32>,
+}
+
+impl Dots {
+    fn new(view: &View, slots: Slots) -> Self {
+        let n = view.len();
+        let radius: Vec<f32> = (0..n).map(|i| view.radius(slots.size, i)).collect();
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|a, b| radius[*b].total_cmp(&radius[*a]));
+        Self {
+            order,
+            at: (0..n)
+                .map(|i| [view.value(slots.x, i), view.value(slots.y, i)])
+                .collect(),
+            color: (0..n)
+                .map(|i| theme::color(view.color(slots.color, i)))
+                .collect(),
+            radius,
+        }
+    }
+}
+
+/// 画面。
+#[derive(Debug, Default)]
+pub struct App {
+    period: Period,
+    slots: Slots,
+    /// 前に読めた答え（届かなくなっても、出したままにする）。
+    loaded: Option<Loaded>,
+    /// いちばん新しい読みが届かなかったなら、その訳。
+    failure: Option<Failure>,
+    /// 読んでいる間（問いを返してから、答えか訳を渡されるまで）。
+    loading: bool,
+    /// 読み直しを求められた（「読み直す」・「もう 1 度」・期間の選び替え）。
+    wanted: bool,
+    /// 前に読み始めた時刻（UNIX の時刻。ミリ秒）。
+    asked_at: Option<i64>,
+    /// いま読んでいる問いの期間（答えが届いた時に、今の期間と違えば、その答えは捨てる）。
+    asked_for: Option<Period>,
+    /// 読めた答えの数。図の範囲（寄せた所・動かした所）は、答えごとに初めに戻す。
+    generation: u64,
+    /// いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
+    bounds: Option<[f64; 4]>,
+    /// 点ごとの値。無ければ、描く前に作る。
+    dots: Option<Dots>,
+}
+
+impl App {
+    /// 初めの画面（期間は 31 日・既定の割り当て・まだ何も読んでいない）。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、
+    /// 今の期間で、すぐに読み直す（選び替えた時に、もう読み直しを求めてある）。
+    fn stale(&mut self) -> bool {
+        self.loading = false;
+        self.asked_for.take() != Some(self.period)
+    }
+
+    /// 読めた答えを渡す。読んでいる間に期間を選び替えていたら、前の期間の答えなので、出さない。
+    pub fn loaded(&mut self, answer: Answer) {
+        if self.stale() {
+            return;
+        }
+        self.failure = None;
+        self.dots = None;
+        // 図の範囲は、答えごとに初めに戻す（前の答えの範囲のままだと、新しい点が枠の外に出る）。
+        self.generation += 1;
+        self.bounds = None;
+        self.loaded = Some(Loaded {
+            view: View::new(&answer),
+            rows: answer.rows.len(),
+            cut: answer.truncated_by,
+            as_of: answer.as_of,
+        });
+    }
+
+    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間を選び替えていたら、
+    /// 前の期間の訳なので、出さない。
+    pub fn failed(&mut self, why: Failure) {
+        if self.stale() {
+            return;
+        }
+        self.failure = Some(why);
+    }
+
+    /// 今（UNIX の時刻。ミリ秒）読むべきなら、次に読む問いを返す（返した時から、答えか訳を渡されるまでが「読んでいる間」）。
+    /// 読むのは: 初め・「読み直す」か期間の選び替えの後・前に読み始めてから [`crate::REFRESH_MS`] たった時。
+    /// 読んでいる間は、読まない。
+    pub fn poll(&mut self, now_ms: i64) -> Option<Request> {
+        if self.loading {
+            return None;
+        }
+        let due = self
+            .asked_at
+            .is_none_or(|asked| now_ms.saturating_sub(asked) >= REFRESH_MS);
+        if !self.wanted && !due {
+            return None;
+        }
+        self.wanted = false;
+        self.loading = true;
+        self.asked_at = Some(now_ms);
+        self.asked_for = Some(self.period);
+        Some(Request::back(now_ms, self.period.days()))
+    }
+
+    /// いま出している図の範囲（X の下・X の上・Y の下・Y の上。図の上の座標）。図を出していなければ無い。
+    pub fn bounds(&self) -> Option<[f64; 4]> {
+        self.bounds
+    }
+
+    /// 読んでいる間か。
+    pub fn loading(&self) -> bool {
+        self.loading
+    }
+
+    /// 選んでいる期間。
+    pub fn period(&self) -> Period {
+        self.period
+    }
+
+    /// 欄の割り当て。
+    pub fn slots(&self) -> Slots {
+        self.slots
+    }
+
+    /// 今の状態（`data-` の欄に書く物）。
+    pub fn status(&self) -> Status {
+        let loaded = self.loaded.as_ref();
+        Status {
+            state: match (loaded, self.failure) {
+                (Some(_), _) => "ready",
+                // 「もう 1 度」で読んでいる間は、読んでいる側。
+                (None, Some(_)) if !self.loading => "error",
+                (None, _) => "loading",
+            },
+            rows: loaded.map_or(0, |l| l.rows),
+            points: loaded.map_or(0, |l| l.view.len()),
+            x: self.slots.x.id(),
+            y: self.slots.y.id(),
+            color: self.slots.color.id(),
+            size: self.slots.size.id(),
+            truncated: match loaded.and_then(|l| l.cut) {
+                Some(Cut::Pages) => "pages",
+                Some(Cut::Time) => "time",
+                None => "false",
+            },
+            as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
+        }
+    }
+
+    /// 画面を描く。
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        self.top(ui);
+        self.notices(ui);
+        if self.loaded.is_some() {
+            self.side(ui);
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG).inner_margin(10.0))
+            .show(ui, |ui| self.center(ui));
+    }
+
+    /// 上の帯: 名・期間の選び・「読み直す」・読めた時刻と行の数。
+    fn top(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("top").exact_size(40.0).show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.label(RichText::new("usagescope").strong().size(15.0));
+                ui.separator();
+                ui.label(mute("期間"));
+                for period in Period::ALL {
+                    if ui
+                        .selectable_label(self.period == period, period.label())
+                        .clicked()
+                        && self.period != period
+                    {
+                        self.period = period;
+                        self.wanted = true;
+                    }
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(!self.loading, egui::Button::new("読み直す"))
+                    .clicked()
+                {
+                    self.wanted = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(loaded) = &self.loaded {
+                        ui.label(mute(&format!(
+                            "{} に読めた ・ {} 行 ・ {} 点",
+                            clock(loaded.as_of.as_deref()),
+                            loaded.rows,
+                            loaded.view.len()
+                        )));
+                    }
+                    if self.loading {
+                        ui.label(RichText::new("読んでいます").color(ACCENT).size(11.5));
+                    }
+                });
+            });
+        });
+    }
+
+    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）。
+    fn notices(&self, ui: &mut egui::Ui) {
+        let Some(loaded) = &self.loaded else {
+            return;
+        };
+        let mut lines = Vec::new();
+        if let Some(why) = self.failure {
+            lines.push(format!(
+                "{}（{}）。出しているのは、{} に読めた行です。",
+                why.title(),
+                why.text(),
+                clock(loaded.as_of.as_deref())
+            ));
+        }
+        match loaded.cut {
+            Some(Cut::Pages) => lines.push(
+                "途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。".to_owned(),
+            ),
+            Some(Cut::Time) => lines.push(
+                "途中まで: castlist を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。"
+                    .to_owned(),
+            ),
+            None => {}
+        }
+        if lines.is_empty() {
+            return;
+        }
+        egui::Panel::top("notices")
+            .frame(egui::Frame::new().fill(NOTICE_BG).inner_margin(8.0))
+            .show(ui, |ui| {
+                for line in lines {
+                    ui.label(RichText::new(line).color(NOTICE_FG));
+                }
+            });
+    }
+
+    /// 左の盤: 欄の割り当て（X 軸・Y 軸・色・大きさ）と、色と大きさの凡例。
+    fn side(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
+            ui.add_space(6.0);
+            ui.label(RichText::new("欄の割り当て").strong());
+            ui.label(mute("欄を選んで、軸・色・大きさに置く"));
+            let before = self.slots;
+            slot(ui, "X 軸", &mut self.slots.x);
+            slot(ui, "Y 軸", &mut self.slots.y);
+            slot(ui, "色", &mut self.slots.color);
+            slot(ui, "大きさ", &mut self.slots.size);
+            if before != self.slots {
+                self.dots = None;
+            }
+            ui.separator();
+            if let Some(loaded) = &self.loaded {
+                color_legend(ui, &loaded.view, self.slots.color);
+                ui.add_space(4.0);
+                size_legend(ui, &loaded.view, self.slots.size);
+            }
+        });
+    }
+
+    /// 中央: 散布図。まだ読めていない時・届かない時・行が無い時は、その旨の字。
+    fn center(&mut self, ui: &mut egui::Ui) {
+        let Some(loaded) = &self.loaded else {
+            match self.failure {
+                Some(why) if !self.loading => {
+                    if unreachable(ui, why) {
+                        self.wanted = true;
+                    }
+                }
+                _ => {
+                    ui.centered_and_justified(|ui| ui.label("castlist の行を読んでいます…"));
+                }
+            }
+            return;
+        };
+        if loaded.view.is_empty() {
+            ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
+            return;
+        }
+        let dots = self
+            .dots
+            .get_or_insert_with(|| Dots::new(&loaded.view, self.slots));
+        self.bounds = Some(scatter(ui, &loaded.view, self.slots, self.generation, dots));
+    }
+}
+
+/// 控えめな字。
+fn mute(text: &str) -> RichText {
+    RichText::new(text).color(MUTE).size(11.5)
+}
+
+/// 答えの時刻（RFC 3339 の UTC）を、帯に出す字（`YYYY-MM-DD HH:MM UTC`）にする。無ければ「—」。
+fn clock(as_of: Option<&str>) -> String {
+    match as_of {
+        Some(t) => match (t.get(..10), t.get(11..16)) {
+            (Some(day), Some(minute)) => format!("{day} {minute} UTC"),
+            _ => t.to_owned(),
+        },
+        None => "—".to_owned(),
+    }
+}
+
+/// 欄の選び 1 つ（名の字と、その名を持つ選び）。
+fn slot(ui: &mut egui::Ui, name: &str, dim: &mut Dim) {
+    let label = ui.label(RichText::new(name).strong().size(12.5));
+    egui::ComboBox::from_id_salt(name)
+        .width(200.0)
+        // どの欄も、巻かずに見える高さ。
+        .height(440.0)
+        .selected_text(dim.label())
+        .show_ui(ui, |ui| {
+            for choice in Dim::ALL {
+                ui.selectable_value(dim, choice, choice.label());
+            }
+        })
+        .response
+        .labelled_by(label.id);
+}
+
+/// 色の凡例: カテゴリは名と色、ほかは連なる色と両端の字。
+fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
+    ui.label(RichText::new(format!("色: {}", dim.label())).strong());
+    if dim.kind() == Kind::Category {
+        let names = view.categories(dim);
+        for (n, name) in names.iter().take(LEGEND_NAMES).enumerate() {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                let color = usagescope_core::PALETTE[n % usagescope_core::PALETTE.len()];
+                ui.painter()
+                    .circle_filled(rect.center(), 5.0, theme::color(color));
+                ui.label(RichText::new(name).size(11.5));
+            });
+        }
+        if names.len() > LEGEND_NAMES {
+            ui.label(mute(&format!("ほか {}", names.len() - LEGEND_NAMES)));
+        }
+    } else {
+        const STEPS: usize = 50;
+        let (rect, _) = ui.allocate_exact_size(vec2(200.0, 10.0), Sense::hover());
+        let step = rect.width() / STEPS as f32;
+        for k in 0..STEPS {
+            let left = rect.left() + step * k as f32;
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(left, rect.top()), vec2(step + 0.5, rect.height())),
+                0.0,
+                theme::color(ramp(k as f32 / (STEPS - 1) as f32)),
+            );
+        }
+        let (low, high) = view.ends(dim);
+        ui.label(mute(&format!("{low} 〜 {high}")));
+    }
+}
+
+/// 大きさの凡例: 小さい点と大きい点と、両端の字。
+fn size_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
+    ui.label(RichText::new(format!("大きさ: {}", dim.label())).strong());
+    let (low, high) = view.ends(dim);
+    for (radius, text) in [(RADIUS_MIN, low), (RADIUS_MAX, high)] {
+        ui.horizontal(|ui| {
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(RADIUS_MAX * 2.0, radius * 2.0), Sense::hover());
+            ui.painter()
+                .circle_filled(rect.center(), radius, MUTE.gamma_multiply(0.6));
+            ui.label(mute(&text));
+        });
+    }
+}
+
+/// 初めて開いて届かない時の画面。「もう 1 度」が押されたら真。
+fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
+    ui.vertical_centered(|ui| {
+        ui.add_space(ui.available_height() * 0.3);
+        ui.label(RichText::new(why.title()).strong().size(18.0));
+        ui.label(RichText::new(why.text()).color(MUTE));
+        ui.add_space(8.0);
+        ui.button("もう 1 度").clicked()
+    })
+    .inner
+}
+
+/// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻）それを、ほかは図の既定（10 の刻み）を使う。
+fn grid(
+    view: &View,
+    dim: usagescope_core::Dim,
+    input: egui_plot::GridInput,
+) -> Vec<egui_plot::GridMark> {
+    let (lo, hi) = input.bounds;
+    match view.marks(dim, lo, hi) {
+        Some(marks) => marks
+            .into_iter()
+            .map(|m| egui_plot::GridMark {
+                value: m.value,
+                step_size: m.step,
+            })
+            .collect(),
+        None => egui_plot::log_grid_spacer(10)(input),
+    }
+}
+
+/// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
+/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
+fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: &Dots) -> [f64; 4] {
+    ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
+    let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
+    let (x, y) = (pad(view.range(slots.x)), pad(view.range(slots.y)));
+    let below = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+    // 図は、範囲（寄せた所・動かした所）を id ごとに覚え、下の既定の範囲は、覚えが無い初めの 1 度しか効かない。
+    // 欄か答えが替わったら id を替えて、範囲を初めに戻す。
+    let plot = egui_plot::Plot::new(("scatter", slots.x.id(), slots.y.id(), generation))
+        .height((ui.available_height() - below).max(80.0))
+        .show_background(false)
+        .show_x(false)
+        .show_y(false)
+        .x_axis_formatter(move |mark, _| view.tick(slots.x, mark.value))
+        .y_axis_formatter(move |mark, _| view.tick(slots.y, mark.value))
+        .default_x_bounds(x.0, x.1)
+        .default_y_bounds(y.0, y.1)
+        // 目盛りを置く所。カテゴリと時刻は決まった所に置き、数の欄は図の既定の刻みに任せる。
+        .x_grid_spacer(move |input| grid(view, slots.x, input))
+        .y_grid_spacer(move |input| grid(view, slots.y, input))
+        .show(ui, |_| {});
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(format!("横: {}", slots.x.label())).color(MUTE));
+    });
+
+    let frame = *plot.transform.frame();
+    let painter = ui.painter_at(frame);
+    let pointer = plot.response.hover_pos();
+    // 指にいちばん近い点（番号・距離・画面の上の位置）。
+    let mut nearest: Option<(usize, f32, Pos2)> = None;
+    let mut shapes = Vec::with_capacity(dots.order.len());
+    for &i in &dots.order {
+        let [px, py] = dots.at[i];
+        let pos = plot
+            .transform
+            .position_from_point(&egui_plot::PlotPoint::new(px, py));
+        if !frame.expand(RADIUS_MAX).contains(pos) {
+            continue;
+        }
+        let radius = dots.radius[i];
+        shapes.push(egui::Shape::circle_filled(
+            pos,
+            radius,
+            dots.color[i].gamma_multiply(0.55),
+        ));
+        if let Some(pointer) = pointer {
+            let distance = pointer.distance(pos);
+            if distance < radius + 4.0 && nearest.is_none_or(|(_, best, _)| distance < best) {
+                nearest = Some((i, distance, pos));
+            }
+        }
+    }
+    painter.extend(shapes);
+    if let Some((i, _, pos)) = nearest {
+        painter.circle_stroke(pos, dots.radius[i] + 3.0, Stroke::new(2.0, FG));
+        tooltip(&painter, frame, pos, view, i);
+    }
+    let bounds = plot.transform.bounds();
+    let (min, max) = (bounds.min(), bounds.max());
+    [min[0], max[0], min[1], max[1]]
+}
+
+/// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。
+fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
+    let field = |dim: Dim| view.text(dim, i);
+    let text = format!(
+        "{}\n{} ・ {}\n{} ・ {} ・ {}\n{} ・ {} 回\n入力 {} ・ 出力 {}\ncache 読み {} ・ 書き {}\n文脈 {}",
+        field(Dim::Time),
+        field(Dim::Model),
+        field(Dim::Agent),
+        field(Dim::Actor),
+        field(Dim::Role),
+        field(Dim::Key),
+        field(Dim::Cost),
+        field(Dim::Turns),
+        field(Dim::InputTokens),
+        field(Dim::OutputTokens),
+        field(Dim::CacheReadTokens),
+        field(Dim::CacheWriteTokens),
+        field(Dim::MaxContext),
+    );
+    let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), FG);
+    let margin = vec2(8.0, 6.0);
+    let size = galley.size() + margin * 2.0;
+    let anchor = if at.x + 18.0 + size.x > frame.right() {
+        Align2::RIGHT_BOTTOM.anchor_size(at + vec2(-18.0, -16.0), size)
+    } else {
+        Align2::LEFT_BOTTOM.anchor_size(at + vec2(18.0, -16.0), size)
+    };
+    // 上にはみ出す時は、下へずらす。
+    let rect = anchor.translate(vec2(0.0, (frame.top() + 4.0 - anchor.top()).max(0.0)));
+    painter.rect(
+        rect,
+        5.0,
+        CARD,
+        Stroke::new(1.0, ACCENT),
+        egui::StrokeKind::Outside,
+    );
+    painter.galley(rect.min + margin, galley, FG);
+}

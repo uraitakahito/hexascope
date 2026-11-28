@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# 公開する字（README・CHANGELOG・本の docs/src）と、画面や答えの字を持つ code（crates/server/src・crates/core/src）に、
+# 公開する字（README・CHANGELOG・本の docs/src）と、画面や答えの字を持つ code（crates/server/src・crates/core/src・
+# 画面の crates/app/src・画面の HTML と script の crates/server/web-src）に、
 # 読む人の機械や、ある人の手元を前提にした言い方と、兄弟の画面でやめた呼び方が無いかを見る。
 # usagescope はだれの機械でも動かせる物として公開するので、「この Mac」のように 1 台を指す字や、ある人の home の path を書かない。
 # 呼び方は、兄弟（castlist・callboard）の画面で決まった字にそろえる（callboard の ci/check-wording.sh と同じ決まり）:
 # 鍵と値の組（labels）は「ラベル」（前の呼び方の「札」は書かない）、使用量の画面とデータの名は「使用量」（前の「費え」は書かない）。
 # 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
-# 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src）
-# 画面の crate（crates/app）を足す時は、その src も既定に足す。生成した crate（crates/castlist-client）は見ない。
+# 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
+# crates/app/src・crates/server/web-src）
+# 生成した crate（crates/castlist-client）と、build した画面（crates/server/web。git は無視）は見ない。
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
   root=$(cd "$(dirname "$0")/.." && pwd)
-  set -- "$root/README.md" "$root/CHANGELOG.md" "$root/docs/src" "$root/crates/server/src" "$root/crates/core/src"
+  set -- "$root/README.md" "$root/CHANGELOG.md" "$root/docs/src" "$root/crates/server/src" "$root/crates/core/src" \
+    "$root/crates/app/src" "$root/crates/server/web-src"
 fi
 
 # file の名に空白が在っても 1 つずつ渡るように、配列で持つ。

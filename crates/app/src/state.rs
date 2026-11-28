@@ -1,0 +1,261 @@
+//! 画面の状態のうち、描かない物: 期間・欄の割り当て・次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use usagescope_core::{Answer, Dim};
+
+/// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
+pub const REFRESH_MS: i64 = 600_000;
+
+/// 見る期間（今から遡る長さ）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Period {
+    Week,
+    /// 初めの期間。
+    #[default]
+    Month,
+    Quarter,
+    Year,
+}
+
+impl Period {
+    /// 選べる期間（画面に出す順）。
+    pub const ALL: [Period; 4] = [Period::Week, Period::Month, Period::Quarter, Period::Year];
+
+    /// 長さ（日）。
+    pub fn days(self) -> i64 {
+        match self {
+            Period::Week => 7,
+            Period::Month => 31,
+            Period::Quarter => 90,
+            Period::Year => 365,
+        }
+    }
+
+    /// 画面に出す名。
+    pub fn label(self) -> &'static str {
+        match self {
+            Period::Week => "7 日",
+            Period::Month => "31 日",
+            Period::Quarter => "90 日",
+            Period::Year => "1 年",
+        }
+    }
+}
+
+/// 欄の割り当て（X 軸・Y 軸・色・大きさ）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub x: Dim,
+    pub y: Dim,
+    pub color: Dim,
+    pub size: Dim,
+}
+
+impl Default for Slots {
+    /// 既定の割り当て: 時刻と金額の図に、モデルの色と、出力トークンの大きさ。
+    fn default() -> Self {
+        Self {
+            x: Dim::Time,
+            y: Dim::Cost,
+            color: Dim::Model,
+            size: Dim::OutputTokens,
+        }
+    }
+}
+
+/// 次に読む問い（`/api/rows` の期間。RFC 3339 の UTC の字）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub from: String,
+    pub to: String,
+}
+
+impl Request {
+    /// 今（UNIX の時刻。ミリ秒）から `days` 日遡る期間。秒より下は切り捨てる。
+    pub fn back(now_ms: i64, days: i64) -> Self {
+        let to = now_ms.div_euclid(1000);
+        Self {
+            from: utc(to - days * 24 * 60 * 60),
+            to: utc(to),
+        }
+    }
+
+    /// 読む先の path と引数（`/api/rows?from=…&to=…`）。時刻は UTC の `Z` の字なので、そのまま書ける。
+    pub fn path(&self) -> String {
+        format!("/api/rows?from={}&to={}", self.from, self.to)
+    }
+}
+
+/// UNIX の秒を、UTC の RFC 3339 の字にする（字にできない時刻は空）。
+fn utc(seconds: i64) -> String {
+    OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()
+        .and_then(|t| t.format(&Rfc3339).ok())
+        .unwrap_or_default()
+}
+
+/// 読めなかった訳。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// usagescope のサーバーにつながらない。
+    Connect,
+    /// サーバーが castlist に聞けなかった（502）。
+    Castlist,
+    /// サーバーが混んでいるか、時間がかかりすぎた（503）。
+    Busy,
+    /// ほかの状態の答え。
+    Status(u16),
+    /// 答えを読めない（JSON の形が違う）。
+    Unreadable,
+}
+
+impl Failure {
+    /// 帯と、初めて届かない時の画面の題（訳ごと）。
+    pub fn title(self) -> &'static str {
+        match self {
+            // castlist の名を出すのは、castlist に聞けなかった時だけ（ほかの訳で出すと、見る人を castlist に向けてしまう）。
+            Failure::Castlist => "castlist に届きません",
+            Failure::Connect => "サーバーにつながりません",
+            Failure::Busy => "いまは読めません",
+            Failure::Status(_) | Failure::Unreadable => "読めません",
+        }
+    }
+
+    /// 画面に出す訳の字。
+    pub fn text(self) -> String {
+        match self {
+            Failure::Connect => "usagescope のサーバーにつながりません".to_owned(),
+            Failure::Castlist => "サーバーが castlist に聞けません".to_owned(),
+            Failure::Busy => "サーバーが混んでいるか、時間がかかりすぎました".to_owned(),
+            Failure::Status(status) => format!("サーバーの答えが {status} でした"),
+            Failure::Unreadable => "サーバーの答えを読めません".to_owned(),
+        }
+    }
+}
+
+/// `/api/rows` の答え（状態と本文）を、答えか、読めなかった訳にする。200 のほかは、本文を読まない。
+pub fn read(status: u16, body: &[u8]) -> Result<Answer, Failure> {
+    match status {
+        200 => serde_json::from_slice(body).map_err(|_| Failure::Unreadable),
+        502 => Err(Failure::Castlist),
+        503 => Err(Failure::Busy),
+        other => Err(Failure::Status(other)),
+    }
+}
+
+/// 画面の今の状態（wasm の時、`document.body` の `data-` の欄に書く。e2e の試験が読む）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Status {
+    /// `loading`（初めの読みの間）・`ready`（行を出している）・`error`（初めの読みで届かなかった）。
+    pub state: &'static str,
+    /// まとめる前の行の数。
+    pub rows: usize,
+    /// 点（まとめた行）の数。
+    pub points: usize,
+    /// 割り当てた欄の id。
+    pub x: &'static str,
+    pub y: &'static str,
+    pub color: &'static str,
+    pub size: &'static str,
+    /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
+    pub truncated: &'static str,
+    /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
+    pub as_of: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
+    const NOW: i64 = 1_795_869_296_789;
+
+    #[test]
+    fn 期間は_7_日_31_日_90_日_1_年_初めは_31_日() {
+        let table = [
+            (Period::Week, 7, "7 日"),
+            (Period::Month, 31, "31 日"),
+            (Period::Quarter, 90, "90 日"),
+            (Period::Year, 365, "1 年"),
+        ];
+        assert_eq!(table.map(|row| row.0), Period::ALL);
+        for (period, days, label) in table {
+            assert_eq!(period.days(), days, "{period:?}");
+            assert_eq!(period.label(), label, "{period:?}");
+        }
+        assert_eq!(Period::default(), Period::Month);
+    }
+
+    #[test]
+    fn 既定の割り当ては_時刻と金額_色はモデル_大きさは出力トークン() {
+        assert_eq!(
+            Slots::default(),
+            Slots {
+                x: Dim::Time,
+                y: Dim::Cost,
+                color: Dim::Model,
+                size: Dim::OutputTokens,
+            }
+        );
+    }
+
+    #[test]
+    fn 次に読む問いは_今から遡る期間_秒より下は切り捨てる() {
+        let request = Request::back(NOW, 31);
+        assert_eq!(request.to, "2026-11-28T12:34:56Z");
+        assert_eq!(request.from, "2026-10-28T12:34:56Z");
+        assert_eq!(
+            request.path(),
+            "/api/rows?from=2026-10-28T12:34:56Z&to=2026-11-28T12:34:56Z"
+        );
+        assert_eq!(Request::back(NOW, 365).from, "2025-11-28T12:34:56Z");
+        // 秒ちょうどの時刻。
+        assert_eq!(Request::back(NOW - 789, 7).to, "2026-11-28T12:34:56Z");
+        assert_eq!(Request::back(NOW - 790, 7).to, "2026-11-28T12:34:55Z");
+    }
+
+    #[test]
+    fn 読めなかった訳の字() {
+        for (why, text) in [
+            (Failure::Connect, "usagescope のサーバーにつながりません"),
+            (Failure::Castlist, "サーバーが castlist に聞けません"),
+            (
+                Failure::Busy,
+                "サーバーが混んでいるか、時間がかかりすぎました",
+            ),
+            (Failure::Status(400), "サーバーの答えが 400 でした"),
+            (Failure::Unreadable, "サーバーの答えを読めません"),
+        ] {
+            assert_eq!(why.text(), text, "{why:?}");
+        }
+    }
+
+    #[test]
+    fn 答えの読み方_200_は_json_を読み_502_と_503_とほかの状態は訳にする() {
+        let body = br#"{
+            "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": true, "truncatedBy": "pages", "windows": 1, "castlistCalls": 2,
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "rows": {
+                "t": ["2026-11-27T10:01:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
+                "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],
+                "cacheWriteTokens": [5], "turns": [6], "maxContext": [7]
+            }
+        }"#;
+        let answer = read(200, body).unwrap();
+        assert_eq!(answer.as_of.as_deref(), Some("2026-11-28T12:34:56.789Z"));
+        assert_eq!(answer.truncated_by, Some(usagescope_core::Cut::Pages));
+        assert_eq!(answer.actors, ["se.1"]);
+        assert_eq!(answer.rows.len(), 1);
+        assert_eq!(answer.rows.max_context, [7]);
+        // 200 でも、読めない本文。
+        assert_eq!(read(200, b"<html>"), Err(Failure::Unreadable));
+        assert_eq!(read(200, b"{}"), Err(Failure::Unreadable));
+        // 状態で分ける（本文は読まない）。
+        assert_eq!(read(502, body), Err(Failure::Castlist));
+        assert_eq!(read(503, body), Err(Failure::Busy));
+        assert_eq!(read(400, body), Err(Failure::Status(400)));
+        assert_eq!(read(404, b""), Err(Failure::Status(404)));
+        assert_eq!(read(204, b""), Err(Failure::Status(204)));
+    }
+}

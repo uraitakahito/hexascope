@@ -292,6 +292,7 @@ async fn read(
                 .iter()
                 .map(|actor| Actor {
                     id: &actor.id,
+                    name: &actor.name,
                     labels: &actor.labels,
                 })
                 .collect();

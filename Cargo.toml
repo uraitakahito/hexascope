@@ -1,13 +1,13 @@
-# AI の使用量（トークンと額）を見る画面のサーバー（usagescope-server）。server は crates/server、
-# 答えの形と純な計算（server と、後で足す画面の両方が使う）は crates/core。
+# AI の使用量（トークンと額）を見る画面と、それを配るサーバー（usagescope-server）。server は crates/server、
+# 画面（egui。WebAssembly にして server が配る）は crates/app、答えの形と純な計算（server と画面の両方が使う）は crates/core。
 # castlist は、その定義（Smithy。model/ に release の tag から取って置く）から作った呼ぶ側の crate（crates/castlist-client/）で呼ぶ。
 [workspace]
-members = ["crates/server", "crates/core", "crates/castlist-client"]
+members = ["crates/server", "crates/core", "crates/app", "crates/castlist-client"]
 resolver = "3"
 # 生成した crate は手で直さないので、既定の cargo の命令（clippy・test）からは外す。
 # その中の、定義の例から作った試験（protocol の試験）は、CI が `cargo test --locked -p castlist_client` で流す。
 # fmt は生成器が整えた物を、CI の `cargo fmt --all --check` が見る（ci/gen.sh は rust-toolchain.toml の rustfmt で整える）。
-default-members = ["crates/server", "crates/core"]
+default-members = ["crates/server", "crates/core", "crates/app"]
 
 [workspace.package]
 # 版はここだけに書く（release の検査が、この file の初めの `version = "…"` の行を tag と突き合わせる。ci/check-release-version.sh）。

@@ -28,7 +28,7 @@ use crate::{BODY_LIMIT, CSP};
 /// - `GET`・`HEAD` のほかの要求に `Origin` が付いていれば 403（browser の中のページからは書かせない）。
 /// - `GET`・`HEAD` のほかの要求は、`Origin` が無くても 405（書く道は無い。本文も読まない）。
 ///
-/// `HEAD` は `GET` にして通し、答えの本文を捨てる（状態と header は `GET` と同じ）。
+/// `HEAD` は `GET` にして通し、答えの本文を捨てる（状態と header は `GET` と同じ。縮めて流す答えでも）。
 pub async fn guard(mut request: Request, next: Next) -> Response {
     let host = request
         .headers()
@@ -79,9 +79,31 @@ pub async fn guard(mut request: Request, next: Next) -> Response {
                 .headers
                 .insert(header::CONTENT_LENGTH, HeaderValue::from(len));
         }
-        Response::from_parts(parts, Body::empty())
+        // 大きさが決まらない本文（gzip で縮めながら流す答え）は、大きさを言わない空の本文に替える
+        // （大きさ 0 の本文に替えると、外の層が Content-Length: 0 を付け、GET の header と違ってしまう）。
+        let empty = if parts.headers.contains_key(header::CONTENT_LENGTH) {
+            Body::empty()
+        } else {
+            Body::new(Unsized)
+        };
+        Response::from_parts(parts, empty)
     } else {
         response
+    }
+}
+
+/// 何も流さず、大きさも言わない本文（`HEAD` の答えで、流す本文の代わりに置く）。
+struct Unsized;
+
+impl http_body::Body for Unsized {
+    type Data = axum::body::Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        std::task::Poll::Ready(None)
     }
 }
 

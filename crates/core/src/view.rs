@@ -1,0 +1,1366 @@
+//! 画面の計算: `/api/rows` の答えの行をまとめて点にし、点を、図の上の座標・目盛りの字・色・大きさに写す。
+//!
+//! 画面（egui）を持たない純な計算。描くのは `crates/app`。
+use std::collections::HashMap;
+
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use crate::dim::{Dim, Kind};
+use crate::rows::Answer;
+
+/// 行をまとめる時の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
+pub const FRAME_SECONDS: i64 = 600;
+
+/// log の軸で、これより小さい金額（USD。0 と負も）を寄せる下の端。
+pub const COST_FLOOR: f64 = 0.001;
+
+/// log の軸で、これより小さい数（トークン・回の数。0 と負も）を寄せる下の端。
+pub const COUNT_FLOOR: f64 = 1.0;
+
+/// 点の半径の、下と上の限り（画面の点の単位）。
+pub const RADIUS_MIN: f32 = 2.5;
+pub const RADIUS_MAX: f32 = 15.5;
+
+/// 色（赤・緑・青）。
+pub type Rgb = [u8; 3];
+
+/// カテゴリの色の並び（並びの順に当て、越えたら初めに戻る）。
+pub const PALETTE: [Rgb; 7] = [
+    [86, 168, 255],
+    [255, 122, 89],
+    [64, 214, 160],
+    [246, 196, 68],
+    [190, 132, 255],
+    [255, 110, 180],
+    [120, 220, 232],
+];
+
+/// 連なる色の節（低い方から高い方へ）。
+const RAMP: [[f32; 3]; 5] = [
+    [40.0, 60.0, 160.0],
+    [40.0, 170.0, 220.0],
+    [80.0, 220.0, 150.0],
+    [250.0, 210.0, 70.0],
+    [255.0, 110.0, 70.0],
+];
+
+/// まとめた行（図の点 1 つ）。名の欄は、答えの名の表への番号。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Point {
+    /// 時刻（UNIX の時刻。ミリ秒）。まとめた行のうち、遅い方。
+    pub t_ms: i64,
+    pub actor: u32,
+    pub model: u32,
+    pub role: u32,
+    pub key: u32,
+    pub agent: u32,
+    pub cost_micro_usd: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub turns: i64,
+    pub max_context: i64,
+}
+
+/// 答えの `i` 行目を、点にする。時刻を読めない行と、列の長さが足りない行は無い。
+fn point(answer: &Answer, i: usize) -> Option<Point> {
+    let rows = &answer.rows;
+    let t = OffsetDateTime::parse(rows.t.get(i)?, &Rfc3339).ok()?;
+    Some(Point {
+        t_ms: i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()?,
+        actor: *rows.actor.get(i)?,
+        model: *rows.model.get(i)?,
+        role: *rows.role.get(i)?,
+        key: *rows.key.get(i)?,
+        agent: *rows.agent.get(i)?,
+        cost_micro_usd: *rows.cost_micro_usd.get(i)?,
+        input_tokens: *rows.input_tokens.get(i)?,
+        output_tokens: *rows.output_tokens.get(i)?,
+        cache_read_tokens: *rows.cache_read_tokens.get(i)?,
+        cache_write_tokens: *rows.cache_write_tokens.get(i)?,
+        turns: *rows.turns.get(i)?,
+        max_context: *rows.max_context.get(i)?,
+    })
+}
+
+/// 行をまとめる。同じ席・同じ時の枠（[`FRAME_SECONDS`]）・同じモデル・同じ手伝いの種類の行を 1 つにし、数は足し、
+/// `maxContext` は大きい方、時刻は遅い方（役割と課題は、その遅い方の行の物）を取る。並びは、鍵が初めて出た順。
+/// 時刻を読めない行と、列の長さが足りない行は捨てる。
+///
+/// castlist は、同じアクター・同じ時・同じ種類の行を 2 つ以上持ちうる（まとめるのは読む側、と決めている）。
+pub fn merge(answer: &Answer) -> Vec<Point> {
+    let mut points: Vec<Point> = Vec::new();
+    // 鍵（席・時の枠・モデル・手伝いの種類）→ `points` の中の位置。
+    let mut seen: HashMap<(u32, i64, u32, u32), usize> = HashMap::new();
+    for i in 0..answer.rows.len() {
+        let Some(row) = point(answer, i) else {
+            continue;
+        };
+        let frame = row.t_ms.div_euclid(FRAME_SECONDS * 1000);
+        let at = *seen
+            .entry((row.actor, frame, row.model, row.agent))
+            .or_insert(points.len());
+        let Some(p) = points.get_mut(at) else {
+            points.push(row);
+            continue;
+        };
+        if row.t_ms > p.t_ms {
+            p.t_ms = row.t_ms;
+            p.role = row.role;
+            p.key = row.key;
+        }
+        p.cost_micro_usd = p.cost_micro_usd.saturating_add(row.cost_micro_usd);
+        p.input_tokens = p.input_tokens.saturating_add(row.input_tokens);
+        p.output_tokens = p.output_tokens.saturating_add(row.output_tokens);
+        p.cache_read_tokens = p.cache_read_tokens.saturating_add(row.cache_read_tokens);
+        p.cache_write_tokens = p.cache_write_tokens.saturating_add(row.cache_write_tokens);
+        p.turns = p.turns.saturating_add(row.turns);
+        p.max_context = p.max_context.max(row.max_context);
+    }
+    points
+}
+
+/// 小数を `digits` 桁まで書き、終わりの 0（と `.`）は落とす。
+fn trimmed(x: f64, digits: usize) -> String {
+    let text = format!("{x:.digits$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    }
+}
+
+/// 数を、短い字にする（`12k`・`3.4M`・`1.2B`。小数は 1 桁までで、`.0` は書かない。10 から上は小数を書かず、
+/// 1 より小さい数は 3 桁まで）。丸めて次の単位に届く数（999.5 など）は、次の単位で書く（`1k`）。
+pub fn human(x: f64) -> String {
+    let a = x.abs();
+    let text = if a >= 999_950_000.0 {
+        format!("{}B", trimmed(a / 1e9, 1))
+    } else if a >= 999_950.0 {
+        format!("{}M", trimmed(a / 1e6, 1))
+    } else if a >= 999.5 {
+        format!("{}k", trimmed(a / 1e3, 1))
+    } else if a >= 10.0 {
+        trimmed(a, 0)
+    } else if a >= 1.0 {
+        trimmed(a, 1)
+    } else {
+        trimmed(a, 3)
+    };
+    if x < 0.0 && text != "0" {
+        format!("-{text}")
+    } else {
+        text
+    }
+}
+
+/// 整数を、3 桁ごとに `,` を入れた字にする。
+fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut text = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+    if n < 0 {
+        text.push('-');
+    }
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(c);
+    }
+    text
+}
+
+/// 0 から 1 に収める（数でない値は 0）。
+fn unit(t: f32) -> f32 {
+    if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) }
+}
+
+/// 連なる色（0 が低い方、1 が高い方。外は端に寄せる）。
+pub fn ramp(t: f32) -> Rgb {
+    let t = unit(t) * (RAMP.len() - 1) as f32;
+    // 節の番号（終わりの節の 1 つ前まで）。`t` は 0 から 4 の内なので、切り捨てて番号にしてよい。
+    let k = (t.floor() as usize).min(RAMP.len() - 2);
+    let f = t - k as f32;
+    let (a, b) = (RAMP[k], RAMP[k + 1]);
+    // 節の間をつないだ値は 0 から 255 の内。
+    [0, 1, 2].map(|c| (a[c] + (b[c] - a[c]) * f).round() as u8)
+}
+
+/// 点の半径（0 が [`RADIUS_MIN`]、1 が [`RADIUS_MAX`]。外は端に寄せる）。小さい値の差を潰さないよう、緩い曲線で上げる。
+pub fn radius(t: f32) -> f32 {
+    RADIUS_MIN + (RADIUS_MAX - RADIUS_MIN) * unit(t).powf(1.6)
+}
+
+/// 点の、カテゴリの欄 1 つの、答えの名の表への番号。
+type Pick = fn(&Point) -> u32;
+
+/// カテゴリの欄 1 つの並び。
+#[derive(Clone, Debug, Default)]
+struct Order {
+    /// 並びの順の名。
+    names: Vec<String>,
+    /// 答えの名の表の番号 → 並びの番号。
+    rank: Vec<u32>,
+}
+
+impl Order {
+    /// 名の表と、点ごとの（表の番号, 金額）から、並びを決める（金額の合計が大きい順。同じ額なら名の順）。
+    fn new(table: &[String], points: impl Iterator<Item = (u32, i64)>) -> Self {
+        let mut totals = vec![0i64; table.len()];
+        for (n, cost) in points {
+            if let Some(total) = totals.get_mut(n as usize) {
+                *total = total.saturating_add(cost);
+            }
+        }
+        let mut order: Vec<usize> = (0..table.len()).collect();
+        order.sort_by(|a, b| {
+            totals[*b]
+                .cmp(&totals[*a])
+                .then_with(|| table[*a].cmp(&table[*b]))
+        });
+        let mut rank = vec![0u32; table.len()];
+        for (position, n) in order.iter().enumerate() {
+            rank[*n] = u32::try_from(position).unwrap_or(u32::MAX);
+        }
+        Self {
+            names: order.iter().map(|n| table[*n].clone()).collect(),
+            rank,
+        }
+    }
+
+    /// 表の番号の、並びの番号（表に無い番号は、並びの後ろ）。
+    fn of(&self, n: u32) -> u32 {
+        self.rank
+            .get(n as usize)
+            .copied()
+            .unwrap_or(u32::try_from(self.names.len()).unwrap_or(u32::MAX))
+    }
+}
+
+/// UNIX の秒を、UTC の（年, 月, 日, 時, 分）にする。字にできない時刻は無い。
+fn clock(seconds: f64) -> Option<(i32, u8, u8, u8, u8)> {
+    if !seconds.is_finite() {
+        return None;
+    }
+    // 秒より下は切り捨てる（収まらない値は、次の行が無いと答える）。
+    let t = OffsetDateTime::from_unix_timestamp(seconds.floor() as i64).ok()?;
+    Some((t.year(), u8::from(t.month()), t.day(), t.hour(), t.minute()))
+}
+
+/// 軸の目盛りの数の上限（時刻の欄。越える幅は、図の既定の刻みに任せる）。
+pub const MARKS_MAX: usize = 400;
+
+/// 軸の目盛り 1 つ。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    /// 図の上の座標。
+    pub value: f64,
+    /// この目盛りの刻み（座標の幅。大きいほど太い線で、字が出やすい）。
+    pub step: f64,
+}
+
+/// 太い線と細い線を合わせる（細い線は、太い線の無い所だけ）。
+fn two(
+    thick: impl IntoIterator<Item = f64>,
+    thick_step: f64,
+    thin: impl IntoIterator<Item = f64>,
+    thin_step: f64,
+) -> Vec<Mark> {
+    let mut marks: Vec<Mark> = thick
+        .into_iter()
+        .map(|value| Mark {
+            value,
+            step: thick_step,
+        })
+        .collect();
+    let taken: Vec<f64> = marks.iter().map(|m| m.value).collect();
+    marks.extend(
+        thin.into_iter()
+            .filter(|value| !taken.contains(value))
+            .map(|value| Mark {
+                value,
+                step: thin_step,
+            }),
+    );
+    marks
+}
+
+/// `lo` から `hi`（UNIX の秒）の内の、暦の月の初め（UTC の 1 日の 0 時）。時刻の型に収まらない幅は無い。
+fn months(lo: f64, hi: f64) -> Option<Vec<f64>> {
+    let first = OffsetDateTime::from_unix_timestamp(lo.ceil() as i64).ok()?;
+    let last = OffsetDateTime::from_unix_timestamp(hi.floor() as i64).ok()?;
+    let (mut year, mut month) = (first.year(), first.month());
+    let mut out = Vec::new();
+    loop {
+        let start = time::Date::from_calendar_date(year, month, 1)
+            .ok()?
+            .midnight()
+            .assume_utc();
+        if start > last {
+            return Some(out);
+        }
+        if start >= first {
+            out.push(start.unix_timestamp() as f64);
+        }
+        if month == time::Month::December {
+            year += 1;
+        }
+        month = month.next();
+    }
+}
+
+/// 答え 1 つぶんの、図への写し。
+#[derive(Clone, Debug, Default)]
+pub struct View {
+    points: Vec<Point>,
+    /// カテゴリの欄の並び（モデル・役割・課題・席・手伝いの種類）。
+    models: Order,
+    roles: Order,
+    keys: Order,
+    actors: Order,
+    agents: Order,
+    /// 欄ごとの座標の幅（[`Dim::ALL`] と同じ並び）。作る時に 1 度だけ量る（点ごとの色と大きさが、何度も引く）。
+    ranges: [(f64, f64); Dim::ALL.len()],
+}
+
+impl View {
+    /// 答えから作る（行をまとめ、カテゴリの並びを決め、欄ごとの幅を量る）。
+    pub fn new(answer: &Answer) -> Self {
+        let points = merge(answer);
+        let order = |table: &[String], of: Pick| {
+            Order::new(table, points.iter().map(|p| (of(p), p.cost_micro_usd)))
+        };
+        let mut view = Self {
+            models: order(&answer.models, |p| p.model),
+            roles: order(&answer.roles, |p| p.role),
+            keys: order(&answer.keys, |p| p.key),
+            actors: order(&answer.actors, |p| p.actor),
+            agents: order(&answer.agents, |p| p.agent),
+            points,
+            ranges: Default::default(),
+        };
+        view.ranges = Dim::ALL.map(|dim| view.measure(dim));
+        view
+    }
+
+    /// 点（まとめた行）。
+    pub fn points(&self) -> &[Point] {
+        &self.points
+    }
+
+    /// 点の数。
+    pub fn len(&self) -> usize {
+        self.points.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+
+    /// カテゴリの欄の並びと、点の、その欄の表の番号。カテゴリでない欄は無い。
+    fn order(&self, dim: Dim) -> Option<(&Order, Pick)> {
+        match dim {
+            Dim::Model => Some((&self.models, |p| p.model)),
+            Dim::Role => Some((&self.roles, |p| p.role)),
+            Dim::Key => Some((&self.keys, |p| p.key)),
+            Dim::Actor => Some((&self.actors, |p| p.actor)),
+            Dim::Agent => Some((&self.agents, |p| p.agent)),
+            _ => None,
+        }
+    }
+
+    /// カテゴリの欄の名（図の上の並び: その期間の金額の合計が大きい順。同じ額なら名の順）。カテゴリでない欄は空。
+    pub fn categories(&self, dim: Dim) -> &[String] {
+        self.order(dim).map_or(&[], |(order, _)| &order.names)
+    }
+
+    /// 点 `i` の、数の欄の素の値（金額は USD）。数でない欄と、無い点は 0。
+    fn number(&self, dim: Dim, i: usize) -> f64 {
+        let Some(p) = self.points.get(i) else {
+            return 0.0;
+        };
+        // 図の座標にするので、大きな数の端数は落ちてよい。
+        match dim {
+            Dim::Cost => p.cost_micro_usd as f64 / 1e6,
+            Dim::InputTokens => p.input_tokens as f64,
+            Dim::OutputTokens => p.output_tokens as f64,
+            Dim::CacheReadTokens => p.cache_read_tokens as f64,
+            Dim::CacheWriteTokens => p.cache_write_tokens as f64,
+            Dim::Turns => p.turns as f64,
+            Dim::MaxContext => p.max_context as f64,
+            _ => 0.0,
+        }
+    }
+
+    /// 点 `i` の、図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、log の欄（[`Dim::log`]）は log10
+    /// （[`COST_FLOOR`]・[`COUNT_FLOOR`] より小さい値は、その端に寄せる）、ほかの数はそのまま。無い点は 0。
+    pub fn value(&self, dim: Dim, i: usize) -> f64 {
+        let Some(p) = self.points.get(i) else {
+            return 0.0;
+        };
+        if let Some((order, of)) = self.order(dim) {
+            return f64::from(order.of(of(p)));
+        }
+        if dim.kind() == Kind::Time {
+            return p.t_ms as f64 / 1000.0;
+        }
+        let x = self.number(dim, i);
+        if dim.log() {
+            let floor = if dim == Dim::Cost {
+                COST_FLOOR
+            } else {
+                COUNT_FLOOR
+            };
+            x.max(floor).log10()
+        } else {
+            x
+        }
+    }
+
+    /// 欄の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
+    /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
+    pub fn range(&self, dim: Dim) -> (f64, f64) {
+        // `Dim::ALL` は、欄を書いた順（番号の順）に並ぶ。
+        self.ranges[dim as usize]
+    }
+
+    /// 欄の座標の幅を量る（どの点も見る）。
+    fn measure(&self, dim: Dim) -> (f64, f64) {
+        if let Some((order, _)) = self.order(dim) {
+            return (-0.5, order.names.len().max(1) as f64 - 0.5);
+        }
+        if self.points.is_empty() {
+            return (0.0, 1.0);
+        }
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for i in 0..self.points.len() {
+            let v = self.value(dim, i);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        if lo < hi {
+            (lo, hi)
+        } else {
+            (lo - 0.5, hi + 0.5)
+        }
+    }
+
+    /// 点 `i` の、欄の幅の内の位置（0 が下、1 が上）。
+    fn position(&self, dim: Dim, i: usize) -> f32 {
+        let (lo, hi) = self.range(dim);
+        // 0 から 1 の内の値。
+        ((self.value(dim, i) - lo) / (hi - lo)) as f32
+    }
+
+    /// 軸の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
+    /// 金額は `$1.2k` の形、数は `12k`・`3.4M` の形。
+    pub fn tick(&self, dim: Dim, v: f64) -> String {
+        if let Some((order, _)) = self.order(dim) {
+            let n = v.round();
+            if (v - n).abs() > 0.01 || n < 0.0 {
+                return String::new();
+            }
+            // 0 から上の、丸めた番号。
+            return order.names.get(n as usize).cloned().unwrap_or_default();
+        }
+        if dim.kind() == Kind::Time {
+            return clock(v).map_or_else(String::new, |(_, month, day, hour, minute)| {
+                format!("{month:02}-{day:02} {hour:02}:{minute:02}")
+            });
+        }
+        let x = if dim.log() { 10f64.powf(v) } else { v };
+        if dim == Dim::Cost {
+            format!("${}", human(x))
+        } else {
+            human(x)
+        }
+    }
+
+    /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く欄だけが答える。
+    /// - カテゴリ: 番号ちょうどの所。
+    /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
+    ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
+    ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
+    /// - ほかの欄は `None`（図の既定の刻みに任せる）。
+    pub fn marks(&self, dim: Dim, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+        if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+            return None;
+        }
+        if let Some((order, _)) = self.order(dim) {
+            // 番号は 0 から、名の数の手前まで。
+            let last = order.names.len().checked_sub(1)? as f64;
+            let (first, last) = (lo.ceil().max(0.0), hi.floor().min(last));
+            let mut marks = Vec::new();
+            let mut value = first;
+            while value <= last {
+                marks.push(Mark { value, step: 1.0 });
+                value += 1.0;
+            }
+            return Some(marks);
+        }
+        if dim.kind() != Kind::Time {
+            return None;
+        }
+        const HOUR: f64 = 3600.0;
+        const DAY: f64 = 24.0 * HOUR;
+        /// 暦の月の初めに置く太い線の、刻みの印（線の太さと字の出やすさを決める値。30 日）。
+        const MONTH: f64 = 30.0 * DAY;
+        const WEEK: f64 = 7.0 * DAY;
+        // UNIX の時刻の 0（1970-01-01）は木曜。月曜は、その 4 日後から 7 日ごと。
+        const MONDAY: f64 = 4.0 * DAY;
+        let days = (hi - lo) / DAY;
+        // 刻み `step` の倍数に `shift` を足した所（1 日までの刻みは UTC の切りに、週は月曜に揃う）。
+        let multiples = move |step: f64, shift: f64| {
+            let first = ((lo - shift) / step).ceil() as i64;
+            let last = ((hi - shift) / step).floor() as i64;
+            (first..=last).map(move |n| n as f64 * step + shift)
+        };
+        let marks: Vec<Mark> = if days < 1.0 / 24.0 || days > 4.0 * 366.0 {
+            // 1 時間より狭い幅は置く所が無く、4 年より広い幅は多すぎる。図の既定の刻みに任せる。
+            return None;
+        } else if days <= 3.0 {
+            two(
+                multiples(6.0 * HOUR, 0.0),
+                6.0 * HOUR,
+                multiples(HOUR, 0.0),
+                HOUR,
+            )
+        } else if days <= 21.0 {
+            two(
+                multiples(DAY, 0.0),
+                DAY,
+                multiples(6.0 * HOUR, 0.0),
+                6.0 * HOUR,
+            )
+        } else if days <= 150.0 {
+            two(multiples(WEEK, MONDAY), WEEK, multiples(DAY, 0.0), DAY)
+        } else {
+            two(months(lo, hi)?, MONTH, multiples(WEEK, MONDAY), WEEK)
+        };
+        (marks.len() <= MARKS_MAX).then_some(marks)
+    }
+
+    /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
+    pub fn ends(&self, dim: Dim) -> (String, String) {
+        if let Some((order, _)) = self.order(dim) {
+            let name = |n: Option<&String>| n.cloned().unwrap_or_default();
+            return (name(order.names.first()), name(order.names.last()));
+        }
+        let (lo, hi) = self.range(dim);
+        (self.tick(dim, lo), self.tick(dim, hi))
+    }
+
+    /// 点 `i` の、欄の中身の字（点に指を乗せた時に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）、
+    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、数は 3 桁ごとに `,` を入れた字。無い点は空。
+    pub fn text(&self, dim: Dim, i: usize) -> String {
+        let Some(p) = self.points.get(i) else {
+            return String::new();
+        };
+        if let Some((order, of)) = self.order(dim) {
+            let name = order.names.get(order.of(of(p)) as usize);
+            return name.cloned().unwrap_or_default();
+        }
+        match dim {
+            Dim::Time => clock(p.t_ms.div_euclid(1000) as f64).map_or_else(
+                String::new,
+                |(year, month, day, hour, minute)| {
+                    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+                },
+            ),
+            Dim::Cost => {
+                let usd = self.number(dim, i);
+                if usd == 0.0 || usd.abs() >= 0.01 {
+                    format!("${usd:.2}")
+                } else {
+                    format!("${usd:.4}")
+                }
+            }
+            Dim::InputTokens => grouped(p.input_tokens),
+            Dim::OutputTokens => grouped(p.output_tokens),
+            Dim::CacheReadTokens => grouped(p.cache_read_tokens),
+            Dim::CacheWriteTokens => grouped(p.cache_write_tokens),
+            Dim::Turns => grouped(p.turns),
+            Dim::MaxContext => grouped(p.max_context),
+            // カテゴリの欄は、上で返した。
+            Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => String::new(),
+        }
+    }
+
+    /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。
+    pub fn color(&self, dim: Dim, i: usize) -> Rgb {
+        match (self.order(dim), self.points.get(i)) {
+            (Some((order, of)), Some(p)) => PALETTE[order.of(of(p)) as usize % PALETTE.len()],
+            _ => ramp(self.position(dim, i)),
+        }
+    }
+
+    /// 点 `i` の半径（[`radius`]。欄の幅の内の位置）。
+    pub fn radius(&self, dim: Dim, i: usize) -> f32 {
+        radius(self.position(dim, i))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rows::Columns;
+
+    /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
+    #[derive(Clone, Copy)]
+    struct R {
+        t: &'static str,
+        actor: &'static str,
+        model: &'static str,
+        role: &'static str,
+        key: &'static str,
+        agent: &'static str,
+        cost: i64,
+        input: i64,
+        output: i64,
+        cache_read: i64,
+        cache_write: i64,
+        turns: i64,
+        context: i64,
+    }
+
+    /// 既定の行（1 回・どの数も 0）。
+    const BASE: R = R {
+        t: "2026-11-22T10:05:00Z",
+        actor: "se.1",
+        model: "m1",
+        role: "se",
+        key: "t-1",
+        agent: "main",
+        cost: 0,
+        input: 0,
+        output: 0,
+        cache_read: 0,
+        cache_write: 0,
+        turns: 1,
+        context: 0,
+    };
+
+    fn number(table: &mut Vec<String>, name: &str) -> u32 {
+        let at = table.iter().position(|n| n == name).unwrap_or_else(|| {
+            table.push(name.to_owned());
+            table.len() - 1
+        });
+        u32::try_from(at).unwrap()
+    }
+
+    /// 行から、答えを組む（名の表は、行に初めて出た順）。
+    fn answer(rows: &[R]) -> Answer {
+        let mut a = Answer::default();
+        for r in rows {
+            a.rows.t.push(r.t.to_owned());
+            a.rows.actor.push(number(&mut a.actors, r.actor));
+            a.rows.model.push(number(&mut a.models, r.model));
+            a.rows.role.push(number(&mut a.roles, r.role));
+            a.rows.key.push(number(&mut a.keys, r.key));
+            a.rows.agent.push(number(&mut a.agents, r.agent));
+            a.rows.cost_micro_usd.push(r.cost);
+            a.rows.input_tokens.push(r.input);
+            a.rows.output_tokens.push(r.output);
+            a.rows.cache_read_tokens.push(r.cache_read);
+            a.rows.cache_write_tokens.push(r.cache_write);
+            a.rows.turns.push(r.turns);
+            a.rows.max_context.push(r.context);
+        }
+        a
+    }
+
+    /// RFC 3339 の字の、UNIX の時刻（ミリ秒）。
+    fn ms(t: &str) -> i64 {
+        let t =
+            time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).unwrap();
+        i64::try_from(t.unix_timestamp_nanos() / 1_000_000).unwrap()
+    }
+
+    fn close(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-9, "{a} と {b}");
+    }
+
+    #[test]
+    fn 同じ席_時の枠_モデル_手伝いの種類の行をまとめ_数は足し_文脈は大きい方_時刻は遅い方() {
+        let full = R {
+            cost: 100,
+            input: 1,
+            output: 2,
+            cache_read: 3,
+            cache_write: 4,
+            turns: 1,
+            context: 500,
+            ..BASE
+        };
+        let a = answer(&[
+            // 0: 枠 10:00〜10:10 の初めの行。
+            R {
+                t: "2026-11-22T10:00:00Z",
+                ..full
+            },
+            // 1: 同じ枠の終わりの 1 ミリ秒前。0 にまとまる（時刻は、こちらが遅い）。役割と課題も、こちらの物。
+            R {
+                t: "2026-11-22T10:09:59.999Z",
+                role: "tpm",
+                key: "t-2",
+                cost: 20,
+                context: 900,
+                turns: 2,
+                ..full
+            },
+            // 2: 次の枠の始めちょうど。別の点。
+            R {
+                t: "2026-11-22T10:10:00Z",
+                ..full
+            },
+            // 3〜5: 席・モデル・手伝いの種類のどれかが違えば、同じ枠でも別の点。
+            R {
+                t: "2026-11-22T10:05:00Z",
+                actor: "se.2",
+                ..full
+            },
+            R {
+                t: "2026-11-22T10:05:00Z",
+                model: "m2",
+                ..full
+            },
+            R {
+                t: "2026-11-22T10:05:00Z",
+                agent: "Explore",
+                ..full
+            },
+            // 6: 0 と同じ鍵（時刻の帯が違う書き方でも、UTC の同じ枠）。後から来たが、時刻は 1 より早い。
+            R {
+                t: "2026-11-22T19:03:00+09:00",
+                context: 700,
+                ..full
+            },
+        ]);
+        let points = merge(&a);
+        assert_eq!(points.len(), 5, "{points:#?}");
+        // 並びは、鍵が初めて出た順。
+        assert_eq!(
+            points[0],
+            Point {
+                t_ms: ms("2026-11-22T10:09:59.999Z"),
+                actor: 0,
+                model: 0,
+                // 遅い方の行（1）の役割と課題。
+                role: 1,
+                key: 1,
+                agent: 0,
+                cost_micro_usd: 220,
+                input_tokens: 3,
+                output_tokens: 6,
+                cache_read_tokens: 9,
+                cache_write_tokens: 12,
+                turns: 4,
+                max_context: 900,
+            }
+        );
+        assert_eq!(points[1].t_ms, ms("2026-11-22T10:10:00Z"));
+        assert_eq!(points[1].cost_micro_usd, 100);
+        assert_eq!(
+            points[1..].iter().map(|p| p.actor).collect::<Vec<_>>(),
+            [0, 1, 0, 0]
+        );
+        assert_eq!(
+            points[1..].iter().map(|p| p.model).collect::<Vec<_>>(),
+            [0, 0, 1, 0]
+        );
+        assert_eq!(
+            points[1..].iter().map(|p| p.agent).collect::<Vec<_>>(),
+            [0, 0, 0, 1]
+        );
+        assert_eq!(FRAME_SECONDS, 600);
+        // 画面の写しも、まとめた点を持つ。
+        assert_eq!(View::new(&a).points(), points);
+        assert_eq!(View::new(&a).len(), 5);
+    }
+
+    #[test]
+    fn 時の枠は_utc_の_10_分ごと_日をまたぐ所でも分かれる() {
+        let a = answer(&[
+            R {
+                t: "2026-11-22T23:59:59Z",
+                ..BASE
+            },
+            R {
+                t: "2026-11-23T00:00:00Z",
+                ..BASE
+            },
+            R {
+                t: "2026-11-23T00:09:00Z",
+                ..BASE
+            },
+        ]);
+        let points = merge(&a);
+        assert_eq!(
+            points.iter().map(|p| p.t_ms).collect::<Vec<_>>(),
+            [ms("2026-11-22T23:59:59Z"), ms("2026-11-23T00:09:00Z")]
+        );
+        assert_eq!(points[1].turns, 2);
+    }
+
+    #[test]
+    fn 時刻を読めない行と_列の長さが足りない行は捨てる() {
+        let mut a = answer(&[
+            BASE,
+            R {
+                t: "きのう",
+                actor: "se.2",
+                ..BASE
+            },
+            R {
+                actor: "se.3",
+                ..BASE
+            },
+        ]);
+        // 3 行目だけ、数の列が 1 つ足りない。
+        a.rows.turns.pop();
+        let points = merge(&a);
+        assert_eq!(points.len(), 1, "{points:#?}");
+        assert_eq!(points[0].actor, 0);
+        // 行の無い答え。
+        assert!(merge(&Answer::default()).is_empty());
+        assert!(View::new(&Answer::default()).is_empty());
+        assert_eq!(Columns::default().len(), 0);
+    }
+
+    /// モデルが 4 つ: 出る順は m-a・m-c・m-b・m-d、金額の合計は m-b = m-c = $5 > m-a = $1 > m-d = $0。
+    fn four_models() -> Answer {
+        answer(&[
+            R {
+                t: "2026-11-22T10:05:00Z",
+                model: "m-a",
+                cost: 1_000_000,
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T11:05:00Z",
+                model: "m-c",
+                cost: 5_000_000,
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T12:05:00Z",
+                model: "m-b",
+                cost: 2_000_000,
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T13:05:00Z",
+                model: "m-b",
+                cost: 3_000_000,
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T14:05:00Z",
+                model: "m-d",
+                ..BASE
+            },
+        ])
+    }
+
+    #[test]
+    fn カテゴリの並びは_金額の合計が大きい順_同じ額なら名の順_座標は並びの番号() {
+        let view = View::new(&four_models());
+        assert_eq!(view.categories(Dim::Model), ["m-b", "m-c", "m-a", "m-d"]);
+        // 点は行の順（m-a・m-c・m-b・m-b・m-d）。
+        let at: Vec<f64> = (0..view.len()).map(|i| view.value(Dim::Model, i)).collect();
+        assert_eq!(at, [2.0, 1.0, 0.0, 0.0, 3.0]);
+        assert_eq!(view.range(Dim::Model), (-0.5, 3.5));
+        // ほかのカテゴリの欄も、同じ決まり（ここでは、どれも 1 つ）。
+        assert_eq!(view.categories(Dim::Role), ["se"]);
+        assert_eq!(view.categories(Dim::Key), ["t-1"]);
+        assert_eq!(view.categories(Dim::Actor), ["se.1"]);
+        assert_eq!(view.categories(Dim::Agent), ["main"]);
+        assert_eq!(view.range(Dim::Role), (-0.5, 0.5));
+        // カテゴリでない欄には、名の並びは無い。
+        assert!(view.categories(Dim::Time).is_empty());
+        assert!(view.categories(Dim::Cost).is_empty());
+    }
+
+    #[test]
+    fn 座標_時刻は_unix_の秒_log_の欄は_log10_で_0_と負は下の端_文脈はそのまま() {
+        let a = answer(&[
+            R {
+                t: "2026-11-22T10:05:00Z",
+                actor: "a",
+                cost: 2_000_000,
+                input: 0,
+                output: 1000,
+                cache_read: 10,
+                cache_write: 100,
+                turns: 1,
+                context: 61_000,
+                ..BASE
+            },
+            // 金額: 下の端（$0.001）より小さい額・0・負は、どれも下の端。
+            R {
+                t: "2026-11-22T10:15:00.500Z",
+                actor: "b",
+                cost: 500,
+                input: -3,
+                turns: 0,
+                context: 0,
+                ..BASE
+            },
+            R {
+                actor: "c",
+                cost: 0,
+                ..BASE
+            },
+            R {
+                actor: "d",
+                cost: -5,
+                ..BASE
+            },
+            // 下の端ちょうど。
+            R {
+                actor: "e",
+                cost: 1000,
+                ..BASE
+            },
+        ]);
+        let view = View::new(&a);
+        assert_eq!(view.len(), 5);
+        close(
+            view.value(Dim::Time, 0),
+            ms("2026-11-22T10:05:00Z") as f64 / 1000.0,
+        );
+        close(
+            view.value(Dim::Time, 1),
+            ms("2026-11-22T10:15:00.500Z") as f64 / 1000.0,
+        );
+        // $2 → log10(2)。
+        close(view.value(Dim::Cost, 0), 2f64.log10());
+        for i in 1..5 {
+            close(view.value(Dim::Cost, i), -3.0);
+        }
+        assert_eq!(COST_FLOOR, 0.001);
+        assert_eq!(COUNT_FLOOR, 1.0);
+        // 数（トークン・回の数）: 1 より小さい数（0・負）は、下の端（1 → 0.0）。
+        close(view.value(Dim::InputTokens, 0), 0.0);
+        close(view.value(Dim::InputTokens, 1), 0.0);
+        close(view.value(Dim::OutputTokens, 0), 3.0);
+        close(view.value(Dim::CacheReadTokens, 0), 1.0);
+        close(view.value(Dim::CacheWriteTokens, 0), 2.0);
+        close(view.value(Dim::Turns, 0), 0.0);
+        close(view.value(Dim::Turns, 1), 0.0);
+        // 文脈の長さは log にしない。
+        close(view.value(Dim::MaxContext, 0), 61_000.0);
+        close(view.value(Dim::MaxContext, 1), 0.0);
+    }
+
+    #[test]
+    fn 幅は_点の座標の小さい方と大きい方_幅が無ければ上下に_0_5_点が無ければ_0_から_1() {
+        let a = answer(&[
+            R {
+                actor: "a",
+                cost: 1_000_000,
+                context: 100,
+                ..BASE
+            },
+            R {
+                actor: "b",
+                cost: 100_000_000,
+                context: 300,
+                ..BASE
+            },
+            R {
+                actor: "c",
+                cost: 10_000_000,
+                context: 200,
+                ..BASE
+            },
+        ]);
+        let view = View::new(&a);
+        let (lo, hi) = view.range(Dim::Cost);
+        close(lo, 0.0);
+        close(hi, 2.0);
+        assert_eq!(view.range(Dim::MaxContext), (100.0, 300.0));
+        // どの点も同じ値（回の数は、どれも 1 → 0.0）。
+        assert_eq!(view.range(Dim::Turns), (-0.5, 0.5));
+        let t = ms(BASE.t) as f64 / 1000.0;
+        assert_eq!(view.range(Dim::Time), (t - 0.5, t + 0.5));
+        let empty = View::new(&Answer::default());
+        for dim in [Dim::Time, Dim::Cost, Dim::MaxContext] {
+            assert_eq!(empty.range(dim), (0.0, 1.0), "{dim:?}");
+        }
+        // カテゴリが 1 つも無い時も、幅を持つ。
+        assert_eq!(empty.range(Dim::Model), (-0.5, 0.5));
+    }
+
+    #[test]
+    fn 数の短い字() {
+        for (x, text) in [
+            (0.0, "0"),
+            (0.001, "0.001"),
+            (0.25, "0.25"),
+            (0.5, "0.5"),
+            (1.0, "1"),
+            (2.5, "2.5"),
+            (12.0, "12"),
+            (999.0, "999"),
+            (999.5, "1k"),
+            (1000.0, "1k"),
+            (1200.0, "1.2k"),
+            (12_000.0, "12k"),
+            (12_340.0, "12.3k"),
+            (999_949.0, "999.9k"),
+            (999_950.0, "1M"),
+            (3_400_000.0, "3.4M"),
+            (1_200_000_000.0, "1.2B"),
+            (-1200.0, "-1.2k"),
+        ] {
+            assert_eq!(human(x), text, "{x}");
+        }
+    }
+
+    #[test]
+    fn 目盛りの字_カテゴリは名_時刻は月日と時分_金額は_ドルの短い字_数は短い字() {
+        let view = View::new(&four_models());
+        // カテゴリ: 番号ちょうどの所だけ名を出す（間と外は空）。
+        assert_eq!(view.tick(Dim::Model, 0.0), "m-b");
+        assert_eq!(view.tick(Dim::Model, 3.0), "m-d");
+        for v in [0.5, -1.0, 4.0, -0.5, 3.5] {
+            assert_eq!(view.tick(Dim::Model, v), "", "{v}");
+        }
+        // 時刻: UTC の MM-DD HH:MM。
+        let t = ms("2026-11-22T10:05:59Z") as f64 / 1000.0;
+        assert_eq!(view.tick(Dim::Time, t), "11-22 10:05");
+        let t = ms("2027-01-02T00:00:00Z") as f64 / 1000.0;
+        assert_eq!(view.tick(Dim::Time, t), "01-02 00:00");
+        // 金額: 座標は log10（USD）。
+        assert_eq!(view.tick(Dim::Cost, 1200f64.log10()), "$1.2k");
+        assert_eq!(view.tick(Dim::Cost, 0.0), "$1");
+        assert_eq!(view.tick(Dim::Cost, 25f64.log10()), "$25");
+        assert_eq!(view.tick(Dim::Cost, -3.0), "$0.001");
+        // 数: 座標は log10。
+        assert_eq!(view.tick(Dim::OutputTokens, 12_000f64.log10()), "12k");
+        assert_eq!(view.tick(Dim::CacheReadTokens, 3.4e6f64.log10()), "3.4M");
+        assert_eq!(view.tick(Dim::Turns, 0.0), "1");
+        // 文脈の長さ: 座標はそのまま。
+        assert_eq!(view.tick(Dim::MaxContext, 61_000.0), "61k");
+        assert_eq!(view.tick(Dim::MaxContext, 0.0), "0");
+    }
+
+    #[test]
+    fn 連なる色と半径は_端で止まる() {
+        assert_eq!(ramp(0.0), [40, 60, 160]);
+        assert_eq!(ramp(0.5), [80, 220, 150]);
+        assert_eq!(ramp(1.0), [255, 110, 70]);
+        assert_eq!(ramp(-1.0), ramp(0.0));
+        assert_eq!(ramp(2.0), ramp(1.0));
+        assert_eq!(ramp(f32::NAN), ramp(0.0));
+        assert_eq!(RADIUS_MIN, 2.5);
+        assert_eq!(RADIUS_MAX, 15.5);
+        assert_eq!(radius(0.0), RADIUS_MIN);
+        assert_eq!(radius(1.0), RADIUS_MAX);
+        assert_eq!(radius(-1.0), RADIUS_MIN);
+        assert_eq!(radius(2.0), RADIUS_MAX);
+        assert_eq!(radius(f32::NAN), RADIUS_MIN);
+        assert!(radius(0.25) < radius(0.5) && radius(0.5) < radius(0.75));
+    }
+
+    #[test]
+    fn 点の色_カテゴリは色の並びを順に当てて越えたら初めに戻り_数は幅の内の位置の連なる色() {
+        // 課題が 8 つ（金額は k-0 がいちばん大きい）。
+        let names = ["k-0", "k-1", "k-2", "k-3", "k-4", "k-5", "k-6", "k-7"];
+        let rows: Vec<R> = names
+            .iter()
+            .enumerate()
+            .map(|(n, key)| R {
+                key,
+                actor: key,
+                cost: 10_i64.pow(8 - u32::try_from(n).unwrap()),
+                context: i64::try_from(n).unwrap() * 100,
+                ..BASE
+            })
+            .collect();
+        let view = View::new(&answer(&rows));
+        assert_eq!(view.categories(Dim::Key), names);
+        for (i, color) in PALETTE.iter().enumerate() {
+            assert_eq!(view.color(Dim::Key, i), *color, "{i}");
+        }
+        assert_eq!(view.color(Dim::Key, 7), PALETTE[0]);
+        // 数の欄: いちばん小さい点が低い方の端、いちばん大きい点が高い方の端。
+        assert_eq!(view.color(Dim::MaxContext, 0), ramp(0.0));
+        assert_eq!(view.color(Dim::MaxContext, 7), ramp(1.0));
+        // 金額は log の座標の内の位置（$100 から $0.00001 → 下の端 $0.001 まで）。
+        assert_eq!(view.color(Dim::Cost, 0), ramp(1.0));
+        assert_eq!(view.color(Dim::Cost, 7), ramp(0.0));
+        // 幅の無い欄（どの点も同じ値）は、真ん中。
+        assert_eq!(view.color(Dim::Turns, 3), ramp(0.5));
+    }
+
+    #[test]
+    fn 点の大きさは_幅の内の位置の半径_下と上の限りの内() {
+        let a = answer(&[
+            R {
+                actor: "a",
+                output: 10,
+                ..BASE
+            },
+            R {
+                actor: "b",
+                output: 1000,
+                ..BASE
+            },
+            R {
+                actor: "c",
+                output: 100_000,
+                ..BASE
+            },
+        ]);
+        let view = View::new(&a);
+        assert_eq!(view.radius(Dim::OutputTokens, 0), RADIUS_MIN);
+        // log の座標の真ん中。
+        assert_eq!(view.radius(Dim::OutputTokens, 1), radius(0.5));
+        assert_eq!(view.radius(Dim::OutputTokens, 2), RADIUS_MAX);
+        // 幅の無い欄は、真ん中。
+        assert_eq!(view.radius(Dim::Turns, 0), radius(0.5));
+        for i in 0..3 {
+            let r = view.radius(Dim::Time, i);
+            assert!((RADIUS_MIN..=RADIUS_MAX).contains(&r), "{r}");
+        }
+    }
+
+    #[test]
+    fn 点の中身の字と_凡例の両端の字() {
+        let a = answer(&[
+            R {
+                t: "2026-11-22T10:05:59Z",
+                actor: "se.1",
+                model: "m-big",
+                role: "software-engineer",
+                key: "t-1",
+                agent: "Explore",
+                cost: 12_340_000,
+                input: 1_234_567,
+                output: 999,
+                cache_read: 0,
+                cache_write: 1000,
+                turns: 3,
+                context: 61_000,
+            },
+            R {
+                t: "2026-11-23T00:00:00Z",
+                actor: "tpm.1",
+                model: "m-small",
+                cost: 1200,
+                input: -1234,
+                ..BASE
+            },
+            R {
+                actor: "x.1",
+                cost: 0,
+                ..BASE
+            },
+        ]);
+        let view = View::new(&a);
+        assert_eq!(view.text(Dim::Time, 0), "2026-11-22 10:05");
+        assert_eq!(view.text(Dim::Model, 0), "m-big");
+        assert_eq!(view.text(Dim::Role, 0), "software-engineer");
+        assert_eq!(view.text(Dim::Key, 0), "t-1");
+        assert_eq!(view.text(Dim::Actor, 0), "se.1");
+        assert_eq!(view.text(Dim::Agent, 0), "Explore");
+        assert_eq!(view.text(Dim::Cost, 0), "$12.34");
+        // 1 セントより小さい額は、4 桁まで。0 は $0.00。
+        assert_eq!(view.text(Dim::Cost, 1), "$0.0012");
+        assert_eq!(view.text(Dim::Cost, 2), "$0.00");
+        assert_eq!(view.text(Dim::InputTokens, 0), "1,234,567");
+        assert_eq!(view.text(Dim::InputTokens, 1), "-1,234");
+        assert_eq!(view.text(Dim::OutputTokens, 0), "999");
+        assert_eq!(view.text(Dim::CacheReadTokens, 0), "0");
+        assert_eq!(view.text(Dim::CacheWriteTokens, 0), "1,000");
+        assert_eq!(view.text(Dim::Turns, 0), "3");
+        assert_eq!(view.text(Dim::MaxContext, 0), "61,000");
+        // 凡例の両端: カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
+        assert_eq!(view.ends(Dim::Model), ("m-big".to_owned(), "m1".to_owned()));
+        assert_eq!(
+            view.ends(Dim::Cost),
+            ("$0.001".to_owned(), "$12".to_owned())
+        );
+        assert_eq!(
+            view.ends(Dim::MaxContext),
+            ("0".to_owned(), "61k".to_owned())
+        );
+        assert_eq!(
+            view.ends(Dim::Time),
+            ("11-22 10:05".to_owned(), "11-23 00:00".to_owned())
+        );
+    }
+
+    /// 目盛りの座標と刻みを、刻みごとに分けて取る。
+    fn marks_of(view: &View, dim: Dim, lo: f64, hi: f64) -> Vec<(f64, f64)> {
+        let marks = view.marks(dim, lo, hi).expect("決まった所に置く欄");
+        marks.iter().map(|m| (m.value, m.step)).collect()
+    }
+
+    #[test]
+    fn カテゴリの軸の目盛りは_番号ちょうどの所だけ() {
+        let view = View::new(&answer(&[
+            R {
+                model: "m1",
+                cost: 3,
+                ..BASE
+            },
+            R {
+                model: "m2",
+                cost: 2,
+                t: "2026-11-22T10:15:00Z",
+                ..BASE
+            },
+            R {
+                model: "m3",
+                cost: 1,
+                t: "2026-11-22T10:25:00Z",
+                ..BASE
+            },
+        ]));
+        // 見えている幅が番号の外まで在っても、置くのは 0・1・2 だけ（刻みは 1）。
+        assert_eq!(
+            marks_of(&view, Dim::Model, -0.7, 2.6),
+            [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0)]
+        );
+        // 寄せて、番号が 1 つだけ見えている時。
+        assert_eq!(marks_of(&view, Dim::Model, 0.6, 1.4), [(1.0, 1.0)]);
+    }
+
+    #[test]
+    fn 時刻の軸の目盛りは_utc_の切りのよい所_幅で刻みを替える() {
+        let view = View::new(&answer(&[BASE]));
+        let at = |t: &str| ms(t) as f64 / 1000.0;
+        let (hour, day) = (3600.0, 86_400.0);
+        // 7 日の幅: 太い線は 1 日ごと（UTC の 0 時）、細い線は 6 時間ごと（0 時は太い線だけ）。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2026-11-22T10:00:00Z"),
+            at("2026-11-29T10:00:00Z"),
+        );
+        let thick: Vec<f64> = marks.iter().filter(|m| m.1 == day).map(|m| m.0).collect();
+        assert_eq!(thick.len(), 7);
+        assert_eq!(thick[0], at("2026-11-23T00:00:00Z"));
+        assert_eq!(thick[6], at("2026-11-29T00:00:00Z"));
+        let thin: Vec<f64> = marks
+            .iter()
+            .filter(|m| m.1 == 6.0 * hour)
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(thin[0], at("2026-11-22T12:00:00Z"));
+        assert!(
+            thin.iter().all(|v| v.rem_euclid(day) != 0.0),
+            "0 時は太い線だけ"
+        );
+        assert_eq!(marks.len(), thick.len() + thin.len());
+        assert_eq!(thin.len(), 21);
+        // 1 日の幅: 太い線は 6 時間ごと、細い線は 1 時間ごと。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2026-11-22T00:00:00Z"),
+            at("2026-11-23T00:00:00Z"),
+        );
+        assert_eq!(marks.iter().filter(|m| m.1 == 6.0 * hour).count(), 5);
+        assert_eq!(marks.iter().filter(|m| m.1 == hour).count(), 20);
+        // 31 日の幅: 太い線は週ごと（月曜の 0 時）、細い線は 1 日ごと。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2026-10-28T00:00:00Z"),
+            at("2026-11-28T00:00:00Z"),
+        );
+        let weekday = |v: f64| {
+            OffsetDateTime::from_unix_timestamp(v as i64)
+                .unwrap()
+                .weekday()
+        };
+        let thick: Vec<f64> = marks
+            .iter()
+            .filter(|m| m.1 == 7.0 * day)
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(thick.len(), 4, "{thick:?}");
+        assert_eq!(thick[0], at("2026-11-02T00:00:00Z"));
+        assert!(thick.iter().all(|v| weekday(*v) == time::Weekday::Monday));
+        assert!(marks.iter().all(|m| m.1 == 7.0 * day || m.1 == day));
+        assert!(
+            marks.iter().all(|m| m.0.rem_euclid(day) == 0.0),
+            "どれも UTC の 0 時"
+        );
+        assert_eq!(marks.len(), 32, "1 日ごとに 1 つ（両端を含む）");
+        // 1 年の幅: 太い線は暦の月の初め、細い線は週ごと（月曜）。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2025-11-28T00:00:00Z"),
+            at("2026-11-28T00:00:00Z"),
+        );
+        let thick: Vec<f64> = marks
+            .iter()
+            .filter(|m| m.1 == 30.0 * day)
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(thick.len(), 12, "{thick:?}");
+        assert_eq!(thick[0], at("2025-12-01T00:00:00Z"));
+        assert_eq!(thick[11], at("2026-11-01T00:00:00Z"));
+        assert!(marks.iter().all(|m| m.1 == 30.0 * day || m.1 == 7.0 * day));
+        assert!(
+            marks
+                .iter()
+                .filter(|m| m.1 == 7.0 * day)
+                .all(|m| weekday(m.0) == time::Weekday::Monday)
+        );
+        assert!(marks.len() < 80, "目盛りが多すぎない: {}", marks.len());
+    }
+
+    #[test]
+    fn 時刻の軸の目盛りの数には上限が在り_広すぎる幅と狭すぎる幅は図に任せる() {
+        let view = View::new(&answer(&[BASE]));
+        let at = |t: &str| ms(t) as f64 / 1000.0;
+        // どれだけ引いても（幅を広げても）、目盛りを作りすぎない・終わる。
+        for width in [1e9, 1e12, 1e15, 1e20, 1e300] {
+            let n = view
+                .marks(Dim::Time, -width, width)
+                .map_or(0, |marks| marks.len());
+            assert!(n <= MARKS_MAX, "幅 {width:e}: {n}");
+        }
+        assert_eq!(view.marks(Dim::Time, -f64::MAX, f64::MAX), None);
+        assert_eq!(view.marks(Dim::Time, 0.0, f64::MAX), None);
+        // 4 年の幅までは、月の初めに置く。
+        let marks = view
+            .marks(
+                Dim::Time,
+                at("2023-01-01T00:00:00Z"),
+                at("2026-12-31T00:00:00Z"),
+            )
+            .expect("4 年までは置く");
+        assert!(marks.len() <= MARKS_MAX, "{}", marks.len());
+        // 1 時間より狭い幅は、置く所が無いので、図に任せる。
+        assert_eq!(
+            view.marks(
+                Dim::Time,
+                at("2026-11-22T10:01:00Z"),
+                at("2026-11-22T10:31:00Z")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn 数の欄と_幅の無い時刻は_目盛りを図に任せる() {
+        let view = View::new(&answer(&[BASE]));
+        assert_eq!(view.marks(Dim::Cost, -3.0, 2.0), None);
+        assert_eq!(view.marks(Dim::Turns, 0.0, 2.0), None);
+        // 幅が無い・逆さ・数でない時は、置かない（図に任せる）。
+        assert_eq!(view.marks(Dim::Time, 5.0, 5.0), None);
+        assert_eq!(view.marks(Dim::Time, 9.0, 1.0), None);
+        assert_eq!(view.marks(Dim::Time, f64::NAN, 1.0), None);
+        assert_eq!(view.marks(Dim::Model, f64::NEG_INFINITY, 1.0), None);
+    }
+}

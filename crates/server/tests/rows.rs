@@ -185,9 +185,9 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
             json!({
                 "asOf": null, "from": from, "to": to,
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
-                "models": [], "roles": [], "keys": [], "agents": [],
+                "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
                 "rows": {
-                    "t": [], "model": [], "role": [], "key": [], "agent": [],
+                    "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
                     "cacheWriteTokens": [], "turns": [], "maxContext": [],
                 },
@@ -632,7 +632,7 @@ async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答え
 }
 
 #[tokio::test]
-async fn 役割は_tpm_role_課題は_tpm_subject_無ければ_tpm_key_で引き_数の列を移す() {
+async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_数の列を移す() {
     let ledger = Ledger::new(vec![
         usage_row(
             "u-1",
@@ -684,6 +684,8 @@ async fn 役割は_tpm_role_課題は_tpm_subject_無ければ_tpm_key_で引き
         json!({
             "asOf": as_of(0), "from": "2026-11-22T00:00:00Z", "to": "2026-11-23T00:00:00Z",
             "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            // 席（アクター）の名（行に初めて出た順）。
+            "actors": ["se.1", "tpm.1", "x.1"],
             "models": ["claude-opus-5-5", "claude-haiku-5"],
             "roles": ["software-engineer", "tpm", "（無し）"],
             "keys": ["t-new", "t-key", "（無し）"],
@@ -694,6 +696,7 @@ async fn 役割は_tpm_role_課題は_tpm_subject_無ければ_tpm_key_で引き
                     "2026-11-22T22:18:20.906Z", "2026-11-22T22:20:00Z", "2026-11-22T22:30:00Z",
                     "2026-11-22T22:40:00Z", "2026-11-22T22:50:00Z",
                 ],
+                "actor": [0, 0, 1, 2, 1],
                 "model": [0, 1, 0, 0, 0],
                 "role": [0, 0, 1, 2, 1],
                 "key": [0, 0, 1, 2, 1],

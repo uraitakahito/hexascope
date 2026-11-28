@@ -1,0 +1,130 @@
+//! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
+//!
+//! ここは薄い層: 今の時刻を画面に渡し、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
+//! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use usagescope_core::Answer;
+use wasm_bindgen::prelude::*;
+
+use crate::state::{Failure, Request, Status, read};
+use crate::{App, theme};
+
+/// 画面を描いている間、次の読み直しの時を見るために、描き直す間。
+const TICK: Duration = Duration::from_secs(5);
+
+/// 読んだ結果の置き場（読み終えた側が置き、描く側が取る）。
+type Inbox = Arc<Mutex<Option<Result<Answer, Failure>>>>;
+
+/// JavaScript から起こす取っ手。
+#[wasm_bindgen]
+pub struct WebHandle {
+    runner: eframe::WebRunner,
+}
+
+#[wasm_bindgen]
+impl WebHandle {
+    #[wasm_bindgen(constructor)]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        // 誤りを、ブラウザの console に出す（2 度目の初めは、何もしない）。
+        eframe::WebLogger::init(log::LevelFilter::Info).ok();
+        Self {
+            runner: eframe::WebRunner::new(),
+        }
+    }
+
+    /// canvas に画面を出す。
+    #[wasm_bindgen]
+    pub async fn start(&self, canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
+        self.runner
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(|cc| {
+                    theme::apply(&cc.egui_ctx);
+                    Ok(Box::new(Shell::default()))
+                }),
+            )
+            .await
+    }
+}
+
+/// 画面と、それを外につなぐ物。
+#[derive(Default)]
+struct Shell {
+    app: App,
+    inbox: Inbox,
+    /// `data-` の欄に書いてある状態。
+    written: Option<Status>,
+}
+
+impl eframe::App for Shell {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let result = self.inbox.lock().ok().and_then(|mut inbox| inbox.take());
+        match result {
+            Some(Ok(answer)) => self.app.loaded(answer),
+            Some(Err(why)) => self.app.failed(why),
+            None => {}
+        }
+        // 今の時刻（UNIX の時刻。ミリ秒）。小数は切り捨てる。
+        let now_ms = web_sys::js_sys::Date::now() as i64;
+        if let Some(request) = self.app.poll(now_ms) {
+            fetch(&request, self.inbox.clone(), ui.ctx().clone());
+        }
+        self.app.ui(ui);
+        let status = self.app.status();
+        if self.written.as_ref() != Some(&status) {
+            write(&status);
+            self.written = Some(status);
+        }
+        // 画面を描いている間だけ、次の読み直しの時を見る（隠れた tab では、ブラウザが描くのを止める）。
+        ui.ctx().request_repaint_after(TICK);
+    }
+}
+
+/// `/api/rows` を読み、結果を `inbox` に置いて、描き直しを求める。
+fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
+    ehttp::fetch(ehttp::Request::get(request.path()), move |response| {
+        let result = match response {
+            Ok(response) => read(response.status, &response.bytes),
+            Err(error) => {
+                log::warn!("/api/rows を読めない: {error}");
+                Err(Failure::Connect)
+            }
+        };
+        if let Ok(mut inbox) = inbox.lock() {
+            *inbox = Some(result);
+        }
+        ctx.request_repaint();
+    });
+}
+
+/// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-x`・`data-y`・
+/// `data-color`・`data-size`・`data-truncated`・`data-as-of`）。
+fn write(status: &Status) {
+    let Some(body) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.body())
+    else {
+        return;
+    };
+    let data = body.dataset();
+    for (name, value) in [
+        ("state", status.state.to_owned()),
+        ("rows", status.rows.to_string()),
+        ("points", status.points.to_string()),
+        ("x", status.x.to_owned()),
+        ("y", status.y.to_owned()),
+        ("color", status.color.to_owned()),
+        ("size", status.size.to_owned()),
+        ("truncated", status.truncated.to_owned()),
+        // `asOf` は、属性の名では `data-as-of`。
+        ("asOf", status.as_of.clone()),
+    ] {
+        if let Err(error) = data.set(name, &value) {
+            log::warn!("data-{name} を書けない: {error:?}");
+        }
+    }
+}

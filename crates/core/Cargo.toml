@@ -1,5 +1,6 @@
-# usagescope の芯: `/api/rows` の答えの形と、それを組む純な計算（期間を窓に分ける・行を列に移す・ラベルを引く）。
-# 画面を持たず、async でもない。server（crates/server）と、後で足す画面（WebAssembly）の両方が使う。
+# usagescope の芯: `/api/rows` の答えの形と、それを組む純な計算（期間を窓に分ける・行を列に移す・ラベルを引く）と、
+# 画面の計算（行をまとめる・点を座標と目盛りの字と色と大きさに写す）。
+# 画面を持たず、async でもない。server（crates/server）と、画面（crates/app。WebAssembly）の両方が使う。
 [package]
 name = "usagescope-core"
 version.workspace = true
@@ -11,9 +12,8 @@ publish.workspace = true
 [dependencies]
 # 答えの JSON の形（server が書き、画面が読む）。
 serde = { version = "1", features = ["derive"] }
-# 期間の窓の時刻（server と同じ版）。
-time = "0.3"
+# 期間の窓の時刻（server と同じ版）。parsing は、画面の計算が、行の時刻（RFC 3339）を読むため。
+time = { version = "0.3", features = ["parsing"] }
 
 [dev-dependencies]
 serde_json = "1"
-time = { version = "0.3", features = ["parsing"] }

@@ -1,3 +1,18 @@
+# 見るのは、usagescope を build する target の依存だけ（server と試験を動かす macOS・Linux と、画面の wasm）。
+# 画面の crate（eframe・ehttp）は、ほかの target（Windows・Android など）だけの依存を多く持つが、それは build も配りもしない。
+[graph]
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "wasm32-unknown-unknown",
+]
+# ureq（と、その先の TLS の crate）は、ehttp の native の時だけの依存。usagescope は ehttp を wasm の時にだけ使うので、
+# build しない。cargo-deny は target を辺ごとに見る（wasm の辺の先の、native の辺も拾う）ので、名指して外す。
+exclude = ["ureq"]
+
 # 弱点の見張り（cargo deny check advisories）。CI が PR ごとと週に 1 度流す。
 [advisories]
 yanked = "deny"
@@ -5,4 +20,17 @@ yanked = "deny"
 # crate の license。usagescope は MIT で配る（binary に、crate の code が入る）。
 # ここに無い license の crate が入ると落ちる。足す時は、MIT の物と一緒に配れるかを見てから、PR で足す。
 [licenses]
-allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-3-Clause"]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Unicode-3.0",
+  "Zlib",
+  "BSD-3-Clause",
+  # egui の既定の font（epaint_default_fonts。画面の wasm に入る）: Hack・Ubuntu Light（Ubuntu-font-1.0）と、
+  # Noto Emoji・emoji-icon-font（OFL-1.1）。どちらも、font を program に埋めて配ってよく、埋めた program の license は縛らない。
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
+  # libloading（wgpu が native の時に引く crate。画面は wasm でだけ build するので binary には入らないが、
+  # cargo-deny の graph には残る）。ISC は、MIT と同じ中身の短い license。
+  "ISC",
+]

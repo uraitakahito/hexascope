@@ -6,7 +6,7 @@ use common::{app, get, send};
 use serde_json::Value;
 
 #[tokio::test]
-async fn healthz_は_ok_と版と今の時刻を_json_で返す() {
+async fn healthz_は_ok_と版と今の時刻と_画面の種類を_json_で返す() {
     let (status, headers, body) = send(&app(), get("/healthz")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
@@ -21,5 +21,8 @@ async fn healthz_は_ok_と版と今の時刻を_json_で返す() {
         time::OffsetDateTime::parse(now, &time::format_description::well_known::Rfc3339).is_ok(),
         "{now}"
     );
-    assert_eq!(json.as_object().unwrap().len(), 3, "{body}");
+    // 画面（wasm）が、build した物か、代わりの物か。
+    let web = json["web"].as_str().unwrap_or_else(|| panic!("{body}"));
+    assert!(web == "built" || web == "placeholder", "{web}");
+    assert_eq!(json.as_object().unwrap().len(), 4, "{body}");
 }

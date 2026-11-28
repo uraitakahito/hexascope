@@ -109,21 +109,6 @@ async fn origin_の無い書く要求は_どの道でも_405_で断る() {
 }
 
 #[tokio::test]
-async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inline_の_script_と_style_は無い() {
-    let (status, headers, body) = send(&app(), get("/")).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        headers.get(header::CONTENT_TYPE).unwrap(),
-        "text/html; charset=utf-8"
-    );
-    assert!(body.contains("<title>usagescope</title>"), "{body}");
-    assert!(body.contains("画面はまだ有りません"), "{body}");
-    assert!(!body.contains("<script"), "{body}");
-    assert!(!body.contains("<style"), "{body}");
-    assert!(!body.contains("style="), "{body}");
-}
-
-#[tokio::test]
 async fn 無い道は_404() {
     let app = app();
     for path in ["/no/such", "/healthz/", "/index.html"] {
