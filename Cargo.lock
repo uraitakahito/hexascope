@@ -3732,6 +3732,7 @@ dependencies = [
  "ehttp",
  "log",
  "serde_json",
+ "time",
  "usagescope-core",
  "wasm-bindgen",
  "wasm-bindgen-futures",

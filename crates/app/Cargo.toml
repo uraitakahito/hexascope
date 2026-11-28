@@ -20,6 +20,8 @@ egui = { version = "0.37", default-features = false, features = ["default_fonts"
 egui_plot = { version = "0.38", default-features = false }
 # `/api/rows` の答えを読む。
 serde_json = "1"
+# 次に読む期間（from・to）を、RFC 3339 の字にする（server・芯と同じ版）。
+time = { version = "0.3", features = ["formatting"] }
 # 答えの形と、画面の計算。
 usagescope-core = { path = "../core" }
 
