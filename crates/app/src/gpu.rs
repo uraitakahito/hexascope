@@ -1,7 +1,8 @@
 //! 空間の点を GPU で描く描き手（wasm の時だけ）。eframe の wgpu（WebGPU。無ければ WebGL2）に、egui の paint callback で描く。
 //!
 //! - 1 点 = 1 instance（位置・半径・塗りの色）。4 つの頂点の四角を、fragment shader で円に切る。
-//! - 点を GPU に送るのは、点が替わった時（答えか割り当てが替わった後の初めの枚。[`Scene::fresh`]）だけ。毎枚は、目の行列などの
+//! - 点を GPU に送るのは、点が替わった時（答えか割り当てか絞りが替わった後の初めの枚。[`Scene::fresh`]）だけ。絞りに合わない
+//!   点は送らない。毎枚は、目の行列などの
 //!   小さな uniform だけを送る。
 //! - 時の窓の内外も、点を送り直さずに決める: 点ごとに時刻（期間の初めからの秒）を持たせ、窓の始めと終わり（同じ物差し）と
 //!   灰の色を uniform で送り、窓の外の点は、vertex shader で塗りを灰にし、塗りと縁を [`OUTSIDE_FADE`] の濃さにする
@@ -337,14 +338,17 @@ impl Gpu {
         }
     }
 
-    /// 点の値を、instance の並びにする。
+    /// 点の値を、instance の並びにする（絞りに合う点だけ）。
     fn instances(dots: &Dots) -> Vec<Instance> {
         dots.at
             .iter()
             .zip(&dots.radius)
             .zip(&dots.fill)
             .zip(&dots.t)
-            .map(|(((at, radius), fill), t)| Instance {
+            .zip(&dots.shown)
+            // 絞りに合わない点は送らない（絞りが替わると、点を作り直して送り直す）。
+            .filter(|(_, shown)| **shown)
+            .map(|((((at, radius), fill), t), _)| Instance {
                 at: *at,
                 radius: *radius,
                 fill: fill.to_array(),

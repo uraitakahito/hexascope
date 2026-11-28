@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::dim::{Dim, Kind};
-use crate::rows::Answer;
+use crate::rows::{Answer, NO_NAME};
 
 /// 行をまとめる時の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
 pub const FRAME_SECONDS: i64 = 600;
@@ -201,6 +201,8 @@ type Pick = fn(&Point) -> u32;
 struct Order {
     /// 並びの順の名。
     names: Vec<String>,
+    /// 並びの順の名を小文字にした物（絞りが引く）。[`NO_NAME`] は無い（絞りの字に合わない）。
+    lower: Vec<Option<String>>,
     /// 答えの名の表の番号 → 並びの番号。
     rank: Vec<u32>,
 }
@@ -224,8 +226,13 @@ impl Order {
         for (position, n) in order.iter().enumerate() {
             rank[*n] = u32::try_from(position).unwrap_or(u32::MAX);
         }
+        let names: Vec<String> = order.iter().map(|n| table[*n].clone()).collect();
         Self {
-            names: order.iter().map(|n| table[*n].clone()).collect(),
+            lower: names
+                .iter()
+                .map(|name| (name != NO_NAME).then(|| name.to_lowercase()))
+                .collect(),
+            names,
             rank,
         }
     }
@@ -236,6 +243,38 @@ impl Order {
             .get(n as usize)
             .copied()
             .unwrap_or(u32::try_from(self.names.len()).unwrap_or(u32::MAX))
+    }
+}
+
+/// 絞りが見る欄（モデル・役割・課題・席・手伝いの種類）。
+const FILTERED: [Dim; 5] = [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent];
+
+/// 絞りの字に合う名（[`View::matcher`] で作る）。欄ごとに、並びの番号の名が合うか。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Matcher {
+    /// 無ければ、空の字（みな合う）。
+    hits: Option<[Vec<bool>; 5]>,
+}
+
+impl Matcher {
+    /// 空の字（みな合う）か。
+    pub fn is_all(&self) -> bool {
+        self.hits.is_none()
+    }
+
+    /// `view` の点 `i` が合うか（無い点は合わない）。名を引き直さず、点の名の番号で見る。
+    pub fn hit(&self, view: &View, i: usize) -> bool {
+        let Some(p) = view.points.get(i) else {
+            return false;
+        };
+        let Some(hits) = &self.hits else {
+            return true;
+        };
+        FILTERED.iter().zip(hits).any(|(dim, hits)| {
+            view.order(*dim).is_some_and(|(order, of)| {
+                hits.get(order.of(of(p)) as usize).copied().unwrap_or(false)
+            })
+        })
     }
 }
 
@@ -588,19 +627,29 @@ impl View {
         }
     }
 
-    /// 点 `i` が絞りの字 `needle` に合うか（モデル・役割・課題・席・手伝いの種類の名のどれかが、その字を含む。大文字と
-    /// 小文字は見ない。空の字は、みな合う）。
+    /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。
     pub fn matches(&self, i: usize, needle: &str) -> bool {
-        if i >= self.len() {
-            return false;
-        }
+        i < self.len() && self.matcher(needle).hit(self, i)
+    }
+
+    /// 絞りの字 `needle` に合う名を、欄ごとに 1 度だけ引いておく。点が合うのは、モデル・役割・課題・席・手伝いの種類の名の
+    /// どれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。空の字は、みな合う。名の無い印
+    /// [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点をみな拾わない）。
+    pub fn matcher(&self, needle: &str) -> Matcher {
+        let needle = needle.trim().to_lowercase();
         if needle.is_empty() {
-            return true;
+            return Matcher::default();
         }
-        let needle = needle.to_lowercase();
-        [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent]
-            .into_iter()
-            .any(|dim| self.text(dim, i).to_lowercase().contains(&needle))
+        let hits = |order: &Order| {
+            order
+                .lower
+                .iter()
+                .map(|name| name.as_deref().is_some_and(|name| name.contains(&needle)))
+                .collect()
+        };
+        Matcher {
+            hits: Some(FILTERED.map(|dim| self.order(dim).map_or_else(Vec::new, |(o, _)| hits(o)))),
+        }
     }
 
     /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。
@@ -1417,5 +1466,46 @@ mod tests {
         assert!(!view.matches(opus, "explore"));
         assert!(!view.matches(opus, "nothing"));
         assert!(!view.matches(99, ""), "無い点は合わない");
+    }
+
+    #[test]
+    fn 絞りは名を_1_度だけ引き_無しの印には合わず_日本語と前後の空白も見る() {
+        let view = View::new(&answer(&[
+            R {
+                actor: "swe.1",
+                model: "claude-opus-5-5",
+                role: "software-engineer",
+                key: "課題-七",
+                agent: "main",
+                ..BASE
+            },
+            R {
+                t: "2026-11-28T09:00:00Z",
+                actor: "（無し）",
+                model: "claude-haiku-5-5",
+                role: "（無し）",
+                key: "（無し）",
+                agent: "main",
+                ..BASE
+            },
+        ]));
+        let at = |model: &str| {
+            (0..view.len())
+                .find(|i| view.text(Dim::Model, *i) == model)
+                .unwrap()
+        };
+        let (opus, haiku) = (at("claude-opus-5-5"), at("claude-haiku-5-5"));
+        let hits = |needle: &str| {
+            let m = view.matcher(needle);
+            [m.hit(&view, opus), m.hit(&view, haiku)]
+        };
+        assert_eq!(hits(""), [true, true], "空の字は、みな合う");
+        assert!(view.matcher("  ").is_all(), "空白だけの字も、みな合う");
+        assert_eq!(hits("無し"), [false, false], "（無し）の印には合わない");
+        assert_eq!(hits("（無し）"), [false, false]);
+        assert_eq!(hits("七"), [true, false], "日本語の名");
+        assert_eq!(hits(" HAIKU "), [false, true], "大文字・前後の空白");
+        assert_eq!(hits("main"), [true, true], "手伝いの種類");
+        assert!(!view.matcher("x").hit(&view, 99), "無い点は合わない");
     }
 }

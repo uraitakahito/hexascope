@@ -97,12 +97,17 @@ pub struct Dots {
     pub fill: Vec<Color32>,
     /// 時刻（期間の初めからの秒）。GPU が、窓の内外を、点を送り直さずに決める。
     pub t: Vec<f32>,
+    /// 絞りに合うか。合わない点は描かず、指で選ばない（GPU には送らない。絞りが替わると点を作り直して送り直す）。
+    pub shown: Vec<bool>,
 }
 
 impl Dots {
-    fn new(view: &View, slots: SpaceSlots, lens: Lens) -> Self {
+    fn new(view: &View, slots: SpaceSlots, lens: Lens, matched: &[bool]) -> Self {
         let n = view.len();
         Self {
+            shown: (0..n)
+                .map(|i| matched.get(i).copied().unwrap_or(true))
+                .collect(),
             t: view.points().iter().map(|p| lens.seconds(p.t_ms)).collect(),
             at: positions(view, slots.axes()),
             radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
@@ -135,16 +140,20 @@ pub trait Renderer: std::fmt::Debug {
 }
 
 /// 点の値。無ければ作る。返す真偽は、いま作ったか（描き手に点を送り直すか）。
-/// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。
+/// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。絞りが
+/// 替わった時は、見せる点だけを替えて送り直す（[`Room::refiltered`]）。時の窓が替わっても作り直さず、送り直さない。
 fn dots<'a>(
     kept: &'a mut Option<Dots>,
     view: &View,
     slots: SpaceSlots,
     lens: Lens,
+    matched: &[bool],
+    resend: &mut bool,
 ) -> (&'a Dots, bool) {
-    let fresh = kept.is_none();
+    // 作り直した時と、見せる点（絞り）を替えた時に送り直す。
+    let fresh = kept.is_none() | std::mem::take(resend);
     (
-        kept.get_or_insert_with(|| Dots::new(view, slots, lens)),
+        kept.get_or_insert_with(|| Dots::new(view, slots, lens, matched)),
         fresh,
     )
 }
@@ -209,8 +218,8 @@ pub(crate) struct Room {
     aimed: Option<(Aim, Option<usize>)>,
     /// 点の描き手。無ければ、点も Painter で描く。
     pub(crate) renderer: Option<Box<dyn Renderer>>,
-    /// この枚で、画面が鍵を取れるか（[`crate::app::keys_free`]。枚の初めに App が書く）。
-    pub(crate) keys: bool,
+    /// 見せる点（絞り）を替えたので、次の枚で描き手に点を送り直す。
+    resend: bool,
 }
 
 impl Room {
@@ -226,6 +235,17 @@ impl Room {
     pub(crate) fn reassigned(&mut self) {
         self.eye = Eye::default();
         self.dots = None;
+    }
+
+    /// 絞りが替わった（点の値を作り直し、描き手に送り直す）。選びは保つ。
+    pub(crate) fn refiltered(&mut self, matched: &[bool]) {
+        // 位置と色は作り直さず、見せる点だけを替えて、描き手に送り直す。
+        if let Some(dots) = &mut self.dots {
+            dots.shown = (0..dots.at.len())
+                .map(|i| matched.get(i).copied().unwrap_or(true))
+                .collect();
+            self.resend = true;
+        }
     }
 
     /// 新しい答え。目は保ち、選んだ点は鍵で引き直す（無くなっていれば選びを外す）。
@@ -292,8 +312,9 @@ impl Room {
             });
     }
 
-    /// 中央: 空間。上に軸の名と操作の字、下に箱と点。時の窓の外の点（`lens`）は灰で描き、指で選ばない。
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &View, lens: Lens) {
+    /// 中央: 空間。上に軸の名と操作の字、下に箱と点。時の窓の外の点（`lens`）は灰で描き、指で選ばない。絞りに合わない点
+    /// （`matched` が偽）は描かず、指で選ばない。
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &View, lens: Lens, matched: &[bool]) {
         let slots = self.slots;
         // 軸の名。Painter で描く字は部品の木に載らないので、名は部品の字として出す（空間の中には X・Y・Z の字だけ）。
         ui.horizontal(|ui| {
@@ -325,23 +346,22 @@ impl Room {
         if double {
             self.eye = Eye::default();
         }
-        // 選びを外すのは Esc（点の無い所の押しでは外さない。2 度押しの前の 1 度目で外れないように）。部品に focus が在る時と、
-        // popup が開いている時（その Esc は popup を閉じる）は外さない。
-        if self.keys && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.chosen = None;
-        }
+        // 選びを外すのは Esc（点の無い所の押しでは外さない。2 度押しの前の 1 度目で外れないように）。Esc は App が見る
+        // （どちらの図でも外す。部品に focus が在る時と、popup が開いている時は外さない）。
 
         let area = Rect::new([frame.left(), frame.top()], [frame.right(), frame.bottom()]);
         let m = self.eye.matrix(area.aspect());
         let painter = ui.painter_at(frame);
         scaffold(&painter, view, slots, &m, area);
 
-        let (dots, fresh) = dots(&mut self.dots, view, slots, lens);
+        let (dots, fresh) = dots(&mut self.dots, view, slots, lens, matched, &mut self.resend);
         let eye = self.eye;
         self.last = Some((area, m));
         // 点 `i` が時の窓の内か。
         let points = view.points();
         let inside = |i: usize| points.get(i).is_some_and(|p| lens.inside(p.t_ms));
+        // 点 `i` を指で選べるか（窓の内で、絞りに合う）。
+        let hit = |i: usize| inside(i) && dots.shown.get(i).copied().unwrap_or(false);
         let window = lens.window;
         match self.renderer.as_mut() {
             Some(renderer) => {
@@ -385,7 +405,7 @@ impl Room {
                 &dots.at,
                 &dots.radius,
                 [now.at.x, now.at.y],
-                inside,
+                hit,
             )
         });
         self.hovered = hover;
@@ -394,9 +414,11 @@ impl Room {
         if response.clicked() && !double {
             let pressed = response
                 .interact_pointer_pos()
-                .and_then(|at| pick_by(&eye, area, &dots.at, &dots.radius, [at.x, at.y], inside));
+                .and_then(|at| pick_by(&eye, area, &dots.at, &dots.radius, [at.x, at.y], hit));
             if let Some(key) = pressed.and_then(|i| Chosen::of(view, i).map(|key| (key, i))) {
                 self.chosen = Some(key);
+                // 表（と散布図の枠）に効くのは次の枚なので、すぐ描き直す。
+                ui.ctx().request_repaint();
             }
         }
         // 点 `i` を写した所と、描いた半径。
@@ -404,7 +426,13 @@ impl Room {
             let s = project(&m, *dots.at.get(i)?, area)?;
             Some((pos2(s.x, s.y), eye.apparent(dots.radius[i], s.depth)))
         };
-        if let Some((at, r)) = self.chosen.as_ref().and_then(|(_, i)| seen(*i)) {
+        // 選んだ点の枠は、絞りで隠した点には描かない（選びは保つ）。
+        if let Some((at, r)) = self
+            .chosen
+            .as_ref()
+            .filter(|(_, i)| dots.shown.get(*i).copied().unwrap_or(false))
+            .and_then(|(_, i)| seen(*i))
+        {
             painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, ACCENT));
         }
         if let Some((i, (at, r))) = hover.and_then(|i| seen(i).map(|s| (i, s))) {
@@ -423,6 +451,9 @@ fn count(m: &Matrix, area: Rect, dots: &Dots, inside: impl Fn(usize) -> bool) ->
     // 窓の内と外の、いちばん手前の点（深さと中心）。
     let mut nearest: [Option<(f32, Pos2)>; 2] = [None; 2];
     for (i, p) in dots.at.iter().enumerate() {
+        if !dots.shown[i] {
+            continue;
+        }
         if let Some(s) = project(m, *p, area) {
             drawn += 1;
             let best = &mut nearest[usize::from(!inside(i))];
@@ -447,6 +478,9 @@ fn paint(
 ) -> Probes {
     let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
     for (i, p) in dots.at.iter().enumerate() {
+        if !dots.shown[i] {
+            continue;
+        }
         if let Some(s) = project(m, *p, area) {
             drawn.push((
                 s.depth,
@@ -642,7 +676,17 @@ mod tests {
     fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
         let view = View::new(&answer());
         let mut room = Room::new(SpaceSlots::default());
-        let fresh = |room: &mut Room| dots(&mut room.dots, &view, room.slots, Lens::default()).1;
+        let fresh = |room: &mut Room| {
+            dots(
+                &mut room.dots,
+                &view,
+                room.slots,
+                Lens::default(),
+                &[],
+                &mut room.resend,
+            )
+            .1
+        };
         // 初めの枚は送る。次の枚からは、目を動かしても送らない。
         assert!(fresh(&mut room), "初めの枚");
         assert!(!fresh(&mut room), "2 枚目");

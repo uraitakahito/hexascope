@@ -170,6 +170,8 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             window: String::new(),
             playing: false,
             inside: 0,
+            listed: 0,
+            filter: String::new(),
             truncated: "false",
             panes: "scatter,table".to_owned(),
             as_of: String::new(),
@@ -270,6 +272,8 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             window: String::new(),
             playing: false,
             inside: 4,
+            listed: 4,
+            filter: String::new(),
             truncated: "false",
             panes: "scatter,table".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
@@ -844,6 +848,8 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             window: String::new(),
             playing: false,
             inside: 4,
+            listed: 4,
+            filter: String::new(),
             truncated: "false",
             panes: "space,table".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
@@ -889,10 +895,12 @@ fn 押した点の中身を右の盤に出し_鍵を印に書く() {
         assert!(shown(&harness, field), "{field}");
     }
     assert!(!shown(&harness, CHOOSE_HINT));
-    // 散布図には、選んだ点の盤も印も無い。空間に戻すと、選んだまま。
+    // 選びは画面の物: 散布図にしても、選んだ点の盤と印は残る。空間に戻しても、選んだまま。
     press(&mut harness, "散布図");
-    assert!(!shown(&harness, CHOSEN));
-    assert_eq!(harness.state().status().selected, "");
+    assert_eq!(
+        (shown(&harness, CHOSEN), harness.state().status().selected),
+        (true, KEY_2.to_owned())
+    );
     press(&mut harness, "空間");
     assert_eq!(harness.state().status().selected, KEY_2);
     // 点の無い所を押しても、選びは外さない（点から遠い、空間の隅）。外すのは Esc。
@@ -1684,8 +1692,8 @@ fn 狭い窓は_中を引くと動く() {
 const SCATTER_TAB: &str = "散布図（2D）";
 const SPACE_TAB: &str = "空間（3D）";
 const TABLE_TAB: &str = "表";
-/// 表の枚の字（表は次の段）。
-const TABLE_LATER: &str = "表は次の段で出す";
+/// 表の枚の上の、絞りの字の欄の名。
+const FILTER: &str = "絞り";
 
 #[test]
 fn 初めの割りは_上に散布図と空間の_tab_下に表() {
@@ -1695,7 +1703,7 @@ fn 初めの割りは_上に散布図と空間の_tab_下に表() {
         (
             status.panes,
             status.view,
-            [SCATTER_TAB, SPACE_TAB, TABLE_TAB, TABLE_LATER].map(|label| shown(&harness, label)),
+            [SCATTER_TAB, SPACE_TAB, TABLE_TAB, FILTER].map(|label| shown(&harness, label)),
         ),
         ("scatter,table".to_owned(), "scatter", [true; 4])
     );
@@ -1881,5 +1889,277 @@ fn 図が見えていない時は_左の盤がその旨を出し_空間の印は
             status.drawn
         ),
         ("table".to_owned(), true, false, "", 0)
+    );
+}
+
+// ---- 表と絞り ----
+
+/// 見本の点の鍵（表の行の名）。金額: 点 2 = $2.50・点 0 = $1.50・点 3 = $0.90・点 1 = $0.04。
+const KEY_0: &str = "se.1|2026-11-27T10:00:00Z|claude-opus-5-5|main";
+const KEY_1: &str = "se.1|2026-11-27T11:00:00Z|claude-haiku-5|Explore";
+const KEY_3: &str = "tpm.1|2026-11-28T09:30:00Z|claude-opus-5-5|main";
+
+/// 表の行の鍵を、上から順に（行は、部品の木に点の鍵の名で載る）。
+fn table_rows(harness: &Harness<'_, App>) -> Vec<&'static str> {
+    let mut rows: Vec<(f32, &'static str)> = [KEY_0, KEY_1, KEY_2, KEY_3]
+        .into_iter()
+        .filter_map(|key| {
+            harness
+                .query_by_label(key)
+                .map(|node| (node.rect().top(), key))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, key)| key).collect()
+}
+
+/// 絞りの字の欄に、字を打つ（欄を押して focus を移してから）。
+fn type_filter(harness: &mut Harness<'_, App>, text: &str) {
+    harness.get_by_role(Role::TextInput).click();
+    harness.run();
+    harness.get_by_role(Role::TextInput).type_text(text);
+    harness.run();
+}
+
+#[test]
+fn 表は窓の内の点を_初めは金額の大きい順に出す() {
+    let harness = loaded(answer(sample()));
+    assert_eq!(
+        (table_rows(&harness), harness.state().status().listed),
+        (vec![KEY_2, KEY_0, KEY_3, KEY_1], 4)
+    );
+    // 窓の内の点だけ（2026-11-28 の点 2・3）。
+    let harness = started(&format!("#window={NOV_28}"));
+    assert_eq!(
+        (table_rows(&harness), harness.state().status().listed),
+        (vec![KEY_2, KEY_3], 2)
+    );
+}
+
+#[test]
+fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() {
+    let mut harness = loaded(answer(sample()));
+    press(&mut harness, "並べる: 時刻");
+    let newest = table_rows(&harness);
+    press(&mut harness, "並べる: 時刻");
+    let oldest = table_rows(&harness);
+    press(&mut harness, "並べる: 席");
+    let actors = table_rows(&harness);
+    assert_eq!(
+        (newest, oldest, actors[..2].to_vec()),
+        (
+            vec![KEY_3, KEY_2, KEY_1, KEY_0],
+            vec![KEY_0, KEY_1, KEY_2, KEY_3],
+            vec![KEY_0, KEY_1]
+        )
+    );
+}
+
+#[test]
+fn 行を押すと_その点を選び_右の盤に出す() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    harness.get_by_label(KEY_2).click();
+    harness.run();
+    assert_eq!(
+        (
+            harness.state().status().selected,
+            FIELDS_2.map(|text| shown(&harness, text)),
+            harness.state().chosen_row()
+        ),
+        (KEY_2.to_owned(), [true; 5], Some(0))
+    );
+}
+
+#[test]
+fn 空間で点を選ぶと_表のその行を明るくする() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    let before = harness.state().chosen_row();
+    let at = spot(&harness, 3);
+    click_at(&mut harness, at);
+    assert_eq!(
+        (
+            before,
+            harness.state().status().selected,
+            harness.state().chosen_row()
+        ),
+        (None, KEY_3.to_owned(), Some(2))
+    );
+}
+
+#[test]
+fn 絞りの字を打つと_合わない点は図と表から消え_指も当たらない() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    let hidden = spot(&harness, 2);
+    type_filter(&mut harness, "haiku");
+    harness.hover_at(hidden);
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            status.filter,
+            status.listed,
+            status.inside,
+            status.drawn,
+            table_rows(&harness),
+            harness.state().hovered()
+        ),
+        ("haiku".to_owned(), 1, 1, 1, vec![KEY_1], None)
+    );
+}
+
+#[test]
+fn 入口の_filter_は絞りの字の欄に入る() {
+    let harness = started("#filter=tpm");
+    let status = harness.state().status();
+    assert_eq!(
+        (status.filter, status.listed, table_rows(&harness)),
+        ("tpm".to_owned(), 2, vec![KEY_2, KEY_3])
+    );
+}
+
+#[test]
+fn 絞りの字の欄で_space_を打つと字に入り_再生しない() {
+    let mut harness = loaded(answer(sample()));
+    type_filter(&mut harness, "opus");
+    harness.key_press(egui::Key::Space);
+    harness.get_by_role(Role::TextInput).type_text(" ");
+    harness.run();
+    assert_eq!(
+        (harness.state().status().filter, harness.state().playing()),
+        ("opus ".to_owned(), false)
+    );
+}
+
+// ---- 選びは画面の物（散布図と表でも） ----
+
+/// 最後に描いた散布図の、点 `i` の画面の上の位置。
+fn scatter_spot(harness: &Harness<'_, App>, i: usize) -> Pos2 {
+    let at = harness.state().scatter_spot(i);
+    assert!(at.is_some(), "点 {i} が散布図に写る");
+    at.unwrap()
+}
+
+#[test]
+fn 初めの割りで行を押すと_右の盤に中身を出し_散布図に枠を描く() {
+    let mut harness = loaded(answer(sample()));
+    let before = (shown(&harness, CHOSEN), harness.state().scatter_ring());
+    harness.get_by_label(KEY_2).click();
+    harness.run();
+    let at = scatter_spot(&harness, 2);
+    assert_eq!(
+        (
+            before,
+            harness.state().status().selected,
+            shown(&harness, CHOSEN),
+            FIELDS_2.map(|text| shown(&harness, text)),
+            harness.state().scatter_ring()
+        ),
+        ((false, None), KEY_2.to_owned(), true, [true; 5], Some(at))
+    );
+}
+
+#[test]
+fn 散布図で点を押すと選び_表のその行を明るくし_esc_で外す() {
+    let mut harness = loaded(answer(sample()));
+    let at = scatter_spot(&harness, 3);
+    click_at(&mut harness, at);
+    // 選ぶと右の盤が出て、散布図は狭くなる: 枠は、押した後の点の所に在る。
+    let chosen = (
+        harness.state().status().selected,
+        harness.state().chosen_row(),
+        harness.state().scatter_ring() == Some(scatter_spot(&harness, 3)),
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(
+        (chosen, harness.state().status().selected),
+        ((KEY_3.to_owned(), Some(2), true), String::new())
+    );
+}
+
+#[test]
+fn 散布図でも_窓の外と絞りで隠した点は押しても選ばず_選んだ隠れた点に枠は描かない() {
+    // 点 0・1（2026-11-27）は窓の外。
+    let mut harness = started(&format!("#window={NOV_28}"));
+    let outside = scatter_spot(&harness, 0);
+    click_at(&mut harness, outside);
+    let after_outside = harness.state().status().selected;
+    // 点 2 を選んでから、合わない字で絞る: 選んだまま、枠は描かない。
+    let at = scatter_spot(&harness, 2);
+    click_at(&mut harness, at);
+    type_filter(&mut harness, "haiku");
+    assert_eq!(
+        (
+            after_outside,
+            harness.state().status().selected,
+            harness.state().scatter_ring()
+        ),
+        (String::new(), KEY_2.to_owned(), None)
+    );
+}
+
+// ---- review-22: 表を巻く時・空の答え・絞りの送り直し ----
+
+#[test]
+fn 行を押しても表は巻かず_図で選ぶと巻き_読み直しで同じ点なら巻かない() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    let start = harness.state().table_scrolls();
+    // 表の行を押す: その行は指の下に在るので、巻かない。
+    harness.get_by_label(KEY_0).click();
+    harness.run();
+    let row = harness.state().table_scrolls() - start;
+    // 空間で点を選ぶ: 表をその行まで巻く。
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    let plot = harness.state().table_scrolls() - start;
+    // 読み直し（前に行が足され、点の番号がずれる）: 同じ点を選んだままなので、巻かない。
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(with_new_row_first());
+    harness.run();
+    let reload = harness.state().table_scrolls() - start;
+    assert_eq!(
+        (row, plot, reload, harness.state().status().selected),
+        (0, 1, 1, KEY_2.to_owned())
+    );
+}
+
+#[test]
+fn 行が_0_の答えでは_表の行の数は_0() {
+    let mut harness = loaded(answer(sample()));
+    let before = harness.state().status().listed;
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(empty());
+    harness.run();
+    assert_eq!((before, harness.state().status().listed), (4, 0));
+}
+
+#[test]
+fn 絞りが同じ決まりのままなら_空間の点を送り直さない() {
+    let recorder = Recorder::default();
+    let mut harness = handed(&recorder);
+    recorder.take();
+    type_filter(&mut harness, "opus");
+    let opus = recorder.take().1;
+    // 後ろに空白を足しても、絞りの決まりは同じ（前後の空白は見ない）。
+    harness.get_by_role(Role::TextInput).type_text(" ");
+    harness.run();
+    let space = recorder.take().1;
+    assert_eq!(
+        (opus, space, harness.state().status().filter),
+        (vec![4], vec![], "opus ".to_owned())
     );
 }
