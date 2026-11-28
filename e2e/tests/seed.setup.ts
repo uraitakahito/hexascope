@@ -21,6 +21,10 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const now = () => new Date().toISOString();
 
+// 見本の行の時刻の元。file の初めで 1 度だけ量る（行ごとに量り直すと、行を作っている間に UTC の時が替わった時に、
+// 「同じ 10 分の枠で 1 点にまとまる」はずの 2 行が、別の時に分かれる）。
+const START = Date.now();
+
 async function send(request: APIRequestContext, method: 'post' | 'put', url: string, data: Record<string, unknown>): Promise<void> {
   const response = await request[method](`${CASTLIST}${url}`, { data });
   expect(response.ok(), `${url}: ${response.status()} ${await response.text()}`).toBeTruthy();
@@ -43,7 +47,7 @@ function seat(prefix: string, session: string, labels: Record<string, string>): 
  * どの行も 2 時間より前の時の内なので、「今」より後にならない。
  */
 function usage(session: string, model: string, agent: string | undefined, ago: number, minute: number, costMicroUsd: number): Record<string, unknown> {
-  const at = new Date(Math.floor((Date.now() - ago) / HOUR) * HOUR + minute * 60_000).toISOString();
+  const at = new Date(Math.floor((START - ago) / HOUR) * HOUR + minute * 60_000).toISOString();
   return {
     issuer: 'tpm',
     by: `claude.session:${session}`,
