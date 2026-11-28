@@ -110,6 +110,11 @@ pub enum Failure {
 }
 
 impl Failure {
+    /// 帯と、初めて届かない時の画面の題（訳ごと）。
+    pub fn title(self) -> &'static str {
+        "castlist に届きません"
+    }
+
     /// 画面に出す訳の字。
     pub fn text(self) -> String {
         match self {

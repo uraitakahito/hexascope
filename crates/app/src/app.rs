@@ -116,6 +116,11 @@ impl App {
         Some(Request::back(now_ms, self.period.days()))
     }
 
+    /// いま出している図の範囲（X の下・X の上・Y の下・Y の上。図の上の座標）。図を出していなければ無い。
+    pub fn bounds(&self) -> Option<[f64; 4]> {
+        None
+    }
+
     /// 読んでいる間か。
     pub fn loading(&self) -> bool {
         self.loading
