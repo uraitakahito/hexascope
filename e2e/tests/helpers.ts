@@ -1,0 +1,133 @@
+// 試験の道具。
+import { expect, type Page } from '@playwright/test';
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { inflateSync } from 'node:zlib';
+
+/** 試験の castlist（playwright.config.ts が起こす）。見本の行を置く時に、直に送る（usagescope は書く道を持たない）。 */
+export const CASTLIST = `http://127.0.0.1:${process.env.USAGESCOPE_E2E_CASTLIST_PORT}`;
+
+/** 見本の行を読める usagescope（baseURL と同じ）。 */
+export const USAGESCOPE = `http://127.0.0.1:${process.env.USAGESCOPE_E2E_PORT}`;
+
+/** castlist に届かない usagescope（だれも待ち受けていない port に向けて起こした物）。 */
+export const DOWN = `http://127.0.0.1:${process.env.USAGESCOPE_E2E_DOWN_PORT}`;
+
+/**
+ * 見本の行（tests/seed.setup.ts が置く）を、画面が数えた時の数。
+ * 置くのは 8 行: 直近の 6 行（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、1 点にまとまる）と、
+ * 10 日前の 1 行と、40 日前の 1 行。
+ */
+export const SAMPLE = {
+  /** 直近 7 日: 6 行・5 点。 */
+  week: { rows: 6, points: 5 },
+  /** 直近 31 日（初めの期間）: 7 行・6 点。 */
+  month: { rows: 7, points: 6 },
+  /** 直近 90 日: 8 行・7 点。 */
+  quarter: { rows: 8, points: 7 },
+};
+
+/** console の誤り・script の例外・CSP の違反を集める。警告（egui の `Canvas2D … willReadFrequently` など）は数えない。 */
+export function collectProblems(page: Page): string[] {
+  const problems: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(`console: ${message.text()}`);
+  });
+  page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
+  void page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => console.error(`csp: ${e.violatedDirective} ${e.blockedURI}`));
+  });
+  return problems;
+}
+
+/** `document.body` の `data-` の欄（画面が書く今の状態。docs/src/ui.md の「`data-` の欄」）。 */
+export const body = (page: Page) => page.locator('body');
+
+/** 入口（`url`）を開き、画面が行を出す（`data-state` が `ready`）まで待つ。 */
+export async function openReady(page: Page, url = '/'): Promise<void> {
+  await page.goto(url);
+  await expect(body(page)).toHaveAttribute('data-state', 'ready');
+}
+
+/** 欄の割り当て（`data-x`・`data-y`・`data-color`・`data-size`）。 */
+export async function expectSlots(page: Page, x: string, y: string, color: string, size: string): Promise<void> {
+  await expect(body(page)).toHaveAttribute('data-x', x);
+  await expect(body(page)).toHaveAttribute('data-y', y);
+  await expect(body(page)).toHaveAttribute('data-color', color);
+  await expect(body(page)).toHaveAttribute('data-size', size);
+}
+
+/** 行の数と点の数（`data-rows`・`data-points`）。 */
+export async function expectCounts(page: Page, counts: { rows: number; points: number }): Promise<void> {
+  await expect(body(page)).toHaveAttribute('data-rows', String(counts.rows));
+  await expect(body(page)).toHaveAttribute('data-points', String(counts.points));
+}
+
+export type Raw = { status: number; headers: IncomingHttpHeaders; body: Buffer };
+
+/** HTTP の答えを、そのまま取る（縮めた本文を開かない。Playwright の `request` は、gzip の本文を自分で開く）。 */
+export function raw(url: string, headers: Record<string, string> = {}): Promise<Raw> {
+  return new Promise((resolve, reject) => {
+    httpRequest(url, { headers }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks) }));
+      response.on('error', reject);
+    })
+      .on('error', reject)
+      .end();
+  });
+}
+
+/**
+ * PNG（Playwright の写し。8 bit の RGB か RGBA・interlace なし）の大きさと、色の数を数える。
+ * 絵の比べはしない: 「1 色で塗りつぶした絵ではない」ことを見るためだけに使う。
+ */
+export function pngColors(png: Buffer): { width: number; height: number; colors: number } {
+  expect(png.subarray(1, 4).toString('latin1'), 'PNG の頭').toBe('PNG');
+  let width = 0;
+  let height = 0;
+  let channels = 0;
+  const data: Buffer[] = [];
+  for (let at = 8; at < png.length; ) {
+    const length = png.readUInt32BE(at);
+    const type = png.subarray(at + 4, at + 8).toString('latin1');
+    const chunk = png.subarray(at + 8, at + 8 + length);
+    if (type === 'IHDR') {
+      width = chunk.readUInt32BE(0);
+      height = chunk.readUInt32BE(4);
+      // 色の深さ 8 bit・色の型 2（RGB）か 6（RGBA）・interlace なし。
+      expect([chunk[8], chunk[12]], 'PNG の色の深さと interlace').toEqual([8, 0]);
+      channels = { 2: 3, 6: 4 }[chunk[9]] ?? 0;
+      expect(channels, `PNG の色の型（${chunk[9]}）`).toBeGreaterThan(0);
+    }
+    if (type === 'IDAT') data.push(chunk);
+    at += 12 + length;
+  }
+  const packed = inflateSync(Buffer.concat(data));
+  const stride = width * channels;
+  const colors = new Set<number>();
+  let above = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const filter = packed[y * (stride + 1)];
+    const row = Buffer.from(packed.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    // 行ごとの filter（0 なし・1 左・2 上・3 左と上の平均・4 Paeth）を戻す。
+    for (let i = 0; i < stride; i++) {
+      const left = i >= channels ? row[i - channels] : 0;
+      const up = above[i];
+      const corner = i >= channels ? above[i - channels] : 0;
+      let predicted = 0;
+      if (filter === 1) predicted = left;
+      else if (filter === 2) predicted = up;
+      else if (filter === 3) predicted = (left + up) >> 1;
+      else if (filter === 4) {
+        const p = left + up - corner;
+        const [a, b, c] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - corner)];
+        predicted = a <= b && a <= c ? left : b <= c ? up : corner;
+      }
+      row[i] = (row[i] + predicted) & 0xff;
+    }
+    for (let x = 0; x < stride; x += channels) colors.add((row[x] << 16) | (row[x + 1] << 8) | row[x + 2]);
+    above = row;
+  }
+  return { width, height, colors: colors.size };
+}
