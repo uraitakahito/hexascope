@@ -13,7 +13,7 @@ pub mod window;
 pub use dim::{Dim, Kind};
 pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use view::{
-    COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, Mark, PALETTE, Point, RADIUS_MAX, RADIUS_MIN, Rgb,
-    View, human, merge, radius, ramp,
+    COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, PALETTE, Point, RADIUS_MAX,
+    RADIUS_MIN, Rgb, View, human, merge, radius, ramp,
 };
 pub use window::{WINDOW_DAYS, windows};

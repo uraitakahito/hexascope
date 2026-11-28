@@ -249,6 +249,9 @@ fn clock(seconds: f64) -> Option<(i32, u8, u8, u8, u8)> {
     Some((t.year(), u8::from(t.month()), t.day(), t.hour(), t.minute()))
 }
 
+/// 軸の目盛りの数の上限（時刻の欄。越える幅は、図の既定の刻みに任せる）。
+pub const MARKS_MAX: usize = 400;
+
 /// 軸の目盛り 1 つ。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
@@ -1198,28 +1201,88 @@ mod tests {
         );
         assert_eq!(marks.iter().filter(|m| m.1 == 6.0 * hour).count(), 5);
         assert_eq!(marks.iter().filter(|m| m.1 == hour).count(), 20);
-        // 31 日の幅: 太い線は 7 日ごと、細い線は 1 日ごと。
+        // 31 日の幅: 太い線は週ごと（月曜の 0 時）、細い線は 1 日ごと。
         let marks = marks_of(
             &view,
             Dim::Time,
             at("2026-10-28T00:00:00Z"),
             at("2026-11-28T00:00:00Z"),
         );
-        assert!(marks.iter().any(|m| m.1 == 7.0 * day));
+        let weekday = |v: f64| {
+            OffsetDateTime::from_unix_timestamp(v as i64)
+                .unwrap()
+                .weekday()
+        };
+        let thick: Vec<f64> = marks
+            .iter()
+            .filter(|m| m.1 == 7.0 * day)
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(thick.len(), 4, "{thick:?}");
+        assert_eq!(thick[0], at("2026-11-02T00:00:00Z"));
+        assert!(thick.iter().all(|v| weekday(*v) == time::Weekday::Monday));
         assert!(marks.iter().all(|m| m.1 == 7.0 * day || m.1 == day));
         assert!(
             marks.iter().all(|m| m.0.rem_euclid(day) == 0.0),
             "どれも UTC の 0 時"
         );
-        // 1 年の幅: 太い線は 30 日ごと、細い線は 7 日ごと。
+        assert_eq!(marks.len(), 32, "1 日ごとに 1 つ（両端を含む）");
+        // 1 年の幅: 太い線は暦の月の初め、細い線は週ごと（月曜）。
         let marks = marks_of(
             &view,
             Dim::Time,
             at("2025-11-28T00:00:00Z"),
             at("2026-11-28T00:00:00Z"),
         );
+        let thick: Vec<f64> = marks
+            .iter()
+            .filter(|m| m.1 == 30.0 * day)
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(thick.len(), 12, "{thick:?}");
+        assert_eq!(thick[0], at("2025-12-01T00:00:00Z"));
+        assert_eq!(thick[11], at("2026-11-01T00:00:00Z"));
         assert!(marks.iter().all(|m| m.1 == 30.0 * day || m.1 == 7.0 * day));
+        assert!(
+            marks
+                .iter()
+                .filter(|m| m.1 == 7.0 * day)
+                .all(|m| weekday(m.0) == time::Weekday::Monday)
+        );
         assert!(marks.len() < 80, "目盛りが多すぎない: {}", marks.len());
+    }
+
+    #[test]
+    fn 時刻の軸の目盛りの数には上限が在り_広すぎる幅と狭すぎる幅は図に任せる() {
+        let view = View::new(&answer(&[BASE]));
+        let at = |t: &str| ms(t) as f64 / 1000.0;
+        // どれだけ引いても（幅を広げても）、目盛りを作りすぎない・終わる。
+        for width in [1e9, 1e12, 1e15, 1e20, 1e300] {
+            let n = view
+                .marks(Dim::Time, -width, width)
+                .map_or(0, |marks| marks.len());
+            assert!(n <= MARKS_MAX, "幅 {width:e}: {n}");
+        }
+        assert_eq!(view.marks(Dim::Time, -f64::MAX, f64::MAX), None);
+        assert_eq!(view.marks(Dim::Time, 0.0, f64::MAX), None);
+        // 4 年の幅までは、月の初めに置く。
+        let marks = view
+            .marks(
+                Dim::Time,
+                at("2023-01-01T00:00:00Z"),
+                at("2026-12-31T00:00:00Z"),
+            )
+            .expect("4 年までは置く");
+        assert!(marks.len() <= MARKS_MAX, "{}", marks.len());
+        // 1 時間より狭い幅は、置く所が無いので、図に任せる。
+        assert_eq!(
+            view.marks(
+                Dim::Time,
+                at("2026-11-22T10:01:00Z"),
+                at("2026-11-22T10:31:00Z")
+            ),
+            None
+        );
     }
 
     #[test]

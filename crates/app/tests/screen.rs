@@ -269,7 +269,9 @@ fn 初めて開いて届かない時は_訳と_もう_1_度_の_button_を出す
     assert!(app.poll(NOW).is_some());
     app.failed(Failure::Connect);
     let mut harness = harness(app);
-    assert!(shown(&harness, UNREACHABLE));
+    // 題は訳ごと: usagescope のサーバーにつながらない時に、castlist の名を出さない。
+    assert!(shown(&harness, "サーバーにつながりません"));
+    assert!(!shown(&harness, UNREACHABLE));
     assert!(shown(&harness, "usagescope のサーバーにつながりません"));
     assert!(!shown(&harness, READING));
     assert!(!shown(&harness, "横: 時刻"));
@@ -291,8 +293,132 @@ fn 初めて開いて届かない時は_訳と_もう_1_度_の_button_を出す
     assert_eq!(harness.state().status().state, "loading");
     harness.state_mut().loaded(answer(sample()));
     harness.run();
-    assert!(!shown(&harness, UNREACHABLE));
+    assert!(!shown(&harness, "サーバーにつながりません"));
     assert!(shown(&harness, "横: 時刻"));
+}
+
+#[test]
+fn 帯と題は_読めなかった訳ごと_castlist_の名は_castlist_に聞けない時だけ() {
+    for (why, title, line) in [
+        (
+            Failure::Castlist,
+            "castlist に届きません",
+            "castlist に届きません（サーバーが castlist に聞けません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
+        ),
+        (
+            Failure::Connect,
+            "サーバーにつながりません",
+            "サーバーにつながりません（usagescope のサーバーにつながりません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
+        ),
+        (
+            Failure::Busy,
+            "いまは読めません",
+            "いまは読めません（サーバーが混んでいるか、時間がかかりすぎました）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
+        ),
+        (
+            Failure::Status(400),
+            "読めません",
+            "読めません（サーバーの答えが 400 でした）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
+        ),
+        (
+            Failure::Unreadable,
+            "読めません",
+            "読めません（サーバーの答えを読めません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
+        ),
+    ] {
+        assert_eq!(why.title(), title, "{why:?}");
+        // 前に読めた行が在る時: 帯。
+        let mut with_rows = loaded(answer(sample()));
+        assert!(with_rows.state_mut().poll(NOW + REFRESH_MS).is_some());
+        with_rows.state_mut().failed(why);
+        with_rows.run();
+        assert!(shown(&with_rows, line), "{why:?}");
+        // 初めて開いた時: 題。
+        let mut app = App::new();
+        assert!(app.poll(NOW).is_some());
+        app.failed(why);
+        assert!(shown(&harness(app), title), "{why:?}");
+    }
+}
+
+/// RFC 3339 の字の、UNIX の秒。
+fn unix(t: &str) -> f64 {
+    let format = &time::format_description::well_known::Rfc3339;
+    time::OffsetDateTime::parse(t, format)
+        .unwrap()
+        .unix_timestamp() as f64
+}
+
+#[test]
+fn 答えが替わると_図の範囲は新しい答えに合わせて戻る() {
+    let mut harness = loaded(answer(sample()));
+    let first = harness.state().bounds().expect("図を出している");
+    assert!(first[0] <= unix("2026-11-27T10:07:00Z") && first[1] >= unix("2026-11-28T09:30:00Z"));
+    // 期間を 1 年に替える。答えには、1 年近く前の行が在る。
+    harness.get_by_label("1 年").click();
+    harness.run();
+    assert!(harness.state_mut().poll(NOW).is_some());
+    let mut json = sample();
+    json["rows"]["t"][0] = json!("2025-12-01T10:01:00Z");
+    harness.state_mut().loaded(answer(json.clone()));
+    harness.run();
+    harness.run();
+    let year = harness.state().bounds().expect("図を出している");
+    assert!(
+        year[0] <= unix("2025-12-01T10:01:00Z"),
+        "図の左の端が、1 年前の行を含む: {year:?}（前は {first:?}）"
+    );
+    assert!(year[1] >= unix("2026-11-28T09:30:00Z"), "{year:?}");
+    // 同じ期間の読み直しでも、新しい答えに合わせる（前より高い額の行が、上で切れない）。
+    harness.get_by_label(RELOAD).click();
+    harness.run();
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    json["rows"]["costMicroUsd"][3] = json!(900_000_000);
+    harness.state_mut().loaded(answer(json));
+    harness.run();
+    harness.run();
+    let again = harness.state().bounds().expect("図を出している");
+    assert!(
+        again[3] >= 900f64.log10() && again[3] > year[3],
+        "図の上の端が、$900 の行を含む: {again:?}（前は {year:?}）"
+    );
+}
+
+#[test]
+fn 読んでいる間に期間を替えたら_前の期間の答えと訳は出さず_新しい期間で読み直す() {
+    let mut app = App::new();
+    // 31 日の問いを出した所。
+    assert!(app.poll(NOW).is_some());
+    let mut harness = harness(app);
+    harness.get_by_label("7 日").click();
+    harness.run();
+    // 前の期間（31 日）の答えが届く: 出さない。
+    harness.state_mut().loaded(answer(sample()));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.state, status.rows), ("loading", 0));
+    assert!(!shown(&harness, "横: 時刻"));
+    // すぐに、新しい期間で読む。
+    let request = harness
+        .state_mut()
+        .poll(NOW + 1000)
+        .expect("新しい期間で読む");
+    assert_eq!(request.from, "2026-11-21T12:34:57Z");
+    harness.state_mut().loaded(answer(sample()));
+    harness.run();
+    assert_eq!(harness.state().status().rows, 5);
+    // 読めなかった訳も同じ: 前の期間の訳は、帯に出さない。
+    assert!(harness.state_mut().poll(NOW + REFRESH_MS + 1000).is_some());
+    harness.get_by_label("90 日").click();
+    harness.run();
+    harness.state_mut().failed(Failure::Castlist);
+    harness.run();
+    assert!(harness.query_by_label_contains(UNREACHABLE).is_none());
+    let request = harness
+        .state_mut()
+        .poll(NOW + REFRESH_MS + 2000)
+        .expect("新しい期間で読む");
+    assert_eq!(request.from, "2026-08-30T12:44:58Z");
 }
 
 #[test]
