@@ -816,7 +816,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             z: "outputTokens",
             selected: String::new(),
             renderer: "painter",
-            drawn: 0,
+            drawn: 4,
             truncated: "false",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }

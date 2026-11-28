@@ -85,6 +85,8 @@ pub(crate) struct Room {
     dots: Option<Dots>,
     /// 最後に描いた、点ごとの画面の上の位置（写らない点は無い）。
     spots: Vec<Option<Pos2>>,
+    /// 最後に描いた点の数（目の前に写った点）。
+    pub(crate) drawn: usize,
 }
 
 impl Room {
@@ -177,8 +179,14 @@ impl Room {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
             self.eye.zoom(scroll, pinch);
         }
-        if response.double_clicked() {
+        // 2 度押しは、目を既定に戻すだけ（選びは替えない）。
+        let double = response.double_clicked();
+        if double {
             self.eye = Eye::default();
+        }
+        // 選びを外すのは Esc（点の無い所の押しでは外さない。2 度押しの前の 1 度目で外れないように）。
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.chosen = None;
         }
 
         let area = Rect::new([frame.left(), frame.top()], [frame.right(), frame.bottom()]);
@@ -198,6 +206,7 @@ impl Room {
             }
         }
         drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+        self.drawn = drawn.len();
         let edge = Stroke::new(1.0, Color32::WHITE.gamma_multiply(0.3));
         painter.extend(drawn.iter().map(|(_, i, at, r)| {
             Shape::Circle(egui::epaint::CircleShape {
@@ -212,8 +221,15 @@ impl Room {
         let hover = response
             .hover_pos()
             .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
-        if response.clicked() {
-            self.chosen = hover.and_then(|i| Chosen::of(view, i).map(|key| (key, i)));
+        // 押して選ぶ: 押した所（指で触る画面では、離した枚に指の位置が無いことがあるので、押した所で見る）に
+        // 点が在る時だけ、選びを替える。2 度押しの枚は替えない。
+        if response.clicked() && !double {
+            let pressed = response
+                .interact_pointer_pos()
+                .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+            if let Some(key) = pressed.and_then(|i| Chosen::of(view, i).map(|key| (key, i))) {
+                self.chosen = Some(key);
+            }
         }
         let ring = |i: usize, color: Color32| {
             if let Some(at) = self.spots.get(i).copied().flatten() {
@@ -239,7 +255,8 @@ impl Room {
 
 /// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の字（X・Y・Z）・3 本の軸の目盛りの字（重なる字は間引く）。
 ///
-/// 格子を置くのは、目から見て奥の壁（x と y のそれぞれで、目の向きの側の壁）と床なので、回しても点の前に格子が来ない。
+/// 格子を置くのは、目から見て奥の壁（x と y のそれぞれで、目の向きの側の壁）と床（z の目の向きの側の面。下から見上げる時は上の面）
+/// なので、回しても点の前に格子が来ない。
 /// 目盛りの字は、手前の辺に置く（X は手前の床の辺、Y は横の床の辺、Z は奥の縦の辺）。軸の字は、その辺の正の端の先。
 /// 字の間引きは軸 1 本ずつ（芯の [`labels`]。優先の尺度が軸ごとに違う）で、その後に、先に描いた軸の字と目盛りの字に
 /// 重なる字を落とす（2 本の軸の字が出会う、箱の角の所）。
@@ -259,7 +276,8 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
             -EXTENT[k]
         }
     };
-    let (fx, fy, floor) = (far(0), far(1), -ez);
+    // 床も、目から見て奥の側（上から見る時は下の面、下から見上げる時は上の面）に置く。点の前に格子が来ないように。
+    let (fx, fy, floor) = (far(0), far(1), far(2));
     let grid = Stroke::new(1.0, LINE);
     let edge = Stroke::new(1.0, MUTE.gamma_multiply(0.45));
 
