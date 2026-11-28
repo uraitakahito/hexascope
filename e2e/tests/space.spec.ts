@@ -1,7 +1,7 @@
 // 空間の画面（3D。docs/src/ui.md の「空間」）。canvas の中の部品（上の帯の切り替え）は DOM から押せないので、
 // 入口の URL の `#view=space` で開いて見る。
 import { expect, test } from '@playwright/test';
-import { SAMPLE, body, collectProblems, expectCounts, expectSlots, openReady, pngColors } from './helpers';
+import { SAMPLE, SPACE_BG, body, collectProblems, colorGap, expectCounts, expectSlots, openReady, pngColors, probeColor } from './helpers';
 
 test('#view=space で開くと、空間の画面を既定の割り当てで出し、点を GPU で描く（console の誤りと CSP の違反は 0）', async ({ page }) => {
   const problems = collectProblems(page);
@@ -14,6 +14,11 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
   // 点が本当に描かれている: 描いた点の数は、点の数と同じ（既定の目では、箱の中の点はみな写る）。
   await expect(body(page)).toHaveAttribute('data-drawn', String(SAMPLE.month.points));
+  // 点が本当に描かれている: いちばん手前の点の中心の画素は、空間の地の色でない（GPU の描きが何も出さなければ、
+  // 地の色のまま。data-renderer と data-drawn は、描き手の有無と CPU の数え方なので、それでは分からない）。
+  await expect
+    .poll(async () => colorGap(await probeColor(page), SPACE_BG), { message: 'いちばん手前の点の画素と、地の色の差' })
+    .toBeGreaterThan(40);
   // まだ点を選んでいない。
   await expect(body(page)).toHaveAttribute('data-selected', '');
 

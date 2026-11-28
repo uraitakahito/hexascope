@@ -622,6 +622,13 @@ fn spot(harness: &Harness<'_, App>, i: usize) -> Pos2 {
     at.unwrap()
 }
 
+/// 最後に描いた空間の、点 `i` の深さ。
+fn depth(harness: &Harness<'_, App>, i: usize) -> f32 {
+    let d = harness.state().depth(i);
+    assert!(d.is_some(), "点 {i} の深さが在る");
+    d.unwrap()
+}
+
 /// 指を `at` に乗せて、押して離す。
 fn click_at(harness: &mut Harness<'_, App>, at: Pos2) {
     harness.hover_at(at);
@@ -942,9 +949,16 @@ fn 空間で描いた点の数を持ち_散布図では_0() {
         status.drawn, 4,
         "既定の目では、箱の中の点はみな写って描かれる"
     );
+    // いちばん手前に描いた点の中心: 4 点のうち目に近い点の、写った位置（印の字は画面の点の単位の x,y。小数 1 桁）。
+    let nearest = (0..4)
+        .min_by(|a, b| depth(&harness, *a).total_cmp(&depth(&harness, *b)))
+        .unwrap();
+    let at = spot(&harness, nearest);
+    assert_eq!(status.probe, format!("{:.1},{:.1}", at.x, at.y));
     let mut harness = harness;
     press(&mut harness, "散布図");
     assert_eq!(harness.state().status().drawn, 0);
+    assert_eq!(harness.state().status().probe, "");
 }
 
 #[test]

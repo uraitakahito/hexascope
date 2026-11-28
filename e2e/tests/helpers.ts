@@ -131,3 +131,42 @@ export function pngColors(png: Buffer): { width: number; height: number; colors:
   }
   return { width, height, colors: colors.size };
 }
+
+/** 空間の地の色（crates/app/src/theme.rs の BG）。 */
+export const SPACE_BG: [number, number, number] = [13, 16, 22];
+
+/**
+ * 画面の `data-probe`（いちばん手前に描いた点の中心。画面の点の単位の `x,y`）の所の、写しの画素の色。
+ * 点が本当に描かれたか（GPU の描きが何も出さなくても、ほかの印は替わらない）を、その画素が地の色でないことで見る。
+ */
+export async function probeColor(page: Page): Promise<[number, number, number]> {
+  const probe = await body(page).getAttribute('data-probe');
+  expect(probe, 'data-probe が在る').toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
+  const [x, y] = probe!.split(',').map(Number);
+  const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+  return pngPixel(png);
+}
+
+/** 1 画素の PNG の色（RGB）。 */
+function pngPixel(png: Buffer): [number, number, number] {
+  let channels = 0;
+  const data: Buffer[] = [];
+  for (let at = 8; at < png.length; ) {
+    const length = png.readUInt32BE(at);
+    const type = png.subarray(at + 4, at + 8).toString('latin1');
+    const chunk = png.subarray(at + 8, at + 8 + length);
+    if (type === 'IHDR') channels = { 2: 3, 6: 4 }[chunk[9]] ?? 0;
+    if (type === 'IDAT') data.push(chunk);
+    at += 12 + length;
+  }
+  expect(channels, 'PNG の色の型').toBeGreaterThan(0);
+  // 1 画素だけなので、行の filter（頭の 1 byte）は「なし」か「左・上・平均・Paeth」でも、前の画素が無く 0 を足すだけ
+  // （平均は 0、Paeth も 0）。
+  const row = inflateSync(Buffer.concat(data));
+  return [row[1], row[2], row[3]];
+}
+
+/** 2 つの色の、成分ごとの差のいちばん大きい物。 */
+export function colorGap(a: [number, number, number], b: [number, number, number]): number {
+  return Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+}
