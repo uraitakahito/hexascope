@@ -4,7 +4,7 @@
 //! 画面（egui）を持たない純な計算。async でなく、外に触らず、どの入力でも panic しない。描くのは `crates/app`。
 //!
 //! 空間の向き: x は横、y は奥、z は高さ。点は、箱（x・y は −1〜+1、z は ±[`EXTENT`] の 3 つ目）の内に置く。
-use crate::dim::Dim;
+use crate::dim::{Dim, Kind};
 use crate::view::View;
 
 /// 箱の、軸ごとの半分の幅（x・y・z）。高さを低めにした比は、試しの箱（1.35・1.35・0.95）と同じ。
@@ -69,28 +69,54 @@ impl Rect {
     }
 
     pub fn width(&self) -> f32 {
-        0.0
+        self.max[0] - self.min[0]
     }
 
     pub fn height(&self) -> f32 {
-        0.0
+        self.max[1] - self.min[1]
     }
 
     pub fn center(&self) -> [f32; 2] {
-        [0.0, 0.0]
+        [
+            (self.min[0] + self.max[0]) / 2.0,
+            (self.min[1] + self.max[1]) / 2.0,
+        ]
     }
 
-    /// 縦横の比（幅 / 高さ）。
+    /// 縦横の比（幅 / 高さ）。幅か高さが 0 より大きい数でない枠は 1。
     pub fn aspect(&self) -> f32 {
-        1.0
+        let (w, h) = (self.width(), self.height());
+        let usable = |v: f32| v.is_finite() && v > 0.0;
+        if usable(w) && usable(h) && usable(w / h) {
+            w / h
+        } else {
+            1.0
+        }
+    }
+
+    /// 点が枠の内（端を含む）に在るか。
+    fn contains(&self, p: [f32; 2]) -> bool {
+        (self.min[0]..=self.max[0]).contains(&p[0]) && (self.min[1]..=self.max[1]).contains(&p[1])
     }
 }
 
-/// 目の行列（行ごと。見る行列と遠近の行列を合わせた物）。点 `p` の写しは `行列 × (p, 1)`。
-/// CPU の写し（[`project`]）と GPU の shader が同じ物を使う。
+/// 目の行列（行ごと。見る行列と遠近の行列を合わせた物）。点 `p` の写しは `行列 × (p, 1)` で、
+/// 1・2 行目が画面の横と縦（−1〜+1 が描く枠の端）、3 行目が深さの buffer の値（[`NEAR`] で 0、[`FAR`] で 1）の `w` 倍、
+/// 4 行目が `w`（目からの深さ）。CPU の写し（[`project`]）と GPU の shader が同じ物を使う。
+/// WGSL の `mat4x4<f32>` は列ごとに読むので、この配列をそのまま渡した時は、shader で `vec4(p, 1.0) * m` と書く。
 pub type Matrix = [[f32; 4]; 4];
 
-/// 目: 箱の中心の周りを回る。向き（水平の角・高さの角）と距離。
+/// 水平の角を −π〜+π の内に戻す（回し続けても、数が大きくなって精度を失わない）。
+fn wrap(yaw: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    if yaw.abs() <= PI {
+        yaw
+    } else {
+        (yaw + PI).rem_euclid(TAU) - PI
+    }
+}
+
+/// 目: 箱の中心の周りを回る。向き（水平の角・高さの角）と距離。値はいつも限りの内に在る（作る時と動かす時に入れる）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Eye {
     yaw: f32,
@@ -105,12 +131,13 @@ impl Default for Eye {
 }
 
 impl Eye {
-    /// 向きと距離から作る。
+    /// 向きと距離から作る。高さの角と距離は限りの内に入れ、数でない値（無限も）は既定の値にする。
     pub fn new(yaw: f32, pitch: f32, distance: f32) -> Self {
+        let or = |v: f32, default: f32| if v.is_finite() { v } else { default };
         Self {
-            yaw,
-            pitch,
-            distance,
+            yaw: wrap(or(yaw, DEFAULT_YAW)),
+            pitch: or(pitch, DEFAULT_PITCH).clamp(PITCH_MIN, PITCH_MAX),
+            distance: or(distance, DEFAULT_DISTANCE).clamp(DISTANCE_MIN, DISTANCE_MAX),
         }
     }
 
@@ -119,7 +146,7 @@ impl Eye {
         self.yaw
     }
 
-    /// 高さの角（ラジアン）。
+    /// 高さの角（ラジアン。正は上から見下ろす）。
     pub fn pitch(&self) -> f32 {
         self.pitch
     }
@@ -129,26 +156,67 @@ impl Eye {
         self.distance
     }
 
-    /// 引いた量（画面の点の単位。右と下が正）で回す。
+    /// 引いた量（画面の点の単位。右と下が正）で回す。右へ引くと箱は右へ回り、下へ引くと上から見下ろす向きになる。
+    /// 数でない量では動かない。
     pub fn drag(&mut self, dx: f32, dy: f32) {
-        let _ = (dx, dy);
+        if !(dx.is_finite() && dy.is_finite()) {
+            return;
+        }
+        self.yaw = wrap(self.yaw - dx * TURN_PER_POINT);
+        self.pitch = (self.pitch + dy * TILT_PER_POINT).clamp(PITCH_MIN, PITCH_MAX);
     }
 
     /// 輪の量（画面の点の単位。上へ回すと正で、寄る）と、つまみの比（1 で変わらず、1 より大きいと寄る）で、距離を変える。
+    /// 輪は距離の log を動かすので、同じ量を戻すと元の距離に戻る。数でない量と、0 より大きくないつまみの比では動かない。
     pub fn zoom(&mut self, scroll: f32, pinch: f32) {
-        let _ = (scroll, pinch);
+        if !(scroll.is_finite() && pinch.is_finite() && pinch > 0.0) {
+            return;
+        }
+        let distance = self.distance * (-scroll * ZOOM_PER_POINT).exp() / pinch;
+        if !distance.is_nan() {
+            self.distance = distance.clamp(DISTANCE_MIN, DISTANCE_MAX);
+        }
     }
 
-    /// 目の行列（`aspect` は描く枠の幅 / 高さ）。
+    /// 目の行列（`aspect` は描く枠の幅 / 高さ。0 より大きい数でなければ 1）。横長の枠では縦に、縦長の枠では横に
+    /// [`FOCAL`] を当て、どちらの向きの枠でも箱が収まるようにする。
     pub fn matrix(&self, aspect: f32) -> Matrix {
-        let _ = aspect;
-        [[0.0; 4]; 4]
+        let aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect
+        } else {
+            1.0
+        };
+        // とても細長い枠でも、数を返し続ける（0 に近い値と大きい値を止める）。
+        let aspect = aspect.clamp(1e-3, 1e3);
+        let (fx, fy) = (FOCAL / aspect.max(1.0), FOCAL * aspect.min(1.0));
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        // 画面の右・上と、目から箱の中心へ向かう向き（どれも長さ 1 で、互いに直角）。
+        let right = [cy, -sy, 0.0];
+        let up = [sp * sy, sp * cy, cp];
+        let forward = [cp * sy, cp * cy, -sp];
+        // 深さの buffer の値を、NEAR で 0・FAR で 1 にする係数。
+        let (a, b) = (FAR / (FAR - NEAR), -FAR * NEAR / (FAR - NEAR));
+        [
+            [fx * right[0], fx * right[1], fx * right[2], 0.0],
+            [fy * up[0], fy * up[1], fy * up[2], 0.0],
+            [
+                a * forward[0],
+                a * forward[1],
+                a * forward[2],
+                a * self.distance + b,
+            ],
+            [forward[0], forward[1], forward[2], self.distance],
+        ]
     }
 
     /// 点の画面の上の半径。`radius` は、目の距離の所に在る時の半径で、遠い点ほど小さく描く。
+    /// 数でない半径は 0、[`NEAR`] より手前の深さ（数でない深さも）は [`NEAR`] の所として見る。
     pub fn apparent(&self, radius: f32, depth: f32) -> f32 {
-        let _ = depth;
-        radius
+        if !radius.is_finite() {
+            return 0.0;
+        }
+        radius * self.distance / depth.max(NEAR)
     }
 }
 
@@ -162,12 +230,21 @@ pub struct Spot {
 
 /// 3D の点 `p` を、描く枠 `rect` の中の位置と深さに写す。目の後ろと [`NEAR`] の手前の点、数でない点は写らない。
 pub fn project(m: &Matrix, p: [f32; 3], rect: Rect) -> Option<Spot> {
-    let _ = (m, p, rect);
-    None
+    let row = |r: &[f32; 4]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+    let depth = row(&m[3]);
+    // 数でない深さも、ここで落ちる（比べが偽になる）。
+    if !(depth >= NEAR && depth.is_finite()) {
+        return None;
+    }
+    let c = rect.center();
+    let x = c[0] + row(&m[0]) / depth * rect.width() / 2.0;
+    let y = c[1] - row(&m[1]) / depth * rect.height() / 2.0;
+    (x.is_finite() && y.is_finite()).then_some(Spot { x, y, depth })
 }
 
-/// 指の所 `at` に近い点の番号。点ごとの半径（`radii`。目の距離の所での画面の半径）に [`PICK_SLACK`] を足した内に
-/// 指が在る点のうち、目に近い点。どれも当たらなければ `None`。点を 1 度ずつ写す（指が動いた時だけ呼ぶ）。
+/// 指の所 `at` に近い点の番号。点ごとの半径（`radii`。目の距離の所での画面の半径で、[`Eye::apparent`] で遠近を掛ける）に
+/// [`PICK_SLACK`] を足した内に指が在る点のうち、目に近い点。どれも当たらなければ `None`。
+/// 半径の数が足りない点と、数でない半径は、半径 0 として見る。点を 1 度ずつ写す（指が動いた時だけ呼ぶ）。
 pub fn pick(
     eye: &Eye,
     rect: Rect,
@@ -175,8 +252,22 @@ pub fn pick(
     radii: &[f32],
     at: [f32; 2],
 ) -> Option<usize> {
-    let _ = (eye, rect, points, radii, at);
-    None
+    let m = eye.matrix(rect.aspect());
+    let mut best: Option<(usize, f32)> = None;
+    for (i, p) in points.iter().enumerate() {
+        let Some(s) = project(&m, *p, rect) else {
+            continue;
+        };
+        let r = radii.get(i).copied().unwrap_or(0.0);
+        let r = if r.is_finite() { r.max(0.0) } else { 0.0 };
+        let reach = eye.apparent(r, s.depth) + PICK_SLACK;
+        // 数でない指では、比べが偽になって選ばない。
+        let near = (at[0] - s.x).hypot(at[1] - s.y) <= reach;
+        if near && best.is_none_or(|(_, depth)| s.depth < depth) {
+            best = Some((i, s.depth));
+        }
+    }
+    best.map(|(i, _)| i)
 }
 
 /// 欄の割り当て（3 つの軸）。
@@ -203,34 +294,101 @@ pub struct Scale {
 }
 
 impl Scale {
-    /// 欄の座標 `v` の、箱の中の位置。
+    /// 欄の座標 `v` の、箱の中の位置。幅の外は壁に寄せる。数でない値と、幅の無い（逆さ・数でない）写しは真ん中（0）。
     pub fn at(&self, v: f64) -> f32 {
-        let _ = v;
-        0.0
+        if !(self.lo.is_finite() && self.hi.is_finite() && self.lo < self.hi) {
+            return 0.0;
+        }
+        let t = (v - self.lo) / (self.hi - self.lo);
+        if t.is_nan() {
+            return 0.0;
+        }
+        // 0 から 1 の内に寄せた値。図の位置なので f32 で足りる。
+        let at = (t.clamp(0.0, 1.0) * 2.0 - 1.0) as f32 * self.extent;
+        if at.is_finite() { at } else { 0.0 }
     }
 }
 
-/// 3 つの軸の写し（[`View::range`] の幅を、箱の幅に合わせる）。
+/// 3 つの軸の写し（[`View::range`] の幅を、箱の幅 [`EXTENT`] に合わせる）。
 pub fn scales(view: &View, axes: Axes) -> [Scale; 3] {
-    let _ = (view, axes);
-    [Scale {
-        lo: 0.0,
-        hi: 1.0,
-        extent: 1.0,
-    }; 3]
+    let dims = axes.dims();
+    [0, 1, 2].map(|k| {
+        let (lo, hi) = view.range(dims[k]);
+        Scale {
+            lo,
+            hi,
+            extent: EXTENT[k],
+        }
+    })
 }
 
-/// 点 `i` の、軸 `axis`（0・1・2）でのカテゴリの散らし（番号の単位。±[`SPREAD`] / 2 の内）。
-/// 点のまとめの鍵の字（席の名・10 分の枠・モデル名・手伝いの種類の名）と軸から決まり、点の並びの位置には因らない。
+/// 字の並びの、版で替わらない hash（FNV-1a 64）。std の `Hash` は版や process で替わりうるので使わない。
+fn fnv1a(bytes: impl IntoIterator<Item = u8>) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// hash の値の、どの bit も混ぜる（FNV-1a の下の bit は偏るので、0〜1 の値にする前に掛ける。splitmix64 の終わりの段）。
+fn mix(mut x: u64) -> u64 {
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// 点 `i` の、軸 `axis`（0・1・2）でのカテゴリの散らし（番号の単位。±[`SPREAD`] / 2 の内）。無い点・無い軸は 0。
+///
+/// 点のまとめの鍵の字（席の名・10 分の枠・モデル名・手伝いの種類の名。表への番号でなく名そのもの）と軸の印から決まる。
+/// 点の並びの位置や表の番号には因らないので、読み直しで行が増えても、前から在った点は跳ばない。
 pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
-    let _ = (view, i, axis);
-    0.0
+    let Some(p) = view.points().get(i) else {
+        return 0.0;
+    };
+    let Ok(axis) = u8::try_from(axis) else {
+        return 0.0;
+    };
+    if axis >= 3 {
+        return 0.0;
+    }
+    let frame = p.t_ms.div_euclid(crate::view::FRAME_SECONDS * 1000);
+    let (actor, model, agent) = (
+        view.text(Dim::Actor, i),
+        view.text(Dim::Model, i),
+        view.text(Dim::Agent, i),
+    );
+    // 名と名の間に 0xFF（UTF-8 の字に出ない byte）を挟み、名の切れ目を違えた鍵が同じ並びにならないようにする。
+    let bytes = [axis, 0xff]
+        .into_iter()
+        .chain(actor.bytes())
+        .chain([0xff])
+        .chain(frame.to_le_bytes())
+        .chain(model.bytes())
+        .chain([0xff])
+        .chain(agent.bytes());
+    // 上の 53 bit を、0 から 1 の手前の値にする（f64 の仮数に収まる）。
+    let u = (mix(fnv1a(bytes)) >> 11) as f64 / (1u64 << 53) as f64;
+    (u - 0.5) * SPREAD
 }
 
-/// 点ごとの 3D の位置（箱の内）。カテゴリの欄は、番号の位置の周りに [`spread`] だけ散らす。
+/// 点ごとの 3D の位置（箱の内）。数の欄は [`View::value`] の座標（log の欄は log）を幅に合わせ、
+/// カテゴリの欄は、番号の位置の周りに [`spread`] だけ散らす。
 pub fn positions(view: &View, axes: Axes) -> Vec<[f32; 3]> {
-    let _ = (view, axes);
-    Vec::new()
+    let s = scales(view, axes);
+    let dims = axes.dims();
+    (0..view.len())
+        .map(|i| {
+            [0, 1, 2].map(|k| {
+                let mut v = view.value(dims[k], i);
+                if dims[k].kind() == Kind::Category {
+                    v += spread(view, i, k);
+                }
+                s[k].at(v)
+            })
+        })
+        .collect()
 }
 
 /// 軸の目盛り 1 つ。
@@ -242,14 +400,52 @@ pub struct Tick {
     pub at: f32,
     /// 字。
     pub text: String,
-    /// 字を残す順の優先（大きいほど先に残す）。
+    /// 字を残す順の優先（大きいほど先に残す）。カテゴリは名の並びの前ほど（金額の大きい名ほど）、時刻は太い線ほど高い。
     pub priority: f64,
 }
 
-/// 軸 1 本の目盛り（欄の座標の順）。カテゴリと時刻は [`View::marks`] の所、ほかの数は切りのよい所。字は [`View::tick`]。
+/// [`View::marks`] が答えない数の欄の、log の 10 倍ごとの目盛りの数の上限。越える幅（写しを広げすぎた時）は、幅を 4 つに割る。
+const DECADES_MAX: f64 = 40.0;
+
+/// 軸 1 本の目盛り（欄の座標の順）。字は [`View::tick`]。
+/// - カテゴリと時刻: [`View::marks`] の所（カテゴリは名ごと、時刻は暦の切りのよい所）。
+/// - ほかの数（と、[`View::marks`] が答えない幅の時刻）: log の欄は 10 倍ごと（2 つ以上在れば）、ほかは幅を 4 つに割った 5 つの所。
 pub fn ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
-    let _ = (view, dim, scale);
-    Vec::new()
+    let (lo, hi) = (scale.lo, scale.hi);
+    let tick = |value: f64, priority: f64| Tick {
+        value,
+        at: scale.at(value),
+        text: view.tick(dim, value),
+        priority,
+    };
+    if let Some(mut marks) = view.marks(dim, lo, hi) {
+        marks.sort_by(|a, b| a.value.total_cmp(&b.value));
+        return marks
+            .into_iter()
+            .map(|m| {
+                let priority = if dim.kind() == Kind::Category {
+                    -m.value
+                } else {
+                    m.step
+                };
+                tick(m.value, priority)
+            })
+            .collect();
+    }
+    if dim.kind() == Kind::Category || !(lo.is_finite() && hi.is_finite() && lo < hi) {
+        return Vec::new();
+    }
+    if dim.log() {
+        let (first, last) = (lo.ceil(), hi.floor());
+        if last > first && last - first <= DECADES_MAX {
+            // 0 から DECADES_MAX までの、整数の数。
+            let n = (last - first) as usize;
+            return (0..=n).map(|j| tick(first + j as f64, 1.0)).collect();
+        }
+    }
+    (0..=4)
+        .map(|j| tick(lo + (hi - lo) * f64::from(j) / 4.0, 1.0))
+        .collect()
 }
 
 /// 目盛りの字 1 つの、画面の上の置き所（画面が量って渡す）。
@@ -259,15 +455,52 @@ pub struct Label {
     pub at: Option<[f32; 2]>,
     /// 字の幅と高さ。
     pub size: [f32; 2],
-    /// 残す順の優先（大きいほど先。同じなら番号の小さい方が先）。
+    /// 残す順の優先（大きいほど先。同じなら番号の小さい方が先。数でない値は、いちばん後）。
     pub priority: f64,
 }
 
-/// 字を描く目盛りの番号（小さい順）。優先の順に見て、描く枠の外の字と、前に残した字の枠（[`LABEL_GAP`] の余白を足した物）に
-/// 重なる字は描かない。線は別に描くので、ここでは線の数に触らない。
+/// 字を描く目盛りの番号（小さい順）。優先の順に見て、写らない字・中心が描く枠の外の字・大きさが数でない字と、
+/// 前に残した字の枠（[`LABEL_GAP`] の余白を足した物）に重なる字は描かない。線は別に描くので、ここでは線の数に触らない。
 pub fn labels(items: &[Label], rect: Rect) -> Vec<usize> {
-    let _ = (items, rect);
-    Vec::new()
+    let rank = |l: &Label| {
+        if l.priority.is_nan() {
+            f64::NEG_INFINITY
+        } else {
+            l.priority
+        }
+    };
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    // 並べ替えは安定なので、同じ優先なら番号の順。
+    order.sort_by(|a, b| rank(&items[*b]).total_cmp(&rank(&items[*a])));
+    // 残した字の枠（左上と右下）。
+    let mut kept: Vec<(usize, [f32; 2], [f32; 2])> = Vec::new();
+    for i in order {
+        let l = &items[i];
+        let Some(c) = l.at else {
+            continue;
+        };
+        let sized = l.size.iter().all(|v| v.is_finite() && *v >= 0.0);
+        if !(sized && rect.contains(c)) {
+            continue;
+        }
+        let half = [l.size[0] / 2.0, l.size[1] / 2.0];
+        let (lo, hi) = (
+            [c[0] - half[0], c[1] - half[1]],
+            [c[0] + half[0], c[1] + half[1]],
+        );
+        let clash = kept.iter().any(|(_, a, b)| {
+            a[0] - LABEL_GAP < hi[0]
+                && lo[0] < b[0] + LABEL_GAP
+                && a[1] - LABEL_GAP < hi[1]
+                && lo[1] < b[1] + LABEL_GAP
+        });
+        if !clash {
+            kept.push((i, lo, hi));
+        }
+    }
+    let mut out: Vec<usize> = kept.into_iter().map(|(i, _, _)| i).collect();
+    out.sort_unstable();
+    out
 }
 
 #[cfg(test)]
