@@ -867,7 +867,7 @@ fn 押した点の中身を右の盤に出し_鍵を印に書く() {
     assert_eq!(harness.state().status().selected, "");
     press(&mut harness, "空間");
     assert_eq!(harness.state().status().selected, KEY_2);
-    // 点の無い所を押すと、選びを外す（点から遠い、空間の隅）。
+    // 点の無い所を押しても、選びは外さない（点から遠い、空間の隅）。外すのは Esc。
     let spots: Vec<Pos2> = (0..4).map(|i| spot(&harness, i)).collect();
     let far = |p: &Pos2| {
         spots
@@ -886,8 +886,59 @@ fn 押した点の中身を右の盤に出し_鍵を印に書く() {
     .unwrap();
     assert!(far(&corner) > 40.0, "{corner:?} は点から遠い");
     click_at(&mut harness, corner);
-    assert_eq!(harness.state().status().selected, "");
+    assert_eq!(
+        harness.state().status().selected,
+        KEY_2,
+        "点の無い所の押しでは外さない"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().status().selected, "", "Esc で外す");
     assert!(shown(&harness, CHOOSE_HINT));
+}
+
+#[test]
+fn 点を選び_何も無い所を_2_度押すと_目は戻り_選びは残る() {
+    let mut harness = space(answer(sample()));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    turned(&mut harness);
+    // 今の目で、どの点からも遠い所（空間の隅）を探して、2 度押す。
+    let spots: Vec<Pos2> = (0..4).map(|i| spot(&harness, i)).collect();
+    let far = |p: &Pos2| {
+        spots
+            .iter()
+            .map(|s| s.distance(*p))
+            .fold(f32::MAX, f32::min)
+    };
+    let corner = [
+        pos2(260.0, 120.0),
+        pos2(1020.0, 120.0),
+        pos2(260.0, 780.0),
+        pos2(1020.0, 780.0),
+    ]
+    .into_iter()
+    .max_by(|a, b| far(a).total_cmp(&far(b)))
+    .unwrap();
+    assert!(far(&corner) > 40.0, "{corner:?} は点から遠い");
+    double_click_at(&mut harness, corner);
+    assert_eq!(harness.state().eye(), Eye::default(), "目は既定に戻る");
+    assert_eq!(harness.state().status().selected, KEY_2, "選びは残る");
+}
+
+#[test]
+fn 空間で描いた点の数を持ち_散布図では_0() {
+    let harness = space(answer(sample()));
+    let status = harness.state().status();
+    assert_eq!(status.points, 4);
+    assert_eq!(
+        status.drawn, 4,
+        "既定の目では、箱の中の点はみな写って描かれる"
+    );
+    let mut harness = harness;
+    press(&mut harness, "散布図");
+    assert_eq!(harness.state().status().drawn, 0);
 }
 
 #[test]

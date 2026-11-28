@@ -12,6 +12,8 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   await expect(body(page)).toHaveAttribute('data-z', 'outputTokens');
   await expectCounts(page, SAMPLE.month);
   await expect(body(page)).toHaveAttribute('data-renderer', 'painter');
+  // 点が本当に描かれている: 描いた点の数は、点の数と同じ（既定の目では、箱の中の点はみな写る）。
+  await expect(body(page)).toHaveAttribute('data-drawn', String(SAMPLE.month.points));
   // まだ点を選んでいない。
   await expect(body(page)).toHaveAttribute('data-selected', '');
 
