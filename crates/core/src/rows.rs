@@ -1,7 +1,7 @@
 //! `/api/rows` の答えの形と、castlist の `ListUsage` の行を、その形（列ごとの配列）に移す計算。
 //!
-//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。model・役割・課題・手伝いの種類は、
-//! 名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
+//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。席（アクター）・model・役割・課題・
+//! 手伝いの種類は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
 use std::collections::HashMap;
 
@@ -58,6 +58,9 @@ pub struct Answer {
     /// castlist に聞いた回数（答えの返った頁の数）。
     pub castlist_calls: u32,
     /// 名の表（行に初めて出た順）。[`Columns`] の同じ名の列が、ここへの番号を持つ。
+    /// `actors` は席（アクター）の名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
+    /// 同じ名が 2 度出うる（出し手の違うアクター）。
+    pub actors: Vec<String>,
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub keys: Vec<String>,
@@ -71,7 +74,8 @@ pub struct Answer {
 pub struct Columns {
     /// 区間の終わりの時刻（castlist の行の `toAt`。RFC 3339）。
     pub t: Vec<String>,
-    /// 名の表（[`Answer::models`]・`roles`・`keys`・`agents`）への番号。
+    /// 名の表（[`Answer::actors`]・`models`・`roles`・`keys`・`agents`）への番号。
+    pub actor: Vec<u32>,
     pub model: Vec<u32>,
     pub role: Vec<u32>,
     pub key: Vec<u32>,
@@ -122,6 +126,8 @@ pub struct Row<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Actor<'a> {
     pub id: &'a str,
+    /// 名（`<接頭辞>.<番号>`）。
+    pub name: &'a str,
     pub labels: &'a HashMap<String, String>,
 }
 
@@ -233,6 +239,8 @@ impl Builder {
             truncated_by: meta.cut,
             windows: meta.windows,
             castlist_calls: meta.castlist_calls,
+            // 席の表と列は、まだ組まない（形だけ）。
+            actors: Vec::new(),
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,
@@ -307,9 +315,9 @@ mod tests {
             serde_json::json!({
                 "asOf": null, "from": "2026-11-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
-                "models": [], "roles": [], "keys": [], "agents": [],
+                "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
                 "rows": {
-                    "t": [], "model": [], "role": [], "key": [], "agent": [],
+                    "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
                     "cacheWriteTokens": [], "turns": [], "maxContext": [],
                 },
@@ -325,14 +333,17 @@ mod tests {
         let actors = [
             Actor {
                 id: "a",
+                name: "se.1",
                 labels: &se,
             },
             Actor {
                 id: "b",
+                name: "tpm.1",
                 labels: &tpm,
             },
             Actor {
                 id: "c",
+                name: "x.1",
                 labels: &bare,
             },
         ];
@@ -445,6 +456,7 @@ mod tests {
             [row("a", "m1", None, "2026-11-22T00:00:00Z")],
             &[Actor {
                 id: "a",
+                name: "se.1",
                 labels: &se,
             }],
         );
@@ -457,10 +469,12 @@ mod tests {
             &[
                 Actor {
                     id: "b",
+                    name: "tpm.1",
                     labels: &tpm,
                 },
                 Actor {
                     id: "a",
+                    name: "se.1",
                     labels: &se,
                 },
             ],

@@ -1,10 +1,19 @@
-//! usagescope の芯: `/api/rows`（castlist の使用量の行の中継）の答えの形と、それを組む純な計算。
+//! usagescope の芯: `/api/rows`（castlist の使用量の行の中継）の答えの形と、それを組む純な計算と、画面の計算。
 //!
-//! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、後で足す画面（答えを読む側）の両方が使う。
+//! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
+//! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）。
+//! - [`view`] は、画面の計算。行をまとめて点にし（[`merge`]）、点を図の上の座標・目盛りの字・色・大きさに写す（[`View`]）。
+pub mod dim;
 pub mod rows;
+pub mod view;
 pub mod window;
 
+pub use dim::{Dim, Kind};
 pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
+pub use view::{
+    COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, PALETTE, Point, RADIUS_MAX, RADIUS_MIN, Rgb, View,
+    human, merge, radius, ramp,
+};
 pub use window::{WINDOW_DAYS, windows};

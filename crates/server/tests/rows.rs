@@ -185,9 +185,9 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
             json!({
                 "asOf": null, "from": from, "to": to,
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
-                "models": [], "roles": [], "keys": [], "agents": [],
+                "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
                 "rows": {
-                    "t": [], "model": [], "role": [], "key": [], "agent": [],
+                    "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
                     "cacheWriteTokens": [], "turns": [], "maxContext": [],
                 },
@@ -674,11 +674,14 @@ async fn 役割は_tpm_role_課題は_tpm_subject_無ければ_tpm_key_で引き
         usage_actor(BARE, "x.1", json!({"project": "x"})),
     ]);
     let fake = start(ledger).await;
-    let (_, answer) = ok(
+    let (_, mut answer) = ok(
         &fake.app(),
         &rows("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z"),
     )
     .await;
+    // 席（アクター）の表と列は、形だけ在る（中身は、次の試験で見る）。
+    answer.as_object_mut().unwrap().remove("actors");
+    answer["rows"].as_object_mut().unwrap().remove("actor");
     assert_eq!(
         answer,
         json!({
