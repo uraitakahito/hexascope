@@ -121,3 +121,100 @@ pub struct Status {
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
     pub as_of: String,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
+    const NOW: i64 = 1_795_869_296_789;
+
+    #[test]
+    fn 期間は_7_日_31_日_90_日_1_年_初めは_31_日() {
+        let table = [
+            (Period::Week, 7, "7 日"),
+            (Period::Month, 31, "31 日"),
+            (Period::Quarter, 90, "90 日"),
+            (Period::Year, 365, "1 年"),
+        ];
+        assert_eq!(table.map(|row| row.0), Period::ALL);
+        for (period, days, label) in table {
+            assert_eq!(period.days(), days, "{period:?}");
+            assert_eq!(period.label(), label, "{period:?}");
+        }
+        assert_eq!(Period::default(), Period::Month);
+    }
+
+    #[test]
+    fn 既定の割り当ては_時刻と金額_色はモデル_大きさは出力トークン() {
+        assert_eq!(
+            Slots::default(),
+            Slots {
+                x: Dim::Time,
+                y: Dim::Cost,
+                color: Dim::Model,
+                size: Dim::OutputTokens,
+            }
+        );
+    }
+
+    #[test]
+    fn 次に読む問いは_今から遡る期間_秒より下は切り捨てる() {
+        let request = Request::back(NOW, 31);
+        assert_eq!(request.to, "2026-11-28T12:34:56Z");
+        assert_eq!(request.from, "2026-10-28T12:34:56Z");
+        assert_eq!(
+            request.path(),
+            "/api/rows?from=2026-10-28T12:34:56Z&to=2026-11-28T12:34:56Z"
+        );
+        assert_eq!(Request::back(NOW, 365).from, "2025-11-28T12:34:56Z");
+        // 秒ちょうどの時刻。
+        assert_eq!(Request::back(NOW - 789, 7).to, "2026-11-28T12:34:56Z");
+        assert_eq!(Request::back(NOW - 790, 7).to, "2026-11-28T12:34:55Z");
+    }
+
+    #[test]
+    fn 読めなかった訳の字() {
+        for (why, text) in [
+            (Failure::Connect, "usagescope のサーバーにつながりません"),
+            (Failure::Castlist, "サーバーが castlist に聞けません"),
+            (
+                Failure::Busy,
+                "サーバーが混んでいるか、時間がかかりすぎました",
+            ),
+            (Failure::Status(400), "サーバーの答えが 400 でした"),
+            (Failure::Unreadable, "サーバーの答えを読めません"),
+        ] {
+            assert_eq!(why.text(), text, "{why:?}");
+        }
+    }
+
+    #[test]
+    fn 答えの読み方_200_は_json_を読み_502_と_503_とほかの状態は訳にする() {
+        let body = br#"{
+            "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": true, "truncatedBy": "pages", "windows": 1, "castlistCalls": 2,
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "rows": {
+                "t": ["2026-11-27T10:01:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
+                "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],
+                "cacheWriteTokens": [5], "turns": [6], "maxContext": [7]
+            }
+        }"#;
+        let answer = read(200, body).unwrap();
+        assert_eq!(answer.as_of.as_deref(), Some("2026-11-28T12:34:56.789Z"));
+        assert_eq!(answer.truncated_by, Some(usagescope_core::Cut::Pages));
+        assert_eq!(answer.actors, ["se.1"]);
+        assert_eq!(answer.rows.len(), 1);
+        assert_eq!(answer.rows.max_context, [7]);
+        // 200 でも、読めない本文。
+        assert_eq!(read(200, b"<html>"), Err(Failure::Unreadable));
+        assert_eq!(read(200, b"{}"), Err(Failure::Unreadable));
+        // 状態で分ける（本文は読まない）。
+        assert_eq!(read(502, body), Err(Failure::Castlist));
+        assert_eq!(read(503, body), Err(Failure::Busy));
+        assert_eq!(read(400, body), Err(Failure::Status(400)));
+        assert_eq!(read(404, b""), Err(Failure::Status(404)));
+        assert_eq!(read(204, b""), Err(Failure::Status(204)));
+    }
+}
