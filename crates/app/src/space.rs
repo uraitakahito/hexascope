@@ -106,6 +106,27 @@ fn dots<'a>(kept: &'a mut Option<Dots>, view: &View, slots: SpaceSlots) -> (&'a 
     (kept.get_or_insert_with(|| Dots::new(view, slots)), false)
 }
 
+/// 指の構え: 指の位置と、目と、描く枠。これが前の枚と同じなら、指の下の点も同じ。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Aim {
+    at: Pos2,
+    eye: Eye,
+    area: Rect,
+}
+
+/// 指の下の点。前の枚と同じ構えで、点を作り直していなければ（`fresh` が偽）、前の結果を使い、`pick` を呼ばない
+/// （全点を写し直すのは、指か目が動いた枚と、点が替わった枚だけ）。指が空間の上に無ければ無い。
+fn aim(
+    memo: &mut Option<(Aim, Option<usize>)>,
+    now: Option<Aim>,
+    fresh: bool,
+    pick: impl FnOnce(&Aim) -> Option<usize>,
+) -> Option<usize> {
+    // 形だけ: まだ毎枚選び直す。
+    let _ = (&memo, fresh);
+    now.and_then(|now| pick(&now))
+}
+
 /// 空間の画面の状態（割り当て・目・選んだ点・点ごとの値）。
 ///
 /// 目の決まり: 空間の欄の割り当てを替えた時は既定に戻す。読み直しと期間の替わりでは保つ（点はいつも箱の中に写すので、
@@ -122,6 +143,8 @@ pub(crate) struct Room {
     spots: Vec<Option<Pos2>>,
     /// 最後に描いた点の数（目の前に写った点）。
     pub(crate) drawn: usize,
+    /// 前の枚の指の構えと、その時の指の下の点。
+    aimed: Option<(Aim, Option<usize>)>,
     /// 点の描き手。無ければ、点も Painter で描く。
     pub(crate) renderer: Option<Box<dyn Renderer>>,
 }
@@ -262,9 +285,20 @@ impl Room {
         }));
 
         // 指の下の点（重なれば目に近い方。芯の選びの決まり）。
-        let hover = response
-            .hover_pos()
-            .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+        let now = response.hover_pos().map(|at| Aim {
+            at,
+            eye: self.eye,
+            area,
+        });
+        let hover = aim(&mut self.aimed, now, _fresh, |now| {
+            pick(
+                &now.eye,
+                now.area,
+                &dots.at,
+                &dots.radius,
+                [now.at.x, now.at.y],
+            )
+        });
         // 押して選ぶ: 押した所（指で触る画面では、離した枚に指の位置が無いことがあるので、押した所で見る）に
         // 点が在る時だけ、選びを替える。2 度押しの枚は替えない。
         if response.clicked() && !double {
