@@ -5,7 +5,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 画面は Rust と egui（WebAssembly）で作り、usagescope のサーバーが配る。
 - データは castlist（アクターの台帳）から読む。usagescope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
-まだ release は無い。段ごとに足している（変えたことは repo の `CHANGELOG.md`）。今あるのは:
+v0.1.0 を出した（image は `ghcr.io/uraitakahito/usagescope:v0.1.0`。初めの版。動かし方は [動かす](run.md)、出し方は [release を出す](release.md)。変えたことは repo の `CHANGELOG.md`）。今あるのは:
 
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図（[画面](ui.md)）。3D・時の窓・表は、まだ無い。
 - 入口の守り（下の「守り」）。
@@ -77,3 +77,4 @@ castlist・pagetray・callboard と同じ守りを、usagescope の入口に持�
 - どの答えにも、型の推し量りを止める header（`X-Content-Type-Options: nosniff`）と、referrer を送らせない header（`Referrer-Policy: no-referrer`）を付ける。
 - 1 つの問い合わせは 5 秒まで（`/api/rows` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
 - 断る答えは、castlist・pagetray・callboard と同じ形の JSON（header `X-Amzn-Errortype` に型の名、本文に `message`・`code`・`values`）。`Host`・`Origin`・method で断った要求は、記録（stdout）に 1 行残す。
+- 動かす時は、host（usagescope を動かす機械）の `127.0.0.1` だけに出す（[動かす](run.md)）。container を起こす・止める・版を上げるのは、roster では DevOps Engineer 担当だけ（repo の設定の `infra.usagescope` は `tpm`）。
