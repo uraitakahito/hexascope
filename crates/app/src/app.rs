@@ -7,7 +7,7 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use usagescope_core::{Answer, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
 
-use crate::space::Room;
+use crate::space::{Renderer, Room};
 use crate::state::{
     Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
 };
@@ -102,6 +102,12 @@ impl App {
             room: Room::new(start.space),
             ..Self::default()
         }
+    }
+
+    /// 空間の点の描き手を渡す（wasm の入口が GPU の描き手を渡す）。渡さなければ、点も egui の Painter で描く（native の試験）。
+    pub fn with_renderer(mut self, renderer: Box<dyn Renderer>) -> Self {
+        self.room.renderer = Some(renderer);
+        self
     }
 
     /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、
@@ -241,8 +247,7 @@ impl App {
             } else {
                 String::new()
             },
-            // 2b の空間は、いつも egui の Painter で描く。
-            renderer: if space { "painter" } else { "" },
+            renderer: if space { self.room.renderer() } else { "" },
             drawn: if space { self.room.drawn } else { 0 },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }

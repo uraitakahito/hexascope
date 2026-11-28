@@ -1,6 +1,9 @@
 //! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・点を、egui の Painter で描く。
 //! 引いて回す・輪で寄る・2 度押して目を既定に戻す・点に指を乗せると中身の小さな枠・押して選ぶと右の盤に中身。
 //!
+//! 点を描くのは、渡された描き手（[`Renderer`]。wasm の入口が GPU の描き手を渡す）。渡されていなければ（native の試験）、
+//! 点も egui の Painter で描く。
+//!
 //! 目と写しと選びと目盛りは芯（`usagescope_core::space`）の純な計算。ここは、それを描いて、指の操作を目に渡すだけ。
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
 use usagescope_core::space::{EXTENT, LABEL_GAP};
@@ -48,14 +51,21 @@ fn axis_color(k: usize) -> Color32 {
     }
 }
 
+/// 点の塗りの濃さ（欄の色に掛ける。Painter でも GPU でも同じ）。
+pub const FILL: f32 = 0.88;
+
+/// 点の縁の色（白の 3 割。`Color32::WHITE.gamma_multiply(0.3)` と同じ値）。縁は、塗りの円の外側に、太さ 1（画面の点の単位）で描く。
+pub const EDGE: Color32 = Color32::from_rgba_premultiplied(77, 77, 77, 77);
+
 /// 点ごとの、空間の値（欄の割り当てか答えが替わった時だけ作り直す）。
 #[derive(Debug, Default)]
-struct Dots {
-    /// 箱の中の位置。
-    at: Vec<[f32; 3]>,
-    color: Vec<Color32>,
-    /// 目の距離の所での半径（2D の点と同じ決まり）。
-    radius: Vec<f32>,
+pub struct Dots {
+    /// 箱の中の位置（芯の [`positions`]）。
+    pub at: Vec<[f32; 3]>,
+    /// 目の距離の所での半径（画面の点の単位。2D の点と同じ決まり。遠近は [`Eye::apparent`]）。
+    pub radius: Vec<f32>,
+    /// 塗りの色（欄の色に [`FILL`] を掛けた物）。
+    pub fill: Vec<Color32>,
 }
 
 impl Dots {
@@ -63,12 +73,37 @@ impl Dots {
         let n = view.len();
         Self {
             at: positions(view, slots.axes()),
-            color: (0..n)
-                .map(|i| theme::color(view.color(slots.color, i)))
-                .collect(),
             radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
+            fill: (0..n)
+                .map(|i| theme::color(view.color(slots.color, i)).gamma_multiply(FILL))
+                .collect(),
         }
     }
+}
+
+/// 描き手に渡す、1 枚の空間。
+#[derive(Debug)]
+pub struct Scene<'a> {
+    /// 描く枠（画面の点の単位）。
+    pub rect: egui::Rect,
+    /// 目の行列（芯の [`Eye::matrix`]。CPU の写し [`project`] と同じ物）。
+    pub matrix: Matrix,
+    /// 目の距離（点の半径の遠近の決まり [`Eye::apparent`] に使う）。
+    pub distance: f32,
+    /// 点の値。点を作り直した枚（答えか割り当てが替わった後の初めの枚）だけ在る。ほかの枚は無く、描き手は前に受けた点を描く。
+    pub fresh: Option<&'a Dots>,
+}
+
+/// 空間の点の描き手（wasm では GPU）。軸・格子・字・選んだ点と指を乗せた点の枠は、描き手に依らず Painter で描く。
+pub trait Renderer: std::fmt::Debug {
+    /// 1 枚の点を描く（`painter` に描く物を足す）。空間を描く枚ごとに 1 度呼ぶ。
+    fn draw(&mut self, painter: &egui::Painter, scene: Scene<'_>);
+}
+
+/// 点の値。無ければ作る。返す真偽は、いま作ったか（描き手に点を送り直すか）。
+/// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。
+fn dots<'a>(kept: &'a mut Option<Dots>, view: &View, slots: SpaceSlots) -> (&'a Dots, bool) {
+    (kept.get_or_insert_with(|| Dots::new(view, slots)), false)
 }
 
 /// 空間の画面の状態（割り当て・目・選んだ点・点ごとの値）。
@@ -87,6 +122,8 @@ pub(crate) struct Room {
     spots: Vec<Option<Pos2>>,
     /// 最後に描いた点の数（目の前に写った点）。
     pub(crate) drawn: usize,
+    /// 点の描き手。無ければ、点も Painter で描く。
+    pub(crate) renderer: Option<Box<dyn Renderer>>,
 }
 
 impl Room {
@@ -117,6 +154,13 @@ impl Room {
     /// 最後に描いた、点 `i` の画面の上の位置。
     pub(crate) fn spot(&self, i: usize) -> Option<Pos2> {
         self.spots.get(i).copied().flatten()
+    }
+
+    /// 点を描く道（`data-renderer`）。描き手が在れば `gpu`、無ければ `painter`。
+    pub(crate) fn renderer(&self) -> &'static str {
+        // 形だけ: まだ描き手に依らず、点も Painter で描く。
+        let _ = &self.renderer;
+        "painter"
     }
 
     /// 選んだ点の鍵の字。選んでいなければ空。
@@ -194,7 +238,7 @@ impl Room {
         let painter = ui.painter_at(frame);
         scaffold(&painter, view, slots, &m, area);
 
-        let dots = self.dots.get_or_insert_with(|| Dots::new(view, slots));
+        let (dots, _fresh) = dots(&mut self.dots, view, slots);
         // 写して、奥の点から描く（手前の点が、奥の点に隠れない）。
         self.spots.clear();
         let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
@@ -207,12 +251,12 @@ impl Room {
         }
         drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
         self.drawn = drawn.len();
-        let edge = Stroke::new(1.0, Color32::WHITE.gamma_multiply(0.3));
+        let edge = Stroke::new(1.0, EDGE);
         painter.extend(drawn.iter().map(|(_, i, at, r)| {
             Shape::Circle(egui::epaint::CircleShape {
                 center: *at,
                 radius: *r,
-                fill: dots.color[*i].gamma_multiply(0.88),
+                fill: dots.fill[*i],
                 stroke: edge,
             })
         }));

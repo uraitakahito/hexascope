@@ -1,7 +1,7 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、今の時刻を画面に渡し、求められたら
-//! `/api/rows` を読み、答えか訳を画面に渡す。
+//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
+//! 今の時刻を画面に渡し、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,6 +9,7 @@ use std::time::Duration;
 use usagescope_core::Answer;
 use wasm_bindgen::prelude::*;
 
+use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::state::{Failure, Request, Start, Status, read};
 use crate::{App, theme};
 
@@ -42,11 +43,20 @@ impl WebHandle {
         self.runner
             .start(
                 canvas,
-                eframe::WebOptions::default(),
+                eframe::WebOptions {
+                    depth_buffer: DEPTH_BITS,
+                    ..eframe::WebOptions::default()
+                },
                 Box::new(|cc| {
                     theme::apply(&cc.egui_ctx);
+                    // eframe の wgpu は、描き手を取れなければ画面そのものを起こさない。だから wasm では、いつも在る
+                    // （無ければ起こさない。点を Painter で描く道は、描き手の無い native の試験だけ）。
+                    let state = cc
+                        .wgpu_render_state
+                        .as_ref()
+                        .ok_or("eframe が wgpu の描き手を渡さなかった")?;
                     Ok(Box::new(Shell {
-                        app: App::starting(start()),
+                        app: App::starting(start()).with_renderer(Box::new(Gpu::new(state))),
                         ..Shell::default()
                     }))
                 }),
