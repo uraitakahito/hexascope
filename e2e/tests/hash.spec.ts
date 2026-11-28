@@ -1,0 +1,73 @@
+// 入口の URL の `#` の引数（初めの期間と欄の割り当て。docs/src/ui.md の「URL の引数」）。
+// canvas の中の部品（期間の選び・欄の選び・「読み直す」）は DOM から押せないので、期間と欄は、この引数で替えて見る。
+import { expect, test } from '@playwright/test';
+import { SAMPLE, body, collectProblems, expectCounts, expectSlots, openReady } from './helpers';
+
+const DAY = 24 * 3_600_000;
+
+test('#days で初めの期間が替わり、読む期間と行の数が替わる', async ({ page }) => {
+  const problems = collectProblems(page);
+  for (const [days, counts] of [
+    // 7 日: 10 日前の行が外れる。
+    [7, SAMPLE.week],
+    [31, SAMPLE.month],
+    // 90 日: 40 日前の行も入る。
+    [90, SAMPLE.quarter],
+  ] as const) {
+    const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
+    // hash だけが違う URL は、開き直しにならない。入口の外へ出てから開く（画面は、開いた時に 1 度だけ hash を読む）。
+    await page.goto('about:blank');
+    await openReady(page, `/#days=${days}`);
+    const asked = new URL((await rows).url()).searchParams;
+    expect(Date.parse(asked.get('to') ?? '') - Date.parse(asked.get('from') ?? ''), `${days} 日`).toBe(days * DAY);
+    await expectCounts(page, counts);
+    // 欄の割り当ては、既定のまま。
+    await expectSlots(page, 'time', 'cost', 'model', 'outputTokens');
+    await expect(body(page)).toHaveAttribute('data-truncated', 'false');
+  }
+  expect(problems).toEqual([]);
+});
+
+test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#x=model&y=turns&color=role&size=cost');
+  await expectSlots(page, 'model', 'turns', 'role', 'cost');
+  // 期間は、既定の 31 日のまま。
+  await expectCounts(page, SAMPLE.month);
+
+  // 期間と欄を一緒に。
+  await page.goto('about:blank');
+  await openReady(page, '/#days=7&x=actor&y=maxContext&color=key&size=inputTokens');
+  await expectSlots(page, 'actor', 'maxContext', 'key', 'inputTokens');
+  await expectCounts(page, SAMPLE.week);
+  expect(problems).toEqual([]);
+});
+
+test('知らない名と値は読み飛ばし、そこは既定のまま', async ({ page }) => {
+  const problems = collectProblems(page);
+  // days=8 は選べない期間、y=nope は知らない欄、zoom は知らない名。読める x と size だけが替わる。
+  await openReady(page, '/#days=8&x=agent&y=nope&zoom=2&size=turns');
+  await expectSlots(page, 'agent', 'cost', 'model', 'turns');
+  await expectCounts(page, SAMPLE.month);
+  expect(problems).toEqual([]);
+});
+
+test('開き直す（reload）と、同じ引数のまま読み直す', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#days=7&color=actor');
+  await expectSlots(page, 'time', 'cost', 'actor', 'outputTokens');
+  await expectCounts(page, SAMPLE.week);
+  const before = await body(page).getAttribute('data-as-of');
+  expect(before).toBeTruthy();
+
+  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
+  await page.reload();
+  await rows;
+  await expect(body(page)).toHaveAttribute('data-state', 'ready');
+  await expectSlots(page, 'time', 'cost', 'actor', 'outputTokens');
+  await expectCounts(page, SAMPLE.week);
+  // 読み直したので、最後に読めた時刻（castlist の答えの時刻。ミリ秒まで）が進む。
+  const after = await body(page).getAttribute('data-as-of');
+  expect(Date.parse(after ?? '')).toBeGreaterThan(Date.parse(before ?? ''));
+  expect(problems).toEqual([]);
+});
