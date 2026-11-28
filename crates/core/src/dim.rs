@@ -59,22 +59,68 @@ impl Dim {
 
     /// 欄の id（英字。画面が `document.body` の `data-` の欄に書く）。
     pub fn id(self) -> &'static str {
-        ""
+        match self {
+            Dim::Time => "time",
+            Dim::Model => "model",
+            Dim::Role => "role",
+            Dim::Key => "key",
+            Dim::Actor => "actor",
+            Dim::Agent => "agent",
+            Dim::Cost => "cost",
+            Dim::InputTokens => "inputTokens",
+            Dim::OutputTokens => "outputTokens",
+            Dim::CacheReadTokens => "cacheReadTokens",
+            Dim::CacheWriteTokens => "cacheWriteTokens",
+            Dim::Turns => "turns",
+            Dim::MaxContext => "maxContext",
+        }
     }
 
     /// 画面に出す名。
     pub fn label(self) -> &'static str {
-        ""
+        match self {
+            Dim::Time => "時刻",
+            Dim::Model => "モデル",
+            Dim::Role => "役割",
+            Dim::Key => "課題",
+            Dim::Actor => "席",
+            Dim::Agent => "手伝いの種類",
+            Dim::Cost => "金額 (USD)",
+            Dim::InputTokens => "入力トークン",
+            Dim::OutputTokens => "出力トークン",
+            Dim::CacheReadTokens => "cache 読みトークン",
+            Dim::CacheWriteTokens => "cache 書きトークン",
+            Dim::Turns => "回の数",
+            Dim::MaxContext => "文脈の長さ",
+        }
     }
 
     /// 種類。
     pub fn kind(self) -> Kind {
-        Kind::Number
+        match self {
+            Dim::Time => Kind::Time,
+            Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => Kind::Category,
+            Dim::Cost
+            | Dim::InputTokens
+            | Dim::OutputTokens
+            | Dim::CacheReadTokens
+            | Dim::CacheWriteTokens
+            | Dim::Turns
+            | Dim::MaxContext => Kind::Number,
+        }
     }
 
-    /// 既定で log の軸にするか（裾の長い数: 金額・トークン・回の数）。
+    /// 既定で log の軸にするか（裾の長い数: 金額・トークン・回の数）。文脈の長さは、裾が長くないので、そのまま。
     pub fn log(self) -> bool {
-        false
+        matches!(
+            self,
+            Dim::Cost
+                | Dim::InputTokens
+                | Dim::OutputTokens
+                | Dim::CacheReadTokens
+                | Dim::CacheWriteTokens
+                | Dim::Turns
+        )
     }
 }
 

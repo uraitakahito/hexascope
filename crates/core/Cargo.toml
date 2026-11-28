@@ -11,9 +11,8 @@ publish.workspace = true
 [dependencies]
 # 答えの JSON の形（server が書き、画面が読む）。
 serde = { version = "1", features = ["derive"] }
-# 期間の窓の時刻（server と同じ版）。
-time = "0.3"
+# 期間の窓の時刻（server と同じ版）。parsing は、画面の計算が、行の時刻（RFC 3339）を読むため。
+time = { version = "0.3", features = ["parsing"] }
 
 [dev-dependencies]
 serde_json = "1"
-time = { version = "0.3", features = ["parsing"] }

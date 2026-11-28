@@ -162,9 +162,30 @@ impl Table {
     }
 }
 
+/// 席（アクター）の名の表。番号は、アクターの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
+#[derive(Debug, Default)]
+struct Seats {
+    names: Vec<String>,
+    index: HashMap<String, u32>,
+}
+
+impl Seats {
+    /// id の番号。初めての id なら、`name` で表に足す。
+    fn number(&mut self, id: &str, name: &str) -> u32 {
+        if let Some(n) = self.index.get(id) {
+            return *n;
+        }
+        let n = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
+        self.names.push(name.to_owned());
+        self.index.insert(id.to_owned(), n);
+        n
+    }
+}
+
 /// 行を足していく物。頁を受けるたびに、行を列に移す（元の行は持たない）。
 #[derive(Debug, Default)]
 pub struct Builder {
+    actors: Seats,
     models: Table,
     roles: Table,
     keys: Table,
@@ -187,15 +208,17 @@ impl Builder {
     }
 
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
-    /// アクターは頁をまたいで持たない。`actors` に無いアクターの行と、ラベルの無い行は、役割も課題も [`NO_NAME`]。
+    /// アクターは頁をまたいで持たない（席の番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
+    /// 席の名も役割も課題も [`NO_NAME`]。ラベルの無い行は、役割も課題も [`NO_NAME`]。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
-        // この頁のアクター → （役割, 課題）の名。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
-        let seats: HashMap<&str, (&str, &str)> = actors
+        // この頁のアクター → （席の名, 役割, 課題）。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
+        let seats: HashMap<&str, (&str, &str, &str)> = actors
             .iter()
             .map(|actor| {
                 (
                     actor.id,
                     (
+                        actor.name,
                         role(actor.labels).unwrap_or(NO_NAME),
                         key(actor.labels).unwrap_or(NO_NAME),
                     ),
@@ -203,13 +226,15 @@ impl Builder {
             })
             .collect();
         for row in rows {
-            let (role, key) = seats
+            let (name, role, key) = seats
                 .get(row.actor_id)
                 .copied()
-                .unwrap_or((NO_NAME, NO_NAME));
+                .unwrap_or((NO_NAME, NO_NAME, NO_NAME));
+            let seat = self.actors.number(row.actor_id, name);
             let (role, key) = (self.roles.number(role), self.keys.number(key));
             let columns = &mut self.rows;
             columns.t.push(row.t);
+            columns.actor.push(seat);
             columns.model.push(self.models.number(row.model));
             columns.role.push(role);
             columns.key.push(key);
@@ -239,8 +264,7 @@ impl Builder {
             truncated_by: meta.cut,
             windows: meta.windows,
             castlist_calls: meta.castlist_calls,
-            // 席の表と列は、まだ組まない（形だけ）。
-            actors: Vec::new(),
+            actors: self.actors.names,
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,
@@ -431,14 +455,17 @@ mod tests {
             &[
                 Actor {
                     id: "c",
+                    name: "seat-c",
                     labels: &idle,
                 },
                 Actor {
                     id: "b",
+                    name: "seat-b",
                     labels: &tpm,
                 },
                 Actor {
                     id: "a",
+                    name: "seat-a",
                     labels: &se,
                 },
             ],
@@ -448,6 +475,9 @@ mod tests {
         assert_eq!(answer.keys, ["t-1", "t-2"]);
         assert_eq!(answer.rows.role, [0, 1]);
         assert_eq!(answer.rows.key, [0, 1]);
+        // 席の表も同じ（行の無い席 c は入らない）。
+        assert_eq!(answer.actors, ["seat-a", "seat-b"]);
+        assert_eq!(answer.rows.actor, [0, 1]);
     }
 
     #[test]

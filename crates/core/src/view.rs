@@ -1,7 +1,12 @@
 //! 画面の計算: `/api/rows` の答えの行をまとめて点にし、点を、図の上の座標・目盛りの字・色・大きさに写す。
 //!
 //! 画面（egui）を持たない純な計算。描くのは `crates/app`。
-use crate::dim::Dim;
+use std::collections::HashMap;
+
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use crate::dim::{Dim, Kind};
 use crate::rows::Answer;
 
 /// 行をまとめる時の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
@@ -31,6 +36,15 @@ pub const PALETTE: [Rgb; 7] = [
     [120, 220, 232],
 ];
 
+/// 連なる色の節（低い方から高い方へ）。
+const RAMP: [[f32; 3]; 5] = [
+    [40.0, 60.0, 160.0],
+    [40.0, 170.0, 220.0],
+    [80.0, 220.0, 150.0],
+    [250.0, 210.0, 70.0],
+    [255.0, 110.0, 70.0],
+];
+
 /// まとめた行（図の点 1 つ）。名の欄は、答えの名の表への番号。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Point {
@@ -50,43 +64,218 @@ pub struct Point {
     pub max_context: i64,
 }
 
+/// 答えの `i` 行目を、点にする。時刻を読めない行と、列の長さが足りない行は無い。
+fn point(answer: &Answer, i: usize) -> Option<Point> {
+    let rows = &answer.rows;
+    let t = OffsetDateTime::parse(rows.t.get(i)?, &Rfc3339).ok()?;
+    Some(Point {
+        t_ms: i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()?,
+        actor: *rows.actor.get(i)?,
+        model: *rows.model.get(i)?,
+        role: *rows.role.get(i)?,
+        key: *rows.key.get(i)?,
+        agent: *rows.agent.get(i)?,
+        cost_micro_usd: *rows.cost_micro_usd.get(i)?,
+        input_tokens: *rows.input_tokens.get(i)?,
+        output_tokens: *rows.output_tokens.get(i)?,
+        cache_read_tokens: *rows.cache_read_tokens.get(i)?,
+        cache_write_tokens: *rows.cache_write_tokens.get(i)?,
+        turns: *rows.turns.get(i)?,
+        max_context: *rows.max_context.get(i)?,
+    })
+}
+
 /// 行をまとめる。同じ席・同じ時の枠（[`FRAME_SECONDS`]）・同じモデル・同じ手伝いの種類の行を 1 つにし、数は足し、
 /// `maxContext` は大きい方、時刻は遅い方（役割と課題は、その遅い方の行の物）を取る。並びは、鍵が初めて出た順。
 /// 時刻を読めない行と、列の長さが足りない行は捨てる。
+///
+/// castlist は、同じアクター・同じ時・同じ種類の行を 2 つ以上持ちうる（まとめるのは読む側、と決めている）。
 pub fn merge(answer: &Answer) -> Vec<Point> {
-    let _ = answer;
-    Vec::new()
+    let mut points: Vec<Point> = Vec::new();
+    // 鍵（席・時の枠・モデル・手伝いの種類）→ `points` の中の位置。
+    let mut seen: HashMap<(u32, i64, u32, u32), usize> = HashMap::new();
+    for i in 0..answer.rows.len() {
+        let Some(row) = point(answer, i) else {
+            continue;
+        };
+        let frame = row.t_ms.div_euclid(FRAME_SECONDS * 1000);
+        let at = *seen
+            .entry((row.actor, frame, row.model, row.agent))
+            .or_insert(points.len());
+        let Some(p) = points.get_mut(at) else {
+            points.push(row);
+            continue;
+        };
+        if row.t_ms > p.t_ms {
+            p.t_ms = row.t_ms;
+            p.role = row.role;
+            p.key = row.key;
+        }
+        p.cost_micro_usd = p.cost_micro_usd.saturating_add(row.cost_micro_usd);
+        p.input_tokens = p.input_tokens.saturating_add(row.input_tokens);
+        p.output_tokens = p.output_tokens.saturating_add(row.output_tokens);
+        p.cache_read_tokens = p.cache_read_tokens.saturating_add(row.cache_read_tokens);
+        p.cache_write_tokens = p.cache_write_tokens.saturating_add(row.cache_write_tokens);
+        p.turns = p.turns.saturating_add(row.turns);
+        p.max_context = p.max_context.max(row.max_context);
+    }
+    points
 }
 
-/// 数を、短い字にする（`12k`・`3.4M`・`1.2B`。小数は 1 桁までで、`.0` は書かない。1 より小さい数は 3 桁まで）。
+/// 小数を `digits` 桁まで書き、終わりの 0（と `.`）は落とす。
+fn trimmed(x: f64, digits: usize) -> String {
+    let text = format!("{x:.digits$}");
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text
+    }
+}
+
+/// 数を、短い字にする（`12k`・`3.4M`・`1.2B`。小数は 1 桁までで、`.0` は書かない。10 から上は小数を書かず、
+/// 1 より小さい数は 3 桁まで）。丸めて次の単位に届く数（999.5 など）は、次の単位で書く（`1k`）。
 pub fn human(x: f64) -> String {
-    let _ = x;
-    String::new()
+    let a = x.abs();
+    let text = if a >= 999_950_000.0 {
+        format!("{}B", trimmed(a / 1e9, 1))
+    } else if a >= 999_950.0 {
+        format!("{}M", trimmed(a / 1e6, 1))
+    } else if a >= 999.5 {
+        format!("{}k", trimmed(a / 1e3, 1))
+    } else if a >= 10.0 {
+        trimmed(a, 0)
+    } else if a >= 1.0 {
+        trimmed(a, 1)
+    } else {
+        trimmed(a, 3)
+    };
+    if x < 0.0 && text != "0" {
+        format!("-{text}")
+    } else {
+        text
+    }
+}
+
+/// 整数を、3 桁ごとに `,` を入れた字にする。
+fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut text = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+    if n < 0 {
+        text.push('-');
+    }
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(c);
+    }
+    text
+}
+
+/// 0 から 1 に収める（数でない値は 0）。
+fn unit(t: f32) -> f32 {
+    if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) }
 }
 
 /// 連なる色（0 が低い方、1 が高い方。外は端に寄せる）。
 pub fn ramp(t: f32) -> Rgb {
-    let _ = t;
-    [0, 0, 0]
+    let t = unit(t) * (RAMP.len() - 1) as f32;
+    // 節の番号（終わりの節の 1 つ前まで）。`t` は 0 から 4 の内なので、切り捨てて番号にしてよい。
+    let k = (t.floor() as usize).min(RAMP.len() - 2);
+    let f = t - k as f32;
+    let (a, b) = (RAMP[k], RAMP[k + 1]);
+    // 節の間をつないだ値は 0 から 255 の内。
+    [0, 1, 2].map(|c| (a[c] + (b[c] - a[c]) * f).round() as u8)
 }
 
-/// 点の半径（0 が [`RADIUS_MIN`]、1 が [`RADIUS_MAX`]。外は端に寄せる）。
+/// 点の半径（0 が [`RADIUS_MIN`]、1 が [`RADIUS_MAX`]。外は端に寄せる）。小さい値の差を潰さないよう、緩い曲線で上げる。
 pub fn radius(t: f32) -> f32 {
-    let _ = t;
-    0.0
+    RADIUS_MIN + (RADIUS_MAX - RADIUS_MIN) * unit(t).powf(1.6)
+}
+
+/// 点の、カテゴリの欄 1 つの、答えの名の表への番号。
+type Pick = fn(&Point) -> u32;
+
+/// カテゴリの欄 1 つの並び。
+#[derive(Clone, Debug, Default)]
+struct Order {
+    /// 並びの順の名。
+    names: Vec<String>,
+    /// 答えの名の表の番号 → 並びの番号。
+    rank: Vec<u32>,
+}
+
+impl Order {
+    /// 名の表と、点ごとの（表の番号, 金額）から、並びを決める（金額の合計が大きい順。同じ額なら名の順）。
+    fn new(table: &[String], points: impl Iterator<Item = (u32, i64)>) -> Self {
+        let mut totals = vec![0i64; table.len()];
+        for (n, cost) in points {
+            if let Some(total) = totals.get_mut(n as usize) {
+                *total = total.saturating_add(cost);
+            }
+        }
+        let mut order: Vec<usize> = (0..table.len()).collect();
+        order.sort_by(|a, b| {
+            totals[*b]
+                .cmp(&totals[*a])
+                .then_with(|| table[*a].cmp(&table[*b]))
+        });
+        let mut rank = vec![0u32; table.len()];
+        for (position, n) in order.iter().enumerate() {
+            rank[*n] = u32::try_from(position).unwrap_or(u32::MAX);
+        }
+        Self {
+            names: order.iter().map(|n| table[*n].clone()).collect(),
+            rank,
+        }
+    }
+
+    /// 表の番号の、並びの番号（表に無い番号は、並びの後ろ）。
+    fn of(&self, n: u32) -> u32 {
+        self.rank
+            .get(n as usize)
+            .copied()
+            .unwrap_or(u32::try_from(self.names.len()).unwrap_or(u32::MAX))
+    }
+}
+
+/// UNIX の秒を、UTC の（年, 月, 日, 時, 分）にする。字にできない時刻は無い。
+fn clock(seconds: f64) -> Option<(i32, u8, u8, u8, u8)> {
+    if !seconds.is_finite() {
+        return None;
+    }
+    // 秒より下は切り捨てる（収まらない値は、次の行が無いと答える）。
+    let t = OffsetDateTime::from_unix_timestamp(seconds.floor() as i64).ok()?;
+    Some((t.year(), u8::from(t.month()), t.day(), t.hour(), t.minute()))
 }
 
 /// 答え 1 つぶんの、図への写し。
 #[derive(Clone, Debug, Default)]
 pub struct View {
     points: Vec<Point>,
+    /// カテゴリの欄の並び（モデル・役割・課題・席・手伝いの種類）。
+    models: Order,
+    roles: Order,
+    keys: Order,
+    actors: Order,
+    agents: Order,
 }
 
 impl View {
     /// 答えから作る（行をまとめ、カテゴリの並びを決める）。
     pub fn new(answer: &Answer) -> Self {
-        let _ = answer;
-        Self::default()
+        let points = merge(answer);
+        let order = |table: &[String], of: Pick| {
+            Order::new(table, points.iter().map(|p| (of(p), p.cost_micro_usd)))
+        };
+        Self {
+            models: order(&answer.models, |p| p.model),
+            roles: order(&answer.roles, |p| p.role),
+            keys: order(&answer.keys, |p| p.key),
+            actors: order(&answer.actors, |p| p.actor),
+            agents: order(&answer.agents, |p| p.agent),
+            points,
+        }
     }
 
     /// 点（まとめた行）。
@@ -103,56 +292,176 @@ impl View {
         self.points.is_empty()
     }
 
+    /// カテゴリの欄の並びと、点の、その欄の表の番号。カテゴリでない欄は無い。
+    fn order(&self, dim: Dim) -> Option<(&Order, Pick)> {
+        match dim {
+            Dim::Model => Some((&self.models, |p| p.model)),
+            Dim::Role => Some((&self.roles, |p| p.role)),
+            Dim::Key => Some((&self.keys, |p| p.key)),
+            Dim::Actor => Some((&self.actors, |p| p.actor)),
+            Dim::Agent => Some((&self.agents, |p| p.agent)),
+            _ => None,
+        }
+    }
+
     /// カテゴリの欄の名（図の上の並び: その期間の金額の合計が大きい順。同じ額なら名の順）。カテゴリでない欄は空。
     pub fn categories(&self, dim: Dim) -> &[String] {
-        let _ = dim;
-        &[]
+        self.order(dim).map_or(&[], |(order, _)| &order.names)
+    }
+
+    /// 点 `i` の、数の欄の素の値（金額は USD）。数でない欄と、無い点は 0。
+    fn number(&self, dim: Dim, i: usize) -> f64 {
+        let Some(p) = self.points.get(i) else {
+            return 0.0;
+        };
+        // 図の座標にするので、大きな数の端数は落ちてよい。
+        match dim {
+            Dim::Cost => p.cost_micro_usd as f64 / 1e6,
+            Dim::InputTokens => p.input_tokens as f64,
+            Dim::OutputTokens => p.output_tokens as f64,
+            Dim::CacheReadTokens => p.cache_read_tokens as f64,
+            Dim::CacheWriteTokens => p.cache_write_tokens as f64,
+            Dim::Turns => p.turns as f64,
+            Dim::MaxContext => p.max_context as f64,
+            _ => 0.0,
+        }
     }
 
     /// 点 `i` の、図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、log の欄（[`Dim::log`]）は log10
-    /// （[`COST_FLOOR`]・[`COUNT_FLOOR`] より小さい値は、その端に寄せる）、ほかの数はそのまま。
+    /// （[`COST_FLOOR`]・[`COUNT_FLOOR`] より小さい値は、その端に寄せる）、ほかの数はそのまま。無い点は 0。
     pub fn value(&self, dim: Dim, i: usize) -> f64 {
-        let _ = (dim, i);
-        0.0
+        let Some(p) = self.points.get(i) else {
+            return 0.0;
+        };
+        if let Some((order, of)) = self.order(dim) {
+            return f64::from(order.of(of(p)));
+        }
+        if dim.kind() == Kind::Time {
+            return p.t_ms as f64 / 1000.0;
+        }
+        let x = self.number(dim, i);
+        if dim.log() {
+            let floor = if dim == Dim::Cost {
+                COST_FLOOR
+            } else {
+                COUNT_FLOOR
+            };
+            x.max(floor).log10()
+        } else {
+            x
+        }
     }
 
-    /// 欄の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`。ほかは点の座標の小さい方と大きい方で、
-    /// 幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
+    /// 欄の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
+    /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
     pub fn range(&self, dim: Dim) -> (f64, f64) {
-        let _ = dim;
-        (0.0, 0.0)
+        if let Some((order, _)) = self.order(dim) {
+            return (-0.5, order.names.len().max(1) as f64 - 0.5);
+        }
+        if self.points.is_empty() {
+            return (0.0, 1.0);
+        }
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for i in 0..self.points.len() {
+            let v = self.value(dim, i);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        if lo < hi {
+            (lo, hi)
+        } else {
+            (lo - 0.5, hi + 0.5)
+        }
+    }
+
+    /// 点 `i` の、欄の幅の内の位置（0 が下、1 が上）。
+    fn position(&self, dim: Dim, i: usize) -> f32 {
+        let (lo, hi) = self.range(dim);
+        // 0 から 1 の内の値。
+        ((self.value(dim, i) - lo) / (hi - lo)) as f32
     }
 
     /// 軸の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
     /// 金額は `$1.2k` の形、数は `12k`・`3.4M` の形。
     pub fn tick(&self, dim: Dim, v: f64) -> String {
-        let _ = (dim, v);
-        String::new()
+        if let Some((order, _)) = self.order(dim) {
+            let n = v.round();
+            if (v - n).abs() > 0.01 || n < 0.0 {
+                return String::new();
+            }
+            // 0 から上の、丸めた番号。
+            return order.names.get(n as usize).cloned().unwrap_or_default();
+        }
+        if dim.kind() == Kind::Time {
+            return clock(v).map_or_else(String::new, |(_, month, day, hour, minute)| {
+                format!("{month:02}-{day:02} {hour:02}:{minute:02}")
+            });
+        }
+        let x = if dim.log() { 10f64.powf(v) } else { v };
+        if dim == Dim::Cost {
+            format!("${}", human(x))
+        } else {
+            human(x)
+        }
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
     pub fn ends(&self, dim: Dim) -> (String, String) {
-        let _ = dim;
-        (String::new(), String::new())
+        if let Some((order, _)) = self.order(dim) {
+            let name = |n: Option<&String>| n.cloned().unwrap_or_default();
+            return (name(order.names.first()), name(order.names.last()));
+        }
+        let (lo, hi) = self.range(dim);
+        (self.tick(dim, lo), self.tick(dim, hi))
     }
 
     /// 点 `i` の、欄の中身の字（点に指を乗せた時に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）、
-    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、数は 3 桁ごとに `,` を入れた字。
+    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、数は 3 桁ごとに `,` を入れた字。無い点は空。
     pub fn text(&self, dim: Dim, i: usize) -> String {
-        let _ = (dim, i);
-        String::new()
+        let Some(p) = self.points.get(i) else {
+            return String::new();
+        };
+        if let Some((order, of)) = self.order(dim) {
+            let name = order.names.get(order.of(of(p)) as usize);
+            return name.cloned().unwrap_or_default();
+        }
+        match dim {
+            Dim::Time => clock(p.t_ms.div_euclid(1000) as f64).map_or_else(
+                String::new,
+                |(year, month, day, hour, minute)| {
+                    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+                },
+            ),
+            Dim::Cost => {
+                let usd = self.number(dim, i);
+                if usd == 0.0 || usd.abs() >= 0.01 {
+                    format!("${usd:.2}")
+                } else {
+                    format!("${usd:.4}")
+                }
+            }
+            Dim::InputTokens => grouped(p.input_tokens),
+            Dim::OutputTokens => grouped(p.output_tokens),
+            Dim::CacheReadTokens => grouped(p.cache_read_tokens),
+            Dim::CacheWriteTokens => grouped(p.cache_write_tokens),
+            Dim::Turns => grouped(p.turns),
+            Dim::MaxContext => grouped(p.max_context),
+            // カテゴリの欄は、上で返した。
+            Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => String::new(),
+        }
     }
 
-    /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順）、ほかは [`ramp`]（欄の幅の内の位置）。
+    /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。
     pub fn color(&self, dim: Dim, i: usize) -> Rgb {
-        let _ = (dim, i);
-        [0, 0, 0]
+        match (self.order(dim), self.points.get(i)) {
+            (Some((order, of)), Some(p)) => PALETTE[order.of(of(p)) as usize % PALETTE.len()],
+            _ => ramp(self.position(dim, i)),
+        }
     }
 
     /// 点 `i` の半径（[`radius`]。欄の幅の内の位置）。
     pub fn radius(&self, dim: Dim, i: usize) -> f32 {
-        let _ = (dim, i);
-        0.0
+        radius(self.position(dim, i))
     }
 }
 

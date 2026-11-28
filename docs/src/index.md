@@ -26,9 +26,9 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
   "asOf": "2026-11-29T00:00:01.234Z", "from": "2026-10-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
   "truncated": false, "truncatedBy": null,
   "windows": 1, "castlistCalls": 2,
-  "models": ["claude-opus-5-5"], "roles": ["software-engineer", "（無し）"], "keys": ["t-0001"], "agents": ["main", "Explore"],
+  "actors": ["se.1"], "models": ["claude-opus-5-5"], "roles": ["software-engineer", "（無し）"], "keys": ["t-0001"], "agents": ["main", "Explore"],
   "rows": {
-    "t": ["2026-11-22T22:18:20.906Z"], "model": [0], "role": [0], "key": [0], "agent": [0],
+    "t": ["2026-11-22T22:18:20.906Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
     "costMicroUsd": [250000], "inputTokens": [30], "outputTokens": [1200], "cacheReadTokens": [90000],
     "cacheWriteTokens": [4000], "turns": [3], "maxContext": [61000]
   }
@@ -41,10 +41,10 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 | `from`・`to` | 聞かれた期間（UTC に直した物） |
 | `truncated`・`truncatedBy` | 行が期間の全部でない時に `true` と、その訳（`"pages"`・`"time"`。下の「上限」）。全部なら `false` と `null` |
 | `windows`・`castlistCalls` | 期間を分けた窓の数と、castlist に聞いた回数（答えの返った頁の数） |
-| `models`・`roles`・`keys`・`agents` | 名の表（行に出た順）。`rows` の `model`・`role`・`key`・`agent` が、ここへの番号を持つ |
+| `actors`・`models`・`roles`・`keys`・`agents` | 名の表（行に出た順）。`rows` の `actor`・`model`・`role`・`key`・`agent` が、ここへの番号を持つ。`actors` は席（アクター）の名で、番号はアクターの id ごとに振る（出し手の違うアクターは同じ名を持ちうるので、同じ名が 2 度出うる） |
 | `rows` | 行。列ごとの配列で、行の数はどの列も同じ。`t` は行の `toAt`、`cacheWriteTokens` は 5 分の物と 1 時間の物の和。額は 100 万分の 1 ドル |
 
-名の引き方は、callboard の使用量の画面と同じ: 役割（`roles`）はアクターのラベル `tpm.role`、課題（`keys`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。手伝い（subagent）の種類（`agents`）は行の `agent` で、本体の回（`agent` の無い行）は `main`。
+名の引き方は、callboard の使用量の画面と同じ: 役割（`roles`）はアクターのラベル `tpm.role`、課題（`keys`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。席（`actors`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。手伝い（subagent）の種類（`agents`）は行の `agent` で、本体の回（`agent` の無い行）は `main`。
 
 ### 上限
 
