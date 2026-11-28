@@ -5,9 +5,9 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 画面は Rust と egui（WebAssembly）で作り、usagescope のサーバーが配る。
 - データは castlist（アクターの台帳）から読む。usagescope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
-v0.1.0 を出した（image は `ghcr.io/uraitakahito/usagescope:v0.1.0`。初めの版。動かし方は [動かす](run.md)、出し方は [release を出す](release.md)。変えたことは repo の `CHANGELOG.md`）。今あるのは:
+v0.2.0 を出した（image は `ghcr.io/uraitakahito/usagescope:v0.2.0`。3D の空間の画面を足した版。動かし方は [動かす](run.md)、出し方は [release を出す](release.md)。変えたことは repo の `CHANGELOG.md`）。今あるのは:
 
-- 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図（[画面](ui.md)）。3D・時の窓・表は、まだ無い。
+- 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）（[画面](ui.md)）。時の窓・表は、まだ無い。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
 - `GET /api/rows`（castlist の使用量の行の中継。下の「`/api/rows`」）。画面が読む、ただ 1 つの API。
