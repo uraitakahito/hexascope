@@ -12,6 +12,7 @@
   - 同じ席・同じ 10 分（UTC）・同じモデル・同じ手伝いの種類の行は、1 つの点にまとめる（数は足し、文脈の長さは大きい方）。金額・トークン・回の数は log の軸。カテゴリは、金額の合計が大きい順。
   - 「読み直す」と、10 分おきの自動の読み直し（画面を描いている間だけ）。答えが途中までなら帯を出す。castlist に届かない時は、前に読めた行を出したまま、帯に訳と最後に読めた時刻を出す。
   - 画面の file（`/app.css`・`/boot.js`・`/favicon.svg`・`/usagescope.js`・`/usagescope_bg.wasm`）は binary に埋め込み、`Cache-Control: no-cache` と `ETag`（合えば 304）を付けて配る。入口の HTML に inline の script・style は無い（CSP は変えていない）。`Accept-Encoding: gzip` の問いには、画面の file と `/api/rows` を gzip で返す。
+  - 入口の URL の `#` の引数で、初めの期間と欄の割り当てを渡せる（例 `/#days=7&x=model&y=cost&color=role&size=turns`。`days` は 7・31・90・365、ほかは欄の id。知らない名・値は読み飛ばす）。その画面への link を渡せる。
   - 画面は canvas 1 枚なので、ブラウザのページ内の検索と読み上げは効かない。今の状態は `document.body` の `data-` の欄（`data-state` など）に書く。
 - **使用量の行の中継**: `GET /api/rows?from=<RFC 3339>&to=<RFC 3339>`。castlist の `ListUsage` を、聞かれるたびに読んで、小さな形（列ごとの配列の JSON。席・model・役割・課題・手伝いの種類は、名の表への番号）で返す。何も覚えない（控えも cache も持たない）。画面が読む、ただ 1 つの API。
   - 役割はアクターのラベル `tpm.role`、課題は `tpm.subject`（無ければ `tpm.key`）で引く（callboard の使用量の画面と同じ）。

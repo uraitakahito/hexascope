@@ -6,6 +6,8 @@ Rust は `rustup` で入れる（Homebrew の `rust` は `rust-toolchain.toml` �
 
 依存の crate は、公開から 2 日たっていない版を新しく選ばない（`.cargo/config.toml`。`Cargo.lock` にある版は、そのまま使う）。
 
+画面のブラウザの試験（`e2e/`）だけは Node を使う。版は `e2e/.node-version`、pnpm の版は `e2e/package.json` の `packageManager`、Playwright の版は `e2e/pnpm-lock.yaml` が決める（公開から 2 日たっていない版は入れない。`e2e/pnpm-workspace.yaml`）。設定は `e2e/playwright.config.ts`。Node と Playwright は binary に入らない（下の「ブラウザの試験」）。
+
 ```sh
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
@@ -17,6 +19,7 @@ ci/test-check-wording.sh                                           # 上の見�
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）
 ci/build-web.sh                                                    # 画面を WebAssembly にして、server が埋め込む置き場に置く（下の「画面を build する」）
+(cd e2e && USAGESCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test)   # 画面を、本物の castlist を相手に、本物のブラウザで見る（先に ci/build-web.sh。下の「ブラウザの試験」）
 USAGESCOPE_LISTEN=127.0.0.1:18814 USAGESCOPE_CASTLIST_URL=http://127.0.0.1:8802 cargo run --bin usagescope-server   # 手元で起こす（止めるのは Ctrl-C。castlist は読むだけ）
 mdbook build docs                                                  # この本を作る
 ci/gen.sh                                                          # castlist の定義を tag から取り直し、呼ぶ側の crate を作り直す
@@ -38,11 +41,12 @@ cargo test --locked --release -p usagescope --test rows_memory -- --ignored --no
 | `crates/server/` | server（package `usagescope`・binary `usagescope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 中継の道（`/api/rows`）・`src/upstream.rs` castlist を呼ぶ所・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`usagescope.js`・`usagescope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
-| `crates/app/` | 画面（package `usagescope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/state.rs` 描かない状態（期間・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/web.rs` ブラウザの入口（wasm の時だけ。`/api/rows` を読んで画面に渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen は wasm の時だけの依存 |
+| `crates/app/` | 画面（package `usagescope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/state.rs` 描かない状態（期間・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen は wasm の時だけの依存 |
 | `crates/core/` | 芯（package `usagescope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
-| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`。まだ、どの script も読まない）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/server/web-src`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
+| `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist と usagescope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
+| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
 | `docs/` | この本（mdBook。日本語だけ） |
 
 ## 画面を build する
@@ -62,6 +66,35 @@ USAGESCOPE_LISTEN=127.0.0.1:18814 USAGESCOPE_CASTLIST_URL=http://127.0.0.1:8802 
   - 環境変数 `WASM_BINDGEN` に CLI の path を渡すと、取りに行かずにそれを使う（版が違えば止まる）。
 - **依存の版上げで crate の `wasm-bindgen` だけが上がった PR は、表を足すまで、CI の job `web` が赤くなる**（`Cargo.lock の wasm-bindgen が <版> に上がった。ci/build-web.sh の表に <版> × <target> の checksum を足す` と出る）。足し方: その版の release（`https://github.com/wasm-bindgen/wasm-bindgen/releases/tag/<版>`）から、上の 4 つの target の `wasm-bindgen-<版>-<target>.tar.gz` を取り、`shasum -a 256` で量って（release に並ぶ `.sha256sum` と同じことを見て）、`sha_for` の表に足す。量った日も書き替える。
 - 画面の中身（部品・欄・`data-` の欄）は [画面](ui.md)。
+
+## ブラウザの試験
+
+`e2e/` の試験（Playwright）は、出した版の castlist の server を一時の DB・空いた port で起こし、castlist の API で見本の行を置いてから、同じ commit の usagescope を起こして、画面を Chromium で開く。画面は canvas 1 枚（egui）で DOM を持たないので、見るのは `document.body` の `data-` の欄（[画面](ui.md) の「`data-` の欄」）・canvas の写しの色の数・console・HTTP の答え。canvas の中の部品（期間の選び・欄の選び・「読み直す」）は DOM から押せないので、期間と欄は、入口の URL の `#` の引数（[画面](ui.md) の「URL の引数」）で替える。絵の比べはしない。
+
+要る道具は、Rust（上の「道具」）と、Node・pnpm（版は `e2e/.node-version` と `e2e/package.json` の `packageManager`）と、相手の castlist の binary。
+
+```sh
+ci/build-web.sh                                    # 試験が開くのは、build した画面（代わりの物を埋め込んだ server では、見本を置く前に止まる）
+cd e2e
+pnpm install --frozen-lockfile                     # 初めに 1 度
+pnpm exec playwright install --only-shell chromium # 初めに 1 度（Playwright の Chromium。版は lock の Playwright の版で決まる）
+USAGESCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test
+```
+
+| 環境変数 | 中身 |
+|---|---|
+| `USAGESCOPE_E2E_CASTLIST` | 起こす castlist-server の binary。**要る**（無ければ、訳を出して止まる） |
+| `USAGESCOPE_E2E_SERVER` | 起こす usagescope-server の binary。無ければ、`cargo build --locked --bin usagescope-server` してから `target/debug/usagescope-server` を起こす |
+| `USAGESCOPE_E2E_CHANNEL` | Playwright の Chromium の代わりに、その機械に入っているブラウザを使う時の名（`chrome` など） |
+
+- **相手の castlist**: 版は `ci/upstream.env` の `CASTLIST_VERSION`。
+  - CI（job `e2e`）は、`ci/castlist-binary.sh` が、出した版の image（`ci/upstream.env` の `CASTLIST_IMAGE`）から binary を取り出す。image の中身は arm64 の Linux の binary なので、job は同じ種類の機械（`ubuntu-24.04-arm`）で流す。
+  - ほかの機械では、castlist の同じ版の tag を build した binary を渡す。castlist の repo を変えないように、tag を別の folder に取り出して build する: `git -C <castlist の repo> archive v<版> | tar -x -C <空の folder>` の後、その folder で `cargo build --locked --bin castlist-server`（binary は `target/debug/castlist-server`）。
+- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、usagescope を 2 つ。1 つは上の castlist に向け、もう 1 つは、だれも待ち受けていない port に向ける（castlist に届かない時の画面を見る）。試験が終われば、どれも止まる。動いている castlist には触らない。
+- **見本の行**（`e2e/tests/seed.setup.ts`。ほかの試験より先に 1 度だけ置く）: 席は 3 つ（`tpm.role`・`tpm.key`・`tpm.subject` の在る `se.1`、`tpm.role`・`tpm.key` の在る `tpm.1`、どれも無い `other.1`）、モデルは 2 つ、行は 8 つ。時刻は「今」から決める: 6 行は 2 時間前の時（UTC）の内（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、画面で 1 点にまとまる）、1 行は 10 日前、1 行は 40 日前。だから画面の数は、直近 7 日が 6 行・5 点、31 日が 7 行・6 点、90 日が 8 行・7 点。
+- **console と CSP**: どの試験も、console の誤り（error）・script の例外・CSP の違反（`securitypolicyviolation`）を集め、1 つも無いことを見る。警告（egui の `Canvas2D … willReadFrequently` や、software で描く時の知らせ）は数えない。castlist に届かない時の試験だけは、ブラウザが書く「502 の答え」の 1 行を許す。
+- **描く道**: 画面は wgpu で描き、WebGPU が使えなければ WebGL2 に替わる。headless の Chromium は WebGPU の adapter を持たない（macOS で流した時は、console に `No available adapters.` と出て、WebGL2 の software の描き手になった）。CI の Linux でも同じ見込みで、この試験が見るのは WebGL2 の道。WebGPU の道は、この試験では見ない。
+- やり直し（retry）はしない。試験は 1 本ずつ順に流す。落ちた時の写しと記録は `e2e/test-results/`（CI では `e2e/playwright-report/` と一緒に artifact `e2e-report`）。Node の依存の弱点は、CI の job `advisories` が `pnpm audit` で見る（手元では `cd e2e && pnpm audit`）。
 
 ## 定義と生成
 
@@ -92,8 +125,9 @@ usagescope は自分の API の定義を持たない。castlist の定義（Smit
 |---|---|---|
 | 受け入れ | 本物の binary を空いた port で起こし、HTTP で叩く（起きる・設定の誤りで起きない・待ち受けられなければ起きない・守りが断った要求を記録に残す・止める合図で終わる） | `crates/server/tests/server.rs` |
 | 道筋 | castlist の代わりに、決めた答えを返す偽の server を process の中に立て、Router を直に呼ぶ。偽の server が受けた要求（method・path・引数・header）も見る | `crates/server/tests/` の `guard.rs`（守りの層・無い道）・`health.rs`・`web.rs`（画面を配る道: 型・`ETag` と 304・gzip・`HEAD`・入口の HTML に inline の script と style が無い。build した画面でも代わりの物でも通り、`USAGESCOPE_EXPECT_WEB=built` を付けると、build した物であることも見る。CI の job `web`）・`rows.rs`（中継の道: 頁をまたぐ・窓に分ける・上限で切れた印・並び・castlist に聞けない時）（道具は `crates/server/tests/common/`） |
-| 単体 | 外に触らない純な関数（設定の読み方 `crates/server/src/config.rs`・期間を窓に分ける `crates/core/src/window.rs`・行を列に移す・ラベルを引く `crates/core/src/rows.rs`・欄 `crates/core/src/dim.rs`・行のまとめと写し `crates/core/src/view.rs`・画面の描かない状態 `crates/app/src/state.rs`・`ETag` `crates/server/src/web.rs`）と、castlist を読む順の並び（`crates/server/src/rows.rs`） | 各 file の `#[cfg(test)]` |
+| 単体 | 外に触らない純な関数（設定の読み方 `crates/server/src/config.rs`・期間を窓に分ける `crates/core/src/window.rs`・行を列に移す・ラベルを引く `crates/core/src/rows.rs`・欄 `crates/core/src/dim.rs`・行のまとめと写し `crates/core/src/view.rs`・画面の描かない状態と URL の `#` の引数の読み方 `crates/app/src/state.rs`・`ETag` `crates/server/src/web.rs`）と、castlist を読む順の並び（`crates/server/src/rows.rs`） | 各 file の `#[cfg(test)]` |
 | 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」）。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
+| ブラウザ | 出した版の castlist と、同じ commit の usagescope（build した画面を埋め込んだ物）を空いた port で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と欄）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
 | 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`（CI の job `test`） |
 | memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
