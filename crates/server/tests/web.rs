@@ -1,4 +1,4 @@
-//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/usagescope.js`・`/usagescope_bg.wasm`。
+//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/favicon.svg`・`/usagescope.js`・`/usagescope_bg.wasm`。
 //! - どれも、決まった Content-Type・`Cache-Control: no-cache`・中身の写しの `ETag`（`If-None-Match` が合えば 304）。
 //! - `Accept-Encoding: gzip` の問いには gzip で返す（`/api/rows` も）。守りの層が断る答えは、そのまま。
 //! - `HEAD` の答えの header は、`GET` と同じ。
@@ -21,10 +21,12 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 /// 配る道と、その Content-Type。
-const ASSETS: [(&str, &str); 5] = [
+const ASSETS: [(&str, &str); 6] = [
     ("/", "text/html; charset=utf-8"),
     ("/app.css", "text/css; charset=utf-8"),
     ("/boot.js", "text/javascript; charset=utf-8"),
+    // tab の印。無いと、ブラウザが /favicon.ico を取りに来て、console に 404 の誤りが出る。
+    ("/favicon.svg", "image/svg+xml"),
     ("/usagescope.js", "text/javascript; charset=utf-8"),
     ("/usagescope_bg.wasm", "application/wasm"),
 ];
@@ -187,6 +189,13 @@ async fn 入口の_html_は_inline_の_script_と_style_を持たず_配る_file
         html.contains("<script type=\"module\" src=\"boot.js\"></script>"),
         "{html}"
     );
+    // tab の印も、配る file を指す（ブラウザに /favicon.ico を探させない）。
+    assert!(
+        html.contains("<link rel=\"icon\" type=\"image/svg+xml\" href=\"favicon.svg\">"),
+        "{html}"
+    );
+    let (_, _, icon) = get(&app(), "/favicon.svg").await;
+    assert!(icon.starts_with(b"<svg "), "{icon:?}");
     // `<script` は、どれも `src` を持ち、中身が無い。
     let scripts: Vec<&str> = html.split("<script").skip(1).collect();
     assert_eq!(scripts.len(), 1, "{html}");
