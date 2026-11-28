@@ -182,8 +182,10 @@ impl App {
         let Some(loaded) = &self.loaded else {
             return;
         };
-        // 形だけ（みな合う）。
-        self.matched = vec![true; loaded.view.len()];
+        let matcher = loaded.view.matcher(&self.filter);
+        self.matched = (0..loaded.view.len())
+            .map(|i| matcher.hit(&loaded.view, i))
+            .collect();
         self.filtered += 1;
         self.room.refiltered();
     }

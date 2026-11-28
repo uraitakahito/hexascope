@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::dim::{Dim, Kind};
-use crate::rows::Answer;
+use crate::rows::{Answer, NO_NAME};
 
 /// 行をまとめる時の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
 pub const FRAME_SECONDS: i64 = 600;
@@ -201,6 +201,8 @@ type Pick = fn(&Point) -> u32;
 struct Order {
     /// 並びの順の名。
     names: Vec<String>,
+    /// 並びの順の名を小文字にした物（絞りが引く）。[`NO_NAME`] は無い（絞りの字に合わない）。
+    lower: Vec<Option<String>>,
     /// 答えの名の表の番号 → 並びの番号。
     rank: Vec<u32>,
 }
@@ -224,8 +226,13 @@ impl Order {
         for (position, n) in order.iter().enumerate() {
             rank[*n] = u32::try_from(position).unwrap_or(u32::MAX);
         }
+        let names: Vec<String> = order.iter().map(|n| table[*n].clone()).collect();
         Self {
-            names: order.iter().map(|n| table[*n].clone()).collect(),
+            lower: names
+                .iter()
+                .map(|name| (name != NO_NAME).then(|| name.to_lowercase()))
+                .collect(),
+            names,
             rank,
         }
     }
@@ -622,25 +629,27 @@ impl View {
 
     /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。
     pub fn matches(&self, i: usize, needle: &str) -> bool {
-        if i >= self.len() {
-            return false;
-        }
-        if needle.is_empty() {
-            return true;
-        }
-        let needle = needle.to_lowercase();
-        FILTERED
-            .into_iter()
-            .any(|dim| self.text(dim, i).to_lowercase().contains(&needle))
+        i < self.len() && self.matcher(needle).hit(self, i)
     }
 
     /// 絞りの字 `needle` に合う名を、欄ごとに 1 度だけ引いておく。点が合うのは、モデル・役割・課題・席・手伝いの種類の名の
     /// どれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。空の字は、みな合う。名の無い印
     /// [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点をみな拾わない）。
     pub fn matcher(&self, needle: &str) -> Matcher {
-        // 形だけ（みな合う）。
-        let _ = needle;
-        Matcher::default()
+        let needle = needle.trim().to_lowercase();
+        if needle.is_empty() {
+            return Matcher::default();
+        }
+        let hits = |order: &Order| {
+            order
+                .lower
+                .iter()
+                .map(|name| name.as_deref().is_some_and(|name| name.contains(&needle)))
+                .collect()
+        };
+        Matcher {
+            hits: Some(FILTERED.map(|dim| self.order(dim).map_or_else(Vec::new, |(o, _)| hits(o)))),
+        }
     }
 
     /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。

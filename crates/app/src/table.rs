@@ -188,9 +188,34 @@ fn is_name(dim: Dim) -> bool {
 
 /// 全部の点を `sort` で並べた番号。数と時刻はその値、名は名の字で比べる。同じなら点の番号の順（並びが揺れない）。
 fn sorted(view: &View, sort: Sort) -> Vec<usize> {
-    // 形だけ（点の番号の順）。
-    let _ = (sort, is_name(sort.dim));
-    (0..view.len()).collect()
+    let points = view.points();
+    let mut order: Vec<usize> = (0..points.len()).collect();
+    if is_name(sort.dim) {
+        let names: Vec<String> = (0..points.len()).map(|i| view.text(sort.dim, i)).collect();
+        order.sort_by(|a, b| {
+            let o = names[*a].cmp(&names[*b]);
+            if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
+        });
+    } else {
+        let value = |i: usize| {
+            let p = &points[i];
+            match sort.dim {
+                Dim::Time => p.t_ms,
+                Dim::Cost => p.cost_micro_usd,
+                Dim::InputTokens => p.input_tokens,
+                Dim::OutputTokens => p.output_tokens,
+                Dim::CacheReadTokens => p.cache_read_tokens,
+                Dim::CacheWriteTokens => p.cache_write_tokens,
+                Dim::Turns => p.turns,
+                _ => p.max_context,
+            }
+        };
+        order.sort_by(|a, b| {
+            let o = value(*a).cmp(&value(*b));
+            if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
+        });
+    }
+    order
 }
 
 /// 升の字を Painter で描く（部品の木に載せない）。升の幅は字の幅だけ取る（egui_table が、初めの枚に欄の幅を字に合わせる）。
