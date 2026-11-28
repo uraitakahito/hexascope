@@ -54,6 +54,13 @@ fn count(length: i64, width: i64) -> usize {
 }
 
 impl Span {
+    /// 答えの期間（`from`・`to`。RFC 3339）を読む。読めない・始めが終わりより後か同じなら無い。
+    pub fn parse(from: &str, to: &str) -> Option<Self> {
+        // 形だけ。
+        let _ = (from, to);
+        None
+    }
+
     /// 長さ（ミリ秒）。
     pub fn len(&self) -> i64 {
         self.to_ms - self.from_ms
@@ -87,6 +94,12 @@ pub fn bars(span: Span, points: &[Point]) -> Bars {
     }
 }
 
+/// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。読めなければ無い。
+fn rfc3339_ms(t: &str) -> Option<i64> {
+    let t = OffsetDateTime::parse(t, &Rfc3339).ok()?;
+    i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
+}
+
 /// 時の窓 `[from_ms, to_ms)`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
@@ -105,13 +118,9 @@ impl Window {
     /// `<始め>/<終わり>`（RFC 3339 を `/` でつないだ字）を読む。読めない・始めが終わりより後なら無い。
     pub fn parse(text: &str) -> Option<Self> {
         let (from, to) = text.split_once('/')?;
-        let ms = |t: &str| {
-            let t = OffsetDateTime::parse(t, &Rfc3339).ok()?;
-            i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
-        };
         let window = Self {
-            from_ms: ms(from)?,
-            to_ms: ms(to)?,
+            from_ms: rfc3339_ms(from)?,
+            to_ms: rfc3339_ms(to)?,
         };
         (window.from_ms < window.to_ms).then_some(window)
     }

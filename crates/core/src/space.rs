@@ -256,6 +256,19 @@ pub fn pick(
     radii: &[f32],
     at: [f32; 2],
 ) -> Option<usize> {
+    pick_by(eye, rect, points, radii, at, |_| true)
+}
+
+/// [`pick`] と同じ決まりで、`keep` が真の番号の点だけから選ぶ（時の窓の外の点を、指で選ばない）。
+pub fn pick_by(
+    eye: &Eye,
+    rect: Rect,
+    points: &[[f32; 3]],
+    radii: &[f32],
+    at: [f32; 2],
+    _keep: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    // 形だけ（keep を見ない）。
     let m = eye.matrix(rect.aspect());
     // （番号, 深さ）: 指の下を覆う点と、遊びの内の点。
     let mut under: Option<(usize, f32)> = None;

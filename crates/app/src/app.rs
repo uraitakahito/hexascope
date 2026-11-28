@@ -1,17 +1,21 @@
 //! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・
-//! 左の盤（今の画面の欄の割り当てと凡例）・中央（散布図か空間）・右の盤（空間の時だけ。選んだ点の中身）。
-//! 空間の画面は [`crate::space`]。
+//! 左の盤（今の画面の欄の割り当てと凡例）・中央（散布図か空間）・右の盤（空間の時だけ。選んだ点の中身）・
+//! 中央の下の時の帯（棒・時の窓・再生）。空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
+//! 時の窓の外の点は、どちらの図でも灰で薄く描き、指で選ばない。
 //!
 //! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
-use usagescope_core::{Answer, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
+use usagescope_core::{
+    Answer, Bars, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, Span, View, Window, bars, ramp,
+};
 
-use crate::space::{Renderer, Room};
+use crate::space::{Lens, Renderer, Room};
 use crate::state::{
     Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
 };
-use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG};
+use crate::strip::{self, Strip};
+use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE, OUTSIDE_FADE};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
 const LEGEND_NAMES: usize = 12;
@@ -26,6 +30,10 @@ struct Loaded {
     cut: Option<Cut>,
     /// castlist が答えた時刻（RFC 3339）。
     as_of: Option<String>,
+    /// 答えの期間（読めなければ無く、時の帯も出さない）。
+    span: Option<Span>,
+    /// 期間を分けた棒の金額（時の帯）。
+    bars: Bars,
 }
 
 /// 点ごとの、図の上の値（欄の割り当てか答えが替わった時だけ作り直す）。
@@ -85,6 +93,12 @@ pub struct App {
     bounds: Option<[f64; 4]>,
     /// 点ごとの値。無ければ、描く前に作る。
     dots: Option<Dots>,
+    /// 時の帯（時の窓と再生）。
+    strip: Strip,
+    /// 前に [`App::poll`] に渡された時刻（再生は、その差で進める）。
+    polled_at: Option<i64>,
+    /// 最後の枚で、散布図の指の下に在った点。
+    hovered: Option<usize>,
 }
 
 impl App {
@@ -100,6 +114,7 @@ impl App {
             screen: start.screen,
             slots: start.slots,
             room: Room::new(start.space),
+            strip: Strip::starting(start.window, start.play),
             ..Self::default()
         }
     }
@@ -130,11 +145,16 @@ impl App {
         let view = View::new(&answer);
         // 空間の目は保ち、選んだ点は鍵で引き直す。
         self.room.answered(&view);
+        // 時の窓は、時刻のまま新しい期間に収める（初めの答えなら、入口の URL の窓と再生を効かせる）。
+        let span = Span::parse(&answer.from, &answer.to);
+        self.strip.answered(span);
         self.loaded = Some(Loaded {
+            bars: span.map(|s| bars(s, view.points())).unwrap_or_default(),
             view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
             as_of: answer.as_of,
+            span,
         });
     }
 
@@ -150,7 +170,14 @@ impl App {
     /// 今（UNIX の時刻。ミリ秒）読むべきなら、次に読む問いを返す（返した時から、答えか訳を渡されるまでが「読んでいる間」）。
     /// 読むのは: 初め・「読み直す」か期間の選び替えの後・前に読み始めてから [`crate::REFRESH_MS`] たった時。
     /// 読んでいる間は、読まない。
+    ///
+    /// 再生している間は、前に渡された時刻からの差だけ、時の窓を進める（画面は自分で時計を読まない）。
     pub fn poll(&mut self, now_ms: i64) -> Option<Request> {
+        let elapsed = self.polled_at.map_or(0, |at| now_ms.saturating_sub(at));
+        self.polled_at = Some(now_ms);
+        if let Some(span) = self.span() {
+            self.strip.tick(span, elapsed);
+        }
         if self.loading {
             return None;
         }
@@ -165,6 +192,34 @@ impl App {
         self.asked_at = Some(now_ms);
         self.asked_for = Some(self.period);
         Some(Request::back(now_ms, self.period.days()))
+    }
+
+    /// 読めた答えの期間（読めていない・読めない期間なら無い）。
+    fn span(&self) -> Option<Span> {
+        self.loaded.as_ref().and_then(|l| l.span)
+    }
+
+    /// 時の窓（無ければ無い）。
+    pub fn window(&self) -> Option<Window> {
+        self.strip.window
+    }
+
+    /// 再生しているか。
+    pub fn playing(&self) -> bool {
+        self.strip.playing
+    }
+
+    /// 最後に描いた時の帯の、棒の枠（帯を出していなければ無い）。
+    pub fn strip(&self) -> Option<Rect> {
+        self.strip.rect
+    }
+
+    /// 最後の枚で、指の下に在った点（今の画面の物。窓の外の点は当たらない）。
+    pub fn hovered(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Scatter => self.hovered,
+            Screen::Space => self.room.hovered,
+        }
     }
 
     /// いま出している図の範囲（X の下・X の上・Y の下・Y の上。図の上の座標）。図を出していなければ無い。
@@ -258,12 +313,31 @@ impl App {
                 (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
                 _ => String::new(),
             },
+            probe_outside: match (space, self.room.probe_outside) {
+                (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
+                _ => String::new(),
+            },
+            window: self.strip.window.map(|w| w.text()).unwrap_or_default(),
+            playing: self.strip.playing,
+            inside: loaded.map_or(0, |l| match self.strip.window {
+                Some(w) => l
+                    .view
+                    .points()
+                    .iter()
+                    .filter(|p| w.contains(p.t_ms))
+                    .count(),
+                None => l.view.len(),
+            }),
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
 
     /// 画面を描く。
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        // 鍵（Space・Esc）は、部品より先に見る（Esc は、窓が在れば窓を外し、空間の選びには渡さない）。
+        if let Some(span) = self.span() {
+            self.strip.keys(ui, span);
+        }
         self.top(ui);
         self.notices(ui);
         if let Some(loaded) = &self.loaded {
@@ -271,6 +345,21 @@ impl App {
                 self.room.detail(ui, &loaded.view);
             }
             self.side(ui);
+        }
+        if let Some(loaded) = &self.loaded {
+            // 形だけ: 期間を読めなくても帯を出す。
+            let span = loaded.span.unwrap_or(Span {
+                from_ms: 0,
+                to_ms: 0,
+            });
+            egui::Panel::bottom("strip")
+                .exact_size(strip::HEIGHT)
+                .frame(
+                    egui::Frame::new()
+                        .fill(BG)
+                        .inner_margin(egui::Margin::symmetric(10, 6)),
+                )
+                .show(ui, |ui| self.strip.show(ui, span, &loaded.bars));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(10.0))
@@ -301,6 +390,8 @@ impl App {
                     {
                         self.period = period;
                         self.wanted = true;
+                        // 期間を替えたら、時の窓を外し、再生を止める。
+                        self.strip.clear();
                     }
                 }
                 ui.separator();
@@ -426,14 +517,22 @@ impl App {
             ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
             return;
         }
+        let window = self.strip.window;
         if self.screen == Screen::Space {
-            self.room.show(ui, &loaded.view);
+            let lens = Lens {
+                base_ms: loaded.span.map_or(0, |s| s.from_ms),
+                window,
+            };
+            self.room.show(ui, &loaded.view, lens);
             return;
         }
         let dots = self
             .dots
             .get_or_insert_with(|| Dots::new(&loaded.view, self.slots));
-        self.bounds = Some(scatter(ui, &loaded.view, self.slots, self.generation, dots));
+        let (bounds, hovered) =
+            scatter(ui, &loaded.view, self.slots, self.generation, dots, window);
+        self.bounds = Some(bounds);
+        self.hovered = hovered;
     }
 }
 
@@ -551,8 +650,16 @@ fn grid(
 }
 
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
-/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
-fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: &Dots) -> [f64; 4] {
+/// 時の窓の外の点は、灰で薄く、窓の内の点の下に描き、指で選ばない。
+/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）と、指の下の点。
+fn scatter(
+    ui: &mut egui::Ui,
+    view: &View,
+    slots: Slots,
+    generation: u64,
+    dots: &Dots,
+    window: Option<Window>,
+) -> ([f64; 4], Option<usize>) {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
     let (x, y) = (pad(view.range(slots.x)), pad(view.range(slots.y)));
@@ -582,6 +689,9 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: 
     // 指にいちばん近い点（番号・距離・画面の上の位置）。
     let mut nearest: Option<(usize, f32, Pos2)> = None;
     let mut shapes = Vec::with_capacity(dots.order.len());
+    // 窓の外の点（先に描くので、窓の内の点の下になる）。
+    let mut faint = Vec::new();
+    let points = view.points();
     for &i in &dots.order {
         let [px, py] = dots.at[i];
         let pos = plot
@@ -591,6 +701,14 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: 
             continue;
         }
         let radius = dots.radius[i];
+        if !window.is_none_or(|w| w.contains(points[i].t_ms)) {
+            faint.push(egui::Shape::circle_filled(
+                pos,
+                radius,
+                OUTSIDE.gamma_multiply(OUTSIDE_FADE),
+            ));
+            continue;
+        }
         shapes.push(egui::Shape::circle_filled(
             pos,
             radius,
@@ -603,6 +721,7 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: 
             }
         }
     }
+    painter.extend(faint);
     painter.extend(shapes);
     if let Some((i, _, pos)) = nearest {
         painter.circle_stroke(pos, dots.radius[i] + 3.0, Stroke::new(2.0, FG));
@@ -610,7 +729,7 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: 
     }
     let bounds = plot.transform.bounds();
     let (min, max) = (bounds.min(), bounds.max());
-    [min[0], max[0], min[1], max[1]]
+    ([min[0], max[0], min[1], max[1]], nearest.map(|(i, _, _)| i))
 }
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
