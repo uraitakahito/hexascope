@@ -1,6 +1,6 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 初めの状態（期間と欄の割り当て）を URL の `#` の引数から決め、今の時刻を画面に渡し、求められたら
+//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、今の時刻を画面に渡し、求められたら
 //! `/api/rows` を読み、答えか訳を画面に渡す。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 use std::sync::{Arc, Mutex};
@@ -113,8 +113,8 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
-/// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-x`・`data-y`・
-/// `data-color`・`data-size`・`data-truncated`・`data-as-of`）。
+/// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
+/// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-truncated`・`data-as-of`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -127,10 +127,14 @@ fn write(status: &Status) {
         ("state", status.state.to_owned()),
         ("rows", status.rows.to_string()),
         ("points", status.points.to_string()),
+        ("view", status.view.to_owned()),
         ("x", status.x.to_owned()),
         ("y", status.y.to_owned()),
+        ("z", status.z.to_owned()),
         ("color", status.color.to_owned()),
         ("size", status.size.to_owned()),
+        ("selected", status.selected.clone()),
+        ("renderer", status.renderer.to_owned()),
         ("truncated", status.truncated.to_owned()),
         // `asOf` は、属性の名では `data-as-of`。
         ("asOf", status.as_of.clone()),
