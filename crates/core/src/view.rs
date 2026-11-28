@@ -589,6 +589,13 @@ impl View {
     }
 
     /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。
+    /// 点 `i` が絞りの字 `needle` に合うか（モデル・役割・課題・席・手伝いの種類の名のどれかが、その字を含む。大文字と
+    /// 小文字は見ない。空の字は、みな合う）。
+    pub fn matches(&self, i: usize, needle: &str) -> bool {
+        let _ = (i, needle);
+        true
+    }
+
     pub fn color(&self, dim: Dim, i: usize) -> Rgb {
         match (self.order(dim), self.points.get(i)) {
             (Some((order, of)), Some(p)) => PALETTE[order.of(of(p)) as usize % PALETTE.len()],

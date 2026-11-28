@@ -2,7 +2,7 @@
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use usagescope_core::{Answer, Axes, Dim, FRAME_SECONDS, View};
+use usagescope_core::{Answer, Axes, Dim, FRAME_SECONDS, View, Window};
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
 pub const REFRESH_MS: i64 = 600_000;
@@ -130,7 +130,7 @@ impl SpaceSlots {
 }
 
 /// 初めの状態（期間・画面・欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub period: Period,
     pub screen: Screen,
@@ -138,6 +138,12 @@ pub struct Start {
     pub slots: Slots,
     /// 空間の割り当て。
     pub space: SpaceSlots,
+    /// 時の窓（`window=<始め>/<終わり>`。RFC 3339）。
+    pub window: Option<Window>,
+    /// 開いたら再生する（`play=1`）。
+    pub play: bool,
+    /// 絞りの字（`filter=<字>`。`%` の形の字は戻す）。
+    pub filter: String,
 }
 
 impl Start {
