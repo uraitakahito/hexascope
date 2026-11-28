@@ -1,4 +1,6 @@
 //! 画面の状態のうち、描かない物: 期間・欄の割り当て・次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use usagescope_core::{Answer, Dim};
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
@@ -21,12 +23,22 @@ impl Period {
 
     /// 長さ（日）。
     pub fn days(self) -> i64 {
-        0
+        match self {
+            Period::Week => 7,
+            Period::Month => 31,
+            Period::Quarter => 90,
+            Period::Year => 365,
+        }
     }
 
     /// 画面に出す名。
     pub fn label(self) -> &'static str {
-        ""
+        match self {
+            Period::Week => "7 日",
+            Period::Month => "31 日",
+            Period::Quarter => "90 日",
+            Period::Year => "1 年",
+        }
     }
 }
 
@@ -40,13 +52,13 @@ pub struct Slots {
 }
 
 impl Default for Slots {
-    /// 既定の割り当て。
+    /// 既定の割り当て: 時刻と金額の図に、モデルの色と、出力トークンの大きさ。
     fn default() -> Self {
         Self {
             x: Dim::Time,
-            y: Dim::Time,
-            color: Dim::Time,
-            size: Dim::Time,
+            y: Dim::Cost,
+            color: Dim::Model,
+            size: Dim::OutputTokens,
         }
     }
 }
@@ -61,17 +73,25 @@ pub struct Request {
 impl Request {
     /// 今（UNIX の時刻。ミリ秒）から `days` 日遡る期間。秒より下は切り捨てる。
     pub fn back(now_ms: i64, days: i64) -> Self {
-        let _ = (now_ms, days);
+        let to = now_ms.div_euclid(1000);
         Self {
-            from: String::new(),
-            to: String::new(),
+            from: utc(to - days * 24 * 60 * 60),
+            to: utc(to),
         }
     }
 
-    /// 読む先の path と引数（`/api/rows?from=…&to=…`）。
+    /// 読む先の path と引数（`/api/rows?from=…&to=…`）。時刻は UTC の `Z` の字なので、そのまま書ける。
     pub fn path(&self) -> String {
-        String::new()
+        format!("/api/rows?from={}&to={}", self.from, self.to)
     }
+}
+
+/// UNIX の秒を、UTC の RFC 3339 の字にする（字にできない時刻は空）。
+fn utc(seconds: i64) -> String {
+    OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()
+        .and_then(|t| t.format(&Rfc3339).ok())
+        .unwrap_or_default()
 }
 
 /// 読めなかった訳。
@@ -92,14 +112,24 @@ pub enum Failure {
 impl Failure {
     /// 画面に出す訳の字。
     pub fn text(self) -> String {
-        String::new()
+        match self {
+            Failure::Connect => "usagescope のサーバーにつながりません".to_owned(),
+            Failure::Castlist => "サーバーが castlist に聞けません".to_owned(),
+            Failure::Busy => "サーバーが混んでいるか、時間がかかりすぎました".to_owned(),
+            Failure::Status(status) => format!("サーバーの答えが {status} でした"),
+            Failure::Unreadable => "サーバーの答えを読めません".to_owned(),
+        }
     }
 }
 
-/// `/api/rows` の答え（状態と本文）を、答えか、読めなかった訳にする。
+/// `/api/rows` の答え（状態と本文）を、答えか、読めなかった訳にする。200 のほかは、本文を読まない。
 pub fn read(status: u16, body: &[u8]) -> Result<Answer, Failure> {
-    let _ = (status, body);
-    Err(Failure::Unreadable)
+    match status {
+        200 => serde_json::from_slice(body).map_err(|_| Failure::Unreadable),
+        502 => Err(Failure::Castlist),
+        503 => Err(Failure::Busy),
+        other => Err(Failure::Status(other)),
+    }
 }
 
 /// 画面の今の状態（wasm の時、`document.body` の `data-` の欄に書く。e2e の試験が読む）。
