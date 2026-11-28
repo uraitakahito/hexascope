@@ -1458,4 +1458,45 @@ mod tests {
         assert!(!view.matches(opus, "nothing"));
         assert!(!view.matches(99, ""), "無い点は合わない");
     }
+
+    #[test]
+    fn 絞りは名を_1_度だけ引き_無しの印には合わず_日本語と前後の空白も見る() {
+        let view = View::new(&answer(&[
+            R {
+                actor: "swe.1",
+                model: "claude-opus-5-5",
+                role: "software-engineer",
+                key: "課題-七",
+                agent: "main",
+                ..BASE
+            },
+            R {
+                t: "2026-11-28T09:00:00Z",
+                actor: "（無し）",
+                model: "claude-haiku-5-5",
+                role: "（無し）",
+                key: "（無し）",
+                agent: "main",
+                ..BASE
+            },
+        ]));
+        let at = |model: &str| {
+            (0..view.len())
+                .find(|i| view.text(Dim::Model, *i) == model)
+                .unwrap()
+        };
+        let (opus, haiku) = (at("claude-opus-5-5"), at("claude-haiku-5-5"));
+        let hits = |needle: &str| {
+            let m = view.matcher(needle);
+            [m.hit(&view, opus), m.hit(&view, haiku)]
+        };
+        assert_eq!(hits(""), [true, true], "空の字は、みな合う");
+        assert!(view.matcher("  ").is_all(), "空白だけの字も、みな合う");
+        assert_eq!(hits("無し"), [false, false], "（無し）の印には合わない");
+        assert_eq!(hits("（無し）"), [false, false]);
+        assert_eq!(hits("七"), [true, false], "日本語の名");
+        assert_eq!(hits(" HAIKU "), [false, true], "大文字・前後の空白");
+        assert_eq!(hits("main"), [true, true], "手伝いの種類");
+        assert!(!view.matcher("x").hit(&view, 99), "無い点は合わない");
+    }
 }

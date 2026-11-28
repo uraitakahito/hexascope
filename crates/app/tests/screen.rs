@@ -1889,3 +1889,150 @@ fn 図が見えていない時は_左の盤がその旨を出し_空間の印は
         ("table".to_owned(), true, false, "", 0)
     );
 }
+
+// ---- 表と絞り ----
+
+/// 見本の点の鍵（表の行の名）。金額: 点 2 = $2.50・点 0 = $1.50・点 3 = $0.90・点 1 = $0.04。
+const KEY_0: &str = "se.1|2026-11-27T10:00:00Z|claude-opus-5-5|main";
+const KEY_1: &str = "se.1|2026-11-27T11:00:00Z|claude-haiku-5|Explore";
+const KEY_3: &str = "tpm.1|2026-11-28T09:30:00Z|claude-opus-5-5|main";
+
+/// 表の行の鍵を、上から順に（行は、部品の木に点の鍵の名で載る）。
+fn table_rows(harness: &Harness<'_, App>) -> Vec<&'static str> {
+    let mut rows: Vec<(f32, &'static str)> = [KEY_0, KEY_1, KEY_2, KEY_3]
+        .into_iter()
+        .filter_map(|key| {
+            harness
+                .query_by_label(key)
+                .map(|node| (node.rect().top(), key))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, key)| key).collect()
+}
+
+/// 絞りの字の欄に、字を打つ（欄を押して focus を移してから）。
+fn type_filter(harness: &mut Harness<'_, App>, text: &str) {
+    harness.get_by_role(Role::TextInput).click();
+    harness.run();
+    harness.get_by_role(Role::TextInput).type_text(text);
+    harness.run();
+}
+
+#[test]
+fn 表は窓の内の点を_初めは金額の大きい順に出す() {
+    let harness = loaded(answer(sample()));
+    assert_eq!(
+        (table_rows(&harness), harness.state().status().listed),
+        (vec![KEY_2, KEY_0, KEY_3, KEY_1], 4)
+    );
+    // 窓の内の点だけ（2026-11-28 の点 2・3）。
+    let harness = started(&format!("#window={NOV_28}"));
+    assert_eq!(
+        (table_rows(&harness), harness.state().status().listed),
+        (vec![KEY_2, KEY_3], 2)
+    );
+}
+
+#[test]
+fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() {
+    let mut harness = loaded(answer(sample()));
+    press(&mut harness, "並べる: 時刻");
+    let newest = table_rows(&harness);
+    press(&mut harness, "並べる: 時刻");
+    let oldest = table_rows(&harness);
+    press(&mut harness, "並べる: 席");
+    let actors = table_rows(&harness);
+    assert_eq!(
+        (newest, oldest, actors[..2].to_vec()),
+        (
+            vec![KEY_3, KEY_2, KEY_1, KEY_0],
+            vec![KEY_0, KEY_1, KEY_2, KEY_3],
+            vec![KEY_0, KEY_1]
+        )
+    );
+}
+
+#[test]
+fn 行を押すと_その点を選び_右の盤に出す() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    harness.get_by_label(KEY_2).click();
+    harness.run();
+    assert_eq!(
+        (
+            harness.state().status().selected,
+            FIELDS_2.map(|text| shown(&harness, text)),
+            harness.state().chosen_row()
+        ),
+        (KEY_2.to_owned(), [true; 5], Some(0))
+    );
+}
+
+#[test]
+fn 空間で点を選ぶと_表のその行を明るくする() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    let before = harness.state().chosen_row();
+    let at = spot(&harness, 3);
+    click_at(&mut harness, at);
+    assert_eq!(
+        (
+            before,
+            harness.state().status().selected,
+            harness.state().chosen_row()
+        ),
+        (None, KEY_3.to_owned(), Some(2))
+    );
+}
+
+#[test]
+fn 絞りの字を打つと_合わない点は図と表から消え_指も当たらない() {
+    let mut app = App::starting(Start::parse("#view=space"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    let hidden = spot(&harness, 2);
+    type_filter(&mut harness, "haiku");
+    harness.hover_at(hidden);
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            status.filter,
+            status.listed,
+            status.inside,
+            status.drawn,
+            table_rows(&harness),
+            harness.state().hovered()
+        ),
+        ("haiku".to_owned(), 1, 1, 1, vec![KEY_1], None)
+    );
+}
+
+#[test]
+fn 入口の_filter_は絞りの字の欄に入る() {
+    let harness = started("#filter=tpm");
+    let status = harness.state().status();
+    assert_eq!(
+        (status.filter, status.listed, table_rows(&harness)),
+        ("tpm".to_owned(), 2, vec![KEY_2, KEY_3])
+    );
+}
+
+#[test]
+fn 絞りの字の欄で_space_を打つと字に入り_再生しない() {
+    let mut harness = loaded(answer(sample()));
+    type_filter(&mut harness, "opus");
+    harness.key_press(egui::Key::Space);
+    harness.get_by_role(Role::TextInput).type_text(" ");
+    harness.run();
+    assert_eq!(
+        (harness.state().status().filter, harness.state().playing()),
+        ("opus ".to_owned(), false)
+    );
+}
