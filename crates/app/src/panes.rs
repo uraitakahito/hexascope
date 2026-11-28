@@ -129,3 +129,17 @@ impl Layout {
         String::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 初めの割りは_散布図と表_空間で始めれば空間と表() {
+        assert_eq!(Layout::new(Screen::Scatter).text(), "scatter,table");
+        assert_eq!(Layout::new(Screen::Space).text(), "space,table");
+        let mut layout = Layout::default();
+        layout.activate(Pane::Space);
+        assert_eq!(layout.visible(), vec![Pane::Space, Pane::Table]);
+    }
+}
