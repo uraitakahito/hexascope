@@ -10,7 +10,8 @@ Rust は `rustup` で入れる（Homebrew の `rust` は `rust-toolchain.toml` �
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-ci/check-wording.sh                                                # 公開する字に、1 台の機械やある人の手元を指す言い方が無いか
+ci/check-wording.sh                                                # 公開する字と答えの字に、1 台の機械や人の手元を指す言い方と、兄弟の画面でやめた呼び方が無いか
+ci/test-check-wording.sh                                           # 上の見張りが、悪い例を当てるか
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）
 USAGESCOPE_LISTEN=127.0.0.1:18814 cargo run --bin usagescope-server   # 手元で起こす（止めるのは Ctrl-C）
@@ -24,7 +25,7 @@ mdbook build docs                                                  # この本�
 | 所 | 中身 |
 |---|---|
 | `crates/server/` | server（package `usagescope`・binary `usagescope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/`・`/healthz`） |
-| `ci/` | 公開する字の見張り（`check-wording.sh`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、その試験 |
+| `ci/` | 公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`。画面の crate を足す時は、その `src` も足す）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
 | `docs/` | この本（mdBook。日本語だけ） |
 
 ## 試験を先に書く

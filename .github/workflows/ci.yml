@@ -20,11 +20,10 @@ jobs:
       # 塞ぐ呼び出し（clippy.toml の disallowed-methods）と、鍵を握ったままの await も、ここで落ちる。
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      # 公開する字に、1 台の機械（「この Mac」）やある人の手元を指す言い方が無いか。
+      # 公開する字と、答えの字を持つ code に、1 台の機械（「この Mac」）やある人の手元を指す言い方と、兄弟の画面でやめた呼び方が無いか。
       - run: ci/check-wording.sh
-      # 見張りが、そういう字を本当に当てるか（当てなければ落とす）。
-      - run: "! ci/check-wording.sh ci/testdata/bad-wording.md"
-      - run: "! ci/check-wording.sh ci/testdata/bad-home.md"
+      # 見張りが、そういう字を本当に当てるか（悪い例で、当たった file と行と NG の行が出る所まで見る）。
+      - run: ci/test-check-wording.sh
       # tag と版の突き合わせ（ci/check-release-version.sh）の試験。
       - run: ci/test-check-release-version.sh
   advisories:
