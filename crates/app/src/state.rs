@@ -349,6 +349,8 @@ pub struct Status {
     pub selected: String,
     /// 空間の点を描いた道（`painter`）。散布図の時は空。
     pub renderer: &'static str,
+    /// 空間で描いた点の数（目の前に写った点）。散布図の時は 0。
+    pub drawn: usize,
     /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
     pub truncated: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。

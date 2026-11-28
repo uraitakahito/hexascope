@@ -243,6 +243,7 @@ impl App {
             },
             // 2b の空間は、いつも egui の Painter で描く。
             renderer: if space { "painter" } else { "" },
+            drawn: 0,
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }

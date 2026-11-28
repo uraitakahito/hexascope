@@ -114,7 +114,7 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
 }
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
-/// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-truncated`・`data-as-of`）。
+/// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-truncated`・`data-as-of`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -135,6 +135,7 @@ fn write(status: &Status) {
         ("size", status.size.to_owned()),
         ("selected", status.selected.clone()),
         ("renderer", status.renderer.to_owned()),
+        ("drawn", status.drawn.to_string()),
         ("truncated", status.truncated.to_owned()),
         // `asOf` は、属性の名では `data-as-of`。
         ("asOf", status.as_of.clone()),
