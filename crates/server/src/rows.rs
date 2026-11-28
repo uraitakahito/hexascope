@@ -72,3 +72,64 @@ impl Queue {
         Err(Refusal::Busy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn soon(ms: u64) -> Instant {
+        Instant::now() + Duration::from_millis(ms)
+    }
+
+    #[tokio::test]
+    async fn 読む順は_1_度に_1_つ_期限までに順が来なければ断り_空けば次が通る() {
+        let queue = Queue::new(4);
+        let far = soon(60_000);
+        let first = queue.enter(far).await.unwrap();
+        // 読んでいる物が在る間は、期限まで待って断る。
+        let started = Instant::now();
+        assert_eq!(queue.enter(soon(100)).await.unwrap_err(), Refusal::Waited);
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(100) && took < Duration::from_millis(1000),
+            "{took:?}"
+        );
+        // 断られた物は、席も順も残さない: 読んでいた物が退けば、次の物がすぐ通る。
+        drop(first);
+        let second = queue.enter(soon(100)).await.unwrap();
+        drop(second);
+    }
+
+    #[tokio::test]
+    async fn 並びが一杯なら_待たずに断り_並んだ物は並んだ順に通る() {
+        let queue = std::sync::Arc::new(Queue::new(4));
+        let far = soon(60_000);
+        let first = queue.enter(far).await.unwrap();
+        // 4 つが並んで待つ。通った順を残す。
+        let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut waiting = Vec::new();
+        for n in 0..4 {
+            let (queue, order) = (queue.clone(), order.clone());
+            waiting.push(tokio::spawn(async move {
+                let turn = queue.enter(far).await.unwrap();
+                order.lock().unwrap().push(n);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                drop(turn);
+            }));
+            // 並ぶ順を決める。
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(order.lock().unwrap().is_empty());
+        // 5 つ目は、期限が先でも、待たずに断る。
+        let started = Instant::now();
+        assert_eq!(queue.enter(far).await.unwrap_err(), Refusal::Busy);
+        assert!(started.elapsed() < Duration::from_millis(50));
+        drop(first);
+        for task in waiting {
+            task.await.unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), [0, 1, 2, 3]);
+        // 並びが空けば、また並べる。
+        queue.enter(soon(100)).await.unwrap();
+    }
+}

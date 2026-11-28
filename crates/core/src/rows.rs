@@ -167,3 +167,226 @@ impl Builder {
         Answer::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    fn row<'a>(actor_id: &'a str, model: &'a str, agent: Option<&'a str>, t: &str) -> Row<'a> {
+        Row {
+            actor_id,
+            model,
+            agent,
+            t: t.to_owned(),
+            cost_micro_usd: 1,
+            input_tokens: 2,
+            output_tokens: 3,
+            cache_read_tokens: 4,
+            cache_write_5m_tokens: 5,
+            cache_write_1h_tokens: 6,
+            turns: 7,
+            max_context: 8,
+        }
+    }
+
+    #[test]
+    fn 役割は_tpm_role_無ければ無い() {
+        assert_eq!(role(&labels(&[("tpm.role", "se")])), Some("se"));
+        assert_eq!(role(&labels(&[("tpm.key", "t-1")])), None);
+        // 鍵が同じ字で始まるだけの物は、役割ではない。
+        assert_eq!(role(&labels(&[("tpm.roles", "x")])), None);
+        assert_eq!(role(&labels(&[])), None);
+    }
+
+    #[test]
+    fn 課題は_tpm_subject_が在ればそれ_無ければ_tpm_key_どちらも無ければ無い() {
+        // tpm.subject が在る時: tpm.key が在っても、subject を取る。
+        assert_eq!(
+            key(&labels(&[("tpm.subject", "t-new"), ("tpm.key", "t-old")])),
+            Some("t-new")
+        );
+        assert_eq!(key(&labels(&[("tpm.subject", "t-new")])), Some("t-new"));
+        // tpm.subject が無い時: tpm.key。
+        assert_eq!(key(&labels(&[("tpm.key", "t-old")])), Some("t-old"));
+        assert_eq!(key(&labels(&[("tpm.role", "se")])), None);
+    }
+
+    #[test]
+    fn 行の無い答えは_空の列と空の表() {
+        let answer = Builder::new().finish(Meta {
+            from: "2026-11-29T00:00:00Z".to_owned(),
+            to: "2026-11-29T00:00:00Z".to_owned(),
+            ..Meta::default()
+        });
+        assert!(answer.rows.is_empty());
+        assert_eq!(answer.rows.len(), 0);
+        assert!(!answer.truncated);
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            serde_json::json!({
+                "asOf": null, "from": "2026-11-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
+                "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
+                "models": [], "roles": [], "keys": [], "agents": [],
+                "rows": {
+                    "t": [], "model": [], "role": [], "key": [], "agent": [],
+                    "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
+                    "cacheWriteTokens": [], "turns": [], "maxContext": [],
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn 行を列に移す_名は表への番号_agent_の無い行は_main_cache_に書いた数は和() {
+        let se = labels(&[("tpm.role", "se"), ("tpm.subject", "t-1"), ("tpm.key", "x")]);
+        let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
+        let bare = labels(&[("project", "castlist")]);
+        let actors = [
+            Actor {
+                id: "a",
+                labels: &se,
+            },
+            Actor {
+                id: "b",
+                labels: &tpm,
+            },
+            Actor {
+                id: "c",
+                labels: &bare,
+            },
+        ];
+        let mut builder = Builder::new();
+        assert!(builder.is_empty());
+        builder.page(
+            [
+                row("a", "claude-opus-5-5", None, "2026-11-22T22:18:20.906Z"),
+                row(
+                    "b",
+                    "claude-sonnet-5",
+                    Some("Explore"),
+                    "2026-11-22T22:20:00Z",
+                ),
+                row(
+                    "a",
+                    "claude-opus-5-5",
+                    Some("Explore"),
+                    "2026-11-22T22:30:00Z",
+                ),
+                row("c", "claude-opus-5-5", None, "2026-11-22T22:40:00Z"),
+                // 頁のアクターに無い行。
+                row("z", "claude-haiku-5", None, "2026-11-22T22:50:00Z"),
+            ],
+            &actors,
+        );
+        assert_eq!(builder.len(), 5);
+        let answer = builder.finish(Meta {
+            as_of: Some("2026-11-23T00:00:00Z".to_owned()),
+            from: "2026-11-22T00:00:00Z".to_owned(),
+            to: "2026-11-23T00:00:00Z".to_owned(),
+            cut: None,
+            windows: 1,
+            castlist_calls: 1,
+        });
+        assert_eq!(
+            answer.models,
+            ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"]
+        );
+        assert_eq!(answer.roles, ["se", "tpm", "（無し）"]);
+        assert_eq!(answer.keys, ["t-1", "t-2", "（無し）"]);
+        assert_eq!(answer.agents, ["main", "Explore"]);
+        let rows = &answer.rows;
+        assert_eq!(
+            rows.t,
+            [
+                "2026-11-22T22:18:20.906Z",
+                "2026-11-22T22:20:00Z",
+                "2026-11-22T22:30:00Z",
+                "2026-11-22T22:40:00Z",
+                "2026-11-22T22:50:00Z",
+            ]
+        );
+        assert_eq!(rows.model, [0, 1, 0, 0, 2]);
+        assert_eq!(rows.role, [0, 1, 0, 2, 2]);
+        assert_eq!(rows.key, [0, 1, 0, 2, 2]);
+        assert_eq!(rows.agent, [0, 1, 1, 0, 0]);
+        assert_eq!(rows.cost_micro_usd, [1; 5]);
+        assert_eq!(rows.input_tokens, [2; 5]);
+        assert_eq!(rows.output_tokens, [3; 5]);
+        assert_eq!(rows.cache_read_tokens, [4; 5]);
+        // 5 分の物（5）と 1 時間の物（6）の和。
+        assert_eq!(rows.cache_write_tokens, [11; 5]);
+        assert_eq!(rows.turns, [7; 5]);
+        assert_eq!(rows.max_context, [8; 5]);
+        assert_eq!(NO_NAME, "（無し）");
+        assert_eq!(MAIN, "main");
+    }
+
+    #[test]
+    fn 頁をまたいでも_表の番号は続き_アクターは頁ごとの物で引く() {
+        let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
+        let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-1")]);
+        let mut builder = Builder::new();
+        builder.page(
+            [row("a", "m1", None, "2026-11-22T00:00:00Z")],
+            &[Actor {
+                id: "a",
+                labels: &se,
+            }],
+        );
+        // 2 頁目: 同じアクターがまた付く。新しいアクターも出る。
+        builder.page(
+            [
+                row("b", "m2", None, "2026-11-22T01:00:00Z"),
+                row("a", "m1", None, "2026-11-22T02:00:00Z"),
+            ],
+            &[
+                Actor {
+                    id: "b",
+                    labels: &tpm,
+                },
+                Actor {
+                    id: "a",
+                    labels: &se,
+                },
+            ],
+        );
+        // 行の無い頁。
+        builder.page([], &[]);
+        let answer = builder.finish(Meta {
+            cut: Some(Cut::Pages),
+            castlist_calls: 3,
+            ..Meta::default()
+        });
+        assert_eq!(answer.models, ["m1", "m2"]);
+        assert_eq!(answer.roles, ["se", "tpm"]);
+        assert_eq!(answer.keys, ["t-1"]);
+        assert_eq!(answer.rows.model, [0, 1, 0]);
+        assert_eq!(answer.rows.role, [0, 1, 0]);
+        assert_eq!(answer.rows.key, [0, 0, 0]);
+        assert_eq!(answer.rows.len(), 3);
+        assert!(answer.truncated);
+        assert_eq!(answer.truncated_by, Some(Cut::Pages));
+    }
+
+    #[test]
+    fn 切った訳は_pages_か_time_の字で書き_読み戻せる() {
+        for (cut, word) in [(Cut::Pages, "pages"), (Cut::Time, "time")] {
+            let answer = Builder::new().finish(Meta {
+                cut: Some(cut),
+                ..Meta::default()
+            });
+            let json = serde_json::to_value(&answer).unwrap();
+            assert_eq!(json["truncated"], true);
+            assert_eq!(json["truncatedBy"], word);
+            let back: Answer = serde_json::from_value(json).unwrap();
+            assert_eq!(back, answer);
+        }
+    }
+}

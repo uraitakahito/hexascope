@@ -1,0 +1,215 @@
+//! 偽の castlist の `ListUsage`（`GET /api/usage`）。形は castlist の API（restJson1。欄は camelCase）の答えと同じで、
+//! 窓（`from <= toAt < to`）・頁（`maxResults`・`nextToken`）・頁ごとのアクターも、castlist と同じ決まりで答える。
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::Query;
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::routing::get;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use super::json as answer;
+
+pub const SE: &str = "019a0000-0000-7000-8000-000000000003";
+pub const TPM: &str = "019a0000-0000-7000-8000-000000000002";
+pub const BARE: &str = "019a0000-0000-7000-8000-000000000009";
+
+/// 数の 1 行（Usage）。`agent` が在れば手伝い（subagent）の回。`to_at` は区間の終わりの時刻。`counts` は、既定の値に重ねる欄。
+pub fn usage_row(id: &str, actor: &str, agent: Option<&str>, to_at: &str, counts: Value) -> Value {
+    let mut row = json!({
+        "id": id, "actorId": actor, "model": "claude-opus-5-5", "speed": "standard", "serviceTier": "standard",
+        "fromAt": to_at, "toAt": to_at, "turns": 1,
+        "inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 30, "cacheWrite5mTokens": 0, "cacheWrite1hTokens": 40,
+        "webSearchRequests": 0, "webFetchRequests": 0, "costMicroUsd": 0, "maxContext": 0,
+        "buckets": [{"bucket": 0, "turns": 1, "costMicroUsd": 0}],
+        "sentAt": to_at, "receivedAt": to_at, "clockSkew": false,
+    });
+    if let Some(agent) = agent {
+        row["agent"] = json!(agent);
+    }
+    for (name, value) in counts.as_object().expect("counts は JSON の object") {
+        row[name] = value.clone();
+    }
+    row
+}
+
+/// 既定の値の行（アクターは [`SE`]）。
+pub fn row_at(id: &str, to_at: &str) -> Value {
+    usage_row(id, SE, None, to_at, json!({}))
+}
+
+/// 行に出てきたアクター（UsageActor）。
+pub fn usage_actor(id: &str, name: &str, labels: Value) -> Value {
+    json!({"id": id, "name": name, "labels": labels})
+}
+
+pub fn error(status: StatusCode, kind: &'static str, message: &str) -> Response {
+    let mut response = answer(status, &json!({ "message": message }).to_string());
+    response
+        .headers_mut()
+        .insert("x-amzn-errortype", kind.parse().unwrap());
+    response
+}
+
+/// 偽の castlist が持つ行と、答え方。
+#[derive(Clone, Debug)]
+pub struct Ledger {
+    /// 受けた順の行。
+    pub rows: Vec<Value>,
+    pub actors: Vec<Value>,
+    /// 1 頁の行の上限（`maxResults` とこれの小さい方で頁を切る。少ない行で頁をまたがせる）。
+    pub cap: usize,
+    /// `slow_from` 回目（0 から数える）より後の問いには、答える前に `delay` 待つ。
+    pub delay: Duration,
+    pub slow_from: usize,
+}
+
+impl Ledger {
+    pub fn new(rows: Vec<Value>) -> Self {
+        Self {
+            rows,
+            actors: Vec::new(),
+            cap: 1000,
+            delay: Duration::ZERO,
+            slow_from: 0,
+        }
+    }
+
+    pub fn actors(mut self, actors: Vec<Value>) -> Self {
+        self.actors = actors;
+        self
+    }
+
+    pub fn cap(mut self, cap: usize) -> Self {
+        self.cap = cap;
+        self
+    }
+
+    /// どの問いにも、答える前に `delay` 待つ。
+    pub fn slow(self, delay: Duration) -> Self {
+        self.slow_after(0, delay)
+    }
+
+    /// `from` 回目（0 から数える）より後の問いにだけ、答える前に `delay` 待つ。
+    pub fn slow_after(mut self, from: usize, delay: Duration) -> Self {
+        self.slow_from = from;
+        self.delay = delay;
+        self
+    }
+}
+
+/// 偽の castlist が数えた物。
+#[derive(Debug, Default)]
+pub struct Gauge {
+    calls: AtomicUsize,
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl Gauge {
+    /// 同時に捌いていた問いの、いちばん多かった数。
+    pub fn most(&self) -> usize {
+        self.most.load(Ordering::SeqCst)
+    }
+}
+
+/// 頁の印: この検索（窓の始め）と、続きの位置。castlist の印と同じく、呼ぶ側は中を読まない。
+/// URL にそのまま書けない字（空白・`+`・`/`・`=`・`&`）を混ぜてある（もらったままの字が返るかを見る）。
+pub fn token(from: &str, offset: usize) -> String {
+    format!("{from} +/=&{offset}")
+}
+
+/// `n` 回目（0 から数える）の問いへの答えの `asOf`。
+pub fn as_of(n: usize) -> String {
+    format!("2026-11-30T00:00:{n:02}Z")
+}
+
+fn at(text: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(text, &Rfc3339).ok()
+}
+
+/// `ListUsage`（`GET /api/usage`）を返す偽の castlist の道。
+pub fn usage_routes(ledger: Ledger) -> (Router, Arc<Gauge>) {
+    let gauge = Arc::new(Gauge::default());
+    let counted = gauge.clone();
+    let ledger = Arc::new(ledger);
+    let routes = Router::new().route(
+        "/api/usage",
+        get(move |Query(query): Query<HashMap<String, String>>| {
+            let ledger = ledger.clone();
+            let gauge = counted.clone();
+            async move {
+                let n = gauge.calls.fetch_add(1, Ordering::SeqCst);
+                let running = gauge.running.fetch_add(1, Ordering::SeqCst) + 1;
+                gauge.most.fetch_max(running, Ordering::SeqCst);
+                if n >= ledger.slow_from && !ledger.delay.is_zero() {
+                    tokio::time::sleep(ledger.delay).await;
+                }
+                let response = page(&ledger, &query, n);
+                gauge.running.fetch_sub(1, Ordering::SeqCst);
+                response
+            }
+        }),
+    );
+    (routes, gauge)
+}
+
+fn page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response {
+    let invalid = |why: &str| error(StatusCode::BAD_REQUEST, "ValidationException", why);
+    let (Some(from_text), Some(to_text)) = (query.get("from"), query.get("to")) else {
+        return invalid("from と to が要る");
+    };
+    let (Some(from), Some(to)) = (at(from_text), at(to_text)) else {
+        return invalid("時刻が読めない");
+    };
+    if to - from > time::Duration::days(31) {
+        return invalid("to - from は 31 日まで");
+    }
+    let offset = match query.get("nextToken") {
+        None => 0,
+        Some(got) => {
+            let Some(offset) = got
+                .rsplit_once('&')
+                .and_then(|(_, n)| n.parse::<usize>().ok())
+                .filter(|offset| *got == token(from_text, *offset))
+            else {
+                return invalid("nextToken が読めない");
+            };
+            offset
+        }
+    };
+    let size = query
+        .get("maxResults")
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(100)
+        .min(ledger.cap);
+    let inside: Vec<&Value> = ledger
+        .rows
+        .iter()
+        .filter(|row| {
+            let t = at(row["toAt"].as_str().unwrap()).unwrap();
+            from <= t && t < to
+        })
+        .collect();
+    let rows: Vec<&Value> = inside.iter().skip(offset).take(size).copied().collect();
+    // その頁の行に出てきたアクターを 1 度ずつ（行に初めて出た順）。
+    let mut actors: Vec<&Value> = Vec::new();
+    for row in &rows {
+        if let Some(actor) = ledger.actors.iter().find(|a| a["id"] == row["actorId"])
+            && !actors.iter().any(|a| a["id"] == actor["id"])
+        {
+            actors.push(actor);
+        }
+    }
+    let mut body = json!({"asOf": as_of(n), "usage": rows, "actors": actors});
+    if offset + rows.len() < inside.len() {
+        body["nextToken"] = json!(token(from_text, offset + rows.len()));
+    }
+    answer(StatusCode::OK, &body.to_string())
+}

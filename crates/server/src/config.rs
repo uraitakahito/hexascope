@@ -40,28 +40,72 @@ impl Settings {
 mod tests {
     use super::*;
 
-    fn read(pairs: &[(&str, &str)]) -> Settings {
+    fn read(pairs: &[(&str, &str)]) -> Result<Settings, String> {
         Settings::read(|name| {
             pairs
                 .iter()
                 .find(|(n, _)| *n == name)
                 .map(|(_, v)| (*v).to_owned())
         })
-        .unwrap()
     }
 
+    const CASTLIST: (&str, &str) = ("USAGESCOPE_CASTLIST_URL", "http://castlist.box:8080/");
+
     #[test]
-    fn 何も書かなければ既定() {
-        assert_eq!(read(&[]).listen, "0.0.0.0:8080");
+    fn 聞く先だけを書けば_ほかは既定() {
+        let settings = read(&[CASTLIST]).unwrap();
+        assert_eq!(settings.listen, "0.0.0.0:8080");
         assert_eq!(DEFAULT_LISTEN, "0.0.0.0:8080");
+        // 後ろの / は落とす。
+        assert_eq!(settings.castlist, "http://castlist.box:8080");
     }
 
     #[test]
     fn 書いた値を使い_空の値は無いのと同じ() {
+        let settings = read(&[
+            ("USAGESCOPE_LISTEN", "127.0.0.1:18814"),
+            ("USAGESCOPE_CASTLIST_URL", "http://127.0.0.1:8802"),
+        ])
+        .unwrap();
+        assert_eq!(settings.listen, "127.0.0.1:18814");
+        assert_eq!(settings.castlist, "http://127.0.0.1:8802");
         assert_eq!(
-            read(&[("USAGESCOPE_LISTEN", "127.0.0.1:18814")]).listen,
-            "127.0.0.1:18814"
+            read(&[("USAGESCOPE_LISTEN", ""), CASTLIST]).unwrap().listen,
+            "0.0.0.0:8080"
         );
-        assert_eq!(read(&[("USAGESCOPE_LISTEN", "")]).listen, "0.0.0.0:8080");
+    }
+
+    #[test]
+    fn 聞く先が無ければ_名を書いて断る() {
+        for pairs in [
+            &[][..],
+            &[("USAGESCOPE_LISTEN", "127.0.0.1:18814")][..],
+            &[("USAGESCOPE_CASTLIST_URL", "")][..],
+        ] {
+            assert_eq!(
+                read(pairs).unwrap_err(),
+                "USAGESCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
+            );
+        }
+    }
+
+    #[test]
+    fn 形の違う値は_名と値を書いて断る() {
+        for value in [
+            "https://castlist.box:8080",
+            "http://castlist.box",
+            "http://castlist.box:8080/api",
+            "http://user@castlist.box:8080",
+            "http://castlist.box:0",
+            "http://castlist.box:99999",
+            "http://:8080",
+            "castlist.box:8080",
+            "なんでも",
+        ] {
+            assert_eq!(
+                read(&[("USAGESCOPE_CASTLIST_URL", value)]).unwrap_err(),
+                format!("USAGESCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
+            );
+        }
     }
 }
