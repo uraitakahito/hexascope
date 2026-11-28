@@ -1,4 +1,8 @@
 //! 設定（環境変数）。起きる時に 1 度読む。
+//!
+//! | 名 | 中身 | 既定 |
+//! |---|---|---|
+//! | `USAGESCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
 
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -15,10 +19,11 @@ impl Settings {
         Self::read(|name| std::env::var(name).ok())
     }
 
-    /// 名から値を引く関数で読む（試験は環境変数を使わずに呼ぶ）。
-    pub fn read(_get: impl Fn(&str) -> Option<String>) -> Self {
+    /// 名から値を引く関数で読む（試験は環境変数を使わずに呼ぶ）。空の値は、無いのと同じ。
+    pub fn read(get: impl Fn(&str) -> Option<String>) -> Self {
+        let get = |name: &str| get(name).filter(|v| !v.is_empty());
         Self {
-            listen: String::new(),
+            listen: get("USAGESCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
         }
     }
 }

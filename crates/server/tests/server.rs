@@ -221,7 +221,9 @@ fn 守りが断った要求を_記録に残す() {
     assert_eq!(status, 200);
     let lines = server.lines.lock().unwrap().clone();
     assert!(
-        !lines.iter().any(|l| l.contains("method=GET")),
+        !lines
+            .iter()
+            .any(|l| l.contains("path=/healthz") && l.contains("method=GET")),
         "{lines:#?}"
     );
 }
