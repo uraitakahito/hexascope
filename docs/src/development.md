@@ -74,7 +74,7 @@ USAGESCOPE_LISTEN=127.0.0.1:18814 USAGESCOPE_CASTLIST_URL=http://127.0.0.1:8802 
 
 ## ブラウザの試験
 
-`e2e/` の試験（Playwright）は、出した版の castlist の server を一時の DB・自分で取った port（`127.0.0.1:0`。castlist は取った port を出さないので、`e2e/listen-port.sh` が `lsof` で読む）で起こし、castlist の API で見本の行を置いてから、同じ commit の usagescope を起こして、画面を Chromium で開く。画面は canvas 1 枚（egui）で DOM を持たないので、見るのは `document.body` の `data-` の欄（[画面](ui.md) の「`data-` の欄」）・canvas の写しの色の数・console・HTTP の答え。canvas の中の部品（期間の選び・欄の選び・「読み直す」）は DOM から押せないので、期間と欄は、入口の URL の `#` の引数（[画面](ui.md) の「URL の引数」）で替える。絵の比べはしない。
+`e2e/` の試験（Playwright）は、出した版の castlist の server を一時の DB・自分で取った port（`127.0.0.1:0`。取れた port は、起きた行の `listen=` から読む。castlist は 2.2.1 から出す）で起こし、castlist の API で見本の行を置いてから、同じ commit の usagescope を起こして、画面を Chromium で開く。画面は canvas 1 枚（egui）で DOM を持たないので、見るのは `document.body` の `data-` の欄（[画面](ui.md) の「`data-` の欄」）・canvas の写しの色の数・console・HTTP の答え。canvas の中の部品（期間の選び・欄の選び・「読み直す」）は DOM から押せないので、期間と欄は、入口の URL の `#` の引数（[画面](ui.md) の「URL の引数」）で替える。絵の比べはしない。
 
 要る道具は、Rust（上の「道具」）と、Node・pnpm（版は `e2e/.node-version` と `e2e/package.json` の `packageManager`）と、相手の castlist の binary。
 
