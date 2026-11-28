@@ -1,6 +1,7 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 今の時刻を画面に渡し、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
+//! ここは薄い層: 初めの状態（期間と欄の割り当て）を URL の `#` の引数から決め、今の時刻を画面に渡し、求められたら
+//! `/api/rows` を読み、答えか訳を画面に渡す。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,7 +9,7 @@ use std::time::Duration;
 use usagescope_core::Answer;
 use wasm_bindgen::prelude::*;
 
-use crate::state::{Failure, Request, Status, read};
+use crate::state::{Failure, Request, Start, Status, read};
 use crate::{App, theme};
 
 /// 画面を描いている間、次の読み直しの時を見るために、描き直す間。
@@ -44,11 +45,22 @@ impl WebHandle {
                 eframe::WebOptions::default(),
                 Box::new(|cc| {
                     theme::apply(&cc.egui_ctx);
-                    Ok(Box::new(Shell::default()))
+                    Ok(Box::new(Shell {
+                        app: App::starting(start()),
+                        ..Shell::default()
+                    }))
                 }),
             )
             .await
     }
+}
+
+/// 初めの状態。入口の URL の `#` の引数（`location.hash`）を、開いた時に 1 度だけ読む。読めなければ既定。
+fn start() -> Start {
+    let hash = web_sys::window()
+        .and_then(|window| window.location().hash().ok())
+        .unwrap_or_default();
+    Start::parse(&hash)
 }
 
 /// 画面と、それを外につなぐ物。

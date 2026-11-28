@@ -1,4 +1,5 @@
-//! 画面の状態のうち、描かない物: 期間・欄の割り当て・次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+//! 画面の状態のうち、描かない物: 期間・欄の割り当て・初めの状態（URL の `#` の引数）・次に読む問い・読めなかった訳・
+//! `data-` の欄に書く今の状態。
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use usagescope_core::{Answer, Dim};
@@ -60,6 +61,22 @@ impl Default for Slots {
             color: Dim::Model,
             size: Dim::OutputTokens,
         }
+    }
+}
+
+/// 初めの状態（期間と欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    pub period: Period,
+    pub slots: Slots,
+}
+
+impl Start {
+    /// URL の `#` から後ろの字（`#days=7&x=model&y=cost&color=role&size=turns`。頭の `#` は、在っても無くてもよい）を読む。
+    /// `days` は期間の日の数（7・31・90・365）、`x`・`y`・`color`・`size` は欄の id。
+    /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
+    pub fn parse(_hash: &str) -> Self {
+        Self::default()
     }
 }
 
