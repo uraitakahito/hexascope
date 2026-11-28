@@ -2,12 +2,12 @@
 mod common;
 
 use axum::http::{StatusCode, header};
-use common::{get, send};
+use common::{app, get, send};
 use serde_json::Value;
 
 #[tokio::test]
 async fn healthz_は_ok_と版と今の時刻を_json_で返す() {
-    let (status, headers, body) = send(&usagescope::app(), get("/healthz")).await;
+    let (status, headers, body) = send(&app(), get("/healthz")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         headers.get(header::CONTENT_TYPE).unwrap(),

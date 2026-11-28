@@ -1,0 +1,500 @@
+//! `/api/rows` の答えの形と、castlist の `ListUsage` の行を、その形（列ごとの配列）に移す計算。
+//!
+//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。model・役割・課題・手伝いの種類は、
+//! 名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
+//! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+/// 役割と課題を読むラベルの鍵。課題は `tpm.subject` を先に見て、無ければ `tpm.key`。
+const ROLE: &str = "tpm.role";
+const SUBJECT: &str = "tpm.subject";
+const KEY: &str = "tpm.key";
+
+/// 役割・課題のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
+pub const NO_NAME: &str = "（無し）";
+
+/// 本体の回（行に `agent` の欄が無い）の、手伝いの種類の表の字。
+pub const MAIN: &str = "main";
+
+/// 役割の名（ラベル `tpm.role`）。無ければ無い。
+pub fn role(labels: &HashMap<String, String>) -> Option<&str> {
+    labels.get(ROLE).map(String::as_str)
+}
+
+/// 課題の名（ラベル `tpm.subject`。無ければ `tpm.key`）。どちらも無ければ無い。
+pub fn key(labels: &HashMap<String, String>) -> Option<&str> {
+    labels
+        .get(SUBJECT)
+        .or_else(|| labels.get(KEY))
+        .map(String::as_str)
+}
+
+/// 行を、途中までで切った訳。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cut {
+    /// 読む頁の上限に当たった。
+    Pages,
+    /// castlist を読む全体の期限が来た。
+    Time,
+}
+
+/// `/api/rows` の答え。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    /// castlist が答えた時刻（最後に読んだ頁の `asOf`。RFC 3339）。castlist を 1 度も読まなかった答えでは無い。
+    pub as_of: Option<String>,
+    /// 聞かれた期間 `[from, to)`（RFC 3339）。
+    pub from: String,
+    pub to: String,
+    /// 行が、期間の全部でない（途中までで切った）。訳は `truncated_by`。
+    pub truncated: bool,
+    pub truncated_by: Option<Cut>,
+    /// 期間を分けた窓の数。
+    pub windows: u32,
+    /// castlist に聞いた回数（答えの返った頁の数）。
+    pub castlist_calls: u32,
+    /// 名の表（行に初めて出た順）。[`Columns`] の同じ名の列が、ここへの番号を持つ。
+    pub models: Vec<String>,
+    pub roles: Vec<String>,
+    pub keys: Vec<String>,
+    pub agents: Vec<String>,
+    pub rows: Columns,
+}
+
+/// 行（列ごとの配列。行の数は、どの列も同じ）。並びは castlist が返した順（窓の順、窓の内は受けた順）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Columns {
+    /// 区間の終わりの時刻（castlist の行の `toAt`。RFC 3339）。
+    pub t: Vec<String>,
+    /// 名の表（[`Answer::models`]・`roles`・`keys`・`agents`）への番号。
+    pub model: Vec<u32>,
+    pub role: Vec<u32>,
+    pub key: Vec<u32>,
+    pub agent: Vec<u32>,
+    /// 額（100 万分の 1 ドル）。
+    pub cost_micro_usd: Vec<i64>,
+    pub input_tokens: Vec<i64>,
+    pub output_tokens: Vec<i64>,
+    pub cache_read_tokens: Vec<i64>,
+    /// cache に書いたトークン（5 分の物と 1 時間の物の和）。
+    pub cache_write_tokens: Vec<i64>,
+    pub turns: Vec<i64>,
+    /// 区間の内でいちばん長い文脈（トークン）。
+    pub max_context: Vec<i64>,
+}
+
+impl Columns {
+    /// 行の数。
+    pub fn len(&self) -> usize {
+        self.t.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.t.is_empty()
+    }
+}
+
+/// castlist の行 1 つ（[`Builder::page`] に渡す。要る欄だけ）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row<'a> {
+    pub actor_id: &'a str,
+    pub model: &'a str,
+    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    pub agent: Option<&'a str>,
+    /// 区間の終わりの時刻（`toAt`。RFC 3339）。
+    pub t: String,
+    pub cost_micro_usd: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_5m_tokens: i64,
+    pub cache_write_1h_tokens: i64,
+    pub turns: i64,
+    pub max_context: i64,
+}
+
+/// 頁に付いてきたアクター（役割と課題を、ラベルから引く）。
+#[derive(Clone, Copy, Debug)]
+pub struct Actor<'a> {
+    pub id: &'a str,
+    pub labels: &'a HashMap<String, String>,
+}
+
+/// 答えの、行と名の表のほかの欄（[`Builder::finish`] に渡す）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Meta {
+    pub as_of: Option<String>,
+    pub from: String,
+    pub to: String,
+    /// 途中までで切ったなら、その訳。
+    pub cut: Option<Cut>,
+    pub windows: u32,
+    pub castlist_calls: u32,
+}
+
+/// 名の表（初めて出た順に番号を振る）。
+#[derive(Debug, Default)]
+struct Table {
+    names: Vec<String>,
+    index: HashMap<String, u32>,
+}
+
+impl Table {
+    fn number(&mut self, name: &str) -> u32 {
+        if let Some(n) = self.index.get(name) {
+            return *n;
+        }
+        let n = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
+        self.names.push(name.to_owned());
+        self.index.insert(name.to_owned(), n);
+        n
+    }
+}
+
+/// 行を足していく物。頁を受けるたびに、行を列に移す（元の行は持たない）。
+#[derive(Debug, Default)]
+pub struct Builder {
+    models: Table,
+    roles: Table,
+    keys: Table,
+    agents: Table,
+    rows: Columns,
+}
+
+impl Builder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// ここまでに足した行の数。
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
+    /// アクターは頁をまたいで持たない。`actors` に無いアクターの行と、ラベルの無い行は、役割も課題も [`NO_NAME`]。
+    pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
+        // この頁のアクター → （役割, 課題）の名。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
+        let seats: HashMap<&str, (&str, &str)> = actors
+            .iter()
+            .map(|actor| {
+                (
+                    actor.id,
+                    (
+                        role(actor.labels).unwrap_or(NO_NAME),
+                        key(actor.labels).unwrap_or(NO_NAME),
+                    ),
+                )
+            })
+            .collect();
+        for row in rows {
+            let (role, key) = seats
+                .get(row.actor_id)
+                .copied()
+                .unwrap_or((NO_NAME, NO_NAME));
+            let (role, key) = (self.roles.number(role), self.keys.number(key));
+            let columns = &mut self.rows;
+            columns.t.push(row.t);
+            columns.model.push(self.models.number(row.model));
+            columns.role.push(role);
+            columns.key.push(key);
+            columns
+                .agent
+                .push(self.agents.number(row.agent.unwrap_or(MAIN)));
+            columns.cost_micro_usd.push(row.cost_micro_usd);
+            columns.input_tokens.push(row.input_tokens);
+            columns.output_tokens.push(row.output_tokens);
+            columns.cache_read_tokens.push(row.cache_read_tokens);
+            columns.cache_write_tokens.push(
+                row.cache_write_5m_tokens
+                    .saturating_add(row.cache_write_1h_tokens),
+            );
+            columns.turns.push(row.turns);
+            columns.max_context.push(row.max_context);
+        }
+    }
+
+    /// 答えにする。
+    pub fn finish(self, meta: Meta) -> Answer {
+        Answer {
+            as_of: meta.as_of,
+            from: meta.from,
+            to: meta.to,
+            truncated: meta.cut.is_some(),
+            truncated_by: meta.cut,
+            windows: meta.windows,
+            castlist_calls: meta.castlist_calls,
+            models: self.models.names,
+            roles: self.roles.names,
+            keys: self.keys.names,
+            agents: self.agents.names,
+            rows: self.rows,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    fn row<'a>(actor_id: &'a str, model: &'a str, agent: Option<&'a str>, t: &str) -> Row<'a> {
+        Row {
+            actor_id,
+            model,
+            agent,
+            t: t.to_owned(),
+            cost_micro_usd: 1,
+            input_tokens: 2,
+            output_tokens: 3,
+            cache_read_tokens: 4,
+            cache_write_5m_tokens: 5,
+            cache_write_1h_tokens: 6,
+            turns: 7,
+            max_context: 8,
+        }
+    }
+
+    #[test]
+    fn 役割は_tpm_role_無ければ無い() {
+        assert_eq!(role(&labels(&[("tpm.role", "se")])), Some("se"));
+        assert_eq!(role(&labels(&[("tpm.key", "t-1")])), None);
+        // 鍵が同じ字で始まるだけの物は、役割ではない。
+        assert_eq!(role(&labels(&[("tpm.roles", "x")])), None);
+        assert_eq!(role(&labels(&[])), None);
+    }
+
+    #[test]
+    fn 課題は_tpm_subject_が在ればそれ_無ければ_tpm_key_どちらも無ければ無い() {
+        // tpm.subject が在る時: tpm.key が在っても、subject を取る。
+        assert_eq!(
+            key(&labels(&[("tpm.subject", "t-new"), ("tpm.key", "t-old")])),
+            Some("t-new")
+        );
+        assert_eq!(key(&labels(&[("tpm.subject", "t-new")])), Some("t-new"));
+        // tpm.subject が無い時: tpm.key。
+        assert_eq!(key(&labels(&[("tpm.key", "t-old")])), Some("t-old"));
+        assert_eq!(key(&labels(&[("tpm.role", "se")])), None);
+    }
+
+    #[test]
+    fn 行の無い答えは_空の列と空の表() {
+        let answer = Builder::new().finish(Meta {
+            from: "2026-11-29T00:00:00Z".to_owned(),
+            to: "2026-11-29T00:00:00Z".to_owned(),
+            ..Meta::default()
+        });
+        assert!(answer.rows.is_empty());
+        assert_eq!(answer.rows.len(), 0);
+        assert!(!answer.truncated);
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            serde_json::json!({
+                "asOf": null, "from": "2026-11-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
+                "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
+                "models": [], "roles": [], "keys": [], "agents": [],
+                "rows": {
+                    "t": [], "model": [], "role": [], "key": [], "agent": [],
+                    "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
+                    "cacheWriteTokens": [], "turns": [], "maxContext": [],
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn 行を列に移す_名は表への番号_agent_の無い行は_main_cache_に書いた数は和() {
+        let se = labels(&[("tpm.role", "se"), ("tpm.subject", "t-1"), ("tpm.key", "x")]);
+        let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
+        let bare = labels(&[("project", "castlist")]);
+        let actors = [
+            Actor {
+                id: "a",
+                labels: &se,
+            },
+            Actor {
+                id: "b",
+                labels: &tpm,
+            },
+            Actor {
+                id: "c",
+                labels: &bare,
+            },
+        ];
+        let mut builder = Builder::new();
+        assert!(builder.is_empty());
+        builder.page(
+            [
+                row("a", "claude-opus-5-5", None, "2026-11-22T22:18:20.906Z"),
+                row(
+                    "b",
+                    "claude-sonnet-5",
+                    Some("Explore"),
+                    "2026-11-22T22:20:00Z",
+                ),
+                row(
+                    "a",
+                    "claude-opus-5-5",
+                    Some("Explore"),
+                    "2026-11-22T22:30:00Z",
+                ),
+                row("c", "claude-opus-5-5", None, "2026-11-22T22:40:00Z"),
+                // 頁のアクターに無い行。
+                row("z", "claude-haiku-5", None, "2026-11-22T22:50:00Z"),
+            ],
+            &actors,
+        );
+        assert_eq!(builder.len(), 5);
+        let answer = builder.finish(Meta {
+            as_of: Some("2026-11-23T00:00:00Z".to_owned()),
+            from: "2026-11-22T00:00:00Z".to_owned(),
+            to: "2026-11-23T00:00:00Z".to_owned(),
+            cut: None,
+            windows: 1,
+            castlist_calls: 1,
+        });
+        assert_eq!(
+            answer.models,
+            ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"]
+        );
+        assert_eq!(answer.roles, ["se", "tpm", "（無し）"]);
+        assert_eq!(answer.keys, ["t-1", "t-2", "（無し）"]);
+        assert_eq!(answer.agents, ["main", "Explore"]);
+        let rows = &answer.rows;
+        assert_eq!(
+            rows.t,
+            [
+                "2026-11-22T22:18:20.906Z",
+                "2026-11-22T22:20:00Z",
+                "2026-11-22T22:30:00Z",
+                "2026-11-22T22:40:00Z",
+                "2026-11-22T22:50:00Z",
+            ]
+        );
+        assert_eq!(rows.model, [0, 1, 0, 0, 2]);
+        assert_eq!(rows.role, [0, 1, 0, 2, 2]);
+        assert_eq!(rows.key, [0, 1, 0, 2, 2]);
+        assert_eq!(rows.agent, [0, 1, 1, 0, 0]);
+        assert_eq!(rows.cost_micro_usd, [1; 5]);
+        assert_eq!(rows.input_tokens, [2; 5]);
+        assert_eq!(rows.output_tokens, [3; 5]);
+        assert_eq!(rows.cache_read_tokens, [4; 5]);
+        // 5 分の物（5）と 1 時間の物（6）の和。
+        assert_eq!(rows.cache_write_tokens, [11; 5]);
+        assert_eq!(rows.turns, [7; 5]);
+        assert_eq!(rows.max_context, [8; 5]);
+        assert_eq!(NO_NAME, "（無し）");
+        assert_eq!(MAIN, "main");
+    }
+
+    #[test]
+    fn 名の表は_行に初めて出た順で_行の無いアクターの名は入らない() {
+        let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
+        let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
+        let idle = labels(&[("tpm.role", "auditor"), ("tpm.key", "t-9")]);
+        let mut builder = Builder::new();
+        // アクターの並びは idle・tpm・se。行は se が先で、idle の行は無い。
+        builder.page(
+            [
+                row("a", "m1", None, "2026-11-22T00:00:00Z"),
+                row("b", "m1", None, "2026-11-22T01:00:00Z"),
+            ],
+            &[
+                Actor {
+                    id: "c",
+                    labels: &idle,
+                },
+                Actor {
+                    id: "b",
+                    labels: &tpm,
+                },
+                Actor {
+                    id: "a",
+                    labels: &se,
+                },
+            ],
+        );
+        let answer = builder.finish(Meta::default());
+        assert_eq!(answer.roles, ["se", "tpm"]);
+        assert_eq!(answer.keys, ["t-1", "t-2"]);
+        assert_eq!(answer.rows.role, [0, 1]);
+        assert_eq!(answer.rows.key, [0, 1]);
+    }
+
+    #[test]
+    fn 頁をまたいでも_表の番号は続き_アクターは頁ごとの物で引く() {
+        let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
+        let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-1")]);
+        let mut builder = Builder::new();
+        builder.page(
+            [row("a", "m1", None, "2026-11-22T00:00:00Z")],
+            &[Actor {
+                id: "a",
+                labels: &se,
+            }],
+        );
+        // 2 頁目: 同じアクターがまた付く。新しいアクターも出る。
+        builder.page(
+            [
+                row("b", "m2", None, "2026-11-22T01:00:00Z"),
+                row("a", "m1", None, "2026-11-22T02:00:00Z"),
+            ],
+            &[
+                Actor {
+                    id: "b",
+                    labels: &tpm,
+                },
+                Actor {
+                    id: "a",
+                    labels: &se,
+                },
+            ],
+        );
+        // 行の無い頁。
+        builder.page([], &[]);
+        let answer = builder.finish(Meta {
+            cut: Some(Cut::Pages),
+            castlist_calls: 3,
+            ..Meta::default()
+        });
+        assert_eq!(answer.models, ["m1", "m2"]);
+        assert_eq!(answer.roles, ["se", "tpm"]);
+        assert_eq!(answer.keys, ["t-1"]);
+        assert_eq!(answer.rows.model, [0, 1, 0]);
+        assert_eq!(answer.rows.role, [0, 1, 0]);
+        assert_eq!(answer.rows.key, [0, 0, 0]);
+        assert_eq!(answer.rows.len(), 3);
+        assert!(answer.truncated);
+        assert_eq!(answer.truncated_by, Some(Cut::Pages));
+    }
+
+    #[test]
+    fn 切った訳は_pages_か_time_の字で書き_読み戻せる() {
+        for (cut, word) in [(Cut::Pages, "pages"), (Cut::Time, "time")] {
+            let answer = Builder::new().finish(Meta {
+                cut: Some(cut),
+                ..Meta::default()
+            });
+            let json = serde_json::to_value(&answer).unwrap();
+            assert_eq!(json["truncated"], true);
+            assert_eq!(json["truncatedBy"], word);
+            let back: Answer = serde_json::from_value(json).unwrap();
+            assert_eq!(back, answer);
+        }
+    }
+}

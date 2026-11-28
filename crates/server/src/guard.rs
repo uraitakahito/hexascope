@@ -1,14 +1,16 @@
-//! 守りの層。どの道（入口・/healthz・無い道）の前にも、外から順に掛ける（[`crate::app_with`]）:
+//! 守りの層。どの道（入口・/healthz・/api/rows・無い道）の前にも、外から順に掛ける（[`crate::app_with`]）:
 //!
 //! 1. [`stamp`]: どの答えにも型の推し量りを止める header などを付ける（断った答えにも付く）。
 //! 2. [`guard`]: `Host`・`Origin`・method で断る。`HEAD` は `GET` と同じに答え、本文を捨てる。
-//! 3. [`timeout`]: 答えの頭までに時間がかかりすぎれば 503。
+//! 3. [`timeout`]: 答えの頭までに時間がかかりすぎれば 503。長さは道ごとに決められる（[`Timeouts`]）。
 //! 4. [`limit`]: 本文を上限まで読む。超えれば 413。
 //!
 //! castlist・pagetray・callboard の守りと同じ決まり（usagescope も browser に画面を出す所なので、同じ守りを自分の入口に持つ）。
-//! 違いは 1 つ: usagescope は書く道を持たないので、`GET`・`HEAD` のほかの method は、道に届く前に断る。
+//! 違いは 2 つ: usagescope は書く道を持たないので、`GET`・`HEAD` のほかの method は、道に届く前に断る。
+//! 時間切れの長さは、道ごとに決める（castlist を何頁も読む `/api/rows` だけ長い）。
 //! 断る答えは [`reply`] の形。[`guard`] が断った要求は、記録に 1 行残す（問い合わせごとの行は出さない。
 //! usagescope は volume を持たず、記録は stdout だけなので）。
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -103,8 +105,39 @@ fn refused(reason: &str, request: &Request) {
     );
 }
 
-/// `limit` の内に答えの頭を返せなければ、503 で返す（待っている物は捨てる）。
-pub async fn timeout(State(limit): State<Duration>, request: Request, next: Next) -> Response {
+/// 道ごとの時間切れ。名指した道（path がちょうど同じ物）のほかは、どれも既定の長さ（無い道も）。
+#[derive(Clone, Debug)]
+pub struct Timeouts {
+    default: Duration,
+    paths: Arc<[(&'static str, Duration)]>,
+}
+
+impl Timeouts {
+    /// どの道も `default`。
+    pub fn new(default: Duration) -> Self {
+        Self {
+            default,
+            paths: Arc::from([]),
+        }
+    }
+
+    /// `path` の道だけ、`limit` にする。
+    pub fn path(mut self, path: &'static str, limit: Duration) -> Self {
+        self.paths = self.paths.iter().copied().chain([(path, limit)]).collect();
+        self
+    }
+
+    fn of(&self, path: &str) -> Duration {
+        self.paths
+            .iter()
+            .find(|(named, _)| *named == path)
+            .map_or(self.default, |(_, limit)| *limit)
+    }
+}
+
+/// その道の長さ（[`Timeouts`]）の内に答えの頭を返せなければ、503 で返す（待っている物は捨てる）。
+pub async fn timeout(State(limits): State<Timeouts>, request: Request, next: Next) -> Response {
+    let limit = limits.of(request.uri().path());
     match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
         Err(_) => reply(

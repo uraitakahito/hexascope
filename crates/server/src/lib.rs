@@ -1,11 +1,15 @@
 //! usagescope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
-//! 今あるのは骨だけ: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面がまだ無いことを書いた入口（`/`）。
-//! data は持たない。
+//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面がまだ無いことを書いた入口（`/`）と、
+//! 後で足す画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
+//! data は持たない（控えも cache も無い）。
 pub mod config;
 mod errors;
 mod guard;
+mod rows;
+mod upstream;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -14,47 +18,69 @@ use axum::middleware;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 
+use crate::config::Settings;
+pub use crate::rows::{
+    MAX_PAGES, MAX_RANGE_DAYS, MAX_WAITING, PAGE_SIZE, UPSTREAM_BUDGET, UPSTREAM_TIMEOUT,
+};
+
 /// 画面の応答に付ける Content-Security-Policy。script と style は、usagescope 自身が配る file だけを許す。
 /// callboard の値に `'wasm-unsafe-eval'` を 1 つ足した物: 画面は WebAssembly で配るので、wasm を組んで動かすことだけを許す。
 /// JavaScript の `eval`（`'unsafe-eval'`）と inline の script・style は許さない。
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
-/// 1 つの問い合わせにかけてよい長さ。過ぎれば 503 `Unavailable` で返す（castlist・pagetray・callboard と同じ）。
+/// 1 つの問い合わせにかけてよい長さ（`/api/rows` のほかの道）。過ぎれば 503 `Unavailable` で返す（castlist・pagetray・callboard と同じ）。
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// `/api/rows` の 1 つの問い合わせにかけてよい長さ。castlist を何頁も読むので、ほかの道より長い。
+/// castlist を読む全体にかけてよい長さ（[`UPSTREAM_BUDGET`]）より長くする（呼ぶ先を待つ長さは、自分の時間切れより短く）。
+pub const ROWS_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// 本文の上限（axum の既定と同じ 2 MiB）。超えれば 413 `PayloadTooLarge` で返す。
 pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-/// 守りの層の設定。
-#[derive(Clone)]
+/// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
+#[derive(Clone, Debug)]
 pub struct Config {
-    /// 1 つの問い合わせにかけてよい長さ（既定は [`REQUEST_TIMEOUT`]。試験は短くする）。
+    /// 1 つの問い合わせにかけてよい長さ（`/api/rows` のほかの道。既定は [`REQUEST_TIMEOUT`]）。
     pub timeout: Duration,
+    /// `/api/rows` の 1 つの問い合わせにかけてよい長さ（既定は [`ROWS_TIMEOUT`]）。
+    pub rows_timeout: Duration,
+    /// castlist への 1 回の問いを待つ長さ（既定は [`UPSTREAM_TIMEOUT`]）。
+    pub upstream_timeout: Duration,
+    /// castlist を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`UPSTREAM_BUDGET`]）。
+    pub upstream_budget: Duration,
+    /// 1 つの問いで読む頁の上限（既定は [`MAX_PAGES`]）。
+    pub max_pages: usize,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             timeout: REQUEST_TIMEOUT,
+            rows_timeout: ROWS_TIMEOUT,
+            upstream_timeout: UPSTREAM_TIMEOUT,
+            upstream_budget: UPSTREAM_BUDGET,
+            max_pages: MAX_PAGES,
         }
     }
 }
 
 /// 動かす Router。
-pub fn app() -> Router {
-    app_with(Config::default())
+pub fn app(settings: &Settings) -> Router {
+    app_with(settings, Config::default())
 }
 
-/// 動かす Router（守りの層の設定を渡す）。
-pub fn app_with(config: Config) -> Router {
+/// 動かす Router（守りの層と、中継の道の上限の設定を渡す）。
+pub fn app_with(settings: &Settings, config: Config) -> Router {
+    let relay = Arc::new(rows::Relay::new(&settings.castlist, &config));
+    let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
     Router::new()
         .route("/", get(home))
         .route("/healthz", get(healthz))
+        .route(rows::PATH, get(rows::rows))
+        .with_state(relay)
         .layer(middleware::from_fn(guard::limit))
-        .layer(middleware::from_fn_with_state(
-            config.timeout,
-            guard::timeout,
-        ))
+        .layer(middleware::from_fn_with_state(timeouts, guard::timeout))
         .layer(middleware::from_fn(guard::guard))
         // 一番外に置く。guard が断った答えにも付く。
         .layer(middleware::from_fn(guard::stamp))

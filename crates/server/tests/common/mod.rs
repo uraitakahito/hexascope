@@ -1,13 +1,137 @@
-//! 試験の道具: usagescope の Router を直に呼ぶ。
+//! 試験の道具: castlist の代わりに、決めた答えを返す偽の server を process の中に立て、usagescope の Router を直に呼ぶ。
 // 試験ごとに使う物が違う。
 #![allow(dead_code)]
 
+pub mod castlist;
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
 use axum::Router;
-use axum::body::Body;
-use axum::extract::Request;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::body::{Body, Bytes};
+use axum::extract::{Query, Request};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
+use serde_json::Value;
 use tower::ServiceExt;
+use usagescope::config::Settings;
+
+/// 偽の server が受けた要求 1 つ。
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub method: String,
+    /// path と引数（`/api/usage?from=…`）。
+    pub uri: String,
+    pub headers: HeaderMap,
+}
+
+impl Seen {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|v| v.to_str().ok())
+    }
+
+    pub fn path(&self) -> String {
+        self.uri.parse::<Uri>().unwrap().path().to_owned()
+    }
+
+    /// 引数（名 → 値。% の字を戻した物）。
+    pub fn query(&self) -> HashMap<String, String> {
+        Query::<HashMap<String, String>>::try_from_uri(&self.uri.parse().unwrap())
+            .unwrap()
+            .0
+    }
+}
+
+/// 偽の castlist。127.0.0.1 の空いた port で待ち、受けた要求を残す。落とすと止まる。
+pub struct Fake {
+    pub addr: SocketAddr,
+    seen: Arc<Mutex<Vec<Seen>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Fake {
+    /// この道で起こす。
+    pub async fn start(routes: Router) -> Self {
+        let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
+        let record = seen.clone();
+        let routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+            record.lock().unwrap().push(Seen {
+                method: request.method().to_string(),
+                uri: request.uri().to_string(),
+                headers: request.headers().clone(),
+            });
+            next.run(request)
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, routes).await.unwrap();
+        });
+        Self { addr, seen, task }
+    }
+
+    /// 聞く先（`http://127.0.0.1:<port>`）。
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    /// 受けた要求（受けた順）。
+    pub fn seen(&self) -> Vec<Seen> {
+        self.seen.lock().unwrap().clone()
+    }
+
+    /// この偽の castlist に聞く usagescope の Router。
+    pub fn app(&self) -> Router {
+        usagescope::app(&settings(&self.url()))
+    }
+
+    pub fn app_with(&self, config: usagescope::Config) -> Router {
+        usagescope::app_with(&settings(&self.url()), config)
+    }
+}
+
+/// だれも待っていない所（つないでも断られる）。
+pub async fn nowhere() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    format!("http://{}", listener.local_addr().unwrap())
+}
+
+pub fn json(status: StatusCode, body: &str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_owned(),
+    )
+        .into_response()
+}
+
+pub fn settings(castlist: &str) -> Settings {
+    Settings {
+        listen: "127.0.0.1:0".to_owned(),
+        castlist: castlist.to_owned(),
+    }
+}
+
+/// castlist を呼ばない道（守りの層・入口・`/healthz`）の試験の Router。聞く先は書くだけで、つながない。
+pub fn app() -> Router {
+    app_with(usagescope::Config::default())
+}
+
+pub fn app_with(config: usagescope::Config) -> Router {
+    usagescope::app_with(&settings("http://127.0.0.1:9"), config)
+}
 
 pub async fn send(router: &Router, request: Request) -> (StatusCode, HeaderMap, String) {
     let response = router.clone().oneshot(request).await.unwrap();
@@ -40,4 +164,43 @@ pub fn error_type(headers: &HeaderMap) -> &str {
         .get("x-amzn-errortype")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
+}
+
+/// 断る答えの形: 種類の header・JSON の本文・`message` の字・`code`（字の鍵）と `values`（差し込む値）。`message` と `code` を返す。
+pub fn refused(headers: &HeaderMap, body: &str, kind: &str) -> (String, String) {
+    assert_eq!(error_type(headers), kind, "{body}");
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("application/json"),
+        "{body}"
+    );
+    let json: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"));
+    let message = json["message"].as_str().unwrap_or_else(|| panic!("{body}"));
+    let code = json["code"].as_str().unwrap_or_else(|| panic!("{body}"));
+    assert!(json["values"].is_object(), "{body}");
+    assert_eq!(json.as_object().unwrap().len(), 3, "{body}");
+    (message.to_owned(), code.to_owned())
+}
+
+/// 決めた長さの間、何も届かない本文（送り手が本文を送り終えない形）。
+pub struct Stalled(Pin<Box<tokio::time::Sleep>>);
+
+impl Stalled {
+    pub fn body(wait: Duration) -> Body {
+        Body::new(Self(Box::pin(tokio::time::sleep(wait))))
+    }
+}
+
+impl http_body::Body for Stalled {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        self.0.as_mut().poll(cx).map(|()| None)
+    }
 }
