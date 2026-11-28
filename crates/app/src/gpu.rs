@@ -6,7 +6,11 @@
 //! - 写しは芯の [`usagescope_core::Eye::matrix`] の行列をそのまま使う（WGSL では `vec4(p, 1.0) * m`）ので、CPU の写し
 //!   （[`usagescope_core::project`]。指の下の点の選び・枠・字）と同じ所に点が写る。半径も [`usagescope_core::Eye::apparent`]
 //!   と同じ遠近の決まり。
-//! - 重なりは深さの buffer（[`DEPTH_BITS`]）で決める（手前の点が、奥の点を隠す）。見た目（塗りの濃さ・白の縁）は Painter と同じ。
+//! - 重なりは深さの buffer（[`DEPTH_BITS`]）で決める。描きは 2 度: 1 度目は、点の塗りの芯（覆いが 1 の所）だけの深さを書き、
+//!   色は書かない。2 度目は、深さを書かずに比べて（同じか手前なら通す）、色を重ねる。半透明の縁と端を滑らかにする画素は
+//!   深さを書かないので、重なった点の見え方は、点を描く順に依らない（手前の点の芯の下の、奥の点だけが隠れる）。
+//!   見た目（塗りの濃さ・白の縁）は Painter と同じ。違いは 1 つ: 手前の点の塗り（88%）の下の奥の点は、Painter では 12% 透けて
+//!   見えるが、GPU では隠れる。
 use std::sync::Arc;
 
 use eframe::egui_wgpu::{self, wgpu};
@@ -95,6 +99,15 @@ fn shade(i: Out) -> vec4<f32> {
     return mix(i.fill, u.edge, rim) * cover;
 }
 
+// 1 度目（深さだけ）: 塗りの芯（覆いが 1 で、縁の混ざらない所）だけを残す。色は書かない（pipeline の write_mask が空）。
+@fragment
+fn fs_depth(i: Out) -> @location(0) vec4<f32> {
+    if (length(i.off) > i.r - 0.5) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
 // 描く先が gamma の形（eframe が選ぶ Rgba8Unorm・Bgra8Unorm）の時。egui の色をそのまま出す。
 @fragment
 fn fs_gamma(i: Out) -> @location(0) vec4<f32> {
@@ -120,6 +133,8 @@ fn fs_linear(i: Out) -> @location(0) vec4<f32> {
 
 /// GPU に置く物（eframe の描き手の `callback_resources` に置き、callback が引く）。
 struct Resources {
+    /// 1 度目（芯の深さだけ）と 2 度目（色）。
+    depth: wgpu::RenderPipeline,
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -183,48 +198,62 @@ impl Gpu {
         } else {
             "fs_gamma"
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("usagescope の点"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(fragment),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: state.target_format,
-                    // egui と同じ premultiplied の重ね方。
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            // 深さの buffer は eframe が持つ（WebOptions の depth_buffer。毎枚、消してから egui を描く）。
-            depth_stencil: egui_wgpu::depth_format_from_bits(DEPTH_BITS, 0).map(|format| {
-                wgpu::DepthStencilState {
-                    format,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        // 点の pipeline。`entry` は fragment の入口、`write_depth` は深さを書くか、`colors` は色を書くか。
+        let make = |label: &str, entry: &str, write_depth: bool, colors: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<Instance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attributes,
+                    })],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: state.target_format,
+                        // egui と同じ premultiplied の重ね方。
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: if colors {
+                            wgpu::ColorWrites::ALL
+                        } else {
+                            wgpu::ColorWrites::empty()
+                        },
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                // 深さの buffer は eframe が持つ（WebOptions の depth_buffer。毎枚、消してから egui を描く）。
+                // 1 度目は芯の深さを書き（手前の点が勝つ）、2 度目は書かずに比べる（自分の芯と同じ深さも通す）。
+                depth_stencil: egui_wgpu::depth_format_from_bits(DEPTH_BITS, 0).map(|format| {
+                    wgpu::DepthStencilState {
+                        format,
+                        depth_write_enabled: Some(write_depth),
+                        depth_compare: Some(if write_depth {
+                            wgpu::CompareFunction::Less
+                        } else {
+                            wgpu::CompareFunction::LessEqual
+                        }),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let depth = make("usagescope の点の深さ", "fs_depth", true, false);
+        let pipeline = make("usagescope の点", fragment, false, true);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("usagescope の目"),
             size: size_of::<Uniform>() as u64,
@@ -240,6 +269,7 @@ impl Gpu {
             }],
         });
         state.renderer.write().callback_resources.insert(Resources {
+            depth,
             pipeline,
             uniform,
             bind,
@@ -345,9 +375,12 @@ impl egui_wgpu::CallbackTrait for Draw {
         if r.count == 0 {
             return;
         }
-        pass.set_pipeline(&r.pipeline);
         pass.set_bind_group(0, &r.bind, &[]);
         pass.set_vertex_buffer(0, r.instances.slice(..));
+        // 1 度目: 芯の深さだけ。2 度目: 色（深さは比べるだけ）。
+        pass.set_pipeline(&r.depth);
+        pass.draw(0..4, 0..r.count);
+        pass.set_pipeline(&r.pipeline);
         pass.draw(0..4, 0..r.count);
     }
 }

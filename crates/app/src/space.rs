@@ -156,6 +156,8 @@ pub(crate) struct Room {
     counted: Option<(Eye, Rect)>,
     /// 最後に描いた点の数（目の前に写った点）。
     pub(crate) drawn: usize,
+    /// 最後に描いた点のうち、いちばん手前の点の中心（描いた点が無ければ無い）。
+    pub(crate) probe: Option<Pos2>,
     /// 前の枚の指の構えと、その時の指の下の点。
     aimed: Option<(Aim, Option<usize>)>,
     /// 点の描き手。無ければ、点も Painter で描く。
@@ -191,6 +193,13 @@ impl Room {
         let (area, m) = self.last?;
         let at = *self.dots.as_ref()?.at.get(i)?;
         project(&m, at, area).map(|s| pos2(s.x, s.y))
+    }
+
+    /// 最後に描いた空間の、点 `i` の深さ（写らない点・まだ描いていない点は無い）。
+    pub(crate) fn depth(&self, i: usize) -> Option<f32> {
+        let (area, m) = self.last?;
+        let at = *self.dots.as_ref()?.at.get(i)?;
+        project(&m, at, area).map(|s| s.depth)
     }
 
     /// 点を描く道（`data-renderer`）。描き手が在れば `gpu`、無ければ `painter`。
@@ -285,11 +294,9 @@ impl Room {
                 // 描いた点の数（目の前に写る点。GPU も同じ決まりで、目の手前の点を描かない）。数え直すのは、目か枠か
                 // 点が替わった枚だけ。
                 if fresh || self.counted != Some((eye, area)) {
-                    self.drawn = dots
-                        .at
-                        .iter()
-                        .filter(|p| project(&m, **p, area).is_some())
-                        .count();
+                    let (drawn, probe) = count(&m, area, dots);
+                    self.drawn = drawn;
+                    self.probe = probe;
                     self.counted = Some((eye, area));
                 }
                 renderer.draw(
@@ -303,7 +310,9 @@ impl Room {
                 );
             }
             None => {
-                self.drawn = paint(&painter, &eye, &m, area, dots);
+                let (drawn, probe) = paint(&painter, &eye, &m, area, dots);
+                self.drawn = drawn;
+                self.probe = probe;
                 self.counted = None;
             }
         }
@@ -344,9 +353,30 @@ impl Room {
     }
 }
 
+/// 目の前に写る点の数と、いちばん手前の点の中心（描き手の道。GPU も同じ決まりで、目の手前の点を描かない）。
+fn count(m: &Matrix, area: Rect, dots: &Dots) -> (usize, Option<Pos2>) {
+    let mut drawn = 0;
+    let mut nearest: Option<(f32, Pos2)> = None;
+    for p in &dots.at {
+        if let Some(s) = project(m, *p, area) {
+            drawn += 1;
+            if nearest.is_none_or(|(d, _)| s.depth < d) {
+                nearest = Some((s.depth, pos2(s.x, s.y)));
+            }
+        }
+    }
+    (drawn, nearest.map(|(_, at)| at))
+}
+
 /// 点を Painter で描く（描き手の無い時）。写して、奥の点から描く（手前の点が、奥の点に隠れない）。返すのは、描いた点の数
-/// （目の前に写った点）。
-fn paint(painter: &egui::Painter, eye: &Eye, m: &Matrix, area: Rect, dots: &Dots) -> usize {
+/// （目の前に写った点）と、いちばん手前の点の中心。
+fn paint(
+    painter: &egui::Painter,
+    eye: &Eye,
+    m: &Matrix,
+    area: Rect,
+    dots: &Dots,
+) -> (usize, Option<Pos2>) {
     let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
     for (i, p) in dots.at.iter().enumerate() {
         if let Some(s) = project(m, *p, area) {
@@ -368,7 +398,8 @@ fn paint(painter: &egui::Painter, eye: &Eye, m: &Matrix, area: Rect, dots: &Dots
             stroke: edge,
         })
     }));
-    drawn.len()
+    // 奥から並べたので、終わりがいちばん手前。
+    (drawn.len(), drawn.last().map(|d| d.2))
 }
 
 /// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の字（X・Y・Z）・3 本の軸の目盛りの字（重なる字は間引く）。

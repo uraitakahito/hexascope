@@ -209,8 +209,7 @@ impl App {
 
     /// 最後に描いた空間の、点 `i` の深さ（目からの距離の向きの値。写らない点・まだ描いていない点は無い）。
     pub fn depth(&self, i: usize) -> Option<f32> {
-        let _ = i;
-        None
+        self.room.depth(i)
     }
 
     /// 今の状態（`data-` の欄に書く物）。
@@ -255,7 +254,10 @@ impl App {
             },
             renderer: if space { self.room.renderer() } else { "" },
             drawn: if space { self.room.drawn } else { 0 },
-            probe: String::new(),
+            probe: match (space, self.room.probe) {
+                (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
+                _ => String::new(),
+            },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
