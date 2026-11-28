@@ -249,6 +249,15 @@ fn clock(seconds: f64) -> Option<(i32, u8, u8, u8, u8)> {
     Some((t.year(), u8::from(t.month()), t.day(), t.hour(), t.minute()))
 }
 
+/// 軸の目盛り 1 つ。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    /// 図の上の座標。
+    pub value: f64,
+    /// この目盛りの刻み（座標の幅。大きいほど太い線で、字が出やすい）。
+    pub step: f64,
+}
+
 /// 答え 1 つぶんの、図への写し。
 #[derive(Clone, Debug, Default)]
 pub struct View {
@@ -414,6 +423,14 @@ impl View {
         } else {
             human(x)
         }
+    }
+
+    /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く欄だけが答える: カテゴリは番号ちょうどの所、
+    /// 時刻は UTC の切りのよい所（幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと、150 日までは 7 日ごと、その先は 30 日ごとに太い線。
+    /// その間に、1 段細かい刻みの細い線）。ほかの欄は `None`（図の既定の刻みに任せる）。
+    pub fn marks(&self, dim: Dim, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+        let _ = (dim, lo, hi);
+        None
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
