@@ -1085,4 +1085,113 @@ mod tests {
             ("11-22 10:05".to_owned(), "11-23 00:00".to_owned())
         );
     }
+
+    /// 目盛りの座標と刻みを、刻みごとに分けて取る。
+    fn marks_of(view: &View, dim: Dim, lo: f64, hi: f64) -> Vec<(f64, f64)> {
+        let marks = view.marks(dim, lo, hi).expect("決まった所に置く欄");
+        marks.iter().map(|m| (m.value, m.step)).collect()
+    }
+
+    #[test]
+    fn カテゴリの軸の目盛りは_番号ちょうどの所だけ() {
+        let view = View::new(&answer(&[
+            R {
+                model: "m1",
+                cost: 3,
+                ..BASE
+            },
+            R {
+                model: "m2",
+                cost: 2,
+                t: "2026-11-22T10:15:00Z",
+                ..BASE
+            },
+            R {
+                model: "m3",
+                cost: 1,
+                t: "2026-11-22T10:25:00Z",
+                ..BASE
+            },
+        ]));
+        // 見えている幅が番号の外まで在っても、置くのは 0・1・2 だけ（刻みは 1）。
+        assert_eq!(
+            marks_of(&view, Dim::Model, -0.7, 2.6),
+            [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0)]
+        );
+        // 寄せて、番号が 1 つだけ見えている時。
+        assert_eq!(marks_of(&view, Dim::Model, 0.6, 1.4), [(1.0, 1.0)]);
+    }
+
+    #[test]
+    fn 時刻の軸の目盛りは_utc_の切りのよい所_幅で刻みを替える() {
+        let view = View::new(&answer(&[BASE]));
+        let at = |t: &str| ms(t) as f64 / 1000.0;
+        let (hour, day) = (3600.0, 86_400.0);
+        // 7 日の幅: 太い線は 1 日ごと（UTC の 0 時）、細い線は 6 時間ごと（0 時は太い線だけ）。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2026-11-22T10:00:00Z"),
+            at("2026-11-29T10:00:00Z"),
+        );
+        let thick: Vec<f64> = marks.iter().filter(|m| m.1 == day).map(|m| m.0).collect();
+        assert_eq!(thick.len(), 7);
+        assert_eq!(thick[0], at("2026-11-23T00:00:00Z"));
+        assert_eq!(thick[6], at("2026-11-29T00:00:00Z"));
+        let thin: Vec<f64> = marks
+            .iter()
+            .filter(|m| m.1 == 6.0 * hour)
+            .map(|m| m.0)
+            .collect();
+        assert_eq!(thin[0], at("2026-11-22T12:00:00Z"));
+        assert!(
+            thin.iter().all(|v| v.rem_euclid(day) != 0.0),
+            "0 時は太い線だけ"
+        );
+        assert_eq!(marks.len(), thick.len() + thin.len());
+        assert_eq!(thin.len(), 21);
+        // 1 日の幅: 太い線は 6 時間ごと、細い線は 1 時間ごと。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2026-11-22T00:00:00Z"),
+            at("2026-11-23T00:00:00Z"),
+        );
+        assert_eq!(marks.iter().filter(|m| m.1 == 6.0 * hour).count(), 5);
+        assert_eq!(marks.iter().filter(|m| m.1 == hour).count(), 20);
+        // 31 日の幅: 太い線は 7 日ごと、細い線は 1 日ごと。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2026-10-28T00:00:00Z"),
+            at("2026-11-28T00:00:00Z"),
+        );
+        assert!(marks.iter().any(|m| m.1 == 7.0 * day));
+        assert!(marks.iter().all(|m| m.1 == 7.0 * day || m.1 == day));
+        assert!(
+            marks.iter().all(|m| m.0.rem_euclid(day) == 0.0),
+            "どれも UTC の 0 時"
+        );
+        // 1 年の幅: 太い線は 30 日ごと、細い線は 7 日ごと。
+        let marks = marks_of(
+            &view,
+            Dim::Time,
+            at("2025-11-28T00:00:00Z"),
+            at("2026-11-28T00:00:00Z"),
+        );
+        assert!(marks.iter().all(|m| m.1 == 30.0 * day || m.1 == 7.0 * day));
+        assert!(marks.len() < 80, "目盛りが多すぎない: {}", marks.len());
+    }
+
+    #[test]
+    fn 数の欄と_幅の無い時刻は_目盛りを図に任せる() {
+        let view = View::new(&answer(&[BASE]));
+        assert_eq!(view.marks(Dim::Cost, -3.0, 2.0), None);
+        assert_eq!(view.marks(Dim::Turns, 0.0, 2.0), None);
+        // 幅が無い・逆さ・数でない時は、置かない（図に任せる）。
+        assert_eq!(view.marks(Dim::Time, 5.0, 5.0), None);
+        assert_eq!(view.marks(Dim::Time, 9.0, 1.0), None);
+        assert_eq!(view.marks(Dim::Time, f64::NAN, 1.0), None);
+        assert_eq!(view.marks(Dim::Model, f64::NEG_INFINITY, 1.0), None);
+    }
 }
