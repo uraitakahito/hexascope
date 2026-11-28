@@ -5,13 +5,20 @@
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
 //! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）。
 //! - [`view`] は、画面の計算。行をまとめて点にし（[`merge`]）、点を図の上の座標・目盛りの字・色・大きさに写す（[`View`]）。
+//! - [`space`] は、3D の空間の計算。目（[`Eye`]）と、その行列・点を画面に写す（[`project`]）・指に近い点を選ぶ（[`pick`]）・
+//!   点の 3D の位置（[`positions`]）・軸の写し（[`Scale`]）と目盛りの字の間引き（[`labels`]）。
 pub mod dim;
 pub mod rows;
+pub mod space;
 pub mod view;
 pub mod window;
 
 pub use dim::{Dim, Kind};
 pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
+pub use space::{
+    Axes, Eye, Label, Matrix, Rect, Scale, Spot, Tick, labels, pick, positions, project, scales,
+    spread, ticks,
+};
 pub use view::{
     COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, PALETTE, Point, RADIUS_MAX,
     RADIUS_MIN, Rgb, View, human, merge, radius, ramp,
