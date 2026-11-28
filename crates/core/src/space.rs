@@ -834,6 +834,113 @@ mod tests {
     }
 
     #[test]
+    fn 引いた向きに回る_右へ引くと手前の点は右へ_下へ引くと上の点は下へ() {
+        // 目は箱の正面（-y の側）から、少し上から見る。手前の点は箱の -y の面の中ほど、上の点は +z の面の中ほど。
+        let eye = Eye::new(0.0, 0.3, Eye::default().distance());
+        let front = [0.0, -EXTENT[1], 0.0];
+        let top = [0.0, 0.0, EXTENT[2]];
+        let (front0, top0) = (spot(&eye, front, WIDE), spot(&eye, top, WIDE));
+        let mut right = eye;
+        right.drag(40.0, 0.0);
+        let front1 = spot(&right, front, WIDE);
+        assert!(
+            front1.x > front0.x + 1.0,
+            "右へ引くと、手前の点は画面の右へ動く（掴んで回す）: {} → {}",
+            front0.x,
+            front1.x
+        );
+        let mut down = eye;
+        down.drag(0.0, 40.0);
+        let top1 = spot(&down, top, WIDE);
+        assert!(
+            top1.y > top0.y + 1.0,
+            "下へ引くと、上の面の点は画面の下へ動く（掴んで回す）: {} → {}",
+            top0.y,
+            top1.y
+        );
+    }
+
+    #[test]
+    fn 選び_指の下の点を_遊びの内の手前の点より先に選ぶ() {
+        let eye = Eye::default();
+        let f = forward(&eye);
+        let c = WIDE.center();
+        let r = 6.0;
+        // 遠い点は箱の中心（枠の中心に写る）で、指はその真上に置く。
+        let far = [0.0, 0.0, 0.0];
+        let at = c;
+        // 近い点は、目の右の向き（行列の 1 行目の向き。動かしても深さと画面の縦は替わらない）にずらし、
+        // 中心が指から「近い点の半径 + 3 px」の所に来るようにする（遊びの内だが、指の下を覆っていない）。
+        let m = eye.matrix(WIDE.aspect());
+        let len = (m[0][0].powi(2) + m[0][1].powi(2) + m[0][2].powi(2)).sqrt();
+        let right = [m[0][0] / len, m[0][1] / len, m[0][2] / len];
+        let base = scaled(f, -1.0);
+        let base_s = spot(&eye, base, WIDE);
+        let want = eye.apparent(r, base_s.depth) + 3.0;
+        // 右へ 1 進むと画面で何 px 動くかを量って、ずらす量を決める。
+        let one = spot(
+            &eye,
+            [base[0] + right[0], base[1] + right[1], base[2] + right[2]],
+            WIDE,
+        );
+        let t = want / (one.x - base_s.x);
+        let near_p = [
+            base[0] + right[0] * t,
+            base[1] + right[1] * t,
+            base[2] + right[2] * t,
+        ];
+        let near_s = spot(&eye, near_p, WIDE);
+        assert!(
+            (near_s.y - at[1]).abs() < 0.5,
+            "近い点の縦は指と同じ: {near_s:?}"
+        );
+        let gap = near_s.x - at[0];
+        assert!(
+            gap > eye.apparent(r, near_s.depth) && gap < eye.apparent(r, near_s.depth) + PICK_SLACK,
+            "近い点は遊びの内で、指の下を覆っていない: {gap}"
+        );
+        assert!(
+            near_s.depth < spot(&eye, far, WIDE).depth,
+            "近い点が目に近い"
+        );
+        let points = [far, near_p];
+        assert_eq!(
+            pick(&eye, WIDE, &points, &[r, r], at),
+            Some(0),
+            "指の下の点（遠い）を、遊びの内の手前の点より先に選ぶ"
+        );
+        // 指の下に点が無い時は、遊びの内の点から選ぶ。
+        assert_eq!(pick(&eye, WIDE, &points[1..], &[r], at), Some(0));
+    }
+
+    #[test]
+    fn 目盛りの字が同じなら_字は_1_つだけ() {
+        // 点が 1 つ: 時刻の幅は 1 秒で、目盛りはどれも同じ時刻の字になる。
+        let view = View::new(&answer(&[BASE]));
+        let scale = scales(
+            &view,
+            Axes {
+                x: Dim::Time,
+                y: Dim::Cost,
+                z: Dim::Model,
+            },
+        )[0];
+        let ticks = ticks(&view, Dim::Time, scale);
+        let texts: Vec<&str> = ticks
+            .iter()
+            .map(|t| t.text.as_str())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let mut unique = texts.clone();
+        unique.dedup();
+        assert_eq!(
+            texts, unique,
+            "続く目盛りに同じ字を並べない（線は残してよい）: {texts:?}"
+        );
+        assert_eq!(texts.len(), 1, "{texts:?}");
+    }
+
+    #[test]
     fn 選び_半径と遊びの外は選ばない_点が無ければ無い() {
         let eye = Eye::default();
         let c = WIDE.center();
