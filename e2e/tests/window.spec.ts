@@ -53,3 +53,27 @@ test('#window で開くと、窓の外の点は灰で描き、窓の内の点は
   expect(colorGap(inside, SPACE_BG), '窓の内の点の画素と、地の色の差').toBeGreaterThan(40);
   expect(problems).toEqual([]);
 });
+
+test('窓の外の灰の点は、重なった窓の内の点を消さない（GPU の深さ）', async ({ page }) => {
+  const problems = collectProblems(page);
+  // X・Y は回の数（見本の点はどれも 1 か 2）、Z は出力トークン、大きさは手伝いの種類（Explore が大きい）。10 日前の
+  // 1 点（u-tpm-old。出力 400）だけが窓の内。上から見下ろすと、Z が目の向きに近くなり、窓の外の大きな灰の点
+  // （u-se-explore。出力 500）と、出力 400 の灰の点（u-tpm-1・u-other-1。同じ所）が、窓の内の点に重なる。
+  const now = Date.now();
+  const window = `${new Date(now - 12 * DAY).toISOString()}/${new Date(now - 5 * DAY).toISOString()}`;
+  await openReady(page, `/#view=space&x=turns&y=turns&z=outputTokens&size=agent&window=${window}`);
+  await expect(body(page)).toHaveAttribute('data-inside', '1');
+  // 下へ引いて、いちばん上から見下ろす向きにする（高さの角は上限で止まる）。
+  const box = (await page.locator('#screen').boundingBox())!;
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy - 200);
+  await page.mouse.down();
+  for (let k = 1; k <= 20; k++) await page.mouse.move(cx, cy - 200 + k * 20);
+  await page.mouse.up();
+  // 窓の内の点の中心は、灰の点に消されず、欄の色が見える（灰の点が深さを書けば、灰か地の色になる）。
+  await expect
+    .poll(async () => colorGap(await probeColor(page), OUTSIDE_SEEN), { message: '窓の内の点の画素と、地に描いた灰の差' })
+    .toBeGreaterThan(40);
+  expect(colorGap(await probeColor(page), SPACE_BG), '窓の内の点の画素と、地の色の差').toBeGreaterThan(40);
+  expect(problems).toEqual([]);
+});

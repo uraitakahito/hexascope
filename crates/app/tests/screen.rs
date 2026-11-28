@@ -1435,27 +1435,38 @@ fn 窓の内の点の数と_空間の窓の内と外のいちばん手前の点�
 }
 
 #[test]
-fn 再生は_poll_の時刻の差で_1_秒に期間の_20_分の_1_進み_終わりで止まる() {
+fn 再生は_始めた後の初めの_poll_では進まず_次から時刻の差で進み_終わりで止まる() {
     let mut harness = loaded(answer(sample()));
     let span = sample_span();
     press(&mut harness, "▶ 再生");
     let stop_shown = shown(&harness, "■ 止める");
-    // 窓が無いので、期間の初めから 1 日の幅で始め、1 秒（poll の時刻の差）で期間の 20 分の 1 進む。
+    // 窓が無いので、期間の初めから 1 日の幅で始める。始めた後の初めの poll は、前の poll からの時を数えない。
     assert!(harness.state_mut().poll(NOW + 1000).is_none());
-    let step = span.len() / 20;
-    let one = (
+    let first = harness.state().window();
+    // 次の poll から、時刻の差（200 ミリ秒）の分、期間を 20 秒で渡る速さで進む。
+    assert!(harness.state_mut().poll(NOW + 1200).is_none());
+    let step = span.len() * 200 / 20_000;
+    let second = (
         harness.state().window(),
         harness.state().playing(),
         harness.state().status().playing,
     );
-    // 終わりを越える時刻: 終わりに合わせて止める。
-    assert!(harness.state_mut().poll(NOW + 30_000).is_none());
+    // 250 ミリ秒ずつ進めると、終わりに着いて止まる（窓は終わりに残す）。
+    let mut now = NOW + 1200;
+    for _ in 0..100 {
+        if !harness.state().playing() {
+            break;
+        }
+        now += 250;
+        harness.state_mut().poll(now);
+    }
     harness.run();
     let end = (harness.state().window(), harness.state().playing());
     assert_eq!(
-        (stop_shown, one, end),
+        (stop_shown, first, second, end),
         (
             true,
+            Some(win(span.from_ms, span.from_ms + DAY)),
             (
                 Some(win(span.from_ms + step, span.from_ms + DAY + step)),
                 true,
@@ -1465,6 +1476,46 @@ fn 再生は_poll_の時刻の差で_1_秒に期間の_20_分の_1_進み_終わ
         )
     );
     assert!(shown(&harness, "▶ 再生"), "止めたら ▶ に戻る");
+}
+
+#[test]
+fn 入口の_play_は_読むのにかかった時を数えず_期間の初めから始める() {
+    let span = sample_span();
+    let mut app = App::starting(Start::parse("#play=1"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    // 答えが届くまでに 3 秒かかった。
+    app.poll(NOW + 3000);
+    let first = app.window();
+    app.poll(NOW + 3100);
+    let second = app.window();
+    let step = span.len() * 100 / 20_000;
+    assert_eq!(
+        (first, second),
+        (
+            Some(win(span.from_ms, span.from_ms + DAY)),
+            Some(win(span.from_ms + step, span.from_ms + DAY + step))
+        )
+    );
+}
+
+#[test]
+fn 再生の_1_歩は_250_ミリ秒より長い時を_250_ミリ秒として進む() {
+    let span = sample_span();
+    let mut app = App::starting(Start::parse("#play=1"));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    app.poll(NOW + 10);
+    // 隠れた tab から戻った時のような、60 秒の間。
+    app.poll(NOW + 60_010);
+    let step = span.len() * 250 / 20_000;
+    assert_eq!(
+        (app.window(), app.playing()),
+        (
+            Some(win(span.from_ms + step, span.from_ms + DAY + step)),
+            true
+        )
+    );
 }
 
 #[test]
@@ -1546,5 +1597,78 @@ fn 期間を替えると_窓を外し_再生を止める() {
     assert_eq!(
         (before, harness.state().window(), harness.state().playing()),
         ((true, true), None, false)
+    );
+}
+
+#[test]
+fn 部品に_focus_が在る時の_space_は部品が受け_再生しない() {
+    let mut harness = loaded(answer(sample()));
+    harness.get_by_label(RELOAD).focus();
+    harness.run();
+    let focused = harness.get_by_label(RELOAD).is_focused();
+    harness.key_press(egui::Key::Space);
+    harness.run();
+    // 「読み直す」が押されたので、次の poll で読み直す。
+    let reload = harness.state_mut().poll(NOW + 1000).is_some();
+    assert_eq!(
+        (focused, harness.state().playing(), reload),
+        (true, false, true)
+    );
+}
+
+#[test]
+fn 選びが開いている時の_esc_は選びを閉じ_窓は外さない() {
+    let start = win(day(10), day(12));
+    let mut harness = started(&format!("#window={}", start.text()));
+    harness.get_by_role_and_label(Role::ComboBox, "色").click();
+    harness.run();
+    let open = shown(&harness, "役割");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(
+        (open, harness.state().window(), shown(&harness, "役割")),
+        (true, Some(start), false)
+    );
+}
+
+#[test]
+fn 狭い窓は_中を引くと動く() {
+    // 1 年の期間の 1 日の窓（帯の上では、端を掴める幅の 2 倍より狭い）。
+    let mut year = sample();
+    year["from"] = json!("2025-11-28T12:34:56Z");
+    let ms = |t: &str| (unix(t) * 1000.0) as i64;
+    let span = Span {
+        from_ms: ms("2025-11-28T12:34:56Z"),
+        to_ms: ms("2026-11-28T12:34:56Z"),
+    };
+    let start = win(span.from_ms + 100 * DAY, span.from_ms + 101 * DAY);
+    let mut app = App::starting(Start::parse(&format!("#days=365&window={}", start.text())));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(year));
+    let mut harness = harness(app);
+    let rect = harness.state().strip();
+    assert!(rect.is_some(), "時の帯を描いている");
+    let rect = rect.unwrap();
+    let x = |t: i64| rect.left() + rect.width() * ((t - span.from_ms) as f32 / span.len() as f32);
+    assert!(
+        x(start.to_ms) - x(start.from_ms) < 10.0,
+        "窓は 10 点より狭い"
+    );
+    let at = pos2(x(start.from_ms + DAY / 2), rect.center().y);
+    drag(
+        &mut harness,
+        at,
+        vec2(x(span.from_ms + 30 * DAY) - x(span.from_ms), 0.0),
+    );
+    let slack = 2 * (span.len() as f32 / rect.width()) as i64;
+    assert_near(
+        harness.state().window(),
+        win(start.from_ms + 30 * DAY, start.to_ms + 30 * DAY),
+        slack,
+    );
+    assert_eq!(
+        harness.state().window().map(|w| w.width()),
+        Some(DAY),
+        "幅は保つ"
     );
 }
