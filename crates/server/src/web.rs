@@ -1,7 +1,18 @@
 //! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/usagescope.js`・`/usagescope_bg.wasm`。
 //!
-//! 配る file は、binary に埋め込む。どれも `Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、
-//! `If-None-Match` が合えば 304 で返す（ブラウザは毎回確かめ、変わっていなければ本文を取り直さない）。
+//! 配る file は、binary に埋め込む。HTML・CSS・起こす script は `web-src/` の物。`usagescope.js` と `usagescope_bg.wasm` は、
+//! 画面の crate を build した物（`ci/build-web.sh` が `web/` に置く）で、無ければ `build.rs` が代わりの物を用意する（[`KIND`]）。
+//! どれも `Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、`If-None-Match` が合えば 304 で返す
+//! （ブラウザは毎回確かめ、変わっていなければ本文を取り直さない）。
+use std::sync::LazyLock;
+
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use sha2::{Digest, Sha256};
+
+/// 埋め込んだ画面が、build した物（`built`）か、代わりの物（`placeholder`）か。`/healthz` の `web` の欄に出す。
+pub(crate) const KIND: &str = env!("USAGESCOPE_WEB");
 
 /// 配る file 1 つ。
 #[derive(Clone, Copy, Debug)]
@@ -12,19 +23,84 @@ pub(crate) struct Asset {
     pub(crate) body: &'static [u8],
 }
 
-/// 配る file（まだ無い）。
-pub(crate) const ASSETS: [Asset; 0] = [];
+/// 配る file。
+pub(crate) const ASSETS: [Asset; 5] = [
+    Asset {
+        path: "/",
+        content_type: "text/html; charset=utf-8",
+        body: include_bytes!("../web-src/index.html"),
+    },
+    Asset {
+        path: "/app.css",
+        content_type: "text/css; charset=utf-8",
+        body: include_bytes!("../web-src/app.css"),
+    },
+    Asset {
+        path: "/boot.js",
+        content_type: "text/javascript; charset=utf-8",
+        body: include_bytes!("../web-src/boot.js"),
+    },
+    Asset {
+        path: "/usagescope.js",
+        content_type: "text/javascript; charset=utf-8",
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/usagescope.js")),
+    },
+    // ブラウザは、この型の答えだけを、読みながら組む（`WebAssembly.instantiateStreaming`）。
+    Asset {
+        path: "/usagescope_bg.wasm",
+        content_type: "application/wasm",
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/usagescope_bg.wasm")),
+    },
+];
+
+/// 配る file ごとの `ETag`（[`ASSETS`] と同じ並び。初めて要る時に 1 度だけ量る）。
+static ETAGS: LazyLock<[HeaderValue; 5]> = LazyLock::new(|| {
+    ASSETS.map(|asset| HeaderValue::from_str(&etag(asset.body)).expect("ETag は header に書ける字"))
+});
 
 /// 中身の写しの `ETag`（SHA-256 の頭の 8 byte を 16 進にし、`"` で囲んだ字）。
 pub(crate) fn etag(body: &[u8]) -> String {
-    let _ = body;
-    String::new()
+    let digest = Sha256::digest(body);
+    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    format!("\"{hex}\"")
 }
 
 /// `If-None-Match` の値（`,` で並べた `ETag`。`*` はどれにも合う）が、`etag` に合うか。弱い印（`W/`）は外して比べる。
 pub(crate) fn matches(if_none_match: &str, etag: &str) -> bool {
-    let _ = (if_none_match, etag);
-    false
+    if_none_match
+        .split(',')
+        .map(str::trim)
+        .any(|sent| sent == "*" || sent.strip_prefix("W/").unwrap_or(sent) == etag)
+}
+
+/// [`ASSETS`] の `n` 番目を配る。`If-None-Match` が合えば 304（本文なし）。
+pub(crate) async fn serve(n: usize, headers: HeaderMap) -> Response {
+    let (asset, etag) = (ASSETS[n], ETAGS[n].clone());
+    let marks = [
+        (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+        (header::ETAG, etag.clone()),
+    ];
+    let unchanged = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|sent| sent.to_str().ok())
+        .zip(etag.to_str().ok())
+        .is_some_and(|(sent, etag)| matches(sent, etag));
+    if unchanged {
+        return (StatusCode::NOT_MODIFIED, marks).into_response();
+    }
+    (
+        marks,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static(asset.content_type),
+            ),
+            // 縮めて返す時は、縮める層がこの欄を外す。
+            (header::CONTENT_LENGTH, HeaderValue::from(asset.body.len())),
+        ],
+        Body::from(Bytes::from_static(asset.body)),
+    )
+        .into_response()
 }
 
 #[cfg(test)]

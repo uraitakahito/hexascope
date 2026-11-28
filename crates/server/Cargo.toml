@@ -1,4 +1,4 @@
-# usagescope の server。AI の使用量を見る画面を配る所（今は、入口の守りと /healthz と、castlist の使用量の行の中継 /api/rows）。data は持たない。
+# usagescope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows）。data は持たない。
 # binary は usagescope-server（src/main.rs）。
 [package]
 name = "usagescope"
@@ -27,6 +27,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "quer
 # 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。
 http-body = "1"
 http-body-util = "0.1"
+# 配る file の ETag（中身の SHA-256 の頭）。
+sha2 = "0.11"
 # /api/rows の引数の形。
 serde = { version = "1", features = ["derive"] }
 # /healthz と、守りの層が断る答えと、/api/rows の答えの JSON。
@@ -35,6 +37,8 @@ serde_json = "1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 # sync は、castlist を読む順（1 度に 1 つ）の semaphore。
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+# `Accept-Encoding: gzip` の問いに、画面の file と /api/rows を gzip で返す層。縮め方は gzip だけ。
+tower-http = { version = "0.7", default-features = false, features = ["compression-gzip"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 # 時刻つきの記録（stdout）。
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "registry"] }

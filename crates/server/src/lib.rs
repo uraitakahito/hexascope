@@ -1,25 +1,24 @@
 //! usagescope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
-//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面がまだ無いことを書いた入口（`/`）と、
-//! 後で足す画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
+//! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm。
+//! `web.rs`）と、画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
 //! data は持たない（控えも cache も無い）。
 pub mod config;
 mod errors;
 mod guard;
 mod rows;
 mod upstream;
-// 画面を配る道（形だけ。まだ、どの道にも掛けていない）。
-#[allow(dead_code)]
 mod web;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::middleware;
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use tower_http::compression::CompressionLayer;
 
 use crate::config::Settings;
 pub use crate::rows::{
@@ -77,35 +76,25 @@ pub fn app(settings: &Settings) -> Router {
 pub fn app_with(settings: &Settings, config: Config) -> Router {
     let relay = Arc::new(rows::Relay::new(&settings.castlist, &config));
     let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
-    Router::new()
-        .route("/", get(home))
+    let mut router = Router::new()
         .route("/healthz", get(healthz))
-        .route(rows::PATH, get(rows::rows))
+        .route(rows::PATH, get(rows::rows));
+    for (n, asset) in web::ASSETS.iter().enumerate() {
+        router = router.route(
+            asset.path,
+            get(move |headers: HeaderMap| web::serve(n, headers)),
+        );
+    }
+    router
         .with_state(relay)
+        // 一番内に置く: 道の答え（画面の file と `/api/rows`）だけを、`Accept-Encoding: gzip` の問いに gzip で返す。
+        // 守りの層が断る答えは縮めない。`HEAD` の本文を捨てる層（guard）より内なので、`HEAD` の header は `GET` と同じ。
+        .layer(CompressionLayer::new())
         .layer(middleware::from_fn(guard::limit))
         .layer(middleware::from_fn_with_state(timeouts, guard::timeout))
         .layer(middleware::from_fn(guard::guard))
         // 一番外に置く。guard が断った答えにも付く。
         .layer(middleware::from_fn(guard::stamp))
-}
-
-/// 入口の HTML。画面はまだ無い（inline の script・style は書かない。[`CSP`] が断る）。
-const HOME: &str = "<!doctype html>
-<html lang=\"ja\">
-<head>
-<meta charset=\"utf-8\">
-<title>usagescope</title>
-</head>
-<body>
-<h1>usagescope</h1>
-<p>画面はまだ有りません。</p>
-</body>
-</html>
-";
-
-/// `GET /`: 入口。
-async fn home() -> Html<&'static str> {
-    Html(HOME)
 }
 
 /// `GET /healthz`: usagescope 自身が生きているか（castlist・pagetray・callboard の `/healthz` と同じ形）。呼ぶ先には依らない。
@@ -117,6 +106,8 @@ async fn healthz() -> Response {
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "now": now,
+        // 埋め込んだ画面が、build した物（built）か、代わりの物（placeholder）か。
+        "web": web::KIND,
     });
     (
         [(header::CONTENT_TYPE, "application/json")],

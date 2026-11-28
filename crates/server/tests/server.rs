@@ -173,7 +173,10 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     // 入口の画面には CSP が付く。
     let (status, answer) = server.get("/", "localhost");
     assert_eq!(status, 200, "{answer}");
-    assert!(answer.contains("画面はまだ有りません"), "{answer}");
+    assert!(
+        answer.contains("<script type=\"module\" src=\"boot.js\"></script>"),
+        "{answer}"
+    );
     assert!(
         answer.to_ascii_lowercase().contains(
             "content-security-policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval';"
