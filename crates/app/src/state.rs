@@ -741,4 +741,37 @@ mod tests {
         assert_eq!(read(404, b""), Err(Failure::Status(404)));
         assert_eq!(read(204, b""), Err(Failure::Status(204)));
     }
+
+    #[test]
+    fn 入口の引数の_window_play_filter() {
+        let start =
+            Start::parse("#window=2026-11-01T00:00:00Z/2026-11-02T00:00:00Z&play=1&filter=opus");
+        assert_eq!(
+            start.window,
+            Some(Window {
+                from_ms: 1_761_955_200_000,
+                to_ms: 1_762_041_600_000
+            })
+        );
+        assert!(start.play);
+        assert_eq!(start.filter, "opus");
+        // % の形の字は戻す（日本語・空白・& など）。
+        assert_eq!(Start::parse("#filter=%E5%BD%B9%20a%26b").filter, "役 a&b");
+        // 読めない窓・1 でない play・壊れた % の形は、読み飛ばす（既定のまま）。
+        for hash in [
+            "#window=x/y",
+            "#window=2026-11-02T00:00:00Z/2026-11-01T00:00:00Z",
+            "#play=yes",
+            "#play=0",
+            "#filter=%E5%",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        // ほかの引数と並べても、効き方は替わらない。
+        let start = Start::parse("#view=space&filter=tpm&days=7");
+        assert_eq!(
+            (start.screen, start.period, start.filter.as_str()),
+            (Screen::Space, Period::Week, "tpm")
+        );
+    }
 }

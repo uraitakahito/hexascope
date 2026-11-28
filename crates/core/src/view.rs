@@ -1370,4 +1370,44 @@ mod tests {
         assert_eq!(view.marks(Dim::Time, f64::NAN, 1.0), None);
         assert_eq!(view.marks(Dim::Model, f64::NEG_INFINITY, 1.0), None);
     }
+
+    #[test]
+    fn 絞りの字は_カテゴリの名のどれかに含めば合い_大文字小文字を見ない() {
+        let view = View::new(&answer(&[
+            R {
+                actor: "t-sf5x-swe.1",
+                model: "claude-opus-5-5",
+                role: "software-engineer",
+                key: "AI-46",
+                agent: "main",
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T11:05:00Z",
+                actor: "tpm",
+                model: "claude-haiku-5-5",
+                role: "tpm",
+                key: "t-1",
+                agent: "Explore",
+                ..BASE
+            },
+        ]));
+        let at = |model: &str| {
+            (0..view.len())
+                .find(|i| view.text(Dim::Model, *i) == model)
+                .unwrap()
+        };
+        let (opus, haiku) = (at("claude-opus-5-5"), at("claude-haiku-5-5"));
+        assert!(view.matches(opus, ""), "空の字は、みな合う");
+        assert!(view.matches(haiku, ""));
+        assert!(view.matches(opus, "OPUS"), "モデル・大文字");
+        assert!(!view.matches(haiku, "opus"));
+        assert!(view.matches(opus, "swe.1"), "席");
+        assert!(view.matches(opus, "software"), "役割");
+        assert!(view.matches(opus, "ai-46"), "課題");
+        assert!(view.matches(haiku, "explore"), "手伝いの種類");
+        assert!(!view.matches(opus, "explore"));
+        assert!(!view.matches(opus, "nothing"));
+        assert!(!view.matches(99, ""), "無い点は合わない");
+    }
 }
