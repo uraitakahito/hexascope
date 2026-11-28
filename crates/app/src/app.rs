@@ -346,12 +346,9 @@ impl App {
             }
             self.side(ui);
         }
-        if let Some(loaded) = &self.loaded {
-            // 形だけ: 期間を読めなくても帯を出す。
-            let span = loaded.span.unwrap_or(Span {
-                from_ms: 0,
-                to_ms: 0,
-            });
+        if let Some(loaded) = &self.loaded
+            && let Some(span) = loaded.span
+        {
             egui::Panel::bottom("strip")
                 .exact_size(strip::HEIGHT)
                 .frame(

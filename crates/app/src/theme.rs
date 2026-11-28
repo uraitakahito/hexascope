@@ -21,8 +21,7 @@ pub const NOTICE_FG: Color32 = Color32::from_rgb(255, 214, 128);
 
 /// 時の窓の外の点の色（散布図と空間）。どのカテゴリの色（芯の `PALETTE`）・連なる色（芯の `ramp`）とも、地とも
 /// 見分けられる灰（成分の差のいちばん大きい物が 40 より大きい。地の上に [`OUTSIDE_FADE`] で描いた後も）。
-// 形だけ（値は後の commit）。
-pub const OUTSIDE: Color32 = BG;
+pub const OUTSIDE: Color32 = Color32::from_rgb(110, 116, 128);
 /// 時の窓の外の点の濃さ（[`OUTSIDE`] と、空間の点の縁に掛ける）。
 pub const OUTSIDE_FADE: f32 = 0.5;
 

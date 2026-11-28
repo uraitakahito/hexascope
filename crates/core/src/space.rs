@@ -266,15 +266,17 @@ pub fn pick_by(
     points: &[[f32; 3]],
     radii: &[f32],
     at: [f32; 2],
-    _keep: impl Fn(usize) -> bool,
+    keep: impl Fn(usize) -> bool,
 ) -> Option<usize> {
-    // 形だけ（keep を見ない）。
     let m = eye.matrix(rect.aspect());
     // （番号, 深さ）: 指の下を覆う点と、遊びの内の点。
     let mut under: Option<(usize, f32)> = None;
     let mut slack: Option<(usize, f32)> = None;
     let closer = |best: Option<(usize, f32)>, depth: f32| best.is_none_or(|(_, d)| depth < d);
     for (i, p) in points.iter().enumerate() {
+        if !keep(i) {
+            continue;
+        }
         let Some(s) = project(&m, *p, rect) else {
             continue;
         };

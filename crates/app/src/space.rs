@@ -69,9 +69,8 @@ pub(crate) struct Lens {
 
 impl Lens {
     /// 時刻 `t_ms` の点が窓の内か（窓が無ければ真）。
-    pub(crate) fn inside(&self, _t_ms: i64) -> bool {
-        // 形だけ。
-        true
+    pub(crate) fn inside(&self, t_ms: i64) -> bool {
+        self.window.is_none_or(|w| w.contains(t_ms))
     }
 
     /// 時刻 `t_ms` の、期間の初めからの秒（GPU に送る形。1 年の期間の終わりの近くでも、2 秒より細かい）。
@@ -81,8 +80,8 @@ impl Lens {
 
     /// 窓の始めと終わりの、期間の初めからの秒。窓が無ければ無い。
     fn bounds(&self) -> Option<[f32; 2]> {
-        // 形だけ。
-        None
+        self.window
+            .map(|w| [self.seconds(w.from_ms), self.seconds(w.to_ms)])
     }
 }
 

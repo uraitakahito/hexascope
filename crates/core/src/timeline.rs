@@ -56,9 +56,11 @@ fn count(length: i64, width: i64) -> usize {
 impl Span {
     /// 答えの期間（`from`・`to`。RFC 3339）を読む。読めない・始めが終わりより後か同じなら無い。
     pub fn parse(from: &str, to: &str) -> Option<Self> {
-        // 形だけ。
-        let _ = (from, to);
-        None
+        let span = Self {
+            from_ms: rfc3339_ms(from)?,
+            to_ms: rfc3339_ms(to)?,
+        };
+        (span.from_ms < span.to_ms).then_some(span)
     }
 
     /// 長さ（ミリ秒）。
