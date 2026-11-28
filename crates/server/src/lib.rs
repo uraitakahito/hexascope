@@ -8,6 +8,9 @@ mod errors;
 mod guard;
 mod rows;
 mod upstream;
+// 画面を配る道（形だけ。まだ、どの道にも掛けていない）。
+#[allow(dead_code)]
+mod web;
 
 use std::sync::Arc;
 use std::time::Duration;
