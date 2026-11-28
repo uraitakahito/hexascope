@@ -68,6 +68,12 @@ pub struct App {
     wanted: bool,
     /// 前に読み始めた時刻（UNIX の時刻。ミリ秒）。
     asked_at: Option<i64>,
+    /// いま読んでいる問いの期間（答えが届いた時に、今の期間と違えば、その答えは捨てる）。
+    asked_for: Option<Period>,
+    /// 読めた答えの数。図の範囲（寄せた所・動かした所）は、答えごとに初めに戻す。
+    generation: u64,
+    /// いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
+    bounds: Option<[f64; 4]>,
     /// 点ごとの値。無ければ、描く前に作る。
     dots: Option<Dots>,
 }
@@ -78,11 +84,23 @@ impl App {
         Self::default()
     }
 
-    /// 読めた答えを渡す。
-    pub fn loaded(&mut self, answer: Answer) {
+    /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、
+    /// 今の期間で、すぐに読み直す（選び替えた時に、もう読み直しを求めてある）。
+    fn stale(&mut self) -> bool {
         self.loading = false;
+        self.asked_for.take() != Some(self.period)
+    }
+
+    /// 読めた答えを渡す。読んでいる間に期間を選び替えていたら、前の期間の答えなので、出さない。
+    pub fn loaded(&mut self, answer: Answer) {
+        if self.stale() {
+            return;
+        }
         self.failure = None;
         self.dots = None;
+        // 図の範囲は、答えごとに初めに戻す（前の答えの範囲のままだと、新しい点が枠の外に出る）。
+        self.generation += 1;
+        self.bounds = None;
         self.loaded = Some(Loaded {
             view: View::new(&answer),
             rows: answer.rows.len(),
@@ -91,9 +109,12 @@ impl App {
         });
     }
 
-    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。
+    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間を選び替えていたら、
+    /// 前の期間の訳なので、出さない。
     pub fn failed(&mut self, why: Failure) {
-        self.loading = false;
+        if self.stale() {
+            return;
+        }
         self.failure = Some(why);
     }
 
@@ -113,12 +134,13 @@ impl App {
         self.wanted = false;
         self.loading = true;
         self.asked_at = Some(now_ms);
+        self.asked_for = Some(self.period);
         Some(Request::back(now_ms, self.period.days()))
     }
 
     /// いま出している図の範囲（X の下・X の上・Y の下・Y の上。図の上の座標）。図を出していなければ無い。
     pub fn bounds(&self) -> Option<[f64; 4]> {
-        None
+        self.bounds
     }
 
     /// 読んでいる間か。
@@ -222,7 +244,8 @@ impl App {
         let mut lines = Vec::new();
         if let Some(why) = self.failure {
             lines.push(format!(
-                "castlist に届きません（{}）。出しているのは、{} に読めた行です。",
+                "{}（{}）。出しているのは、{} に読めた行です。",
+                why.title(),
                 why.text(),
                 clock(loaded.as_of.as_deref())
             ));
@@ -294,7 +317,7 @@ impl App {
         let dots = self
             .dots
             .get_or_insert_with(|| Dots::new(&loaded.view, self.slots));
-        scatter(ui, &loaded.view, self.slots, self.period, dots);
+        self.bounds = Some(scatter(ui, &loaded.view, self.slots, self.generation, dots));
     }
 }
 
@@ -384,7 +407,7 @@ fn size_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
 fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.3);
-        ui.label(RichText::new("castlist に届きません").strong().size(18.0));
+        ui.label(RichText::new(why.title()).strong().size(18.0));
         ui.label(RichText::new(why.text()).color(MUTE));
         ui.add_space(8.0);
         ui.button("もう 1 度").clicked()
@@ -412,13 +435,15 @@ fn grid(
 }
 
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
-fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, period: Period, dots: &Dots) {
+/// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
+fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: &Dots) -> [f64; 4] {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
     let (x, y) = (pad(view.range(slots.x)), pad(view.range(slots.y)));
     let below = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
-    // 欄か期間が替わったら、図の範囲（寄せた所・動かした所）を初めに戻す。
-    let plot = egui_plot::Plot::new(("scatter", slots.x.id(), slots.y.id(), period.days()))
+    // 図は、範囲（寄せた所・動かした所）を id ごとに覚え、下の既定の範囲は、覚えが無い初めの 1 度しか効かない。
+    // 欄か答えが替わったら id を替えて、範囲を初めに戻す。
+    let plot = egui_plot::Plot::new(("scatter", slots.x.id(), slots.y.id(), generation))
         .height((ui.available_height() - below).max(80.0))
         .show_background(false)
         .show_x(false)
@@ -467,6 +492,9 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, period: Period, dots: &
         painter.circle_stroke(pos, dots.radius[i] + 3.0, Stroke::new(2.0, FG));
         tooltip(&painter, frame, pos, view, i);
     }
+    let bounds = plot.transform.bounds();
+    let (min, max) = (bounds.min(), bounds.max());
+    [min[0], max[0], min[1], max[1]]
 }
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。

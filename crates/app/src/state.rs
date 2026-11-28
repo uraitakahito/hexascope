@@ -112,7 +112,13 @@ pub enum Failure {
 impl Failure {
     /// 帯と、初めて届かない時の画面の題（訳ごと）。
     pub fn title(self) -> &'static str {
-        "castlist に届きません"
+        match self {
+            // castlist の名を出すのは、castlist に聞けなかった時だけ（ほかの訳で出すと、見る人を castlist に向けてしまう）。
+            Failure::Castlist => "castlist に届きません",
+            Failure::Connect => "サーバーにつながりません",
+            Failure::Busy => "いまは読めません",
+            Failure::Status(_) | Failure::Unreadable => "読めません",
+        }
     }
 
     /// 画面に出す訳の字。

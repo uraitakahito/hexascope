@@ -261,6 +261,56 @@ pub struct Mark {
     pub step: f64,
 }
 
+/// 太い線と細い線を合わせる（細い線は、太い線の無い所だけ）。
+fn two(
+    thick: impl IntoIterator<Item = f64>,
+    thick_step: f64,
+    thin: impl IntoIterator<Item = f64>,
+    thin_step: f64,
+) -> Vec<Mark> {
+    let mut marks: Vec<Mark> = thick
+        .into_iter()
+        .map(|value| Mark {
+            value,
+            step: thick_step,
+        })
+        .collect();
+    let taken: Vec<f64> = marks.iter().map(|m| m.value).collect();
+    marks.extend(
+        thin.into_iter()
+            .filter(|value| !taken.contains(value))
+            .map(|value| Mark {
+                value,
+                step: thin_step,
+            }),
+    );
+    marks
+}
+
+/// `lo` から `hi`（UNIX の秒）の内の、暦の月の初め（UTC の 1 日の 0 時）。時刻の型に収まらない幅は無い。
+fn months(lo: f64, hi: f64) -> Option<Vec<f64>> {
+    let first = OffsetDateTime::from_unix_timestamp(lo.ceil() as i64).ok()?;
+    let last = OffsetDateTime::from_unix_timestamp(hi.floor() as i64).ok()?;
+    let (mut year, mut month) = (first.year(), first.month());
+    let mut out = Vec::new();
+    loop {
+        let start = time::Date::from_calendar_date(year, month, 1)
+            .ok()?
+            .midnight()
+            .assume_utc();
+        if start > last {
+            return Some(out);
+        }
+        if start >= first {
+            out.push(start.unix_timestamp() as f64);
+        }
+        if month == time::Month::December {
+            year += 1;
+        }
+        month = month.next();
+    }
+}
+
 /// 答え 1 つぶんの、図への写し。
 #[derive(Clone, Debug, Default)]
 pub struct View {
@@ -428,9 +478,12 @@ impl View {
         }
     }
 
-    /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く欄だけが答える: カテゴリは番号ちょうどの所、
-    /// 時刻は UTC の切りのよい所（幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと、150 日までは 7 日ごと、その先は 30 日ごとに太い線。
-    /// その間に、1 段細かい刻みの細い線）。ほかの欄は `None`（図の既定の刻みに任せる）。
+    /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く欄だけが答える。
+    /// - カテゴリ: 番号ちょうどの所。
+    /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
+    ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
+    ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
+    /// - ほかの欄は `None`（図の既定の刻みに任せる）。
     pub fn marks(&self, dim: Dim, lo: f64, hi: f64) -> Option<Vec<Mark>> {
         if !(lo.is_finite() && hi.is_finite() && lo < hi) {
             return None;
@@ -452,27 +505,41 @@ impl View {
         }
         const HOUR: f64 = 3600.0;
         const DAY: f64 = 24.0 * HOUR;
-        let (thick, thin) = match (hi - lo) / DAY {
-            days if days <= 3.0 => (6.0 * HOUR, HOUR),
-            days if days <= 21.0 => (DAY, 6.0 * HOUR),
-            days if days <= 150.0 => (7.0 * DAY, DAY),
-            _ => (30.0 * DAY, 7.0 * DAY),
+        /// 暦の月の初めに置く太い線の、刻みの印（線の太さと字の出やすさを決める値。30 日）。
+        const MONTH: f64 = 30.0 * DAY;
+        const WEEK: f64 = 7.0 * DAY;
+        // UNIX の時刻の 0（1970-01-01）は木曜。月曜は、その 4 日後から 7 日ごと。
+        const MONDAY: f64 = 4.0 * DAY;
+        let days = (hi - lo) / DAY;
+        // 刻み `step` の倍数に `shift` を足した所（1 日までの刻みは UTC の切りに、週は月曜に揃う）。
+        let multiples = move |step: f64, shift: f64| {
+            let first = ((lo - shift) / step).ceil() as i64;
+            let last = ((hi - shift) / step).floor() as i64;
+            (first..=last).map(move |n| n as f64 * step + shift)
         };
-        // 刻みの倍数（UNIX の時刻の 0 は UTC の 0 時なので、1 日までの刻みは UTC の切りに揃う）。
-        let multiples = |step: f64| {
-            let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
-            (first..=last).map(move |n| n as f64 * step)
+        let marks: Vec<Mark> = if days < 1.0 / 24.0 || days > 4.0 * 366.0 {
+            // 1 時間より狭い幅は置く所が無く、4 年より広い幅は多すぎる。図の既定の刻みに任せる。
+            return None;
+        } else if days <= 3.0 {
+            two(
+                multiples(6.0 * HOUR, 0.0),
+                6.0 * HOUR,
+                multiples(HOUR, 0.0),
+                HOUR,
+            )
+        } else if days <= 21.0 {
+            two(
+                multiples(DAY, 0.0),
+                DAY,
+                multiples(6.0 * HOUR, 0.0),
+                6.0 * HOUR,
+            )
+        } else if days <= 150.0 {
+            two(multiples(WEEK, MONDAY), WEEK, multiples(DAY, 0.0), DAY)
+        } else {
+            two(months(lo, hi)?, MONTH, multiples(WEEK, MONDAY), WEEK)
         };
-        let mut marks: Vec<Mark> = multiples(thick)
-            .map(|value| Mark { value, step: thick })
-            .collect();
-        // 細い線は、太い線の無い所だけ。
-        marks.extend(
-            multiples(thin)
-                .filter(|value| value.rem_euclid(thick) != 0.0)
-                .map(|value| Mark { value, step: thin }),
-        );
-        Some(marks)
+        (marks.len() <= MARKS_MAX).then_some(marks)
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
