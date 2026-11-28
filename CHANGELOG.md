@@ -13,8 +13,7 @@
   - 選んだ点は、まとめの鍵（席・10 分の枠・モデル・手伝いの種類）で持つ。読み直しで点の並びがずれても同じ点を選んだまま、その点が無くなれば選びを外す。
   - `data-` の欄に `data-view`（`scatter`・`space`）・`data-z`・`data-selected`・`data-renderer`（ブラウザでは `gpu`）・`data-drawn`（描いた点の数）・`data-probe`（いちばん手前に描いた点の中心）を足した。`data-x` などは、今の画面の割り当て。
   - 入口の URL の `#` の引数に `view`（`scatter`・`space`）と `z` を足した（例 `/#view=space&z=turns&x=role`）。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く。
-- **空間の点を GPU で描く**（WebGPU。使えなければ WebGL2）: 点を GPU に送るのは答えか割り当てが替わった時だけで、目を回す間は目の行列だけを送る。5 万行（4.9 万点）でも、回し続けて 60 枚/秒（点も egui の Painter で描いた時は 15〜20 枚/秒）。軸・字・枠は今までどおり Painter。依存に `bytemuck`（画面の wasm の時だけ）。wasm は 7.9 MB（gzip 後 2.4 MB）。
-
+- **空間の点を GPU で描く**（WebGPU。使えなければ WebGL2）: 点を GPU に送るのは答えか割り当てが替わった時だけで、目を回す間は目の行列だけを送る。5 万行（4.9 万点）でも、回し続けて 60 枚/秒（点も egui の Painter で描いた時は 15〜20 枚/秒。どちらも、点の重なりを描く順に依らなくした 2 度の描きの前に、手元の Chrome で測った数）。軸・字・枠は今までどおり Painter。依存に `bytemuck`（画面の wasm の時だけ）。wasm は 7.9 MB（gzip 後 2.4 MB）。
 - **選び**: 押して選ぶのは、押した所に点が在る時だけ。点の無い所の押しと 2 度押しでは、選びを外さない（外すのは Esc）。
 - **依存**: 生成した castlist の client の、使っていない TLS の features を外した（古い `rustls` が `Cargo.lock` から消え、GitHub の弱点の知らせも閉じた。build の中身は変わらない）。
 - **呼ぶ先の要る版**: 変わらない（castlist は 2.1.0 から）。
