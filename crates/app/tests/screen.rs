@@ -171,6 +171,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             playing: false,
             inside: 0,
             truncated: "false",
+            panes: String::new(),
             as_of: String::new(),
         }
     );
@@ -270,6 +271,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             playing: false,
             inside: 4,
             truncated: "false",
+            panes: String::new(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
     );
@@ -843,6 +845,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             playing: false,
             inside: 4,
             truncated: "false",
+            panes: String::new(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
     );
@@ -900,11 +903,12 @@ fn 押した点の中身を右の盤に出し_鍵を印に書く() {
             .map(|s| s.distance(*p))
             .fold(f32::MAX, f32::min)
     };
+    // 空間の枚の隅（上の tab の箱の中。下の表の枚より上）。
     let corner = [
-        pos2(260.0, 120.0),
-        pos2(1020.0, 120.0),
-        pos2(260.0, 700.0),
-        pos2(1020.0, 700.0),
+        pos2(260.0, 140.0),
+        pos2(1020.0, 140.0),
+        pos2(260.0, 470.0),
+        pos2(1020.0, 470.0),
     ]
     .into_iter()
     .max_by(|a, b| far(a).total_cmp(&far(b)))
@@ -937,11 +941,12 @@ fn 点を選び_何も無い所を_2_度押すと_目は戻り_選びは残る()
             .map(|s| s.distance(*p))
             .fold(f32::MAX, f32::min)
     };
+    // 空間の枚の隅（上の tab の箱の中。下の表の枚より上）。
     let corner = [
-        pos2(260.0, 120.0),
-        pos2(1020.0, 120.0),
-        pos2(260.0, 700.0),
-        pos2(1020.0, 700.0),
+        pos2(260.0, 140.0),
+        pos2(1020.0, 140.0),
+        pos2(260.0, 470.0),
+        pos2(1020.0, 470.0),
     ]
     .into_iter()
     .max_by(|a, b| far(a).total_cmp(&far(b)))

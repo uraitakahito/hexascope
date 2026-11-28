@@ -1,6 +1,10 @@
 //! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・
-//! 左の盤（今の画面の欄の割り当てと凡例）・中央（散布図か空間）・右の盤（空間の時だけ。選んだ点の中身）・
-//! 中央の下の時の帯（棒・時の窓・再生）。空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
+//! 左の盤（最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。[`crate::panes`]）・
+//! 右の盤（空間が見えている時だけ。選んだ点の中身）・中央の下の時の帯（棒・時の窓・再生）。
+//! 空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
+//!
+//! 最後に触った図（[`App::screen`]。`data-view`）: 図の枚の中を押す（引く・押して選ぶも）か、その tab を開くと、その図に
+//! なる。上の帯の「散布図」「空間」も、その図にして、その tab を開く。左の盤が替えるのは、この図の割り当て。
 //! 時の窓の外の点は、どちらの図でも灰で薄く描き、指で選ばない。
 //!
 //! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
@@ -10,6 +14,7 @@ use usagescope_core::{
     Answer, Bars, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, Span, View, Window, bars, ramp,
 };
 
+use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
     Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
@@ -69,8 +74,10 @@ impl Dots {
 #[derive(Debug, Default)]
 pub struct App {
     period: Period,
-    /// 今の画面。
+    /// 最後に触った図（左の盤が替える割り当ての図）。
     screen: Screen,
+    /// 中央の割り。
+    layout: Layout,
     /// 散布図の割り当て。
     slots: Slots,
     /// 空間の画面の状態。
@@ -112,6 +119,7 @@ impl App {
         Self {
             period: start.period,
             screen: start.screen,
+            layout: Layout::new(start.screen),
             slots: start.slots,
             room: Room::new(start.space),
             strip: Strip::starting(start.window, start.play),
@@ -237,7 +245,7 @@ impl App {
         self.period
     }
 
-    /// 今の画面。
+    /// 最後に触った図（散布図か空間。左の盤が替える割り当ての図）。
     pub fn screen(&self) -> Screen {
         self.screen
     }
@@ -328,6 +336,7 @@ impl App {
                     .count(),
                 None => l.view.len(),
             }),
+            panes: self.layout.text(),
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
@@ -341,7 +350,7 @@ impl App {
         self.top(ui);
         self.notices(ui);
         if let Some(loaded) = &self.loaded {
-            if self.screen == Screen::Space {
+            if self.layout.visible().contains(&Pane::Space) {
                 self.room.detail(ui, &loaded.view);
             }
             self.side(ui);
@@ -374,7 +383,9 @@ impl App {
                         .selectable_label(self.screen == screen, screen.label())
                         .clicked()
                     {
+                        // その図にして、その tab を開く（tab の箱の中に在れば）。
                         self.screen = screen;
+                        self.layout.activate(Pane::of(screen));
                     }
                 }
                 ui.separator();
@@ -515,23 +526,91 @@ impl App {
             return;
         }
         let window = self.strip.window;
-        if self.screen == Screen::Space {
-            let lens = Lens {
+        let mut panes = Panes {
+            view: &loaded.view,
+            slots: self.slots,
+            generation: self.generation,
+            dots: self
+                .dots
+                .get_or_insert_with(|| Dots::new(&loaded.view, self.slots)),
+            room: &mut self.room,
+            lens: Lens {
                 base_ms: loaded.span.map_or(0, |s| s.from_ms),
                 window,
-            };
-            self.room.show(ui, &loaded.view, lens);
-            return;
-        }
-        let dots = self
-            .dots
-            .get_or_insert_with(|| Dots::new(&loaded.view, self.slots));
-        let (bounds, hovered) =
-            scatter(ui, &loaded.view, self.slots, self.generation, dots, window);
-        self.bounds = Some(bounds);
-        self.hovered = hovered;
+            },
+            bounds: &mut self.bounds,
+            hovered: &mut self.hovered,
+            touched: None,
+        };
+        let before = self.layout.visible();
+        self.layout.tree.ui(&mut panes, ui);
+        // 最後に触った図: 形だけ（まだ替えない）。
+        let _ = (before, panes.touched);
     }
 }
+
+/// 割りの枚を描く物（egui_tiles の Behavior）。図は今までの描き方のまま、枚の中に描く。
+struct Panes<'a> {
+    view: &'a View,
+    slots: Slots,
+    generation: u64,
+    dots: &'a Dots,
+    room: &'a mut Room,
+    lens: Lens,
+    bounds: &'a mut Option<[f64; 4]>,
+    hovered: &'a mut Option<usize>,
+    /// この枚で、中を押した図。
+    touched: Option<Screen>,
+}
+
+impl egui_tiles::Behavior<Pane> for Panes<'_> {
+    fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
+        pane.title().into()
+    }
+
+    fn pane_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        _tile_id: egui_tiles::TileId,
+        pane: &mut Pane,
+    ) -> egui_tiles::UiResponse {
+        // 中を押した（引き始め・押して選ぶ・2 度押しも）図を、最後に触った図にする。
+        if let Some(screen) = pane.screen()
+            && ui.input(|i| i.pointer.any_pressed())
+            && ui.rect_contains_pointer(ui.max_rect())
+        {
+            self.touched = Some(screen);
+        }
+        egui::Frame::new()
+            .inner_margin(8.0)
+            .show(ui, |ui| match pane {
+                Pane::Scatter => {
+                    let (bounds, hovered) = scatter(
+                        ui,
+                        self.view,
+                        self.slots,
+                        self.generation,
+                        self.dots,
+                        self.lens.window,
+                    );
+                    *self.bounds = Some(bounds);
+                    *self.hovered = hovered;
+                }
+                Pane::Space => self.room.show(ui, self.view, self.lens),
+                Pane::Table => {
+                    ui.centered_and_justified(|ui| ui.label(mute(TABLE_LATER)));
+                }
+            });
+        egui_tiles::UiResponse::None
+    }
+
+    fn simplification_options(&self) -> egui_tiles::SimplificationOptions {
+        crate::panes::simplification()
+    }
+}
+
+/// 表の枚の字（表は次の段で出す）。
+const TABLE_LATER: &str = "表は次の段で出す";
 
 /// 控えめな字。
 pub(crate) fn mute(text: &str) -> RichText {
