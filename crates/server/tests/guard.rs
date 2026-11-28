@@ -5,37 +5,18 @@
 mod common;
 
 use std::collections::VecDeque;
-use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, Request, StatusCode, header};
-use common::{error_type, get, send, with_host};
+use axum::http::{Request, StatusCode, header};
+use common::{Stalled, app, app_with, get, refused, send, with_host};
 use serde_json::Value;
-
-/// 断る答えの形: 種類の header・JSON の本文・`message` の字・`code`（字の鍵）と `values`（差し込む値）。`message` と `code` を返す。
-fn refused(headers: &HeaderMap, body: &str, kind: &str) -> (String, String) {
-    assert_eq!(error_type(headers), kind, "{body}");
-    assert_eq!(
-        headers
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok()),
-        Some("application/json"),
-        "{body}"
-    );
-    let json: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"));
-    let message = json["message"].as_str().unwrap_or_else(|| panic!("{body}"));
-    let code = json["code"].as_str().unwrap_or_else(|| panic!("{body}"));
-    assert!(json["values"].is_object(), "{body}");
-    assert_eq!(json.as_object().unwrap().len(), 3, "{body}");
-    (message.to_owned(), code.to_owned())
-}
 
 #[tokio::test]
 async fn 外の_host_は_どの道でも_forbidden_の形で断る() {
-    let app = usagescope::app();
+    let app = app();
     for path in ["/healthz", "/", "/no/such"] {
         let (status, headers, body) = send(&app, with_host("GET", path, "evil.example")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
@@ -65,7 +46,7 @@ async fn 外の_host_は_どの道でも_forbidden_の形で断る() {
 
 #[tokio::test]
 async fn localhost_と_127_0_0_1_は_port_を問わず受ける() {
-    let app = usagescope::app();
+    let app = app();
     for host in [
         "localhost:8804",
         "127.0.0.1:8804",
@@ -91,7 +72,7 @@ fn write(method: &str, path: &str, origin: Option<&str>) -> Request<Body> {
 
 #[tokio::test]
 async fn origin_の付いた書く要求は_forbidden_の形で断り_読む要求は通す() {
-    let app = usagescope::app();
+    let app = app();
     for method in ["POST", "PUT", "DELETE", "PATCH"] {
         // 自分の origin からでも断る（usagescope は書く道を持たない）。
         for origin in ["http://127.0.0.1:8804", "http://evil.example", "null"] {
@@ -110,7 +91,7 @@ async fn origin_の付いた書く要求は_forbidden_の形で断り_読む要�
 
 #[tokio::test]
 async fn origin_の無い書く要求は_どの道でも_405_で断る() {
-    let app = usagescope::app();
+    let app = app();
     for method in ["POST", "PUT", "DELETE", "PATCH"] {
         for path in ["/", "/healthz", "/no/such"] {
             let (status, headers, body) = send(&app, write(method, path, None)).await;
@@ -129,7 +110,7 @@ async fn origin_の無い書く要求は_どの道でも_405_で断る() {
 
 #[tokio::test]
 async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inline_の_script_と_style_は無い() {
-    let (status, headers, body) = send(&usagescope::app(), get("/")).await;
+    let (status, headers, body) = send(&app(), get("/")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         headers.get(header::CONTENT_TYPE).unwrap(),
@@ -144,7 +125,7 @@ async fn 入口は_題と_画面がまだ無いことを書いた_html_で_inlin
 
 #[tokio::test]
 async fn 無い道は_404() {
-    let app = usagescope::app();
+    let app = app();
     for path in ["/no/such", "/healthz/", "/index.html"] {
         let (status, _, body) = send(&app, get(path)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
@@ -156,7 +137,7 @@ async fn 無い道は_404() {
 
 #[tokio::test]
 async fn head_は_get_と同じ状態と_header_で_本文なし() {
-    let app = usagescope::app();
+    let app = app();
     // 3 つ目は、本文に今の時刻（/healthz の now）が入るか。時刻の字は長さが替わりうるので、その道では Content-Length が
     // 有ることだけを見て、同じ長さは時刻の無い道で見る。
     for (path, content_type, timed) in [
@@ -215,7 +196,7 @@ fn get_with(body: Body) -> Request<Body> {
 
 #[tokio::test]
 async fn 上限までの本文は読み_超えた本文は_payload_too_large_の形で断る() {
-    let app = usagescope::app();
+    let app = app();
     let body = vec![b' '; usagescope::BODY_LIMIT];
     let (status, _, answer) = send(&app, get_with(Body::from(body))).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
@@ -254,30 +235,9 @@ async fn 長さを言わない本文も_上限を超えれば断る() {
             .map(|at| body.slice(at..(at + 64 * 1024).min(body.len())))
             .collect(),
     );
-    let (status, headers, answer) = send(&usagescope::app(), get_with(Body::new(chunks))).await;
+    let (status, headers, answer) = send(&app(), get_with(Body::new(chunks))).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{answer}");
     refused(&headers, &answer, "PayloadTooLarge");
-}
-
-/// 決めた長さの間、何も届かない本文（送り手が本文を送り終えない形）。
-struct Stalled(Pin<Box<tokio::time::Sleep>>);
-
-impl Stalled {
-    fn body(wait: Duration) -> Body {
-        Body::new(Self(Box::pin(tokio::time::sleep(wait))))
-    }
-}
-
-impl http_body::Body for Stalled {
-    type Data = Bytes;
-    type Error = std::convert::Infallible;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
-        self.0.as_mut().poll(cx).map(|()| None)
-    }
 }
 
 #[tokio::test]
@@ -292,7 +252,10 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
         ),
         (Duration::from_secs(1), "1 秒", "errors.tooSlow.seconds", 1),
     ] {
-        let app = usagescope::app_with(usagescope::Config { timeout });
+        let app = app_with(usagescope::Config {
+            timeout,
+            ..usagescope::Config::default()
+        });
         let started = Instant::now();
         let (status, headers, body) =
             send(&app, get_with(Stalled::body(Duration::from_secs(3)))).await;
@@ -315,7 +278,7 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
 
 #[tokio::test]
 async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_を付ける() {
-    let app = usagescope::app();
+    let app = app();
     for (path, html) in [("/", true), ("/healthz", false), ("/no/such", false)] {
         let (_, headers, _) = send(&app, get(path)).await;
         assert_eq!(
