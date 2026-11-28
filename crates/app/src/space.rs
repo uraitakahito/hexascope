@@ -209,6 +209,8 @@ pub(crate) struct Room {
     aimed: Option<(Aim, Option<usize>)>,
     /// 点の描き手。無ければ、点も Painter で描く。
     pub(crate) renderer: Option<Box<dyn Renderer>>,
+    /// この枚で、画面が鍵を取れるか（[`crate::app::keys_free`]。枚の初めに App が書く）。
+    pub(crate) keys: bool,
 }
 
 impl Room {
@@ -323,8 +325,9 @@ impl Room {
         if double {
             self.eye = Eye::default();
         }
-        // 選びを外すのは Esc（点の無い所の押しでは外さない。2 度押しの前の 1 度目で外れないように）。
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // 選びを外すのは Esc（点の無い所の押しでは外さない。2 度押しの前の 1 度目で外れないように）。部品に focus が在る時と、
+        // popup が開いている時（その Esc は popup を閉じる）は外さない。
+        if self.keys && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.chosen = None;
         }
 

@@ -290,6 +290,8 @@ impl App {
         } else {
             self.slots
         };
+        // 空間の印（Z 軸・選んだ点・描き手・描いた点）は、空間の枚が見えている時に書く（右の盤と同じ決まり）。
+        let seen = self.layout.visible().contains(&Pane::Space);
         Status {
             state: match (loaded, self.failure) {
                 (Some(_), _) => "ready",
@@ -309,19 +311,19 @@ impl App {
                 Some(Cut::Time) => "time",
                 None => "false",
             },
-            z: if space { self.room.slots.z.id() } else { "" },
-            selected: if space {
+            z: if seen { self.room.slots.z.id() } else { "" },
+            selected: if seen {
                 self.room.selected()
             } else {
                 String::new()
             },
-            renderer: if space { self.room.renderer() } else { "" },
-            drawn: if space { self.room.drawn } else { 0 },
-            probe: match (space, self.room.probe) {
+            renderer: if seen { self.room.renderer() } else { "" },
+            drawn: if seen { self.room.drawn } else { 0 },
+            probe: match (seen, self.room.probe) {
                 (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
                 _ => String::new(),
             },
-            probe_outside: match (space, self.room.probe_outside) {
+            probe_outside: match (seen, self.room.probe_outside) {
                 (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
                 _ => String::new(),
             },
@@ -344,7 +346,11 @@ impl App {
     /// 画面を描く。
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         // 鍵（Space・Esc）は、部品より先に見る（Esc は、窓が在れば窓を外し、空間の選びには渡さない）。
-        if let Some(span) = self.span() {
+        // 鍵を画面が取れるか（どの部品にも focus が無く、popup が開いていない）。部品を描く前に見る（開いた選びは、Esc で
+        // 同じ枚の内に閉じるので、後で見ると開いていなかったことになる）。
+        let free = keys_free(ui);
+        self.room.keys = free;
+        if free && let Some(span) = self.span() {
             self.strip.keys(ui, span);
         }
         self.top(ui);
@@ -468,6 +474,14 @@ impl App {
             ui.add_space(6.0);
             ui.label(RichText::new("欄の割り当て").strong());
             ui.label(mute("欄を選んで、軸・色・大きさに置く"));
+            // 図の枚がどれも見えていなければ（表の tab だけを開いた時）、割り当ては出さない。
+            let visible = self.layout.visible();
+            if !visible.contains(&Pane::Scatter) && !visible.contains(&Pane::Space) {
+                ui.add_space(8.0);
+                ui.label(RichText::new(NO_PLOT).strong());
+                ui.label(mute("散布図か空間の tab を開くと、ここで欄を選べる"));
+                return;
+            }
             let screen = self.screen;
             let (color, size) = match screen {
                 Screen::Scatter => {
@@ -542,16 +556,9 @@ impl App {
             hovered: &mut self.hovered,
             touched: None,
         };
-        let before = self.layout.visible();
         self.layout.tree.ui(&mut panes, ui);
-        // 最後に触った図: この枚で押した図か、tab を開いて新たに見えた図。
-        let opened = self
-            .layout
-            .visible()
-            .into_iter()
-            .filter(|pane| !before.contains(pane))
-            .find_map(Pane::screen);
-        if let Some(screen) = panes.touched.or(opened) {
+        // 最後に触った図: この枚で、中を押した図か、tab を押した（引き始めた）図。
+        if let Some(screen) = panes.touched {
             self.screen = screen;
         }
     }
@@ -612,6 +619,22 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
         egui_tiles::UiResponse::None
     }
 
+    /// tab を押した・引き始めた図を、最後に触った図にする（tab が開いた・見えるようになっただけでは替えない。引いている
+    /// 間は、指の下の tab が開くため）。
+    fn on_tab_button(
+        &mut self,
+        tiles: &mut egui_tiles::Tiles<Pane>,
+        tile_id: egui_tiles::TileId,
+        button_response: egui::Response,
+    ) -> egui::Response {
+        if (button_response.clicked() || button_response.drag_started())
+            && let Some(screen) = tiles.get_pane(&tile_id).and_then(|pane| pane.screen())
+        {
+            self.touched = Some(screen);
+        }
+        button_response
+    }
+
     fn simplification_options(&self) -> egui_tiles::SimplificationOptions {
         crate::panes::simplification()
     }
@@ -619,6 +642,14 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
 
 /// 表の枚の字（表は次の段で出す）。
 const TABLE_LATER: &str = "表は次の段で出す";
+
+/// 図の枚がどれも見えていない時の、左の盤の字。
+const NO_PLOT: &str = "図が見えていない";
+
+/// 画面が鍵（Space・Esc）を取れるか: どの部品にも focus が無く、popup（選びなど）が開いていない。
+pub(crate) fn keys_free(ui: &egui::Ui) -> bool {
+    ui.memory(|m| m.focused().is_none()) && !egui::Popup::is_any_open(ui.ctx())
+}
 
 /// 控えめな字。
 pub(crate) fn mute(text: &str) -> RichText {
