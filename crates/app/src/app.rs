@@ -387,6 +387,25 @@ fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
     .inner
 }
 
+/// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻）それを、ほかは図の既定（10 の刻み）を使う。
+fn grid(
+    view: &View,
+    dim: usagescope_core::Dim,
+    input: egui_plot::GridInput,
+) -> Vec<egui_plot::GridMark> {
+    let (lo, hi) = input.bounds;
+    match view.marks(dim, lo, hi) {
+        Some(marks) => marks
+            .into_iter()
+            .map(|m| egui_plot::GridMark {
+                value: m.value,
+                step_size: m.step,
+            })
+            .collect(),
+        None => egui_plot::log_grid_spacer(10)(input),
+    }
+}
+
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
 fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, period: Period, dots: &Dots) {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
@@ -403,6 +422,9 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, period: Period, dots: &
         .y_axis_formatter(move |mark, _| view.tick(slots.y, mark.value))
         .default_x_bounds(x.0, x.1)
         .default_y_bounds(y.0, y.1)
+        // 目盛りを置く所。カテゴリと時刻は決まった所に置き、数の欄は図の既定の刻みに任せる。
+        .x_grid_spacer(move |input| grid(view, slots.x, input))
+        .y_grid_spacer(move |input| grid(view, slots.y, input))
         .show(ui, |_| {});
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(format!("横: {}", slots.x.label())).color(MUTE));

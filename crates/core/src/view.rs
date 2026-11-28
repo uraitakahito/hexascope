@@ -429,8 +429,47 @@ impl View {
     /// 時刻は UTC の切りのよい所（幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと、150 日までは 7 日ごと、その先は 30 日ごとに太い線。
     /// その間に、1 段細かい刻みの細い線）。ほかの欄は `None`（図の既定の刻みに任せる）。
     pub fn marks(&self, dim: Dim, lo: f64, hi: f64) -> Option<Vec<Mark>> {
-        let _ = (dim, lo, hi);
-        None
+        if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+            return None;
+        }
+        if let Some((order, _)) = self.order(dim) {
+            // 番号は 0 から、名の数の手前まで。
+            let last = order.names.len().checked_sub(1)? as f64;
+            let (first, last) = (lo.ceil().max(0.0), hi.floor().min(last));
+            let mut marks = Vec::new();
+            let mut value = first;
+            while value <= last {
+                marks.push(Mark { value, step: 1.0 });
+                value += 1.0;
+            }
+            return Some(marks);
+        }
+        if dim.kind() != Kind::Time {
+            return None;
+        }
+        const HOUR: f64 = 3600.0;
+        const DAY: f64 = 24.0 * HOUR;
+        let (thick, thin) = match (hi - lo) / DAY {
+            days if days <= 3.0 => (6.0 * HOUR, HOUR),
+            days if days <= 21.0 => (DAY, 6.0 * HOUR),
+            days if days <= 150.0 => (7.0 * DAY, DAY),
+            _ => (30.0 * DAY, 7.0 * DAY),
+        };
+        // 刻みの倍数（UNIX の時刻の 0 は UTC の 0 時なので、1 日までの刻みは UTC の切りに揃う）。
+        let multiples = |step: f64| {
+            let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
+            (first..=last).map(move |n| n as f64 * step)
+        };
+        let mut marks: Vec<Mark> = multiples(thick)
+            .map(|value| Mark { value, step: thick })
+            .collect();
+        // 細い線は、太い線の無い所だけ。
+        marks.extend(
+            multiples(thin)
+                .filter(|value| value.rem_euclid(thick) != 0.0)
+                .map(|value| Mark { value, step: thin }),
+        );
+        Some(marks)
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
