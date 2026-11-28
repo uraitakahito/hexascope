@@ -37,7 +37,7 @@ cargo test --locked --release -p usagescope --test rows_memory -- --ignored --no
 | `crates/core/` | 芯（package `usagescope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）。画面を持たず、async でもない。server と、後で足す画面（WebAssembly）の両方が使う |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
-| `ci/` | 生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`。まだ、どの script も読まない）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`。画面の crate を足す時は、その `src` も足す）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
+| `ci/` | 生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`。まだ、どの script も読まない）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`。画面の crate を足す時は、その `src` も足す）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
 | `docs/` | この本（mdBook。日本語だけ） |
 
 ## 定義と生成
