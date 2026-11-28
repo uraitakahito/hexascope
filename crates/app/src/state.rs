@@ -1,4 +1,5 @@
-//! 画面の状態のうち、描かない物: 期間・欄の割り当て・次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+//! 画面の状態のうち、描かない物: 期間・欄の割り当て・初めの状態（URL の `#` の引数）・次に読む問い・読めなかった訳・
+//! `data-` の欄に書く今の状態。
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use usagescope_core::{Answer, Dim};
@@ -60,6 +61,46 @@ impl Default for Slots {
             color: Dim::Model,
             size: Dim::OutputTokens,
         }
+    }
+}
+
+/// 初めの状態（期間と欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    pub period: Period,
+    pub slots: Slots,
+}
+
+impl Start {
+    /// URL の `#` から後ろの字（`#days=7&x=model&y=cost&color=role&size=turns`。頭の `#` は、在っても無くてもよい）を読む。
+    /// `days` は期間の日の数（7・31・90・365）、`x`・`y`・`color`・`size` は欄の id。
+    /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
+    pub fn parse(hash: &str) -> Self {
+        let mut start = Self::default();
+        for pair in hash.strip_prefix('#').unwrap_or(hash).split('&') {
+            let Some((name, value)) = pair.split_once('=') else {
+                continue;
+            };
+            if name == "days" {
+                let period = Period::ALL
+                    .into_iter()
+                    .find(|period| period.days().to_string() == value);
+                start.period = period.unwrap_or(start.period);
+                continue;
+            }
+            let slot = match name {
+                "x" => &mut start.slots.x,
+                "y" => &mut start.slots.y,
+                "color" => &mut start.slots.color,
+                "size" => &mut start.slots.size,
+                _ => continue,
+            };
+            *slot = Dim::ALL
+                .into_iter()
+                .find(|dim| dim.id() == value)
+                .unwrap_or(*slot);
+        }
+        start
     }
 }
 
@@ -197,6 +238,125 @@ mod tests {
                 size: Dim::OutputTokens,
             }
         );
+    }
+
+    #[test]
+    fn 初めの状態は_hash_の引数で決まり_何も無ければ既定() {
+        // 何も無い（`#` だけ・空）なら、既定（31 日・時刻と金額・モデルの色・出力トークンの大きさ）。
+        for hash in ["", "#"] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash:?}");
+        }
+        assert_eq!(Start::default().period, Period::Month);
+        assert_eq!(Start::default().slots, Slots::default());
+        // どの引数も在る。
+        let all = Start {
+            period: Period::Week,
+            slots: Slots {
+                x: Dim::Model,
+                y: Dim::Cost,
+                color: Dim::Role,
+                size: Dim::Turns,
+            },
+        };
+        assert_eq!(
+            Start::parse("#days=7&x=model&y=cost&color=role&size=turns"),
+            all
+        );
+        // 頭の `#` は無くてもよい。並びは問わない。
+        assert_eq!(
+            Start::parse("size=turns&color=role&y=cost&x=model&days=7"),
+            all
+        );
+        // 在る引数だけが替わり、ほかは既定のまま。
+        assert_eq!(
+            Start::parse("#days=90"),
+            Start {
+                period: Period::Quarter,
+                ..Start::default()
+            }
+        );
+        assert_eq!(
+            Start::parse("#color=actor"),
+            Start {
+                slots: Slots {
+                    color: Dim::Actor,
+                    ..Slots::default()
+                },
+                ..Start::default()
+            }
+        );
+    }
+
+    #[test]
+    fn hash_の_days_は_選べる期間の日の数だけ_欄は_id_のどれも() {
+        for period in Period::ALL {
+            let hash = format!("#days={}", period.days());
+            assert_eq!(Start::parse(&hash).period, period, "{hash}");
+        }
+        // 欄の id は、どの欄も、どの置き場にも書ける（大文字と小文字は分ける）。
+        for dim in Dim::ALL {
+            let id = dim.id();
+            let start = Start::parse(&format!("#x={id}&y={id}&color={id}&size={id}"));
+            assert_eq!(
+                start.slots,
+                Slots {
+                    x: dim,
+                    y: dim,
+                    color: dim,
+                    size: dim,
+                },
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn hash_の知らない名と値は読み飛ばし_そこは既定のまま() {
+        // 知らない値（選べない日の数・数でない字・知らない欄・大文字と小文字の違い・空）。
+        for hash in [
+            "#days=8",
+            "#days=0",
+            "#days=-7",
+            "#days=7.0",
+            "#days= 7",
+            "#days=week",
+            "#days=",
+            "#x=nope",
+            "#x=Model",
+            "#size=outputtokens",
+            "#color=",
+            "#y=%63ost",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        // 知らない名・`=` の無い物・空の組。
+        for hash in [
+            "#z=model",
+            "#Days=7",
+            "#days",
+            "#x",
+            "#&&",
+            "#=7",
+            "#from=2026-01-01",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        // 読めない物が混じっていても、読める物は読む。
+        assert_eq!(
+            Start::parse("#days=8&x=model&nope=1&&y=nope&size=turns&color"),
+            Start {
+                period: Period::Month,
+                slots: Slots {
+                    x: Dim::Model,
+                    size: Dim::Turns,
+                    ..Slots::default()
+                },
+            }
+        );
+        // 同じ名が 2 度在れば、後の物（後の物が読めなければ、前の物のまま）。
+        assert_eq!(Start::parse("#days=7&days=90").period, Period::Quarter);
+        assert_eq!(Start::parse("#days=7&days=8").period, Period::Week);
+        assert_eq!(Start::parse("#x=model&x=actor").slots.x, Dim::Actor);
     }
 
     #[test]

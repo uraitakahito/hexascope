@@ -6,7 +6,7 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use usagescope_core::{Answer, Cut, Dim, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
 
-use crate::state::{Failure, Period, REFRESH_MS, Request, Slots, Status};
+use crate::state::{Failure, Period, REFRESH_MS, Request, Slots, Start, Status};
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
@@ -82,6 +82,15 @@ impl App {
     /// 初めの画面（期間は 31 日・既定の割り当て・まだ何も読んでいない）。
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 初めの状態（期間と欄の割り当て）を決めて始める画面（まだ何も読んでいない）。
+    pub fn starting(start: Start) -> Self {
+        Self {
+            period: start.period,
+            slots: start.slots,
+            ..Self::default()
+        }
     }
 
     /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、

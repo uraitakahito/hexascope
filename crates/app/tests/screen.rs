@@ -8,7 +8,7 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
-use usagescope_app::{App, Failure, Period, REFRESH_MS, Request, Slots, Status};
+use usagescope_app::{App, Failure, Period, REFRESH_MS, Request, Slots, Start, Status};
 use usagescope_core::{Answer, Dim};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
@@ -153,6 +153,48 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
     assert!(!shown(&harness, "横: 時刻"));
     assert!(!shown(&harness, NO_ROWS));
     assert!(!shown(&harness, UNREACHABLE));
+}
+
+#[test]
+fn 初めの状態を渡すと_その期間で読み_その割り当てで出す() {
+    let start = Start::parse("#days=7&x=model&y=cost&color=role&size=turns");
+    let mut app = App::starting(start);
+    assert_eq!(app.period(), Period::Week);
+    assert_eq!(
+        app.slots(),
+        Slots {
+            x: Dim::Model,
+            y: Dim::Cost,
+            color: Dim::Role,
+            size: Dim::Turns,
+        }
+    );
+    // まだ何も読んでいない。初めに読むのは、渡した期間（今から 7 日遡る）。
+    assert!(!app.loading());
+    assert_eq!(
+        app.poll(NOW),
+        Some(Request {
+            from: "2026-11-21T12:34:56Z".to_owned(),
+            to: "2026-11-28T12:34:56Z".to_owned(),
+        })
+    );
+    let status = app.status();
+    assert_eq!(status.state, "loading");
+    assert_eq!(
+        (status.x, status.y, status.color, status.size),
+        ("model", "cost", "role", "turns")
+    );
+    // 読めたら、渡した割り当ての図（軸の名と凡例の題）を出す。
+    app.loaded(answer(sample()));
+    let harness = harness(app);
+    for label in ["横: モデル", "縦: 金額 (USD)", "色: 役割", "大きさ: 回の数"] {
+        assert!(shown(&harness, label), "{label}");
+    }
+    // 既定の初めの状態を渡した画面は、`App::new` と同じ。
+    let mut plain = App::starting(Start::default());
+    assert_eq!(plain.period(), Period::Month);
+    assert_eq!(plain.slots(), Slots::default());
+    assert_eq!(plain.poll(NOW), App::new().poll(NOW));
 }
 
 #[test]

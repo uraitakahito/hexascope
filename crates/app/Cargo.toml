@@ -37,8 +37,8 @@ log = "0.4"
 # wasm の入口（JavaScript から呼ぶ `WebHandle`）。
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-# canvas と、`document.body` の `data-` の欄。
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlElement", "HtmlCanvasElement", "DomStringMap"] }
+# canvas と、`document.body` の `data-` の欄と、URL の `#` の引数（`location.hash`）。
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlElement", "HtmlCanvasElement", "DomStringMap", "Location"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # 画面の部品を、名で引いて見る（絵の比べはしないので、snapshot・wgpu は入れない）。
