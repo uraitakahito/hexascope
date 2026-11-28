@@ -75,8 +75,32 @@ impl Start {
     /// URL の `#` から後ろの字（`#days=7&x=model&y=cost&color=role&size=turns`。頭の `#` は、在っても無くてもよい）を読む。
     /// `days` は期間の日の数（7・31・90・365）、`x`・`y`・`color`・`size` は欄の id。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
-    pub fn parse(_hash: &str) -> Self {
-        Self::default()
+    pub fn parse(hash: &str) -> Self {
+        let mut start = Self::default();
+        for pair in hash.strip_prefix('#').unwrap_or(hash).split('&') {
+            let Some((name, value)) = pair.split_once('=') else {
+                continue;
+            };
+            if name == "days" {
+                let period = Period::ALL
+                    .into_iter()
+                    .find(|period| period.days().to_string() == value);
+                start.period = period.unwrap_or(start.period);
+                continue;
+            }
+            let slot = match name {
+                "x" => &mut start.slots.x,
+                "y" => &mut start.slots.y,
+                "color" => &mut start.slots.color,
+                "size" => &mut start.slots.size,
+                _ => continue,
+            };
+            *slot = Dim::ALL
+                .into_iter()
+                .find(|dim| dim.id() == value)
+                .unwrap_or(*slot);
+        }
+        start
     }
 }
 

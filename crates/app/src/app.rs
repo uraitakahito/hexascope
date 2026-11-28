@@ -85,8 +85,12 @@ impl App {
     }
 
     /// 初めの状態（期間と欄の割り当て）を決めて始める画面（まだ何も読んでいない）。
-    pub fn starting(_start: Start) -> Self {
-        Self::default()
+    pub fn starting(start: Start) -> Self {
+        Self {
+            period: start.period,
+            slots: start.slots,
+            ..Self::default()
+        }
     }
 
     /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、
