@@ -8,7 +8,8 @@
 !Cargo.lock
 !clippy.toml
 !rust-toolchain.toml
-# 画面を WebAssembly にする script（ci/ のほかの物は入れない）。
-!ci/build-web.sh
+# ci/ は folder ごと通す（要るのは ci/build-web.sh だけ。`!ci/build-web.sh` のように folder の中の 1 つだけを名指すと、
+# build の文脈を送る道具によっては、file の並びが崩れて build が止まる: 「changes out of order」）。動かす段には binary しか写さない。
+!ci
 # 手元で build した画面は入れない（image の中で作り直す）。
 crates/server/web
