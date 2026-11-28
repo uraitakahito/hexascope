@@ -156,13 +156,13 @@ impl Eye {
         self.distance
     }
 
-    /// 引いた量（画面の点の単位。右と下が正）で回す。右へ引くと箱は右へ回り、下へ引くと上から見下ろす向きになる。
-    /// 数でない量では動かない。
+    /// 引いた量（画面の点の単位。右と下が正）で回す。箱を掴んで回す向き: 右へ引くと手前の面が右へ動き、
+    /// 下へ引くと上の面が手前へ倒れて、上から見下ろす向きになる。数でない量では動かない。
     pub fn drag(&mut self, dx: f32, dy: f32) {
         if !(dx.is_finite() && dy.is_finite()) {
             return;
         }
-        self.yaw = wrap(self.yaw - dx * TURN_PER_POINT);
+        self.yaw = wrap(self.yaw + dx * TURN_PER_POINT);
         self.pitch = (self.pitch + dy * TILT_PER_POINT).clamp(PITCH_MIN, PITCH_MAX);
     }
 
@@ -242,9 +242,13 @@ pub fn project(m: &Matrix, p: [f32; 3], rect: Rect) -> Option<Spot> {
     (x.is_finite() && y.is_finite()).then_some(Spot { x, y, depth })
 }
 
-/// 指の所 `at` に近い点の番号。点ごとの半径（`radii`。目の距離の所での画面の半径で、[`Eye::apparent`] で遠近を掛ける）に
-/// [`PICK_SLACK`] を足した内に指が在る点のうち、目に近い点。どれも当たらなければ `None`。
-/// 半径の数が足りない点と、数でない半径は、半径 0 として見る。点を 1 度ずつ写す（指が動いた時だけ呼ぶ）。
+/// 指の所 `at` に近い点の番号。当たりは 2 段で見る:
+/// 1. 指が、点の描いた円（半径。`radii` は目の距離の所での画面の半径で、[`Eye::apparent`] で遠近を掛ける）の内に在る点
+///    （指の下を覆っている点）。在れば、その中で目に近い点。
+/// 2. 1 が無い時だけ、円に [`PICK_SLACK`] を足した内に指が在る点の中で、目に近い点（指の揺れの分）。
+///
+/// 遊びの内に在るだけの手前の点を、指の下に描かれている点より先に選ばないため（点が混んだ所で、乗せた点と違う点を出さない）。
+/// どれも当たらなければ `None`。半径の数が足りない点と、数でない半径は、半径 0 として見る。点を 1 度ずつ写す（指が動いた時だけ呼ぶ）。
 pub fn pick(
     eye: &Eye,
     rect: Rect,
@@ -253,21 +257,28 @@ pub fn pick(
     at: [f32; 2],
 ) -> Option<usize> {
     let m = eye.matrix(rect.aspect());
-    let mut best: Option<(usize, f32)> = None;
+    // （番号, 深さ）: 指の下を覆う点と、遊びの内の点。
+    let mut under: Option<(usize, f32)> = None;
+    let mut slack: Option<(usize, f32)> = None;
+    let closer = |best: Option<(usize, f32)>, depth: f32| best.is_none_or(|(_, d)| depth < d);
     for (i, p) in points.iter().enumerate() {
         let Some(s) = project(&m, *p, rect) else {
             continue;
         };
         let r = radii.get(i).copied().unwrap_or(0.0);
         let r = if r.is_finite() { r.max(0.0) } else { 0.0 };
-        let reach = eye.apparent(r, s.depth) + PICK_SLACK;
+        let drawn = eye.apparent(r, s.depth);
         // 数でない指では、比べが偽になって選ばない。
-        let near = (at[0] - s.x).hypot(at[1] - s.y) <= reach;
-        if near && best.is_none_or(|(_, depth)| s.depth < depth) {
-            best = Some((i, s.depth));
+        let gap = (at[0] - s.x).hypot(at[1] - s.y);
+        if gap <= drawn {
+            if closer(under, s.depth) {
+                under = Some((i, s.depth));
+            }
+        } else if gap <= drawn + PICK_SLACK && closer(slack, s.depth) {
+            slack = Some((i, s.depth));
         }
     }
-    best.map(|(i, _)| i)
+    under.or(slack).map(|(i, _)| i)
 }
 
 /// 欄の割り当て（3 つの軸）。
@@ -342,7 +353,9 @@ fn mix(mut x: u64) -> u64 {
 /// 点 `i` の、軸 `axis`（0・1・2）でのカテゴリの散らし（番号の単位。±[`SPREAD`] / 2 の内）。無い点・無い軸は 0。
 ///
 /// 点のまとめの鍵の字（席の名・10 分の枠・モデル名・手伝いの種類の名。表への番号でなく名そのもの）と軸の印から決まる。
-/// 点の並びの位置や表の番号には因らないので、読み直しで行が増えても、前から在った点は跳ばない。
+/// 点の並びの位置や表の番号には因らないので、読み直しで行が増えても、散らし（番号の周りのずれ）は替わらない。
+/// ただし箱の中の位置そのものは、答えに依って動きうる（カテゴリの並びは金額の大きい順で、順が入れ替われば帯ごと動き、
+/// 名が増えれば軸の幅が替わる。数の欄は、新しい最大の値で幅が替わる）。
 pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
     let Some(p) = view.points().get(i) else {
         return 0.0;
@@ -411,6 +424,24 @@ const DECADES_MAX: f64 = 40.0;
 /// - カテゴリと時刻: [`View::marks`] の所（カテゴリは名ごと、時刻は暦の切りのよい所）。
 /// - ほかの数（と、[`View::marks`] が答えない幅の時刻）: log の欄は 10 倍ごと（2 つ以上在れば）、ほかは幅を 4 つに割った 5 つの所。
 pub fn ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
+    let mut out = raw_ticks(view, dim, scale);
+    // 続く目盛りが同じ字なら、後の字を空にする（線は残す。点が 1 つで幅の狭い時刻の軸など）。
+    for i in (1..out.len()).rev() {
+        if !out[i].text.is_empty()
+            && out[..i]
+                .iter()
+                .rev()
+                .find(|t| !t.text.is_empty())
+                .is_some_and(|t| t.text == out[i].text)
+        {
+            out[i].text.clear();
+        }
+    }
+    out
+}
+
+/// [`ticks`] の、字の重なりを外す前の目盛り。
+fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
     let (lo, hi) = (scale.lo, scale.hi);
     let tick = |value: f64, priority: f64| Tick {
         value,
@@ -434,6 +465,11 @@ pub fn ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
     }
     if dim.kind() == Kind::Category || !(lo.is_finite() && hi.is_finite() && lo < hi) {
         return Vec::new();
+    }
+    // 暦の切りに置けない狭い時刻の幅（1 時間より狭い。点が 1 つの時など）は、真ん中に 1 つだけ（5 つに割ると、
+    // 分の境をまたいで 10:04 と 10:05 のように、幅より細かい違いの字が並ぶ）。
+    if dim.kind() == Kind::Time && hi - lo < 3600.0 {
+        return vec![tick(lo + (hi - lo) / 2.0, 1.0)];
     }
     if dim.log() {
         let (first, last) = (lo.ceil(), hi.floor());
@@ -459,7 +495,8 @@ pub struct Label {
     pub priority: f64,
 }
 
-/// 字を描く目盛りの番号（小さい順）。優先の順に見て、写らない字・中心が描く枠の外の字・大きさが数でない字と、
+/// 字を描く目盛りの番号（小さい順）。**軸 1 本ずつ呼ぶ**（優先の尺度は軸ごとに違う: カテゴリは −番号、時刻は刻みの秒、
+/// ほかは 1。軸をまとめて 1 度に呼ぶと、カテゴリの字がいつも負ける）。字の無い目盛り（空の字）は、呼ぶ側が渡さない。優先の順に見て、写らない字・中心が描く枠の外の字・大きさが数でない字と、
 /// 前に残した字の枠（[`LABEL_GAP`] の余白を足した物）に重なる字は描かない。線は別に描くので、ここでは線の数に触らない。
 pub fn labels(items: &[Label], rect: Rect) -> Vec<usize> {
     let rank = |l: &Label| {
@@ -737,7 +774,7 @@ mod tests {
         let mut eye = Eye::default();
         let before = spot(&eye, p, WIDE);
         eye.drag(120.0, 40.0);
-        assert!(near(eye.yaw(), -0.62 - 120.0 * TURN_PER_POINT, 1e-5));
+        assert!(near(eye.yaw(), -0.62 + 120.0 * TURN_PER_POINT, 1e-5));
         assert!(near(eye.pitch(), 0.42 + 40.0 * TILT_PER_POINT, 1e-5));
         let moved = spot(&eye, p, WIDE);
         assert!(
