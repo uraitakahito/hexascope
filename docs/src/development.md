@@ -22,6 +22,7 @@ ci/build-web.sh                                                    # 画面を W
 (cd e2e && USAGESCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test)   # 画面を、本物の castlist を相手に、本物のブラウザで見る（先に ci/build-web.sh。下の「ブラウザの試験」）
 USAGESCOPE_LISTEN=127.0.0.1:18814 USAGESCOPE_CASTLIST_URL=http://127.0.0.1:8802 cargo run --bin usagescope-server   # 手元で起こす（止めるのは Ctrl-C。castlist は読むだけ）
 mdbook build docs                                                  # この本を作る
+shellcheck ci/*.sh                                                 # ci/ の script の書き方
 ci/gen.sh                                                          # castlist の定義を tag から取り直し、呼ぶ側の crate を作り直す
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
 cargo test --locked --release -p usagescope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
@@ -46,7 +47,9 @@ cargo test --locked --release -p usagescope --test rows_memory -- --ignored --no
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
 | `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist と usagescope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
-| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験 |
+| `Containerfile`・`.dockerignore` | image の作り方（build の段で画面と binary を作り、空の image に binary 1 つを置く）と、build の中に入れる物（名指した物だけ） |
+| `.github/workflows/` | `ci.yml`（PR と main の確かめ）・`docs.yml`（本）・`release.yml`（tag で image を出す。[release を出す](release.md)） |
+| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、出す image に入ってよい物だけが入っているか（`check-image.sh`・`image-contents.txt`・`scan-binary.sh`・`strings-deny.txt`・`strings-allow.txt`）・動くか（`smoke-image.sh`）を見る script（下の「image を作って確かめる」） |
 | `docs/` | この本（mdBook。日本語だけ） |
 
 ## 画面を build する
@@ -63,8 +66,9 @@ USAGESCOPE_LISTEN=127.0.0.1:18814 USAGESCOPE_CASTLIST_URL=http://127.0.0.1:8802 
 - server の `build.rs` は、`crates/server/web/` の 2 つが在れば埋め込み、無ければ代わりの物（「画面はまだ build されていません（ci/build-web.sh を流す）」と書いた小さな JavaScript と、中身の無い wasm）を埋め込む。だから `cargo test`・`cargo clippy` は、wasm の道具が無くても通る。どちらを埋め込んだかは `/healthz` の `web` の欄（`built`・`placeholder`）。`ci/build-web.sh` の後に `cargo build`・`cargo run` を打てば、build した物に替わる（`build.rs` が `web/` を見張る）。
 - **wasm-bindgen の CLI は、`Cargo.lock` の crate の `wasm-bindgen` と同じ版でなければ動かない。** `ci/build-web.sh` は、版を `Cargo.lock` から読み、その版の release の binary を、script の中の表（版 × target の SHA-256）と突き合わせて `~/.cache/usagescope-wasm-bindgen/` に取る。表に無い組は、取らずに止まる。
   - 取る target は、動かす機械で決まる: macOS arm64 は `aarch64-apple-darwin`、Linux x86_64 は `x86_64-unknown-linux-musl`、Linux arm64 は `aarch64-unknown-linux-gnu`（alpine など libc が musl なら `aarch64-unknown-linux-musl`）。
+  - **image の build**（`Containerfile` の build の段。alpine で、libc は musl）が取るのは、CI と release の機械（arm64）では `aarch64-unknown-linux-musl`。x86_64 の機械で image を作る時は `x86_64-unknown-linux-musl`。どちらも表に在る。
   - 環境変数 `WASM_BINDGEN` に CLI の path を渡すと、取りに行かずにそれを使う（版が違えば止まる）。
-- **依存の版上げで crate の `wasm-bindgen` だけが上がった PR は、表を足すまで、CI の job `web` が赤くなる**（`Cargo.lock の wasm-bindgen が <版> に上がった。ci/build-web.sh の表に <版> × <target> の checksum を足す` と出る）。足し方: その版の release（`https://github.com/wasm-bindgen/wasm-bindgen/releases/tag/<版>`）から、上の 4 つの target の `wasm-bindgen-<版>-<target>.tar.gz` を取り、`shasum -a 256` で量って（release に並ぶ `.sha256sum` と同じことを見て）、`sha_for` の表に足す。量った日も書き替える。
+- **依存の版上げで crate の `wasm-bindgen` だけが上がった PR は、表を足すまで、CI の job `web`・`e2e`・`image` が赤くなる**（`Cargo.lock の wasm-bindgen が <版> に上がった。ci/build-web.sh の表に <版> × <target> の checksum を足す` と出る）。足し方: その版の release（`https://github.com/wasm-bindgen/wasm-bindgen/releases/tag/<版>`）から、上の 4 つの target の `wasm-bindgen-<版>-<target>.tar.gz` を取り、`shasum -a 256` で量って（release に並ぶ `.sha256sum` と同じことを見て）、`sha_for` の表に足す。量った日も書き替える。
 - 画面の中身（部品・欄・`data-` の欄）は [画面](ui.md)。
 
 ## ブラウザの試験
@@ -96,6 +100,23 @@ USAGESCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test
 - **描く道**: 画面は wgpu で描き、WebGPU が使えなければ WebGL2 に替わる。headless の Chromium は WebGPU の adapter を持たない（macOS で流した時は、console に `No available adapters.` と出て、WebGL2 の software の描き手になった）。CI の Linux でも同じ見込みで、この試験が見るのは WebGL2 の道。WebGPU の道は、この試験では見ない。
 - やり直し（retry）はしない。試験は 1 本ずつ順に流す。落ちた時の写しと記録は `e2e/test-results/`（CI では `e2e/playwright-report/` と一緒に artifact `e2e-report`）。Node の依存の弱点は、CI の job `advisories` が `pnpm audit` で見る（手元では `cd e2e && pnpm audit`）。
 
+## image を作って確かめる
+
+出す image は、release の workflow が作る（[release を出す](release.md)）。PR では、CI の job `image` が同じ `Containerfile` で作り、同じ確かめを流す。手元で同じことをする時:
+
+```sh
+docker build --provenance=false --sbom=false -t usagescope:dev -f Containerfile .
+ci/check-image.sh usagescope:dev     # 中身の一覧・設定・秘密の走査
+ci/smoke-image.sh usagescope:dev     # 空の image の中で起こし、出した版の castlist の image を相手に見る
+ci/scan-binary.sh <binary>           # binary の中の字だけを見る（image は要らない）
+```
+
+- `Containerfile` の build の段は、`ci/build-web.sh` で画面を WebAssembly にしてから、それを埋め込んだ server を build する（`cargo build --release --locked -p usagescope`）。build の段の image（`rust:<版>-alpine`）の Rust は rustup で入れた物で、wasm の target（`wasm32-unknown-unknown`）は `rustup target add` で足す。足す道具は `musl-dev`・`bash`・`curl`（`ci/build-web.sh` が使う `tar`・`gzip`・`sha256sum`・`awk` は、alpine に初めから在る）。build の段の image の版は `rust-toolchain.toml` と合わせ、digest で固める。
+- build の中に入るのは、`.dockerignore` が名指した物だけ。`crates/server/web/`（手元で build した画面）は入れず、image の中で作り直す。
+- script は `docker` の命令を呼ぶ（CI の機械に在る物）。`ci/check-image.sh` は、GNU の `find`・`tar` と bash 4（`mapfile`）と `jq`・`strings`・`gitleaks` が要るので、Linux で流す。`ci/smoke-image.sh` は `jq`・`curl` が要る。
+- `ci/smoke-image.sh` が起こす container の名は `smoke-usagescope`・`smoke-usagescope-castlist`、network は `smoke-usagescope-net`、port は `127.0.0.1:18814`（`SMOKE_NAME`・`SMOKE_PORT` で替えられる）。終われば、どれも消す。動いている usagescope・castlist の container には触らない。
+- `ci/scan-binary.sh` を手元の build に掛けると、home の path が当たって落ちる（build した人の home の下の path が binary に入るため。だから、出す image は workflow だけが作る）。
+
 ## 定義と生成
 
 usagescope は自分の API の定義を持たない。castlist の定義（Smithy）を、castlist の repo の release の tag から取り、呼ぶ側の crate を作る（callboard と同じやり方）。
@@ -107,7 +128,7 @@ usagescope は自分の API の定義を持たない。castlist の定義（Smit
 
 ### castlist の版を上げる時
 
-1. `ci/gen.sh` の tag と digest を替える（digest は、その tag の `model/model/` の file の SHA-256）。`ci/upstream.env` の、castlist の image の digest と版も、一緒に替える。
+1. `ci/gen.sh` の tag と digest を替える（digest は、その tag の `model/model/` の file の SHA-256）。`ci/upstream.env` の、castlist の image の digest と版も、一緒に替える（`ci/smoke-image.sh` が、2 つの版が同じかを見る）。
 2. `ci/gen.sh` を流し、取った定義と作り直した crate を、同じ commit に入れる。
 3. 動いている castlist が、その版より古くないことを見る（新しい操作を呼ぶと、古い server は 404 を返す）。
 
@@ -128,6 +149,7 @@ usagescope は自分の API の定義を持たない。castlist の定義（Smit
 | 単体 | 外に触らない純な関数（設定の読み方 `crates/server/src/config.rs`・期間を窓に分ける `crates/core/src/window.rs`・行を列に移す・ラベルを引く `crates/core/src/rows.rs`・欄 `crates/core/src/dim.rs`・行のまとめと写し `crates/core/src/view.rs`・画面の描かない状態と URL の `#` の引数の読み方 `crates/app/src/state.rs`・`ETag` `crates/server/src/web.rs`）と、castlist を読む順の並び（`crates/server/src/rows.rs`） | 各 file の `#[cfg(test)]` |
 | 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」）。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
 | ブラウザ | 出した版の castlist と、同じ commit の usagescope（build した画面を埋め込んだ物）を空いた port で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と欄）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
+| image | 空の image の中で起き、埋め込んだ画面が build した物（`/healthz` の `web` が `built`・wasm が本物）で、出した版の castlist の image に名で届いて `/api/rows` が答え、castlist を止めると 502 を返し、断るべき物を断り、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>`（CI の job `image`） |
 | 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`（CI の job `test`） |
 | memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
