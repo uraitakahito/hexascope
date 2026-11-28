@@ -168,6 +168,20 @@ impl Start {
                     start.period = period.unwrap_or(start.period);
                     continue;
                 }
+                "window" => {
+                    start.window = Window::parse(value).or(start.window);
+                    continue;
+                }
+                "play" => {
+                    start.play = value == "1" || start.play;
+                    continue;
+                }
+                "filter" => {
+                    if let Some(text) = unescape(value) {
+                        start.filter = text;
+                    }
+                    continue;
+                }
                 "view" => {
                     let screen = Screen::ALL.into_iter().find(|screen| screen.id() == value);
                     start.screen = screen.unwrap_or(start.screen);
@@ -205,6 +219,24 @@ impl Start {
         put(&mut start.space.z, z);
         start
     }
+}
+
+/// URL の `%` の形（`%E5%BD%B9` など）を戻す。形が壊れている・UTF-8 にならない字は無い。
+fn unescape(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// 点のまとめの鍵（席の名・10 分の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ
@@ -749,8 +781,8 @@ mod tests {
         assert_eq!(
             start.window,
             Some(Window {
-                from_ms: 1_761_955_200_000,
-                to_ms: 1_762_041_600_000
+                from_ms: 1_793_491_200_000,
+                to_ms: 1_793_577_600_000
             })
         );
         assert!(start.play);

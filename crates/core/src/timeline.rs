@@ -38,14 +38,53 @@ pub struct Bars {
 
 /// 棒の幅（ミリ秒）。[`BAR_HOURS`] の短い方から、期間が [`BARS_MAX`] 本以下に収まる物。1 日でも収まらなければ 1 日。
 pub fn bar_ms(span: Span) -> i64 {
-    let _ = span;
-    0
+    let length = span.len();
+    BAR_HOURS
+        .iter()
+        .map(|h| h * HOUR_MS)
+        .find(|w| count(length, *w) <= BARS_MAX)
+        .unwrap_or(BAR_HOURS[BAR_HOURS.len() - 1] * HOUR_MS)
+}
+
+const HOUR_MS: i64 = 3_600_000;
+
+/// 長さ `length` を幅 `width` の棒に分けた時の数（最後の棒は短くてよい）。
+fn count(length: i64, width: i64) -> usize {
+    usize::try_from((length.max(0) + width - 1) / width).unwrap_or(usize::MAX)
+}
+
+impl Span {
+    /// 長さ（ミリ秒）。
+    pub fn len(&self) -> i64 {
+        self.to_ms - self.from_ms
+    }
+
+    /// 長さが 0 以下か。
+    pub fn is_empty(&self) -> bool {
+        self.len() <= 0
+    }
 }
 
 /// 期間を [`bar_ms`] の幅の棒に分け、棒ごとに点の額を足す。期間の外の点は数えない。
 pub fn bars(span: Span, points: &[Point]) -> Bars {
-    let _ = (span, points);
-    Bars::default()
+    let width = bar_ms(span);
+    let mut cost = vec![0; count(span.len(), width)];
+    for p in points {
+        if p.t_ms < span.from_ms || p.t_ms >= span.to_ms {
+            continue;
+        }
+        if let Some(c) = usize::try_from((p.t_ms - span.from_ms) / width)
+            .ok()
+            .and_then(|k| cost.get_mut(k))
+        {
+            *c += p.cost_micro_usd;
+        }
+    }
+    Bars {
+        start_ms: span.from_ms,
+        width_ms: width,
+        cost_micro_usd: cost,
+    }
 }
 
 /// 時の窓 `[from_ms, to_ms)`。
@@ -65,64 +104,131 @@ pub enum Edge {
 impl Window {
     /// `<始め>/<終わり>`（RFC 3339 を `/` でつないだ字）を読む。読めない・始めが終わりより後なら無い。
     pub fn parse(text: &str) -> Option<Self> {
-        let _ = (text, OffsetDateTime::parse("", &Rfc3339).ok());
-        None
+        let (from, to) = text.split_once('/')?;
+        let ms = |t: &str| {
+            let t = OffsetDateTime::parse(t, &Rfc3339).ok()?;
+            i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
+        };
+        let window = Self {
+            from_ms: ms(from)?,
+            to_ms: ms(to)?,
+        };
+        (window.from_ms < window.to_ms).then_some(window)
     }
 
     /// `<始め>/<終わり>`（RFC 3339。UTC）の字。
     pub fn text(&self) -> String {
-        String::new()
+        let at = |ms: i64| {
+            OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000)
+                .ok()
+                .and_then(|t| t.format(&Rfc3339).ok())
+                .unwrap_or_default()
+        };
+        format!("{}/{}", at(self.from_ms), at(self.to_ms))
     }
 
     /// 時刻 `t_ms` が窓の中か。
     pub fn contains(&self, t_ms: i64) -> bool {
-        let _ = t_ms;
-        false
+        self.from_ms <= t_ms && t_ms < self.to_ms
+    }
+
+    /// 幅（ミリ秒）。
+    pub fn width(&self) -> i64 {
+        self.to_ms - self.from_ms
     }
 
     /// 帯の上で `a_ms` から `b_ms` まで引いて作る窓（向きは問わない）。期間の中に収め、幅は [`WINDOW_MIN_MS`] 以上。
     pub fn drawn(span: Span, a_ms: i64, b_ms: i64) -> Self {
-        let _ = (span, a_ms, b_ms);
+        let from = a_ms.min(b_ms).clamp(span.from_ms, span.to_ms);
+        let to = a_ms.max(b_ms).clamp(span.from_ms, span.to_ms);
+        if to - from >= WINDOW_MIN_MS {
+            return Self {
+                from_ms: from,
+                to_ms: to,
+            };
+        }
+        // 狭すぎる窓は、始めから広げる。期間の終わりに当たれば、前へ広げる。
+        let to = (from + WINDOW_MIN_MS).min(span.to_ms);
         Self {
-            from_ms: 0,
-            to_ms: 0,
+            from_ms: (to - WINDOW_MIN_MS).max(span.from_ms),
+            to_ms: to,
         }
     }
 
     /// 幅を保ったまま `d_ms` 動かす。期間の外へは出ない。
     pub fn moved(self, span: Span, d_ms: i64) -> Self {
-        let _ = (span, d_ms);
-        self
+        let width = self.width();
+        let from =
+            (self.from_ms + d_ms).clamp(span.from_ms, (span.to_ms - width).max(span.from_ms));
+        Self {
+            from_ms: from,
+            to_ms: from + width,
+        }
     }
 
     /// 端 `edge` を `t_ms` へ動かす。期間の中に収め、幅は [`WINDOW_MIN_MS`] 以上（もう一方の端は動かさない）。
     pub fn edged(self, span: Span, edge: Edge, t_ms: i64) -> Self {
-        let _ = (span, edge, t_ms);
-        self
+        match edge {
+            Edge::Start => Self {
+                from_ms: t_ms.clamp(span.from_ms, self.to_ms - WINDOW_MIN_MS),
+                ..self
+            },
+            Edge::End => Self {
+                to_ms: t_ms.clamp(self.from_ms + WINDOW_MIN_MS, span.to_ms),
+                ..self
+            },
+        }
     }
 
     /// 期間が替わった時（読み直し）: 時刻のまま保ち、期間の外へ出た分は縮める。みな外なら無い。
     pub fn kept(self, span: Span) -> Option<Self> {
-        let _ = span;
-        Some(self)
+        let kept = Self {
+            from_ms: self.from_ms.max(span.from_ms),
+            to_ms: self.to_ms.min(span.to_ms),
+        };
+        (kept.width() >= WINDOW_MIN_MS).then_some(kept)
     }
 }
 
 /// 再生を始める窓。窓が無いか、期間の終わりまで来ていれば、期間の初めから（幅は今の窓か [`PLAY_WIDTH_MS`]）。
 /// そうでなければ今の窓から。
 pub fn play_from(window: Option<Window>, span: Span) -> Window {
-    let _ = span;
-    window.unwrap_or(Window {
-        from_ms: 0,
-        to_ms: 0,
-    })
+    match window {
+        Some(w) if w.to_ms < span.to_ms => w,
+        _ => {
+            let width = window.map_or(PLAY_WIDTH_MS, |w| w.width()).min(span.len());
+            Window {
+                from_ms: span.from_ms,
+                to_ms: span.from_ms + width,
+            }
+        }
+    }
 }
 
 /// 再生の 1 歩。`elapsed_ms` 経た分（期間の長さ × `elapsed_ms` / [`PLAY_MS`]）窓を進める。終わりに着けば、窓を期間の
 /// 終わりに合わせ、`true`（止める）を返す。
 pub fn step(window: Window, span: Span, elapsed_ms: i64) -> (Window, bool) {
-    let _ = (span, elapsed_ms);
-    (window, false)
+    // 期間の長さ × 経た時 / 再生の長さ。i128 で掛けて、あふれさせない。
+    let d = i128::from(span.len()) * i128::from(elapsed_ms.max(0)) / i128::from(PLAY_MS);
+    let d = i64::try_from(d).unwrap_or(i64::MAX);
+    let width = window.width();
+    let to = window.to_ms.saturating_add(d);
+    if to >= span.to_ms {
+        return (
+            Window {
+                from_ms: span.to_ms - width,
+                to_ms: span.to_ms,
+            },
+            true,
+        );
+    }
+    (
+        Window {
+            from_ms: to - width,
+            to_ms: to,
+        },
+        false,
+    )
 }
 
 #[cfg(test)]
@@ -132,7 +238,7 @@ mod tests {
     const H: i64 = 3_600_000;
     const D: i64 = 24 * H;
     /// 2026-11-01T00:00:00Z。
-    const T0: i64 = 1_761_955_200_000;
+    const T0: i64 = 1_793_491_200_000;
 
     fn span(days: i64) -> Span {
         Span {

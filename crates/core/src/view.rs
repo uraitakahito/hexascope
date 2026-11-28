@@ -592,8 +592,16 @@ impl View {
     /// 点 `i` が絞りの字 `needle` に合うか（モデル・役割・課題・席・手伝いの種類の名のどれかが、その字を含む。大文字と
     /// 小文字は見ない。空の字は、みな合う）。
     pub fn matches(&self, i: usize, needle: &str) -> bool {
-        let _ = (i, needle);
-        true
+        if i >= self.len() {
+            return false;
+        }
+        if needle.is_empty() {
+            return true;
+        }
+        let needle = needle.to_lowercase();
+        [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent]
+            .into_iter()
+            .any(|dim| self.text(dim, i).to_lowercase().contains(&needle))
     }
 
     pub fn color(&self, dim: Dim, i: usize) -> Rgb {
