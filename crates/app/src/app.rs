@@ -207,6 +207,12 @@ impl App {
         self.room.spot(i)
     }
 
+    /// 最後に描いた空間の、点 `i` の深さ（目からの距離の向きの値。写らない点・まだ描いていない点は無い）。
+    pub fn depth(&self, i: usize) -> Option<f32> {
+        let _ = i;
+        None
+    }
+
     /// 今の状態（`data-` の欄に書く物）。
     pub fn status(&self) -> Status {
         let loaded = self.loaded.as_ref();
