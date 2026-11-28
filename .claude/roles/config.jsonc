@@ -35,4 +35,29 @@
       },
     ],
   },
+  "infra": {
+    // 使用量の画面のサーバー（usagescope の container）。止めると、Product Manager が開いている画面が出なくなる。
+    // data も volume も持たないので、起こし直しても失う物は無い。起こす・止める・版を上げるのは、callboard と同じ
+    // 「TPM に相談」（guard: tpm。DevOps Engineer 担当だけが打てる。Product Manager の答え）。
+    // 起こし方は docs の「動かす」（docs/src/run.md）。
+    // roster の guard の当て方（roster の docs-site の設定のページの「環境の手続き」）のうち、要るところだけ:
+    // - 項目は命令の語で当てる。間に旗や値が挟まってもよい（container rm -f usagescope・container stop -t 5 usagescope も
+    //   container rm usagescope・container stop usagescope の項目で当たる）。container の命令の旗はそろえてから当てるので、--name=usagescope も --name usagescope の項目で当たる。
+    // - 語で当たらなくても、命令の字に項目の字（--name=usagescope の書き方も）が含まれれば止める（--name usagescope-x など）。
+    //   CI の試しの container の名（smoke-usagescope など）を的にする命令には当たらない。
+    //   字の含みだけで通すのは、roster・git commit・grep・rg だけの命令（roster file put の名を付ける旗の値など）。
+    // - 名を宣言した container（--name の項目）を的にする container の命令は、ここに書いていない動詞（exec・cp・commit・export など）でも
+    //   止まる（ssh host '…' の中も）。読むだけの logs・inspect・stats・ls は通る。
+    "usagescope": {
+      "guard": "tpm",
+      "match": [
+        "--name usagescope",
+        "container start usagescope",
+        "container stop usagescope",
+        "container kill usagescope",
+        "container delete usagescope",
+        "container rm usagescope",
+      ],
+    },
+  },
 }
