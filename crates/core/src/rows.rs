@@ -183,18 +183,25 @@ impl Builder {
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
     /// アクターは頁をまたいで持たない。`actors` に無いアクターの行と、ラベルの無い行は、役割も課題も [`NO_NAME`]。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
-        // この頁のアクター → （役割の番号, 課題の番号）。
-        let mut seats: HashMap<&str, (u32, u32)> = HashMap::with_capacity(actors.len());
-        for actor in actors {
-            let role = self.roles.number(role(actor.labels).unwrap_or(NO_NAME));
-            let key = self.keys.number(key(actor.labels).unwrap_or(NO_NAME));
-            seats.insert(actor.id, (role, key));
-        }
+        // この頁のアクター → （役割, 課題）の名。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
+        let seats: HashMap<&str, (&str, &str)> = actors
+            .iter()
+            .map(|actor| {
+                (
+                    actor.id,
+                    (
+                        role(actor.labels).unwrap_or(NO_NAME),
+                        key(actor.labels).unwrap_or(NO_NAME),
+                    ),
+                )
+            })
+            .collect();
         for row in rows {
-            let (role, key) = match seats.get(row.actor_id) {
-                Some(seat) => *seat,
-                None => (self.roles.number(NO_NAME), self.keys.number(NO_NAME)),
-            };
+            let (role, key) = seats
+                .get(row.actor_id)
+                .copied()
+                .unwrap_or((NO_NAME, NO_NAME));
+            let (role, key) = (self.roles.number(role), self.keys.number(key));
             let columns = &mut self.rows;
             columns.t.push(row.t);
             columns.model.push(self.models.number(row.model));

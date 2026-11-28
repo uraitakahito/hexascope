@@ -7,6 +7,7 @@
 //!   頁を受けたら、その場で列に移し、元の行は持たない。
 //! - castlist を読むのは 1 度に 1 つ（[`Queue`]）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
+//!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
 use std::sync::Arc;
 use std::time::Duration;
@@ -150,11 +151,24 @@ fn bad_gateway() -> Response {
     )
 }
 
-/// 時刻を、UTC の RFC 3339 の字にする。
+/// 引数の時刻を読み、UTC のミリ秒にそろえる。読めない字・UTC に直せない時刻・RFC 3339 の字にできない年（0 より前・9999 より後）は `None`。
+///
+/// - 読めた時刻でも、UTC に直すと時刻の型の端を越える物が在る（`9999-12-31T23:00:00-05:00`）。そのまま直すと panic するので、
+///   ここで確かめて断る（release の binary は panic で process ごと落ちる）。
+/// - castlist は、ミリ秒より下を切って比べる。切らずに送ると、答えに書く期間と、castlist が見た窓がずれる。
+fn settle(text: &str) -> Option<OffsetDateTime> {
+    let t = OffsetDateTime::parse(text, &Rfc3339)
+        .ok()?
+        .checked_to_offset(UtcOffset::UTC)?;
+    let t = t
+        .replace_nanosecond(u32::from(t.millisecond()) * 1_000_000)
+        .ok()?;
+    t.format(&Rfc3339).is_ok().then_some(t)
+}
+
+/// [`settle`] を通った時刻を、RFC 3339 の字にする（UTC で、字にできる年なので、失敗しない）。
 fn utc(t: OffsetDateTime) -> String {
-    t.to_offset(UtcOffset::UTC)
-        .format(&Rfc3339)
-        .unwrap_or_default()
+    t.format(&Rfc3339).unwrap_or_default()
 }
 
 /// castlist に渡す時刻。
@@ -184,10 +198,7 @@ pub(crate) async fn rows(
     let (Some(from), Some(to)) = (params.from, params.to) else {
         return invalid(&Text::new("errors.rows.missing"));
     };
-    let (Ok(from), Ok(to)) = (
-        OffsetDateTime::parse(&from, &Rfc3339),
-        OffsetDateTime::parse(&to, &Rfc3339),
-    ) else {
+    let (Some(from), Some(to)) = (settle(&from), settle(&to)) else {
         return unreadable();
     };
     if to - from > time::Duration::days(MAX_RANGE_DAYS) {
@@ -218,6 +229,11 @@ pub(crate) async fn rows(
             .is_err()
         {
             return bad_gateway();
+        }
+        // 1 頁も読めずに期限が来た（並んで待つ内に期限を使った）。行が無いのでなく、読めなかったので、
+        // 「途中まで」の空の答えにしない。
+        if meta.cut == Some(Cut::Time) && meta.castlist_calls == 0 {
+            return unavailable("errors.rows.waited");
         }
         if let Some(cut) = meta.cut {
             tracing::warn!(
