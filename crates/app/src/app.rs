@@ -1,12 +1,16 @@
-//! 画面。上の帯（名・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・左の盤（欄の割り当てと凡例）・
-//! 中央（散布図）。
+//! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・
+//! 左の盤（今の画面の欄の割り当てと凡例）・中央（散布図か空間）・右の盤（空間の時だけ。選んだ点の中身）。
+//! 空間の画面は [`crate::space`]。
 //!
 //! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
-use usagescope_core::{Answer, Cut, Dim, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
+use usagescope_core::{Answer, Cut, Dim, Eye, Kind, RADIUS_MAX, RADIUS_MIN, View, ramp};
 
-use crate::state::{Failure, Period, REFRESH_MS, Request, Slots, Start, Status};
+use crate::space::Room;
+use crate::state::{
+    Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
+};
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
@@ -57,7 +61,12 @@ impl Dots {
 #[derive(Debug, Default)]
 pub struct App {
     period: Period,
+    /// 今の画面。
+    screen: Screen,
+    /// 散布図の割り当て。
     slots: Slots,
+    /// 空間の画面の状態。
+    room: Room,
     /// 前に読めた答え（届かなくなっても、出したままにする）。
     loaded: Option<Loaded>,
     /// いちばん新しい読みが届かなかったなら、その訳。
@@ -88,7 +97,9 @@ impl App {
     pub fn starting(start: Start) -> Self {
         Self {
             period: start.period,
+            screen: start.screen,
             slots: start.slots,
+            room: Room::new(start.space),
             ..Self::default()
         }
     }
@@ -110,8 +121,11 @@ impl App {
         // 図の範囲は、答えごとに初めに戻す（前の答えの範囲のままだと、新しい点が枠の外に出る）。
         self.generation += 1;
         self.bounds = None;
+        let view = View::new(&answer);
+        // 空間の目は保ち、選んだ点は鍵で引き直す。
+        self.room.answered(&view);
         self.loaded = Some(Loaded {
-            view: View::new(&answer),
+            view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
             as_of: answer.as_of,
@@ -162,14 +176,46 @@ impl App {
         self.period
     }
 
-    /// 欄の割り当て。
+    /// 今の画面。
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    /// 散布図の欄の割り当て。
     pub fn slots(&self) -> Slots {
         self.slots
+    }
+
+    /// 空間の欄の割り当て。
+    pub fn space_slots(&self) -> SpaceSlots {
+        self.room.slots
+    }
+
+    /// 空間の目。
+    pub fn eye(&self) -> Eye {
+        self.room.eye
+    }
+
+    /// 最後に描いた空間の、点 `i` の画面の上の位置（写らない点・まだ描いていない点は無い）。
+    pub fn spot(&self, i: usize) -> Option<Pos2> {
+        self.room.spot(i)
     }
 
     /// 今の状態（`data-` の欄に書く物）。
     pub fn status(&self) -> Status {
         let loaded = self.loaded.as_ref();
+        let space = self.screen == Screen::Space;
+        let slots = if space {
+            let s = self.room.slots;
+            Slots {
+                x: s.x,
+                y: s.y,
+                color: s.color,
+                size: s.size,
+            }
+        } else {
+            self.slots
+        };
         Status {
             state: match (loaded, self.failure) {
                 (Some(_), _) => "ready",
@@ -179,15 +225,25 @@ impl App {
             },
             rows: loaded.map_or(0, |l| l.rows),
             points: loaded.map_or(0, |l| l.view.len()),
-            x: self.slots.x.id(),
-            y: self.slots.y.id(),
-            color: self.slots.color.id(),
-            size: self.slots.size.id(),
+            view: self.screen.id(),
+            x: slots.x.id(),
+            y: slots.y.id(),
+            color: slots.color.id(),
+            size: slots.size.id(),
             truncated: match loaded.and_then(|l| l.cut) {
                 Some(Cut::Pages) => "pages",
                 Some(Cut::Time) => "time",
                 None => "false",
             },
+            z: if space { self.room.slots.z.id() } else { "" },
+            selected: if space {
+                self.room.selected()
+            } else {
+                String::new()
+            },
+            // 2b の空間は、いつも egui の Painter で描く。
+            renderer: if space { "painter" } else { "" },
+            drawn: if space { self.room.drawn } else { 0 },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
@@ -196,7 +252,10 @@ impl App {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.top(ui);
         self.notices(ui);
-        if self.loaded.is_some() {
+        if let Some(loaded) = &self.loaded {
+            if self.screen == Screen::Space {
+                self.room.detail(ui, &loaded.view);
+            }
             self.side(ui);
         }
         egui::CentralPanel::default()
@@ -204,11 +263,20 @@ impl App {
             .show(ui, |ui| self.center(ui));
     }
 
-    /// 上の帯: 名・期間の選び・「読み直す」・読めた時刻と行の数。
+    /// 上の帯: 名・画面の切り替え（散布図・空間）・期間の選び・「読み直す」・読めた時刻と行の数。
     fn top(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").exact_size(40.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(RichText::new("usagescope").strong().size(15.0));
+                ui.separator();
+                for screen in Screen::ALL {
+                    if ui
+                        .selectable_label(self.screen == screen, screen.label())
+                        .clicked()
+                    {
+                        self.screen = screen;
+                    }
+                }
                 ui.separator();
                 ui.label(mute("期間"));
                 for period in Period::ALL {
@@ -281,30 +349,51 @@ impl App {
             });
     }
 
-    /// 左の盤: 欄の割り当て（X 軸・Y 軸・色・大きさ）と、色と大きさの凡例。
+    /// 左の盤: 今の画面の欄の割り当て（散布図は X 軸・Y 軸・色・大きさ、空間は Z 軸も）と、色と大きさの凡例。
     fn side(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
             ui.add_space(6.0);
             ui.label(RichText::new("欄の割り当て").strong());
             ui.label(mute("欄を選んで、軸・色・大きさに置く"));
-            let before = self.slots;
-            slot(ui, "X 軸", &mut self.slots.x);
-            slot(ui, "Y 軸", &mut self.slots.y);
-            slot(ui, "色", &mut self.slots.color);
-            slot(ui, "大きさ", &mut self.slots.size);
-            if before != self.slots {
-                self.dots = None;
-            }
+            let screen = self.screen;
+            let (color, size) = match screen {
+                Screen::Scatter => {
+                    let before = self.slots;
+                    let s = &mut self.slots;
+                    slot(ui, screen, "X 軸", &mut s.x);
+                    slot(ui, screen, "Y 軸", &mut s.y);
+                    slot(ui, screen, "色", &mut s.color);
+                    slot(ui, screen, "大きさ", &mut s.size);
+                    if before != self.slots {
+                        self.dots = None;
+                    }
+                    (self.slots.color, self.slots.size)
+                }
+                Screen::Space => {
+                    let before: SpaceSlots = self.room.slots;
+                    let s = &mut self.room.slots;
+                    slot(ui, screen, "X 軸", &mut s.x);
+                    slot(ui, screen, "Y 軸", &mut s.y);
+                    slot(ui, screen, "Z 軸", &mut s.z);
+                    slot(ui, screen, "色", &mut s.color);
+                    slot(ui, screen, "大きさ", &mut s.size);
+                    if before != self.room.slots {
+                        // 空間の欄を替えたら、目は既定に戻す。
+                        self.room.reassigned();
+                    }
+                    (self.room.slots.color, self.room.slots.size)
+                }
+            };
             ui.separator();
             if let Some(loaded) = &self.loaded {
-                color_legend(ui, &loaded.view, self.slots.color);
+                color_legend(ui, &loaded.view, color);
                 ui.add_space(4.0);
-                size_legend(ui, &loaded.view, self.slots.size);
+                size_legend(ui, &loaded.view, size);
             }
         });
     }
 
-    /// 中央: 散布図。まだ読めていない時・届かない時・行が無い時は、その旨の字。
+    /// 中央: 散布図か空間。まだ読めていない時・届かない時・行が無い時は、どちらの画面でも、その旨の字。
     fn center(&mut self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
             match self.failure {
@@ -323,6 +412,10 @@ impl App {
             ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
             return;
         }
+        if self.screen == Screen::Space {
+            self.room.show(ui, &loaded.view);
+            return;
+        }
         let dots = self
             .dots
             .get_or_insert_with(|| Dots::new(&loaded.view, self.slots));
@@ -331,7 +424,7 @@ impl App {
 }
 
 /// 控えめな字。
-fn mute(text: &str) -> RichText {
+pub(crate) fn mute(text: &str) -> RichText {
     RichText::new(text).color(MUTE).size(11.5)
 }
 
@@ -346,10 +439,10 @@ fn clock(as_of: Option<&str>) -> String {
     }
 }
 
-/// 欄の選び 1 つ（名の字と、その名を持つ選び）。
-fn slot(ui: &mut egui::Ui, name: &str, dim: &mut Dim) {
+/// 欄の選び 1 つ（名の字と、その名を持つ選び）。開いた所は、画面ごとに覚える。
+fn slot(ui: &mut egui::Ui, screen: Screen, name: &str, dim: &mut Dim) {
     let label = ui.label(RichText::new(name).strong().size(12.5));
-    egui::ComboBox::from_id_salt(name)
+    egui::ComboBox::from_id_salt((screen.id(), name))
         .width(200.0)
         // どの欄も、巻かずに見える高さ。
         .height(440.0)
@@ -506,8 +599,8 @@ fn scatter(ui: &mut egui::Ui, view: &View, slots: Slots, generation: u64, dots: 
     [min[0], max[0], min[1], max[1]]
 }
 
-/// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。
-fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
+/// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
+pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
     let field = |dim: Dim| view.text(dim, i);
     let text = format!(
         "{}\n{} ・ {}\n{} ・ {} ・ {}\n{} ・ {} 回\n入力 {} ・ 出力 {}\ncache 読み {} ・ 書き {}\n文脈 {}",

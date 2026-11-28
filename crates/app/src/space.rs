@@ -1,0 +1,385 @@
+//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・点を、egui の Painter で描く。
+//! 引いて回す・輪で寄る・2 度押して目を既定に戻す・点に指を乗せると中身の小さな枠・押して選ぶと右の盤に中身。
+//!
+//! 目と写しと選びと目盛りは芯（`usagescope_core::space`）の純な計算。ここは、それを描いて、指の操作を目に渡すだけ。
+use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
+use usagescope_core::space::{EXTENT, LABEL_GAP};
+use usagescope_core::{
+    Dim, Eye, Label, Matrix, PALETTE, Rect, View, labels, pick, positions, project, scales, ticks,
+};
+
+use crate::app::{mute, tooltip};
+use crate::state::{Chosen, SpaceSlots};
+use crate::theme::{self, ACCENT, FG, LINE, MUTE};
+
+/// 目盛りの字と、軸の字の大きさ。
+const TICK_FONT: f32 = 11.0;
+const AXIS_FONT: f32 = 13.0;
+
+/// 目盛りの字を、軸の線から離す長さ（画面の点の単位）。
+const TICK_GAP: f32 = 8.0;
+
+/// 軸の字（X・Y・Z）を、箱の辺の端から先へ延ばして置く長さ（箱の中の長さ）。
+const NAME_REACH: f32 = 0.18;
+
+/// 選んだ点の盤に出す欄（点に指を乗せた時の枠と同じ欄・同じ順）。
+const FIELDS: [Dim; 13] = [
+    Dim::Time,
+    Dim::Model,
+    Dim::Agent,
+    Dim::Actor,
+    Dim::Role,
+    Dim::Key,
+    Dim::Cost,
+    Dim::Turns,
+    Dim::InputTokens,
+    Dim::OutputTokens,
+    Dim::CacheReadTokens,
+    Dim::CacheWriteTokens,
+    Dim::MaxContext,
+];
+
+/// 軸（X・Y・Z）の色。
+fn axis_color(k: usize) -> Color32 {
+    match k {
+        0 => ACCENT,
+        1 => theme::color(PALETTE[2]),
+        _ => theme::color(PALETTE[3]),
+    }
+}
+
+/// 点ごとの、空間の値（欄の割り当てか答えが替わった時だけ作り直す）。
+#[derive(Debug, Default)]
+struct Dots {
+    /// 箱の中の位置。
+    at: Vec<[f32; 3]>,
+    color: Vec<Color32>,
+    /// 目の距離の所での半径（2D の点と同じ決まり）。
+    radius: Vec<f32>,
+}
+
+impl Dots {
+    fn new(view: &View, slots: SpaceSlots) -> Self {
+        let n = view.len();
+        Self {
+            at: positions(view, slots.axes()),
+            color: (0..n)
+                .map(|i| theme::color(view.color(slots.color, i)))
+                .collect(),
+            radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
+        }
+    }
+}
+
+/// 空間の画面の状態（割り当て・目・選んだ点・点ごとの値）。
+///
+/// 目の決まり: 空間の欄の割り当てを替えた時は既定に戻す。読み直しと期間の替わりでは保つ（点はいつも箱の中に写すので、
+/// 答えが替わっても、目を保ったまま全部が見える。2D の範囲は答えの値の幅に依るので、答えごとに戻す）。
+#[derive(Debug, Default)]
+pub(crate) struct Room {
+    pub(crate) slots: SpaceSlots,
+    pub(crate) eye: Eye,
+    /// 選んだ点の鍵と、今の答えでの、その点の番号。
+    pub(crate) chosen: Option<(Chosen, usize)>,
+    /// 点ごとの値。無ければ、描く前に作る。
+    dots: Option<Dots>,
+    /// 最後に描いた、点ごとの画面の上の位置（写らない点は無い）。
+    spots: Vec<Option<Pos2>>,
+    /// 最後に描いた点の数（目の前に写った点）。
+    pub(crate) drawn: usize,
+}
+
+impl Room {
+    /// その割り当てで始める（目は既定・まだ何も選んでいない）。
+    pub(crate) fn new(slots: SpaceSlots) -> Self {
+        Self {
+            slots,
+            ..Self::default()
+        }
+    }
+
+    /// 割り当てが替わった（目を既定に戻し、点の値を作り直す）。
+    pub(crate) fn reassigned(&mut self) {
+        self.eye = Eye::default();
+        self.dots = None;
+    }
+
+    /// 新しい答え。目は保ち、選んだ点は鍵で引き直す（無くなっていれば選びを外す）。
+    pub(crate) fn answered(&mut self, view: &View) {
+        self.dots = None;
+        self.spots.clear();
+        self.chosen = self
+            .chosen
+            .take()
+            .and_then(|(key, _)| key.find(view).map(|i| (key, i)));
+    }
+
+    /// 最後に描いた、点 `i` の画面の上の位置。
+    pub(crate) fn spot(&self, i: usize) -> Option<Pos2> {
+        self.spots.get(i).copied().flatten()
+    }
+
+    /// 選んだ点の鍵の字。選んでいなければ空。
+    pub(crate) fn selected(&self) -> String {
+        self.chosen
+            .as_ref()
+            .map(|(key, _)| key.text())
+            .unwrap_or_default()
+    }
+
+    /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。
+    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View) {
+        egui::Panel::right("chosen")
+            .exact_size(236.0)
+            .show(ui, |ui| {
+                ui.add_space(6.0);
+                ui.label(RichText::new("選んだ点").strong());
+                let Some((_, i)) = self.chosen else {
+                    ui.label(mute("点を押すと、ここに中身を出す"));
+                    return;
+                };
+                egui::Grid::new("chosen-fields")
+                    .num_columns(2)
+                    .spacing(vec2(10.0, 5.0))
+                    .show(ui, |ui| {
+                        for dim in FIELDS {
+                            ui.label(mute(dim.label()));
+                            ui.label(RichText::new(view.text(dim, i)).size(12.0));
+                            ui.end_row();
+                        }
+                    });
+            });
+    }
+
+    /// 中央: 空間。上に軸の名と操作の字、下に箱と点。
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &View) {
+        let slots = self.slots;
+        // 軸の名。Painter で描く字は部品の木に載らないので、名は部品の字として出す（空間の中には X・Y・Z の字だけ）。
+        ui.horizontal(|ui| {
+            for (k, (axis, dim)) in [("X", slots.x), ("Y", slots.y), ("Z", slots.z)]
+                .into_iter()
+                .enumerate()
+            {
+                ui.label(RichText::new(format!("{axis}: {}", dim.label())).color(axis_color(k)));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(mute(
+                    "引いて回す ・ 輪で寄る ・ 2 度押すと戻す ・ 押すと選ぶ",
+                ));
+            });
+        });
+        let frame = ui.available_rect_before_wrap();
+        let response = ui.allocate_rect(frame, Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "空間の図"));
+        if response.dragged() {
+            let d = response.drag_delta();
+            self.eye.drag(d.x, d.y);
+        }
+        if response.hovered() {
+            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+            self.eye.zoom(scroll, pinch);
+        }
+        // 2 度押しは、目を既定に戻すだけ（選びは替えない）。
+        let double = response.double_clicked();
+        if double {
+            self.eye = Eye::default();
+        }
+        // 選びを外すのは Esc（点の無い所の押しでは外さない。2 度押しの前の 1 度目で外れないように）。
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.chosen = None;
+        }
+
+        let area = Rect::new([frame.left(), frame.top()], [frame.right(), frame.bottom()]);
+        let m = self.eye.matrix(area.aspect());
+        let painter = ui.painter_at(frame);
+        scaffold(&painter, view, slots, &m, area);
+
+        let dots = self.dots.get_or_insert_with(|| Dots::new(view, slots));
+        // 写して、奥の点から描く（手前の点が、奥の点に隠れない）。
+        self.spots.clear();
+        let mut drawn: Vec<(f32, usize, Pos2, f32)> = Vec::with_capacity(dots.at.len());
+        for (i, p) in dots.at.iter().enumerate() {
+            let spot = project(&m, *p, area).map(|s| (s, pos2(s.x, s.y)));
+            self.spots.push(spot.map(|(_, at)| at));
+            if let Some((s, at)) = spot {
+                drawn.push((s.depth, i, at, self.eye.apparent(dots.radius[i], s.depth)));
+            }
+        }
+        drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+        self.drawn = drawn.len();
+        let edge = Stroke::new(1.0, Color32::WHITE.gamma_multiply(0.3));
+        painter.extend(drawn.iter().map(|(_, i, at, r)| {
+            Shape::Circle(egui::epaint::CircleShape {
+                center: *at,
+                radius: *r,
+                fill: dots.color[*i].gamma_multiply(0.88),
+                stroke: edge,
+            })
+        }));
+
+        // 指の下の点（重なれば目に近い方。芯の選びの決まり）。
+        let hover = response
+            .hover_pos()
+            .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+        // 押して選ぶ: 押した所（指で触る画面では、離した枚に指の位置が無いことがあるので、押した所で見る）に
+        // 点が在る時だけ、選びを替える。2 度押しの枚は替えない。
+        if response.clicked() && !double {
+            let pressed = response
+                .interact_pointer_pos()
+                .and_then(|at| pick(&self.eye, area, &dots.at, &dots.radius, [at.x, at.y]));
+            if let Some(key) = pressed.and_then(|i| Chosen::of(view, i).map(|key| (key, i))) {
+                self.chosen = Some(key);
+            }
+        }
+        let ring = |i: usize, color: Color32| {
+            if let Some(at) = self.spots.get(i).copied().flatten() {
+                let depth = drawn
+                    .iter()
+                    .find(|d| d.1 == i)
+                    .map_or(self.eye.distance(), |d| d.0);
+                let r = self.eye.apparent(dots.radius[i], depth);
+                painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, color));
+            }
+        };
+        if let Some((_, i)) = self.chosen {
+            ring(i, ACCENT);
+        }
+        if let Some(i) = hover {
+            ring(i, FG);
+            if let Some(at) = self.spot(i) {
+                tooltip(&painter, frame, at, view, i);
+            }
+        }
+    }
+}
+
+/// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の字（X・Y・Z）・3 本の軸の目盛りの字（重なる字は間引く）。
+///
+/// 格子を置くのは、目から見て奥の壁（x と y のそれぞれで、目の向きの側の壁）と床（z の目の向きの側の面。下から見上げる時は上の面）
+/// なので、回しても点の前に格子が来ない。
+/// 目盛りの字は、手前の辺に置く（X は手前の床の辺、Y は横の床の辺、Z は奥の縦の辺）。軸の字は、その辺の正の端の先。
+/// 字の間引きは軸 1 本ずつ（芯の [`labels`]。優先の尺度が軸ごとに違う）で、その後に、先に描いた軸の字と目盛りの字に
+/// 重なる字を落とす（2 本の軸の字が出会う、箱の角の所）。
+fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix, area: Rect) {
+    let to = |p: [f32; 3]| project(m, p, area).map(|s| pos2(s.x, s.y));
+    let line = |a: [f32; 3], b: [f32; 3], stroke: Stroke| {
+        if let (Some(a), Some(b)) = (to(a), to(b)) {
+            painter.line_segment([a, b], stroke);
+        }
+    };
+    let [ex, ey, ez] = EXTENT;
+    // 目から箱の中心へ向かう向き（行列の 4 行目）。その向きの側の壁が奥。
+    let far = |k: usize| {
+        if m[3][k] >= 0.0 {
+            EXTENT[k]
+        } else {
+            -EXTENT[k]
+        }
+    };
+    // 床も、目から見て奥の側（上から見る時は下の面、下から見上げる時は上の面）に置く。点の前に格子が来ないように。
+    let (fx, fy, floor) = (far(0), far(1), far(2));
+    let grid = Stroke::new(1.0, LINE);
+    let edge = Stroke::new(1.0, MUTE.gamma_multiply(0.45));
+
+    // 箱の辺: 軸ごとに、それに沿う 4 本。
+    for k in 0..3 {
+        let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+        for a in [-1.0, 1.0] {
+            for b in [-1.0, 1.0] {
+                let mut p = [0.0; 3];
+                p[u] = a * EXTENT[u];
+                p[v] = b * EXTENT[v];
+                let mut q = p;
+                p[k] = -EXTENT[k];
+                q[k] = EXTENT[k];
+                line(p, q, edge);
+            }
+        }
+    }
+
+    let scale = scales(view, slots.axes());
+    let dims = slots.axes().dims();
+    let center = to([0.0, 0.0, 0.0]).unwrap_or(pos2(
+        (area.min[0] + area.max[0]) / 2.0,
+        (area.min[1] + area.max[1]) / 2.0,
+    ));
+    // 描いた字の枠（余白を足した物）。後の字は、これに重なれば描かない。
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    let names = [
+        ([ex + NAME_REACH, -fy, floor], "X"),
+        ([-fx, ey + NAME_REACH, floor], "Y"),
+        ([-fx, fy, ez + NAME_REACH], "Z"),
+    ];
+    for (k, (p, text)) in names.into_iter().enumerate() {
+        if let Some(at) = to(p) {
+            let rect = painter.text(
+                at,
+                Align2::CENTER_CENTER,
+                text,
+                FontId::proportional(AXIS_FONT),
+                axis_color(k),
+            );
+            taken.push(rect.expand(LABEL_GAP));
+        }
+    }
+    for k in 0..3 {
+        let marks = ticks(view, dims[k], scale[k]);
+        // 線を描き、字の置き所を量る。
+        let mut items = Vec::new();
+        let mut texts = Vec::new();
+        for tick in &marks {
+            let t = tick.at;
+            let anchor = match k {
+                0 => {
+                    line([t, -ey, floor], [t, ey, floor], grid);
+                    line([t, fy, -ez], [t, fy, ez], grid);
+                    [t, -fy, floor]
+                }
+                1 => {
+                    line([-ex, t, floor], [ex, t, floor], grid);
+                    line([fx, t, -ez], [fx, t, ez], grid);
+                    [-fx, t, floor]
+                }
+                _ => {
+                    line([fx, -ey, t], [fx, ey, t], grid);
+                    line([-ex, fy, t], [ex, fy, t], grid);
+                    [-fx, fy, t]
+                }
+            };
+            // 空の字の目盛り（同じ字が続く所）は、線だけ描き、字は間引きに渡さない。
+            if tick.text.is_empty() {
+                continue;
+            }
+            let galley =
+                painter.layout_no_wrap(tick.text.clone(), FontId::proportional(TICK_FONT), FG);
+            let size = galley.size();
+            // 字の枠の中心: X・Y は線の端の下、Z は箱の外の側（画面の上で、箱の中心から離れる側）。
+            let at = to(anchor).map(|at| match k {
+                2 if at.x > center.x => at + vec2(TICK_GAP + size.x / 2.0, 0.0),
+                2 => at - vec2(TICK_GAP + size.x / 2.0, 0.0),
+                _ => at + vec2(0.0, TICK_GAP + size.y / 2.0),
+            });
+            items.push(Label {
+                at: at.map(|at| [at.x, at.y]),
+                size: [size.x, size.y],
+                priority: tick.priority,
+            });
+            texts.push(galley);
+        }
+        // 優先の尺度は軸ごとに違うので、間引きは軸 1 本ずつ。
+        let mut kept = Vec::new();
+        for n in labels(&items, area) {
+            let Some([x, y]) = items[n].at else {
+                continue;
+            };
+            let rect =
+                egui::Rect::from_center_size(pos2(x, y), vec2(items[n].size[0], items[n].size[1]));
+            if taken.iter().any(|t| t.intersects(rect)) {
+                continue;
+            }
+            painter.galley(rect.min, texts[n].clone(), FG);
+            kept.push(rect.expand(LABEL_GAP));
+        }
+        taken.extend(kept);
+    }
+}

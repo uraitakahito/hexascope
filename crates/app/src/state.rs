@@ -1,8 +1,8 @@
-//! 画面の状態のうち、描かない物: 期間・欄の割り当て・初めの状態（URL の `#` の引数）・次に読む問い・読めなかった訳・
-//! `data-` の欄に書く今の状態。
+//! 画面の状態のうち、描かない物: 期間・画面（散布図・空間）・欄の割り当て・選んだ点の鍵・初めの状態（URL の `#` の引数）・
+//! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use usagescope_core::{Answer, Dim};
+use usagescope_core::{Answer, Axes, Dim, FRAME_SECONDS, View};
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
 pub const REFRESH_MS: i64 = 600_000;
@@ -43,7 +43,38 @@ impl Period {
     }
 }
 
-/// 欄の割り当て（X 軸・Y 軸・色・大きさ）。
+/// 画面（上の帯で切り替える）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Screen {
+    /// 2D の散布図（初めの画面）。
+    #[default]
+    Scatter,
+    /// 3D の空間。
+    Space,
+}
+
+impl Screen {
+    /// 選べる画面（上の帯に出す順）。
+    pub const ALL: [Screen; 2] = [Screen::Scatter, Screen::Space];
+
+    /// id（URL の `#view=` と、`data-view` の欄に書く）。
+    pub fn id(self) -> &'static str {
+        match self {
+            Screen::Scatter => "scatter",
+            Screen::Space => "space",
+        }
+    }
+
+    /// 上の帯に出す名。
+    pub fn label(self) -> &'static str {
+        match self {
+            Screen::Scatter => "散布図",
+            Screen::Space => "空間",
+        }
+    }
+}
+
+/// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさ）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots {
     pub x: Dim,
@@ -64,44 +95,156 @@ impl Default for Slots {
     }
 }
 
-/// 初めの状態（期間と欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
+/// 空間の欄の割り当て（X 軸・Y 軸・Z 軸・色・大きさ）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpaceSlots {
+    pub x: Dim,
+    pub y: Dim,
+    pub z: Dim,
+    pub color: Dim,
+    pub size: Dim,
+}
+
+impl Default for SpaceSlots {
+    /// 既定の割り当て: モデルと役割と出力トークンの空間に、金額の色と、回の数の大きさ（散布図の既定とは違う）。
+    fn default() -> Self {
+        Self {
+            x: Dim::Model,
+            y: Dim::Role,
+            z: Dim::OutputTokens,
+            color: Dim::Cost,
+            size: Dim::Turns,
+        }
+    }
+}
+
+impl SpaceSlots {
+    /// 3 つの軸の欄。
+    pub fn axes(&self) -> Axes {
+        Axes {
+            x: self.x,
+            y: self.y,
+            z: self.z,
+        }
+    }
+}
+
+/// 初めの状態（期間・画面・欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub period: Period,
+    pub screen: Screen,
+    /// 散布図の割り当て。
     pub slots: Slots,
+    /// 空間の割り当て。
+    pub space: SpaceSlots,
 }
 
 impl Start {
-    /// URL の `#` から後ろの字（`#days=7&x=model&y=cost&color=role&size=turns`。頭の `#` は、在っても無くてもよい）を読む。
-    /// `days` は期間の日の数（7・31・90・365）、`x`・`y`・`color`・`size` は欄の id。
+    /// URL の `#` から後ろの字（`#days=7&view=space&x=model&y=cost&z=turns&color=role&size=turns`。頭の `#` は、
+    /// 在っても無くてもよい）を読む。`days` は期間の日の数（7・31・90・365）、`view` は開く画面の id（`scatter`・`space`）、
+    /// `x`・`y`・`z`・`color`・`size` は欄の id。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
+    /// （並びは問わない）。`z` は、空間の割り当てに効く（散布図には Z が無い）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     pub fn parse(hash: &str) -> Self {
         let mut start = Self::default();
+        // 欄の引数は、どちらの画面に効くかが終わりまで決まらないので、読めた値を控えておく（x・y・color・size・z の順）。
+        let mut dims: [Option<Dim>; 5] = [None; 5];
         for pair in hash.strip_prefix('#').unwrap_or(hash).split('&') {
             let Some((name, value)) = pair.split_once('=') else {
                 continue;
             };
-            if name == "days" {
-                let period = Period::ALL
-                    .into_iter()
-                    .find(|period| period.days().to_string() == value);
-                start.period = period.unwrap_or(start.period);
-                continue;
-            }
-            let slot = match name {
-                "x" => &mut start.slots.x,
-                "y" => &mut start.slots.y,
-                "color" => &mut start.slots.color,
-                "size" => &mut start.slots.size,
+            let at = match name {
+                "days" => {
+                    let period = Period::ALL
+                        .into_iter()
+                        .find(|period| period.days().to_string() == value);
+                    start.period = period.unwrap_or(start.period);
+                    continue;
+                }
+                "view" => {
+                    let screen = Screen::ALL.into_iter().find(|screen| screen.id() == value);
+                    start.screen = screen.unwrap_or(start.screen);
+                    continue;
+                }
+                "x" => 0,
+                "y" => 1,
+                "color" => 2,
+                "size" => 3,
+                "z" => 4,
                 _ => continue,
             };
-            *slot = Dim::ALL
-                .into_iter()
-                .find(|dim| dim.id() == value)
-                .unwrap_or(*slot);
+            if let Some(dim) = Dim::ALL.into_iter().find(|dim| dim.id() == value) {
+                dims[at] = Some(dim);
+            }
         }
+        let [x, y, color, size, z] = dims;
+        let put = |slot: &mut Dim, dim: Option<Dim>| *slot = dim.unwrap_or(*slot);
+        match start.screen {
+            Screen::Scatter => {
+                let slots = &mut start.slots;
+                put(&mut slots.x, x);
+                put(&mut slots.y, y);
+                put(&mut slots.color, color);
+                put(&mut slots.size, size);
+            }
+            Screen::Space => {
+                let slots = &mut start.space;
+                put(&mut slots.x, x);
+                put(&mut slots.y, y);
+                put(&mut slots.color, color);
+                put(&mut slots.size, size);
+            }
+        }
+        put(&mut start.space.z, z);
         start
     }
+}
+
+/// 点のまとめの鍵（席の名・10 分の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ
+/// （読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名そのものなので、表の並びにも因らない）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    actor: String,
+    /// 10 分の枠の番号（UNIX の時刻を枠の長さで割った物）。
+    frame: i64,
+    model: String,
+    agent: String,
+}
+
+impl Chosen {
+    /// 点 `i` の鍵。無い点は無い。
+    pub fn of(view: &View, i: usize) -> Option<Self> {
+        let point = view.points().get(i)?;
+        Some(Self {
+            actor: view.text(Dim::Actor, i),
+            frame: frame(point.t_ms),
+            model: view.text(Dim::Model, i),
+            agent: view.text(Dim::Agent, i),
+        })
+    }
+
+    /// この鍵の点の番号。無ければ無い（答えが替わって、その点が無くなった）。点を 1 つずつ見る（答えが届いた時だけ呼ぶ）。
+    pub fn find(&self, view: &View) -> Option<usize> {
+        (0..view.len()).find(|i| {
+            // 枠の番号を先に比べ、名の字を作るのは、枠が同じ点だけ。
+            frame(view.points()[*i].t_ms) == self.frame
+                && view.text(Dim::Actor, *i) == self.actor
+                && view.text(Dim::Model, *i) == self.model
+                && view.text(Dim::Agent, *i) == self.agent
+        })
+    }
+
+    /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|手伝いの種類`。時刻は UTC の RFC 3339）。`data-selected` に書く。
+    pub fn text(&self) -> String {
+        let start = utc(self.frame.saturating_mul(FRAME_SECONDS));
+        format!("{}|{start}|{}|{}", self.actor, self.model, self.agent)
+    }
+}
+
+/// 時刻（UNIX の時刻。ミリ秒）の、10 分の枠の番号（点のまとめと同じ枠）。
+fn frame(t_ms: i64) -> i64 {
+    t_ms.div_euclid(FRAME_SECONDS * 1000)
 }
 
 /// 次に読む問い（`/api/rows` の期間。RFC 3339 の UTC の字）。
@@ -193,11 +336,21 @@ pub struct Status {
     pub rows: usize,
     /// 点（まとめた行）の数。
     pub points: usize,
-    /// 割り当てた欄の id。
+    /// 今の画面の id（`scatter`・`space`）。
+    pub view: &'static str,
+    /// 割り当てた欄の id（今の画面の割り当て）。
     pub x: &'static str,
     pub y: &'static str,
     pub color: &'static str,
     pub size: &'static str,
+    /// 空間の Z 軸の欄の id。散布図の時は空。
+    pub z: &'static str,
+    /// 選んだ点の鍵の字（[`Chosen::text`]）。選んでいない時と、散布図の時は空。
+    pub selected: String,
+    /// 空間の点を描いた道（`painter`）。散布図の時は空。
+    pub renderer: &'static str,
+    /// 空間で描いた点の数（目の前に写った点）。散布図の時は 0。
+    pub drawn: usize,
     /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
     pub truncated: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
@@ -257,6 +410,7 @@ mod tests {
                 color: Dim::Role,
                 size: Dim::Turns,
             },
+            ..Start::default()
         };
         assert_eq!(
             Start::parse("#days=7&x=model&y=cost&color=role&size=turns"),
@@ -331,7 +485,7 @@ mod tests {
         }
         // 知らない名・`=` の無い物・空の組。
         for hash in [
-            "#z=model",
+            "#w=model",
             "#Days=7",
             "#days",
             "#x",
@@ -351,12 +505,172 @@ mod tests {
                     size: Dim::Turns,
                     ..Slots::default()
                 },
+                ..Start::default()
             }
         );
         // 同じ名が 2 度在れば、後の物（後の物が読めなければ、前の物のまま）。
         assert_eq!(Start::parse("#days=7&days=90").period, Period::Quarter);
         assert_eq!(Start::parse("#days=7&days=8").period, Period::Week);
         assert_eq!(Start::parse("#x=model&x=actor").slots.x, Dim::Actor);
+    }
+
+    #[test]
+    fn 画面は散布図と空間_初めは散布図() {
+        assert_eq!(Screen::ALL, [Screen::Scatter, Screen::Space]);
+        assert_eq!(Screen::default(), Screen::Scatter);
+        assert_eq!(
+            Screen::ALL.map(|screen| (screen.id(), screen.label())),
+            [("scatter", "散布図"), ("space", "空間")]
+        );
+    }
+
+    #[test]
+    fn 空間の既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさは回の数() {
+        let space = SpaceSlots::default();
+        assert_eq!(
+            space,
+            SpaceSlots {
+                x: Dim::Model,
+                y: Dim::Role,
+                z: Dim::OutputTokens,
+                color: Dim::Cost,
+                size: Dim::Turns,
+            }
+        );
+        assert_eq!(
+            space.axes(),
+            Axes {
+                x: Dim::Model,
+                y: Dim::Role,
+                z: Dim::OutputTokens,
+            }
+        );
+        assert_eq!(Start::default().screen, Screen::Scatter);
+        assert_eq!(Start::default().space, space);
+    }
+
+    #[test]
+    fn hash_の_view_で開く画面が決まり_欄の引数は_その画面の割り当てに効く() {
+        let space = |slots: SpaceSlots| Start {
+            screen: Screen::Space,
+            space: slots,
+            ..Start::default()
+        };
+        assert_eq!(Start::parse("#view=space"), space(SpaceSlots::default()));
+        assert_eq!(
+            Start::parse("#view=scatter"),
+            Start::default(),
+            "散布図は既定の画面"
+        );
+        // 空間で開くなら、x などは空間の割り当てに効き、散布図の割り当ては既定のまま。並びは問わない。
+        let want = space(SpaceSlots {
+            x: Dim::Role,
+            y: Dim::Actor,
+            z: Dim::Turns,
+            color: Dim::Model,
+            size: Dim::Cost,
+        });
+        for hash in [
+            "#view=space&x=role&y=actor&z=turns&color=model&size=cost",
+            "#x=role&y=actor&z=turns&color=model&size=cost&view=space",
+            "size=cost&color=model&view=space&z=turns&y=actor&x=role",
+        ] {
+            let start = Start::parse(hash);
+            assert_eq!(start, want, "{hash}");
+            assert_eq!(start.slots, Slots::default(), "{hash}");
+        }
+        // 散布図で開くなら、x などは散布図の割り当てに効く。z は空間の割り当て（散布図に Z は無い）。
+        assert_eq!(
+            Start::parse("#view=scatter&x=role&z=turns"),
+            Start {
+                slots: Slots {
+                    x: Dim::Role,
+                    ..Slots::default()
+                },
+                space: SpaceSlots {
+                    z: Dim::Turns,
+                    ..SpaceSlots::default()
+                },
+                ..Start::default()
+            }
+        );
+        // 期間とも一緒に書ける。
+        let start = Start::parse("#days=90&view=space&z=maxContext");
+        assert_eq!(start.period, Period::Quarter);
+        assert_eq!(start.screen, Screen::Space);
+        assert_eq!(start.space.z, Dim::MaxContext);
+    }
+
+    #[test]
+    fn hash_の_view_と_z_の知らない値は読み飛ばし_そこは既定のまま() {
+        for hash in [
+            "#view=Space",
+            "#view=3d",
+            "#view=",
+            "#view",
+            "#View=space",
+            "#z=nope",
+            "#z=Turns",
+            "#z=",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        // 後の物が読めなければ、前の物のまま。読めない画面の名では、x は既定の画面（散布図）に効く。
+        assert_eq!(Start::parse("#view=space&view=nope").screen, Screen::Space);
+        assert_eq!(
+            Start::parse("#view=space&view=scatter").screen,
+            Screen::Scatter
+        );
+        assert_eq!(Start::parse("#z=turns&z=nope").space.z, Dim::Turns);
+        let start = Start::parse("#view=nope&x=role");
+        assert_eq!(start.screen, Screen::Scatter);
+        assert_eq!(start.slots.x, Dim::Role);
+        assert_eq!(start.space, SpaceSlots::default());
+    }
+
+    /// 席・時刻・モデル・手伝いの種類の、行 1 つの答え。
+    fn one(actor: &str, t: &str, model: &str, agent: &str) -> Answer {
+        let body = serde_json::json!({
+            "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            "actors": ["other.1", actor], "models": ["other", model], "roles": ["se"], "keys": ["t-1"],
+            "agents": ["other", agent],
+            "rows": {
+                "t": ["2026-11-01T00:00:00Z", t], "actor": [0, 1], "model": [0, 1], "role": [0, 0],
+                "key": [0, 0], "agent": [0, 1], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
+                "outputTokens": [0, 0], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0],
+                "turns": [1, 1], "maxContext": [0, 0]
+            }
+        });
+        serde_json::from_value(body).unwrap()
+    }
+
+    #[test]
+    fn 選んだ点の鍵は_席と_10_分の枠と_モデルと手伝いの種類の名で決まり_1_つの字にできる() {
+        let view = View::new(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
+        // 時刻は、10 分の枠の初め（UTC）。
+        assert_eq!(
+            Chosen::of(&view, 1).map(|chosen| chosen.text()).as_deref(),
+            Some("se.1|2026-11-27T10:00:00Z|m|Explore")
+        );
+        let chosen = Chosen::of(&view, 1).unwrap();
+        assert_eq!(chosen.find(&view), Some(1));
+        assert_ne!(Chosen::of(&view, 0), Some(chosen.clone()));
+        assert_eq!(Chosen::of(&view, 2), None, "無い点");
+        // 同じ鍵の点は、名の表の番号や点の並びが違う答えでも見つかる（同じ枠の内の、違う時刻でも）。
+        let mut other = one("se.1", "2026-11-27T10:01:00Z", "m", "Explore");
+        other.actors.reverse();
+        other.rows.actor = vec![1, 0];
+        assert_eq!(chosen.find(&View::new(&other)), Some(1));
+        // 鍵のどれかが違えば、別の点。
+        for answer in [
+            one("se.2", "2026-11-27T10:07:30Z", "m", "Explore"),
+            one("se.1", "2026-11-27T10:10:00Z", "m", "Explore"),
+            one("se.1", "2026-11-27T10:07:30Z", "m2", "Explore"),
+            one("se.1", "2026-11-27T10:07:30Z", "m", "main"),
+        ] {
+            assert_eq!(chosen.find(&View::new(&answer)), None);
+        }
     }
 
     #[test]
