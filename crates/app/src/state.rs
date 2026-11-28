@@ -169,11 +169,17 @@ impl Start {
                     continue;
                 }
                 "window" => {
-                    start.window = Window::parse(value).or(start.window);
+                    start.window = unescape(value)
+                        .and_then(|v| Window::parse(&v))
+                        .or(start.window);
                     continue;
                 }
                 "play" => {
-                    start.play = value == "1" || start.play;
+                    start.play = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => start.play,
+                    };
                     continue;
                 }
                 "filter" => {
@@ -221,15 +227,19 @@ impl Start {
     }
 }
 
-/// URL の `%` の形（`%E5%BD%B9` など）を戻す。形が壊れている・UTF-8 にならない字は無い。
+/// URL の `%` の形（`%E5%BD%B9` など）を戻す（`+` は空白にしない。`#` の後ろは form の形でないため）。形が壊れている・UTF-8 にならない字は無い。
 fn unescape(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
+            let hex = bytes.get(i + 1..i + 3)?;
+            // from_str_radix は頭の + を受けるので、先に 16 進の 2 字かを見る。
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
             i += 3;
         } else {
             out.push(bytes[i]);

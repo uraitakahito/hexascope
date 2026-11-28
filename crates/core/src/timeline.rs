@@ -139,6 +139,13 @@ impl Window {
 
     /// 帯の上で `a_ms` から `b_ms` まで引いて作る窓（向きは問わない）。期間の中に収め、幅は [`WINDOW_MIN_MS`] 以上。
     pub fn drawn(span: Span, a_ms: i64, b_ms: i64) -> Self {
+        if span.is_empty() {
+            // 空か逆さの期間: 期間の初めの所の、空の窓。
+            return Self {
+                from_ms: span.from_ms,
+                to_ms: span.from_ms,
+            };
+        }
         let from = a_ms.min(b_ms).clamp(span.from_ms, span.to_ms);
         let to = a_ms.max(b_ms).clamp(span.from_ms, span.to_ms);
         if to - from >= WINDOW_MIN_MS {
@@ -157,7 +164,8 @@ impl Window {
 
     /// 幅を保ったまま `d_ms` 動かす。期間の外へは出ない。
     pub fn moved(self, span: Span, d_ms: i64) -> Self {
-        let width = self.width();
+        // 期間より広い窓は、期間の幅に切る。
+        let width = self.width().min(span.len().max(0));
         let from =
             (self.from_ms + d_ms).clamp(span.from_ms, (span.to_ms - width).max(span.from_ms));
         Self {
@@ -169,14 +177,21 @@ impl Window {
     /// 端 `edge` を `t_ms` へ動かす。期間の中に収め、幅は [`WINDOW_MIN_MS`] 以上（もう一方の端は動かさない）。
     pub fn edged(self, span: Span, edge: Edge, t_ms: i64) -> Self {
         match edge {
-            Edge::Start => Self {
-                from_ms: t_ms.clamp(span.from_ms, self.to_ms - WINDOW_MIN_MS),
-                ..self
-            },
-            Edge::End => Self {
-                to_ms: t_ms.clamp(self.from_ms + WINDOW_MIN_MS, span.to_ms),
-                ..self
-            },
+            // 限りは、下が上を越えないように作る（狭い窓・短い期間でも、clamp が panic しない）。
+            Edge::Start => {
+                let hi = (self.to_ms - WINDOW_MIN_MS).max(span.from_ms);
+                Self {
+                    from_ms: t_ms.clamp(span.from_ms, hi),
+                    ..self
+                }
+            }
+            Edge::End => {
+                let lo = (self.from_ms + WINDOW_MIN_MS).min(span.to_ms);
+                Self {
+                    to_ms: t_ms.clamp(lo, span.to_ms.max(lo)),
+                    ..self
+                }
+            }
         }
     }
 
@@ -190,9 +205,11 @@ impl Window {
     }
 }
 
-/// 再生を始める窓。窓が無いか、期間の終わりまで来ていれば、期間の初めから（幅は今の窓か [`PLAY_WIDTH_MS`]）。
+/// 再生を始める窓。窓が無いか（期間の外の窓も）、期間の終わりまで来ていれば、期間の初めから（幅は今の窓か [`PLAY_WIDTH_MS`]）。
 /// そうでなければ今の窓から。
 pub fn play_from(window: Option<Window>, span: Span) -> Window {
+    // 期間の外へ出た分は縮め、みな外なら窓は無い物として扱う。
+    let window = window.and_then(|w| w.kept(span));
     match window {
         Some(w) if w.to_ms < span.to_ms => w,
         _ => {
