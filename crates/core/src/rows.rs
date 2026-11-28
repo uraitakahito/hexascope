@@ -396,6 +396,40 @@ mod tests {
     }
 
     #[test]
+    fn 名の表は_行に初めて出た順で_行の無いアクターの名は入らない() {
+        let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
+        let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
+        let idle = labels(&[("tpm.role", "auditor"), ("tpm.key", "t-9")]);
+        let mut builder = Builder::new();
+        // アクターの並びは idle・tpm・se。行は se が先で、idle の行は無い。
+        builder.page(
+            [
+                row("a", "m1", None, "2026-11-22T00:00:00Z"),
+                row("b", "m1", None, "2026-11-22T01:00:00Z"),
+            ],
+            &[
+                Actor {
+                    id: "c",
+                    labels: &idle,
+                },
+                Actor {
+                    id: "b",
+                    labels: &tpm,
+                },
+                Actor {
+                    id: "a",
+                    labels: &se,
+                },
+            ],
+        );
+        let answer = builder.finish(Meta::default());
+        assert_eq!(answer.roles, ["se", "tpm"]);
+        assert_eq!(answer.keys, ["t-1", "t-2"]);
+        assert_eq!(answer.rows.role, [0, 1]);
+        assert_eq!(answer.rows.key, [0, 1]);
+    }
+
+    #[test]
     fn 頁をまたいでも_表の番号は続き_アクターは頁ごとの物で引く() {
         let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
         let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-1")]);

@@ -390,25 +390,47 @@ async fn 並んで待つ時間も_読む全体の期限の内に数える() {
     // 2 つ目は 500 ms 並んで待ち、初めの問いが期限（1 秒）で退いてから読み始める。期限は、並んだ時から数えるので、
     // 読めるのは残りの 500 ms だけ（読み始めてから 1 秒ではない）。
     let started = Instant::now();
-    let (_, answer) = ok(&app, &day).await;
+    let (status, headers, body) = send(&app, get(&day)).await;
     let took = started.elapsed();
     assert!(
         took >= Duration::from_millis(900) && took < Duration::from_millis(1300),
         "並んだ時から 1 秒で返る（読み始めてから 1 秒なら 1.5 秒かかる）: {took:?}"
     );
-    assert_eq!(answer["truncatedBy"], "time");
-    assert_eq!(answer["castlistCalls"], 0);
-    // 初めの問いは、読み始めたが 1 頁も読めずに期限が来た: 行 0 で、切れた印（castlist が答えた時刻は無い）。
-    let (status, _, body) = first.await.unwrap();
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let answer: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(answer["truncated"], true);
-    assert_eq!(answer["truncatedBy"], "time");
-    assert_eq!(answer["castlistCalls"], 0);
-    assert_eq!(answer["asOf"], Value::Null);
-    assert_eq!(times(&answer), [] as [&str; 0]);
+    // 1 頁も読めずに期限が来た問いは、「途中まで」の 200（行 0）にしない: 行が無いのでなく、読めなかったので 503。
+    let waited = "castlist を読む順が、期限までに回ってこなかった。少し待ってから送り直す";
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let (message, code) = refused(&headers, &body, "Unavailable");
+    assert_eq!(code, "errors.rows.waited");
+    assert_eq!(message, waited);
+    // 初めの問いも、読み始めたが 1 頁も読めずに期限が来た: 同じ 503。
+    let (status, headers, body) = first.await.unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let (message, code) = refused(&headers, &body, "Unavailable");
+    assert_eq!(code, "errors.rows.waited");
+    assert_eq!(message, waited);
     // どちらも、castlist に 1 度ずつ聞き始めている。
     assert_eq!(fake.seen().len(), 2);
+}
+
+#[tokio::test]
+async fn 期間は_utc_のミリ秒に切りそろえて_castlist_に聞き_答えにも同じ字で書く() {
+    let fake = start(Ledger::new(vec![row_at("u-1", "2026-11-22T10:00:00Z")])).await;
+    // ミリ秒より下の付いた、UTC でない時刻（castlist はミリ秒より下を切って比べる）。
+    let (_, answer) = ok(
+        &fake.app(),
+        &rows(
+            "2026-11-22T09:00:00.000900%2B09:00",
+            "2026-11-23T09:00:00.123999%2B09:00",
+        ),
+    )
+    .await;
+    assert_eq!(answer["from"], "2026-11-22T00:00:00Z");
+    assert_eq!(answer["to"], "2026-11-23T00:00:00.123Z");
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 1);
+    let query = seen[0].query();
+    assert_eq!(query["from"], "2026-11-22T00:00:00Z", "{}", seen[0].uri);
+    assert_eq!(query["to"], "2026-11-23T00:00:00.123Z", "{}", seen[0].uri);
 }
 
 #[tokio::test]
@@ -450,6 +472,18 @@ async fn 引数が無い_読めない_期間が_366_日を超える問いは_400
         ),
         (
             rows(t, "2026-11-23%2000:00:00"),
+            "errors.rows.time",
+            "from と to は RFC 3339 の時刻（2026-11-28T00:00:00Z の形）",
+        ),
+        // UTC に直すと年が 9999 を越える（読めた時刻でも、UTC に直せなければ断る。落ちない）。
+        (
+            rows("9999-12-31T23:00:00-05:00", "9999-12-31T23:00:00-05:00"),
+            "errors.rows.time",
+            "from と to は RFC 3339 の時刻（2026-11-28T00:00:00Z の形）",
+        ),
+        // UTC に直すと年が 0 より前になる（RFC 3339 の字にできないので断る。空の字の from を返さない）。
+        (
+            rows("0000-01-01T00:00:00%2B05:00", "0000-01-01T00:00:00%2B05:00"),
             "errors.rows.time",
             "from と to は RFC 3339 の時刻（2026-11-28T00:00:00Z の形）",
         ),
