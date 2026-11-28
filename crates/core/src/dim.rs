@@ -77,3 +77,66 @@ impl Dim {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 欄ごとの_id_名_種類_log_の軸() {
+        // （欄, id, 画面に出す名, 種類, 既定で log の軸か）
+        let table = [
+            (Dim::Time, "time", "時刻", Kind::Time, false),
+            (Dim::Model, "model", "モデル", Kind::Category, false),
+            (Dim::Role, "role", "役割", Kind::Category, false),
+            (Dim::Key, "key", "課題", Kind::Category, false),
+            (Dim::Actor, "actor", "席", Kind::Category, false),
+            (Dim::Agent, "agent", "手伝いの種類", Kind::Category, false),
+            (Dim::Cost, "cost", "金額 (USD)", Kind::Number, true),
+            (
+                Dim::InputTokens,
+                "inputTokens",
+                "入力トークン",
+                Kind::Number,
+                true,
+            ),
+            (
+                Dim::OutputTokens,
+                "outputTokens",
+                "出力トークン",
+                Kind::Number,
+                true,
+            ),
+            (
+                Dim::CacheReadTokens,
+                "cacheReadTokens",
+                "cache 読みトークン",
+                Kind::Number,
+                true,
+            ),
+            (
+                Dim::CacheWriteTokens,
+                "cacheWriteTokens",
+                "cache 書きトークン",
+                Kind::Number,
+                true,
+            ),
+            (Dim::Turns, "turns", "回の数", Kind::Number, true),
+            // 文脈の長さは、裾が長くないので log にしない。
+            (
+                Dim::MaxContext,
+                "maxContext",
+                "文脈の長さ",
+                Kind::Number,
+                false,
+            ),
+        ];
+        assert_eq!(table.map(|row| row.0), Dim::ALL, "選びに出す順");
+        for (dim, id, label, kind, log) in table {
+            assert_eq!(dim.id(), id, "{dim:?}");
+            assert_eq!(dim.label(), label, "{dim:?}");
+            assert_eq!(dim.kind(), kind, "{dim:?}");
+            assert_eq!(dim.log(), log, "{dim:?}");
+        }
+    }
+}

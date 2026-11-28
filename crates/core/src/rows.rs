@@ -386,7 +386,10 @@ mod tests {
         assert_eq!(answer.roles, ["se", "tpm", "（無し）"]);
         assert_eq!(answer.keys, ["t-1", "t-2", "（無し）"]);
         assert_eq!(answer.agents, ["main", "Explore"]);
+        // 席の名。頁のアクターに無い行（z）は「（無し）」。
+        assert_eq!(answer.actors, ["se.1", "tpm.1", "x.1", "（無し）"]);
         let rows = &answer.rows;
+        assert_eq!(rows.actor, [0, 1, 0, 2, 3]);
         assert_eq!(
             rows.t,
             [
@@ -487,6 +490,9 @@ mod tests {
             ..Meta::default()
         });
         assert_eq!(answer.models, ["m1", "m2"]);
+        // 2 頁目にまた付いたアクター（a）は、同じ番号。
+        assert_eq!(answer.actors, ["se.1", "tpm.1"]);
+        assert_eq!(answer.rows.actor, [0, 1, 0]);
         assert_eq!(answer.roles, ["se", "tpm"]);
         assert_eq!(answer.keys, ["t-1"]);
         assert_eq!(answer.rows.model, [0, 1, 0]);
@@ -495,6 +501,39 @@ mod tests {
         assert_eq!(answer.rows.len(), 3);
         assert!(answer.truncated);
         assert_eq!(answer.truncated_by, Some(Cut::Pages));
+    }
+
+    #[test]
+    fn 席の番号は_アクターの_id_ごと_同じ名でも_id_が違えば別の番号() {
+        let none = labels(&[]);
+        let mut builder = Builder::new();
+        builder.page(
+            [
+                row("a", "m1", None, "2026-11-22T00:00:00Z"),
+                row("b", "m1", None, "2026-11-22T00:10:00Z"),
+                row("a", "m1", None, "2026-11-22T00:20:00Z"),
+                // 頁のアクターに無い行は、id ごとに「（無し）」。
+                row("y", "m1", None, "2026-11-22T00:30:00Z"),
+                row("z", "m1", None, "2026-11-22T00:40:00Z"),
+                row("y", "m1", None, "2026-11-22T00:50:00Z"),
+            ],
+            &[
+                // 出し手の違うアクターは、同じ名を持ちうる。
+                Actor {
+                    id: "a",
+                    name: "se.1",
+                    labels: &none,
+                },
+                Actor {
+                    id: "b",
+                    name: "se.1",
+                    labels: &none,
+                },
+            ],
+        );
+        let answer = builder.finish(Meta::default());
+        assert_eq!(answer.actors, ["se.1", "se.1", "（無し）", "（無し）"]);
+        assert_eq!(answer.rows.actor, [0, 1, 0, 2, 3, 2]);
     }
 
     #[test]
