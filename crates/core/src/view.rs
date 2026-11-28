@@ -239,6 +239,38 @@ impl Order {
     }
 }
 
+/// 絞りが見る欄（モデル・役割・課題・席・手伝いの種類）。
+const FILTERED: [Dim; 5] = [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent];
+
+/// 絞りの字に合う名（[`View::matcher`] で作る）。欄ごとに、並びの番号の名が合うか。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Matcher {
+    /// 無ければ、空の字（みな合う）。
+    hits: Option<[Vec<bool>; 5]>,
+}
+
+impl Matcher {
+    /// 空の字（みな合う）か。
+    pub fn is_all(&self) -> bool {
+        self.hits.is_none()
+    }
+
+    /// `view` の点 `i` が合うか（無い点は合わない）。名を引き直さず、点の名の番号で見る。
+    pub fn hit(&self, view: &View, i: usize) -> bool {
+        let Some(p) = view.points.get(i) else {
+            return false;
+        };
+        let Some(hits) = &self.hits else {
+            return true;
+        };
+        FILTERED.iter().zip(hits).any(|(dim, hits)| {
+            view.order(*dim).is_some_and(|(order, of)| {
+                hits.get(order.of(of(p)) as usize).copied().unwrap_or(false)
+            })
+        })
+    }
+}
+
 /// UNIX の秒を、UTC の（年, 月, 日, 時, 分）にする。字にできない時刻は無い。
 fn clock(seconds: f64) -> Option<(i32, u8, u8, u8, u8)> {
     if !seconds.is_finite() {
@@ -588,8 +620,7 @@ impl View {
         }
     }
 
-    /// 点 `i` が絞りの字 `needle` に合うか（モデル・役割・課題・席・手伝いの種類の名のどれかが、その字を含む。大文字と
-    /// 小文字は見ない。空の字は、みな合う）。
+    /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。
     pub fn matches(&self, i: usize, needle: &str) -> bool {
         if i >= self.len() {
             return false;
@@ -598,9 +629,18 @@ impl View {
             return true;
         }
         let needle = needle.to_lowercase();
-        [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent]
+        FILTERED
             .into_iter()
             .any(|dim| self.text(dim, i).to_lowercase().contains(&needle))
+    }
+
+    /// 絞りの字 `needle` に合う名を、欄ごとに 1 度だけ引いておく。点が合うのは、モデル・役割・課題・席・手伝いの種類の名の
+    /// どれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。空の字は、みな合う。名の無い印
+    /// [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点をみな拾わない）。
+    pub fn matcher(&self, needle: &str) -> Matcher {
+        // 形だけ（みな合う）。
+        let _ = needle;
+        Matcher::default()
     }
 
     /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。

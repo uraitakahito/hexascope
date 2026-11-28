@@ -26,7 +26,7 @@ pub use timeline::{
     bars, play_from, step,
 };
 pub use view::{
-    COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, PALETTE, Point, RADIUS_MAX,
+    COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, Matcher, PALETTE, Point, RADIUS_MAX,
     RADIUS_MIN, Rgb, View, human, merge, radius, ramp,
 };
 pub use window::{WINDOW_DAYS, windows};

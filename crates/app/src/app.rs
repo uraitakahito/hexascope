@@ -20,6 +20,7 @@ use crate::state::{
     Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
 };
 use crate::strip::{self, Strip};
+use crate::table::Sheet;
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE, OUTSIDE_FADE};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
@@ -106,6 +107,14 @@ pub struct App {
     polled_at: Option<i64>,
     /// 最後の枚で、散布図の指の下に在った点。
     hovered: Option<usize>,
+    /// 絞りの字（表の枚の上の欄）。
+    filter: String,
+    /// 絞りの版（絞りの字か答えが替わるたびに進める。表の行を拾い直す）。
+    filtered: u64,
+    /// 点ごとに、絞りに合うか（今の答えの点の並び）。
+    matched: Vec<bool>,
+    /// 表の枚。
+    sheet: Sheet,
 }
 
 impl App {
@@ -123,6 +132,7 @@ impl App {
             slots: start.slots,
             room: Room::new(start.space),
             strip: Strip::starting(start.window, start.play),
+            filter: start.filter,
             ..Self::default()
         }
     }
@@ -164,6 +174,18 @@ impl App {
             as_of: answer.as_of,
             span,
         });
+        self.refilter();
+    }
+
+    /// 絞りの字か答えが替わった: 点ごとに合うかを引き直す（名は欄ごとに 1 度だけ引く）。空間の点は送り直す。
+    fn refilter(&mut self) {
+        let Some(loaded) = &self.loaded else {
+            return;
+        };
+        // 形だけ（みな合う）。
+        self.matched = vec![true; loaded.view.len()];
+        self.filtered += 1;
+        self.room.refiltered();
     }
 
     /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間を選び替えていたら、
@@ -220,6 +242,12 @@ impl App {
     /// 最後に描いた時の帯の、棒の枠（帯を出していなければ無い）。
     pub fn strip(&self) -> Option<Rect> {
         self.strip.rect
+    }
+
+    /// 表で明るくしている行（選んだ点の、表の上の行の番号。選んだ点が表に無ければ無い）。
+    pub fn chosen_row(&self) -> Option<usize> {
+        let (_, i) = self.room.chosen.as_ref()?;
+        self.sheet.rows.iter().position(|r| r == i)
     }
 
     /// 最後の枚で、指の下に在った点（今の画面の物。窓の外の点は当たらない）。
@@ -329,15 +357,18 @@ impl App {
             },
             window: self.strip.window.map(|w| w.text()).unwrap_or_default(),
             playing: self.strip.playing,
-            inside: loaded.map_or(0, |l| match self.strip.window {
-                Some(w) => l
-                    .view
+            inside: loaded.map_or(0, |l| {
+                l.view
                     .points()
                     .iter()
-                    .filter(|p| w.contains(p.t_ms))
-                    .count(),
-                None => l.view.len(),
+                    .zip(&self.matched)
+                    .filter(|(p, matched)| {
+                        **matched && self.strip.window.is_none_or(|w| w.contains(p.t_ms))
+                    })
+                    .count()
             }),
+            listed: self.sheet.rows.len(),
+            filter: self.filter.clone(),
             panes: self.layout.text(),
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
@@ -540,6 +571,14 @@ impl App {
             return;
         }
         let window = self.strip.window;
+        // 表の行（答え・窓・絞り・並びが替わった時だけ拾い直す）。
+        self.sheet.refresh(
+            &loaded.view,
+            self.generation,
+            window,
+            self.filtered,
+            &self.matched,
+        );
         let mut panes = Panes {
             view: &loaded.view,
             slots: self.slots,
@@ -554,12 +593,20 @@ impl App {
             },
             bounds: &mut self.bounds,
             hovered: &mut self.hovered,
+            matched: &self.matched,
+            sheet: &mut self.sheet,
+            filter: &mut self.filter,
+            edited: false,
             touched: None,
         };
         self.layout.tree.ui(&mut panes, ui);
         // 最後に触った図: この枚で、中を押した図か、tab を押した（引き始めた）図。
+        let edited = panes.edited;
         if let Some(screen) = panes.touched {
             self.screen = screen;
+        }
+        if edited {
+            self.refilter();
         }
     }
 }
@@ -574,6 +621,12 @@ struct Panes<'a> {
     lens: Lens,
     bounds: &'a mut Option<[f64; 4]>,
     hovered: &'a mut Option<usize>,
+    /// 点ごとに、絞りに合うか。
+    matched: &'a [bool],
+    sheet: &'a mut Sheet,
+    filter: &'a mut String,
+    /// この枚で、絞りの字を替えた。
+    edited: bool,
     /// この枚で、中を押した図。
     touched: Option<Screen>,
 }
@@ -607,13 +660,16 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                         self.generation,
                         self.dots,
                         self.lens.window,
+                        self.matched,
                     );
                     *self.bounds = Some(bounds);
                     *self.hovered = hovered;
                 }
-                Pane::Space => self.room.show(ui, self.view, self.lens),
+                Pane::Space => self.room.show(ui, self.view, self.lens, self.matched),
                 Pane::Table => {
-                    ui.centered_and_justified(|ui| ui.label(mute(TABLE_LATER)));
+                    self.edited |=
+                        self.sheet
+                            .show(ui, self.view, self.filter, &mut self.room.chosen);
                 }
             });
         egui_tiles::UiResponse::None
@@ -639,9 +695,6 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
         crate::panes::simplification()
     }
 }
-
-/// 表の枚の字（表は次の段で出す）。
-const TABLE_LATER: &str = "表は次の段で出す";
 
 /// 図の枚がどれも見えていない時の、左の盤の字。
 const NO_PLOT: &str = "図が見えていない";
@@ -765,7 +818,7 @@ fn grid(
 }
 
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
-/// 時の窓の外の点は、灰で薄く、窓の内の点の下に描き、指で選ばない。
+/// 時の窓の外の点は、灰で薄く、窓の内の点の下に描き、指で選ばない。絞りに合わない点（`matched` が偽）は描かず、指で選ばない。
 /// 返すのは、いま出している図の範囲（X の下・X の上・Y の下・Y の上）と、指の下の点。
 fn scatter(
     ui: &mut egui::Ui,
@@ -774,6 +827,7 @@ fn scatter(
     generation: u64,
     dots: &Dots,
     window: Option<Window>,
+    matched: &[bool],
 ) -> ([f64; 4], Option<usize>) {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
@@ -813,6 +867,9 @@ fn scatter(
             .transform
             .position_from_point(&egui_plot::PlotPoint::new(px, py));
         if !frame.expand(RADIUS_MAX).contains(pos) {
+            continue;
+        }
+        if !matched.get(i).copied().unwrap_or(false) {
             continue;
         }
         let radius = dots.radius[i];

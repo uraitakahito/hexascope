@@ -409,8 +409,12 @@ pub struct Status {
     pub window: String,
     /// 再生しているか。
     pub playing: bool,
-    /// 時の窓の内の点の数。窓が無ければ、点の数と同じ。
+    /// 時の窓の内で、絞りに合う点の数。窓が無く絞りも空なら、点の数と同じ。
     pub inside: usize,
+    /// 表の行の数（時の窓の内で、絞りに合う点）。
+    pub listed: usize,
+    /// 絞りの字。
+    pub filter: String,
     /// 途中までなら、その訳（`pages`・`time`）。全部なら `false`。
     pub truncated: &'static str,
     /// 見えている枚（`scatter`・`space`・`table` の順で、見えている物を `,` でつなぐ）。
