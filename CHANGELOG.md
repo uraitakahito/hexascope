@@ -1,10 +1,10 @@
 # 変えたこと
 
-版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定）が変わったかを書く。release の tag は、その版の節（`## <版>`）が無いと通らない（`ci/check-release-version.sh`）。
+版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
 ## 0.1.0
 
-まだ出していない。段ごとに足す。今入っている物:
+初めの版。AI の使用量（トークンと額）を、見る人が選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図で見る画面と、それを配るサーバー。画面は Rust と egui（WebAssembly）で作り、データは、聞かれるたびに castlist の使用量の行（`ListUsage`）を読んで、小さな形で中継する。data は持たない（DB も volume も無い）。3D・時の窓・表は、まだ無い。
 
 - **サーバーの骨**: binary `usagescope-server`。設定は環境変数 `USAGESCOPE_LISTEN`（待ち受ける所。既定は `0.0.0.0:8080`）と `USAGESCOPE_CASTLIST_URL`（castlist に聞く先。`http://<host>:<port>` の形。**要る**。無い・形が違うなら、訳を出して起きない）。`GET /healthz`（生きているかと版と今の時刻と、埋め込んだ画面が build した物（`"web": "built"`）か代わりの物（`"placeholder"`）かの JSON）。止める合図（SIGTERM・SIGINT）で、走っている物を終えてから閉じる。
 - **守り**: castlist・pagetray・callboard と同じ（`Host` が `127.0.0.1`・`localhost` だけ・`Origin` の付いた書く要求は 403・時間切れ 5 秒（`/api/rows` だけ 20 秒）・本文 2 MiB・`nosniff`・`no-referrer`・画面の応答に CSP）。書く道を持たないので、`GET`・`HEAD` のほかの method は 405。CSP の `script-src` は `'self' 'wasm-unsafe-eval'`（画面を WebAssembly で配るため。JavaScript の `eval` は許さない）。
@@ -18,5 +18,6 @@
   - 役割はアクターのラベル `tpm.role`、課題は `tpm.subject`（無ければ `tpm.key`）で引く（callboard の使用量の画面と同じ）。
   - 上限: 期間は 366 日まで（超えれば 400）。castlist には 31 日までの窓に分けて、1 頁 1,000 行で聞き、頁は合わせて 100 まで。castlist への 1 回の問いは 3 秒、読む全体は 15 秒。頁の上限か 15 秒の期限で切れた時は、そこまでの行に `truncated: true` と `truncatedBy`（`"pages"`・`"time"`）を付けて 200 で返す。
   - castlist を読むのは 1 度に 1 つ。後の問いは並んで待ち、待ちが 4 つを超えたら 503。並んで待つ内に期限が来て、1 頁も読めなかった時も 503。castlist に聞けない時は 502。
-- **要る castlist の版**: 2.1.0 から（`ListUsage`）。
-- 3D・時の窓・表は、まだ無い。
+- **まだ無い物**: 3D・時の窓・表。
+- **呼ぶ先の要る版**: castlist は 2.1.0 から（`ListUsage`）。それより古い castlist に向けると、usagescope は起きるが、`/api/rows` が 502 になる。
+- **動かし方**: image は `ghcr.io/uraitakahito/usagescope:v0.1.0`（arm64。中身は binary `usagescope-server` 1 つで、画面はその中に埋め込んである）。host の `127.0.0.1:8804` に出し、castlist に聞く先を `USAGESCOPE_CASTLIST_URL` で渡す（`container run -d --name usagescope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e USAGESCOPE_CASTLIST_URL=http://castlist.box:8080 ghcr.io/uraitakahito/usagescope:v0.1.0`。本の「動かす」）。data も volume も持たないので、止めても、起こし直しても、失う物は無い。`/healthz` の `web` が `built` なら、画面の入った image。

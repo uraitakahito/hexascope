@@ -5,7 +5,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 画面は Rust と egui（WebAssembly）で作り、usagescope のサーバーが配る。
 - データは castlist（アクターの台帳）から読む。usagescope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
-まだ release は無い（出し方は [release を出す](release.md)、動かし方は [動かす](run.md)。変えたことは repo の `CHANGELOG.md`）。今あるのは:
+v0.1.0 を出した（image は `ghcr.io/uraitakahito/usagescope:v0.1.0`。初めの版。動かし方は [動かす](run.md)、出し方は [release を出す](release.md)。変えたことは repo の `CHANGELOG.md`）。今あるのは:
 
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図（[画面](ui.md)）。3D・時の窓・表は、まだ無い。
 - 入口の守り（下の「守り」）。
