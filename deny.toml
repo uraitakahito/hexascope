@@ -19,6 +19,7 @@ yanked = "deny"
 
 # crate の license。usagescope は MIT で配る（binary に、crate の code が入る）。
 # ここに無い license の crate が入ると落ちる。足す時は、MIT の物と一緒に配れるかを見てから、PR で足す。
+# 足したら about.toml の accepted にも同じ並びで足す（image の /licenses の一覧を作る cargo-about が、--fail で落ちる）。
 [licenses]
 allow = [
   "MIT",

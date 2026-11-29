@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # image が、空の image の中で起き、/healthz に答え（埋め込んだ画面が build した物で）、外の Host と browser からの書き込みを断り、
-# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、castlist に名で届いて /api/rows が castlist の API を通して動き、
+# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、castlist に名で届いて /api/rows が castlist の API を通して動き、
 # castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
 # 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
 # 使い方: ci/smoke-image.sh <image>
@@ -103,6 +103,21 @@ tr -d '\r' <"$tmp/js-head.txt" | grep -qi '^content-type: text/javascript'
 if grep -qF 'ci/build-web.sh' "$tmp/usagescope.js"; then
   ng "/usagescope.js が代わりの物"
 fi
+
+# 画面と一緒に配る物の許しの文（/licenses/<名>）: 画面の crate の一覧は text で、Rust の std の HTML は、画面より狭い CSP で返る。
+# 決めた名のほか（server だけの一覧・musl の文・path の形）は 404。
+licenses_csp="default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+curl -fsS -D "$tmp/lic-head.txt" -o "$tmp/web.third-party.txt" "$url/licenses/usagescope-web.third-party.txt"
+tr -d '\r' <"$tmp/lic-head.txt" | grep -qix 'content-type: text/plain; charset=utf-8' || ng "/licenses/usagescope-web.third-party.txt の型が text/plain でない"
+test "$(head -n 1 "$tmp/web.third-party.txt")" = "Third-party licenses" || ng "/licenses/usagescope-web.third-party.txt の頭の行が違う"
+grep -q '^  - egui' "$tmp/web.third-party.txt" || ng "/licenses/usagescope-web.third-party.txt に画面の crate（egui）が無い"
+curl -fsS -D "$tmp/std-head.txt" -o /dev/null "$url/licenses/rust-std-COPYRIGHT.html"
+tr -d '\r' <"$tmp/std-head.txt" | grep -qi '^content-type: text/html' || ng "/licenses/rust-std-COPYRIGHT.html の型が text/html でない"
+tr -d '\r' <"$tmp/std-head.txt" | grep -qixF "content-security-policy: $licenses_csp" || ng "/licenses/rust-std-COPYRIGHT.html の CSP が違う"
+for lic in usagescope-server.third-party.txt musl-COPYRIGHT ..%2Fusagescope-server; do
+  test "$(code "$url/licenses/$lic")" = 404 || ng "/licenses/$lic が 404 でない"
+done
+grep -qF 'href="licenses/usagescope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
 # 中継の道: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。
 # 直近 1 日の窓。空の台帳なので、行は 0 でよい。時刻の作り方は、GNU の date と BSD の date の両方で通る形にする。

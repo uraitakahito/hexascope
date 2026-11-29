@@ -48,7 +48,7 @@ cargo test --locked --release -p usagescope --test rows_memory -- --ignored --no
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
 | `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist と usagescope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
-| `Containerfile`・`.dockerignore` | image の作り方（build の段で画面と binary を作り、空の image に binary 1 つを置く）と、build の中に入れる物（名指した物だけ） |
+| `Containerfile`・`.dockerignore` | image の作り方（build の段で画面と binary と許しの文の一覧を作り、空の image に binary 1 つと `/licenses` を置く）と、build の中に入れる物（名指した物だけ） |
 | `.github/workflows/` | `ci.yml`（PR と main の確かめ）・`docs.yml`（本）・`release.yml`（tag で image を出す。[release を出す](release.md)） |
 | `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、出す image に入ってよい物だけが入っているか（`check-image.sh`・`image-contents.txt`・`scan-binary.sh`・`strings-deny.txt`・`strings-allow.txt`）・動くか（`smoke-image.sh`）を見る script（下の「image を作って確かめる」） |
 | `docs/` | この本（mdBook。日本語だけ） |
