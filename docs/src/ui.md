@@ -212,15 +212,18 @@ http://127.0.0.1:<port>/#window=2026-11-27T00:00:00Z/2026-11-28T00:00:00Z&play=1
 
 | 道 | 中身 | Content-Type |
 |---|---|---|
-| `/` | 入口の HTML（canvas と、下の file を指す `<link>`・`<script>` だけ） | `text/html; charset=utf-8` |
+| `/` | 入口の HTML（canvas と、下の file を指す `<link>`・`<script>` と、許しの文への link だけ） | `text/html; charset=utf-8` |
 | `/app.css` | style | `text/css; charset=utf-8` |
 | `/boot.js` | 画面を起こす script | `text/javascript; charset=utf-8` |
 | `/favicon.svg` | tab の印 | `image/svg+xml` |
 | `/usagescope.js` | wasm を読む JavaScript（wasm-bindgen が作る） | `text/javascript; charset=utf-8` |
 | `/usagescope_bg.wasm` | 画面（WebAssembly） | `application/wasm` |
+| `/licenses/usagescope-web.third-party.txt` | 画面の wasm に入る第三者の crate（egui と、その font など）の一覧と許しの文 | `text/plain; charset=utf-8` |
+| `/licenses/rust-std-COPYRIGHT.html` | 画面の wasm に入る Rust の std とその依存の許しの文 | `text/html; charset=utf-8` |
 
-- どれも binary に埋め込んである（file を読みに行かない）。`Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、`If-None-Match` が合えば 304 で返す。
+- `/licenses/` の 2 つのほかは、どれも binary に埋め込んである（file を読みに行かない）。`Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、`If-None-Match` が合えば 304 で返す。
 - `Accept-Encoding: gzip` の問いには、gzip で返す（`/api/rows` も）。wasm は 7.9 MB ほどで、gzip 後は 2.4 MB ほど。
+- `/licenses/` の 2 つは、image の build の段で作って `/licenses` に置いた file を、問いの来た時に読んで返す（`crates/server/src/licenses.rs`。この 2 つの名のほかは 404。file の無い所（手元の `cargo run`）でも 404）。`Cache-Control: no-cache` を付け、`ETag` は付けない。`rust-std-COPYRIGHT.html` は外（Rust の toolchain）の HTML なので、画面より狭い CSP（`default-src 'none'`。何も読ませない）を付ける（inline の style が効かず、字だけの表示になる）。入口の HTML の右下の隅に、一覧への link（と `<link rel="license">`）がある。
 - HTML には inline の script・style が無い。CSP（[概要](index.md) の「守り」）は `script-src 'self' 'wasm-unsafe-eval'` のままで、画面は、usagescope が配る file と `/api/rows` にしか触らない。
 - 画面をまだ build していない server（[開発](development.md) の「画面を build する」）は、代わりの小さな file を配り、開くと「画面を起こせません: 画面はまだ build されていません（ci/build-web.sh を流す）」と出る。どちらを配っているかは、`/healthz` の `web` の欄（`built`・`placeholder`）で分かる。
 

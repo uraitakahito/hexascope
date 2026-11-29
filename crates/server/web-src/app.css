@@ -25,3 +25,14 @@ canvas {
   font: 15px/1.6 system-ui, sans-serif;
   text-align: center;
 }
+
+/* 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文への link（server の /licenses/）。
+   canvas の右下の隅に小さく重ねる（canvas の外に場所が無いため）。 */
+#licenses {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  color: #8a94a6;
+  font: 11px/1.4 system-ui, sans-serif;
+  opacity: 0.7;
+}

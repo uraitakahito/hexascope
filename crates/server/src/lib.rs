@@ -1,19 +1,22 @@
 //! usagescope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
-//! `web.rs`）と、画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
+//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
 //! data は持たない（控えも cache も無い）。
 pub mod config;
 mod errors;
 mod guard;
+mod licenses;
 mod rows;
 mod upstream;
 mod web;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::Path;
 use axum::http::{HeaderMap, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -21,6 +24,7 @@ use axum::routing::get;
 use tower_http::compression::CompressionLayer;
 
 use crate::config::Settings;
+pub use crate::licenses::{DEFAULT_DIR as DEFAULT_LICENSES_DIR, HTML_CSP as LICENSES_HTML_CSP};
 pub use crate::rows::{
     MAX_PAGES, MAX_RANGE_DAYS, MAX_WAITING, PAGE_SIZE, UPSTREAM_BUDGET, UPSTREAM_TIMEOUT,
 };
@@ -53,6 +57,8 @@ pub struct Config {
     pub upstream_budget: Duration,
     /// 1 つの問いで読む頁の上限（既定は [`MAX_PAGES`]）。
     pub max_pages: usize,
+    /// `/licenses/<名>` が読む folder（既定は [`DEFAULT_LICENSES_DIR`]。image の `/licenses`）。
+    pub licenses_dir: PathBuf,
 }
 
 impl Default for Config {
@@ -63,6 +69,7 @@ impl Default for Config {
             upstream_timeout: UPSTREAM_TIMEOUT,
             upstream_budget: UPSTREAM_BUDGET,
             max_pages: MAX_PAGES,
+            licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
         }
     }
 }
@@ -79,6 +86,14 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
     let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route(rows::PATH, get(rows::rows));
+    let licenses_dir = Arc::new(config.licenses_dir.clone());
+    router =
+        router.route(
+            licenses::PATH,
+            get(move |Path(name): Path<String>| async move {
+                licenses::serve(&licenses_dir, &name).await
+            }),
+        );
     for (n, asset) in web::ASSETS.iter().enumerate() {
         router = router.route(
             asset.path,

@@ -3731,7 +3731,7 @@ dependencies = [
 
 [[package]]
 name = "usagescope"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aws-smithy-http-client",
  "aws-smithy-types",
@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "usagescope-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "usagescope-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",

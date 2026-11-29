@@ -2,6 +2,14 @@
 
 版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.4.0
+
+image と画面に、配る時に添える許しの文を置く版（t-p9jg）。画面の振る舞い・`/api/rows`・呼ぶ先の castlist の要る版・設定（環境変数）は 0.3.0 と同じ。
+
+- **image に `/licenses` を足す**: server の binary と画面の wasm に入る第三者の crate の一覧と許しの文（`usagescope-server.third-party.txt`・`usagescope-web.third-party.txt`。image の build の段で cargo-about が `Cargo.lock` から作る）・Rust の std とその依存（`rust-std-COPYRIGHT.html`）・static に入る musl libc（`musl-COPYRIGHT`）・LICENSE の file も authors も持たない crate の著作権の行（`third-party-holders.txt`）・usagescope 自身の MIT（`usagescope-LICENSE`）。前は、MIT・BSD-3-Clause・OFL-1.1（egui の font）などが求める許しの文を、image にも画面にも添えていなかった。image の layer は 1 枚から 2 枚になる。
+- **新しい道 `GET /licenses/<名>`**: browser に届く物（画面の wasm）の許しの文を返す: `usagescope-web.third-party.txt`（`text/plain`）と `rust-std-COPYRIGHT.html`（`text/html`。画面より狭い CSP `default-src 'none'` を付ける）。ほかの名は 404。image の `/licenses` の file を読むので、image の外（手元の `cargo run`）では 404。入口の HTML の右下の隅に、一覧への link を置いた。
+- 守りの層は、道が自分で CSP を付けた HTML の答えには、画面の CSP を重ねない（`/licenses/rust-std-COPYRIGHT.html` のため。ほかの答えは前と同じ）。
+
 ## 0.3.0
 
 時の窓と再生・画面の割り・表を足した版。下の時の帯で窓を引いて時の一部だけを明るく出し、再生で窓を流して時の動きを見る。中央は散布図・空間・表の 3 枚に割り、表で点を並べ替えて図と行き来する。字で絞れる。5 万行（4.9 万点）でも、空間を回す・再生とも 60 枚/秒（1 枚の仕事 2〜3 ms。手元の Chrome で測った）。
