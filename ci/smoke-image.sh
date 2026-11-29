@@ -114,8 +114,8 @@ grep -q '^  - egui' "$tmp/web.third-party.txt" || ng "/licenses/usagescope-web.t
 curl -fsS -D "$tmp/std-head.txt" -o /dev/null "$url/licenses/rust-std-COPYRIGHT.html"
 tr -d '\r' <"$tmp/std-head.txt" | grep -qi '^content-type: text/html' || ng "/licenses/rust-std-COPYRIGHT.html の型が text/html でない"
 tr -d '\r' <"$tmp/std-head.txt" | grep -qixF "content-security-policy: $licenses_csp" || ng "/licenses/rust-std-COPYRIGHT.html の CSP が違う"
-for name in usagescope-server.third-party.txt musl-COPYRIGHT ..%2Fusagescope-server; do
-  test "$(code "$url/licenses/$name")" = 404 || ng "/licenses/$name が 404 でない"
+for lic in usagescope-server.third-party.txt musl-COPYRIGHT ..%2Fusagescope-server; do
+  test "$(code "$url/licenses/$lic")" = 404 || ng "/licenses/$lic が 404 でない"
 done
 grep -qF 'href="licenses/usagescope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
