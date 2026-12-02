@@ -26,6 +26,9 @@ const AXIS_FONT: f32 = 13.0;
 /// 目盛りの字を、軸の線から離す長さ（画面の点の単位）。
 const TICK_GAP: f32 = 8.0;
 
+/// log の軸の細い線（10 倍でない所）の濃さ（格子の線に掛ける）。
+const MINOR_FADE: f32 = 0.5;
+
 /// 軸の名（`X モデル` の形）を、矢じりの先から離す長さ（画面の点の単位。矢の向きに離す）。
 const NAME_GAP: f32 = 6.0;
 
@@ -666,6 +669,8 @@ fn scaffold(
     // 床も、目から見て奥の側（上から見る時は下の面、下から見上げる時は上の面）に置く。点の前に格子が来ないように。
     let (fx, fy, floor) = (far(0), far(1), far(2));
     let grid = Stroke::new(1.0, LINE);
+    // log の軸の 10 倍でない所の細い線（点の前に線が増えすぎないように、格子より薄く）。
+    let minor = Stroke::new(1.0, LINE.gamma_multiply(MINOR_FADE));
     let edge = Stroke::new(1.0, MUTE.gamma_multiply(0.45));
 
     // 箱の辺: 軸ごとに、それに沿う 4 本。原点から出る 1 本は、下の軸の矢で描く。
@@ -757,6 +762,7 @@ fn scaffold(
         let mut texts = Vec::new();
         for tick in &marks {
             let t = tick.at;
+            let grid = if tick.minor { minor } else { grid };
             let anchor = match k {
                 0 => {
                     line([t, -ey, floor], [t, ey, floor], grid);
