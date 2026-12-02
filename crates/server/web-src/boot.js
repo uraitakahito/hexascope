@@ -1,7 +1,7 @@
-// 画面（WebAssembly）を起こす。usagescope.js と usagescope_bg.wasm は、画面の crate を build した物（ci/build-web.sh）。
+// 画面（WebAssembly）を起こす。hexascope.js と hexascope_bg.wasm は、画面の crate を build した物（ci/build-web.sh）。
 // 起こせなかった時（画面がまだ build されていない・ブラウザが WebAssembly を動かせない など）は、訳を字で出し、
 // body の data-state を error にする。
-import init, { WebHandle } from './usagescope.js';
+import init, { WebHandle } from './hexascope.js';
 
 const canvas = document.getElementById('screen');
 try {

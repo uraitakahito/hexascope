@@ -1,6 +1,6 @@
-# usagescope の image。build の段で、画面（WebAssembly）と、それを埋め込んだ静的な binary と、許しの文の一覧を作り、
+# hexascope の image。build の段で、画面（WebAssembly）と、それを埋め込んだ静的な binary と、許しの文の一覧を作り、
 # 動かす段は空の image に binary 1 つと /licenses（配る時に添える許しの文。画面の分は server が /licenses/ の道でも返す）だけを置く。
-# server は crates/server（package usagescope・binary usagescope-server）。image の中の path は /usagescope-server。
+# server は crates/server（package hexascope・binary hexascope-server）。image の中の path は /hexascope-server。
 # data は持たない（volume も付けない）。
 # build の段の Rust の版は rust-toolchain.toml と合わせる（合わないと、build の中で別の版を取りに行く）。
 FROM docker.io/library/rust:1.100.0-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
@@ -29,24 +29,24 @@ COPY . .
 RUN ci/build-web.sh
 # 上の画面を埋め込む（crates/server/build.rs）。画面が無いと代わりの物が埋め込まれるが、その image は
 # ci/smoke-image.sh が通さない（/healthz の web が built であることを見る）。
-RUN cargo build --release --locked -p usagescope
+RUN cargo build --release --locked -p hexascope
 # 許しの文: 第三者の crate の一覧（cargo-about。about.toml・about.hbs。server と画面の wasm の 2 つ）・Rust の std と
 # その依存（toolchain が持つ COPYRIGHT-library.html）・static に入る musl libc（licenses/musl-COPYRIGHT）・
-# LICENSE も authors も持たない crate の著作権の行（licenses/third-party-holders.txt）・usagescope 自身の LICENSE。
+# LICENSE も authors も持たない crate の著作権の行（licenses/third-party-holders.txt）・hexascope 自身の LICENSE。
 # --frozen（offline）にするため、先に cargo fetch で全ての target の crate を取る。
 RUN cargo fetch --locked && mkdir /licenses \
  && cargo about generate --frozen --fail -m crates/server/Cargo.toml \
-      -o /licenses/usagescope-server.third-party.txt about.hbs \
+      -o /licenses/hexascope-server.third-party.txt about.hbs \
  && cargo about generate --frozen --fail -m crates/app/Cargo.toml --target wasm32-unknown-unknown \
-      -o /licenses/usagescope-web.third-party.txt about.hbs \
+      -o /licenses/hexascope-web.third-party.txt about.hbs \
  && cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" /licenses/rust-std-COPYRIGHT.html \
  && cp licenses/musl-COPYRIGHT licenses/third-party-holders.txt /licenses/ \
- && cp LICENSE /licenses/usagescope-LICENSE
+ && cp LICENSE /licenses/hexascope-LICENSE
 
 FROM scratch
-COPY --from=build /src/target/release/usagescope-server /usagescope-server
+COPY --from=build /src/target/release/hexascope-server /hexascope-server
 COPY --from=build /licenses /licenses
-# 聞く先（USAGESCOPE_CASTLIST_URL）は、動かす時に渡す（docs/src/run.md）。
-ENV USAGESCOPE_LISTEN=0.0.0.0:8080
+# 聞く先（HEXASCOPE_CASTLIST_URL）は、動かす時に渡す（docs/src/run.md）。
+ENV HEXASCOPE_LISTEN=0.0.0.0:8080
 EXPOSE 8080
-ENTRYPOINT ["/usagescope-server"]
+ENTRYPOINT ["/hexascope-server"]

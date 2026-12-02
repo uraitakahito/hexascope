@@ -1,4 +1,4 @@
-// castlist に届かない時の画面。相手は、だれも待ち受けていない port に向けて起こした usagescope（playwright.config.ts の 3 つ目）。
+// castlist に届かない時の画面。相手は、だれも待ち受けていない port に向けて起こした hexascope（playwright.config.ts の 3 つ目）。
 import { expect, test } from '@playwright/test';
 import { DOWN, body, collectProblems } from './helpers';
 

@@ -2,6 +2,14 @@
 
 版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.5.0
+
+名を usagescope から hexascope に替える版（t-m4pw）。画面の振る舞い・`/api/rows`・呼ぶ先の castlist の要る版（2.1.0 から）・口（8080）は 0.4.0 と同じ。
+
+- **名を替えた**: repo は `uraitakahito/hexascope`、image は `ghcr.io/uraitakahito/hexascope`（0.4.0 までの `ghcr.io/uraitakahito/usagescope` からは出さない）、本は https://uraitakahito.github.io/hexascope/ 。package は `hexascope`（server）・`hexascope-app`・`hexascope-core`、binary は `hexascope-server`（image の中は `/hexascope-server`）。画面の file は `/hexascope.js`・`/hexascope_bg.wasm`、許しの文は `/licenses/hexascope-web.third-party.txt` など、画面の題は「hexascope」。
+- **設定（環境変数）の名を替えた**: `USAGESCOPE_LISTEN` → `HEXASCOPE_LISTEN`、`USAGESCOPE_CASTLIST_URL` → `HEXASCOPE_CASTLIST_URL`。前の名は読まない（`HEXASCOPE_CASTLIST_URL` が無ければ、訳を出して起きない）。
+- **動かし方**: container の名を `hexascope` にし、image と環境変数の名を替えて起こし直す（`container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCOPE_CASTLIST_URL=http://castlist.box:8080 ghcr.io/uraitakahito/hexascope:v0.5.0`。本の「動かす」）。host の口（`127.0.0.1:8804`）は同じ。data が無いので、写しも移行も要らない。開いている画面は読み込み直す。
+
 ## 0.4.0
 
 image と画面に、配る時に添える許しの文を置く版（t-p9jg）。画面の振る舞い・`/api/rows`・呼ぶ先の castlist の要る版・設定（環境変数）は 0.3.0 と同じ。

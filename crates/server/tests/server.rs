@@ -1,4 +1,4 @@
-//! 受け入れの試験: 本物の binary（usagescope-server）を空いた port で起こし、生の HTTP/1.1 で叩く。
+//! 受け入れの試験: 本物の binary（hexascope-server）を空いた port で起こし、生の HTTP/1.1 で叩く。
 //! castlist を読む道（`/api/rows`）は、偽の castlist を process の中に立てる道筋の試験（`rows.rs`）で見る。
 // 試験の道具は同期で書く（async の中ではないので、糸を塞いでも困らない）。
 #![allow(clippy::disallowed_methods)]
@@ -11,14 +11,14 @@ use std::time::{Duration, Instant};
 
 /// 起こす binary。
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_usagescope-server")
+    env!("CARGO_BIN_EXE_hexascope-server")
 }
 
-/// 設定の環境変数を付けた命令（外の `USAGESCOPE_…` は渡さない）。
+/// 設定の環境変数を付けた命令（外の `HEXASCOPE_…` は渡さない）。
 fn command(env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(binary());
     for (name, _) in std::env::vars() {
-        if name.starts_with("USAGESCOPE_") {
+        if name.starts_with("HEXASCOPE_") {
             command.env_remove(name);
         }
     }
@@ -27,13 +27,13 @@ fn command(env: &[(&str, &str)]) -> Command {
 }
 
 /// castlist に聞く先の、試験の値。ここの試験は `/api/rows` を呼ばないので、書くだけで、つながない。
-const CASTLIST: (&str, &str) = ("USAGESCOPE_CASTLIST_URL", "http://127.0.0.1:9");
+const CASTLIST: (&str, &str) = ("HEXASCOPE_CASTLIST_URL", "http://127.0.0.1:9");
 
-/// 起こした usagescope-server。落とす時に止める。
+/// 起こした hexascope-server。落とす時に止める。
 struct Server {
     child: Child,
     port: u16,
-    /// 起きた時の 1 行（`usagescope <版> listen=…`）。
+    /// 起きた時の 1 行（`hexascope <版> listen=…`）。
     line: String,
     /// その後に stdout に出た行。
     lines: Arc<Mutex<Vec<String>>>,
@@ -49,10 +49,10 @@ impl Drop for Server {
 impl Server {
     /// port を 0 にして起こし（空いた port を OS に選ばせる）、stdout に出た待ち受けの行から、取れた port を読む。
     fn start() -> Self {
-        let mut child = command(&[("USAGESCOPE_LISTEN", "127.0.0.1:0"), CASTLIST])
+        let mut child = command(&[("HEXASCOPE_LISTEN", "127.0.0.1:0"), CASTLIST])
             .stdout(Stdio::piped())
             .spawn()
-            .expect("usagescope-server を起こす");
+            .expect("hexascope-server を起こす");
         let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
         let line = lines
             .next()
@@ -147,7 +147,7 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .contains(&format!("usagescope {} listen=", env!("CARGO_PKG_VERSION"))),
+            .contains(&format!("hexascope {} listen=", env!("CARGO_PKG_VERSION"))),
         "{}",
         server.line
     );
@@ -245,7 +245,7 @@ fn refuses(env: &[(&str, &str)]) -> (Option<i32>, String) {
     let mut child = command(env)
         .stdout(Stdio::piped())
         .spawn()
-        .expect("usagescope-server を起こす");
+        .expect("hexascope-server を起こす");
     let started = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().expect("try_wait") {
@@ -271,10 +271,10 @@ fn refuses(env: &[(&str, &str)]) -> (Option<i32>, String) {
 #[test]
 fn 待ち受ける所が読めない値なら_訳を出して起きない() {
     for listen in ["なんでも", "127.0.0.1", "127.0.0.1:99999"] {
-        let (code, out) = refuses(&[("USAGESCOPE_LISTEN", listen), CASTLIST]);
+        let (code, out) = refuses(&[("HEXASCOPE_LISTEN", listen), CASTLIST]);
         assert_eq!(code, Some(1), "{listen}");
         assert!(out.contains("ERROR"), "{listen}: {out}");
-        assert!(out.contains("USAGESCOPE_LISTEN"), "{listen}: {out}");
+        assert!(out.contains("HEXASCOPE_LISTEN"), "{listen}: {out}");
         assert!(out.contains(listen), "{listen}: {out}");
         assert!(!out.contains(" listen="), "{out}");
     }
@@ -283,10 +283,10 @@ fn 待ち受ける所が読めない値なら_訳を出して起きない() {
 #[test]
 fn castlist_に聞く先が無ければ_訳を出して起きない() {
     for env in [
-        &[("USAGESCOPE_LISTEN", "127.0.0.1:0")][..],
+        &[("HEXASCOPE_LISTEN", "127.0.0.1:0")][..],
         &[
-            ("USAGESCOPE_LISTEN", "127.0.0.1:0"),
-            ("USAGESCOPE_CASTLIST_URL", ""),
+            ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+            ("HEXASCOPE_CASTLIST_URL", ""),
         ][..],
     ] {
         let (code, out) = refuses(env);
@@ -294,7 +294,7 @@ fn castlist_に聞く先が無ければ_訳を出して起きない() {
         assert!(out.contains("ERROR"), "{out}");
         assert!(
             out.contains(
-                "USAGESCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
+                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
             ),
             "{out}"
         );
@@ -312,14 +312,14 @@ fn castlist_に聞く先が読めない値なら_訳を出して起きない() {
         "http://127.0.0.1:8802/api",
     ] {
         let (code, out) = refuses(&[
-            ("USAGESCOPE_LISTEN", "127.0.0.1:0"),
-            ("USAGESCOPE_CASTLIST_URL", url),
+            ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+            ("HEXASCOPE_CASTLIST_URL", url),
         ]);
         assert_eq!(code, Some(1), "{url}: {out}");
         assert!(out.contains("ERROR"), "{url}: {out}");
         assert!(
             out.contains(&format!(
-                "USAGESCOPE_CASTLIST_URL は http://<host>:<port> の形（{url}）"
+                "HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{url}）"
             )),
             "{url}: {out}"
         );
@@ -332,5 +332,5 @@ fn 引数を付けると_使い方を出して_2_で終わる() {
     let output = command(&[]).arg("serve").output().expect("起こす");
     assert_eq!(output.status.code(), Some(2));
     let err = String::from_utf8_lossy(&output.stderr);
-    assert!(err.contains("使い方: usagescope-server"), "{err}");
+    assert!(err.contains("使い方: hexascope-server"), "{err}");
 }

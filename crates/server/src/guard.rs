@@ -5,11 +5,11 @@
 //! 3. [`timeout`]: 答えの頭までに時間がかかりすぎれば 503。長さは道ごとに決められる（[`Timeouts`]）。
 //! 4. [`limit`]: 本文を上限まで読む。超えれば 413。
 //!
-//! castlist・pagetray・callboard の守りと同じ決まり（usagescope も browser に画面を出す所なので、同じ守りを自分の入口に持つ）。
-//! 違いは 2 つ: usagescope は書く道を持たないので、`GET`・`HEAD` のほかの method は、道に届く前に断る。
+//! castlist・pagetray・callboard の守りと同じ決まり（hexascope も browser に画面を出す所なので、同じ守りを自分の入口に持つ）。
+//! 違いは 2 つ: hexascope は書く道を持たないので、`GET`・`HEAD` のほかの method は、道に届く前に断る。
 //! 時間切れの長さは、道ごとに決める（castlist を何頁も読む `/api/rows` だけ長い）。
 //! 断る答えは [`reply`] の形。[`guard`] が断った要求は、記録に 1 行残す（問い合わせごとの行は出さない。
-//! usagescope は volume を持たず、記録は stdout だけなので）。
+//! hexascope は volume を持たず、記録は stdout だけなので）。
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,7 +23,7 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use crate::errors::{Text, reply};
 use crate::{BODY_LIMIT, CSP};
 
-/// host（usagescope を動かす機械）の中からの、読む要求だけを受ける。
+/// host（hexascope を動かす機械）の中からの、読む要求だけを受ける。
 /// - `Host` が 127.0.0.1・localhost でなければ断る（外の site が名前を付け替えて届ける要求を防ぐ）。
 /// - `GET`・`HEAD` のほかの要求に `Origin` が付いていれば 403（browser の中のページからは書かせない）。
 /// - `GET`・`HEAD` のほかの要求は、`Origin` が無くても 405（書く道は無い。本文も読まない）。

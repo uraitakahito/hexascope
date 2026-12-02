@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # 画面（crates/app）を WebAssembly にして、server が埋め込む置き場（crates/server/web/。git は無視）に置く。
-#   1. cargo build --release --locked --target wasm32-unknown-unknown -p usagescope-app
+#   1. cargo build --release --locked --target wasm32-unknown-unknown -p hexascope-app
 #      （この build だけ、release の profile の strip を debuginfo にする。下の 3）
-#   2. wasm-bindgen --target web --no-typescript --out-dir crates/server/web --out-name usagescope <1 の wasm>
-#      （名の節と、作った道具の節は落とす）→ crates/server/web/usagescope.js と usagescope_bg.wasm
+#   2. wasm-bindgen --target web --no-typescript --out-dir crates/server/web --out-name hexascope <1 の wasm>
+#      （名の節と、作った道具の節は落とす）→ crates/server/web/hexascope.js と hexascope_bg.wasm
 # この後に server を build すると、この 2 つが埋め込まれる（無ければ、代わりの物。crates/server/build.rs）。
 # 終わりに、出来た物の大きさ（byte と、gzip 後）を出す。wasm-opt は掛けない。
 #
 # wasm-bindgen の CLI は、Cargo.lock の crate の wasm-bindgen と同じ版でなければ動かない。だから版は Cargo.lock から読み、
 # その版の release の binary（https://github.com/wasm-bindgen/wasm-bindgen/releases）を、下の表の digest と突き合わせて
-# 取る（~/.cache/usagescope-wasm-bindgen/<版>/<target>/ に置き、使うたびに digest を見る）。
+# 取る（~/.cache/hexascope-wasm-bindgen/<版>/<target>/ に置き、使うたびに digest を見る）。
 # 表に無い「版 × target」は、取らずに止まる。依存の版上げで crate の wasm-bindgen が上がったら、表に足す（下の sha_for）。
 # 環境変数 WASM_BINDGEN に CLI の path を渡すと、取りに行かずにそれを使う（版が合わなければ止まる）。
 #
@@ -71,7 +71,7 @@ else
     *) ng "この機械（$(uname -s) $(uname -m)）向けの wasm-bindgen を、この script は取れない。WASM_BINDGEN に版 $version の CLI の path を渡す" ;;
   esac
   want=$(sha_for "$version-$target") || ng "Cargo.lock の wasm-bindgen が $version に上がった。ci/build-web.sh の表に $version × $target の checksum を足す"
-  cache="${XDG_CACHE_HOME:-$HOME/.cache}/usagescope-wasm-bindgen/$version/$target"
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/hexascope-wasm-bindgen/$version/$target"
   name="wasm-bindgen-$version-$target"
   tarball="$cache/$name.tar.gz"
   # cache に置いた物も、使うたびに digest を見る（合わなければ取り直す）。
@@ -91,21 +91,21 @@ fi
 # 落ち、wasm-bindgen が、どの機能が有効かを読めない（そう警告する）。この build だけ、落とすのを debug の字に留め、
 # 名の節は、次の wasm-bindgen に落とさせる。
 cd "$root"
-CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --release --locked --target wasm32-unknown-unknown -p usagescope-app
-wasm="${CARGO_TARGET_DIR:-$root/target}/wasm32-unknown-unknown/release/usagescope_app.wasm"
+CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --release --locked --target wasm32-unknown-unknown -p hexascope-app
+wasm="${CARGO_TARGET_DIR:-$root/target}/wasm32-unknown-unknown/release/hexascope_app.wasm"
 [ -f "$wasm" ] || ng "build した wasm が見つからない（${wasm}）"
 
 # 4. JavaScript から読む形にして、置き場に置く（前の物は消す）。
 rm -rf "$out"
 mkdir -p "$out"
 "$bindgen" --target web --no-typescript --remove-name-section --remove-producers-section \
-  --out-dir "$out" --out-name usagescope "$wasm"
-for f in usagescope.js usagescope_bg.wasm; do
+  --out-dir "$out" --out-name hexascope "$wasm"
+for f in hexascope.js hexascope_bg.wasm; do
   [ -f "$out/$f" ] || ng "wasm-bindgen が $f を作らなかった"
 done
 
 # 5. 大きさ（server は、Accept-Encoding: gzip の問いに gzip で返す）。
-for f in usagescope_bg.wasm usagescope.js; do
+for f in hexascope_bg.wasm hexascope.js; do
   bytes=$(wc -c <"$out/$f" | tr -d ' ')
   zipped=$(gzip -c "$out/$f" | wc -c | tr -d ' ')
   echo "$f: $bytes byte（gzip 後 $zipped byte）"

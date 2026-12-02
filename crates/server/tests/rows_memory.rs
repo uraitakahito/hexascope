@@ -4,7 +4,7 @@
 //! 遅いので、ふだんの `cargo test` と CI では流さない（`#[ignore]`）。流し方（出す binary と同じ release の作りで測る）:
 //!
 //! ```sh
-//! cargo test --locked --release -p usagescope --test rows_memory -- --ignored --nocapture
+//! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture
 //! ```
 //!
 //! 偽の castlist は、この試験の process の中に立てる（測る binary とは別の process なので、偽の castlist の memory は数に入らない）。
@@ -84,7 +84,7 @@ fn actor(n: usize) -> Value {
         "labels": {
             "tpm.role": role,
             "tpm.subject": format!("t-{:04}", n % 12), "tpm.key": format!("t-{:04}.{n}", n % 12),
-            "tpm.launch": format!("0f8f5700-639d-411f-b170-{n:012x}"), "project": "usagescope",
+            "tpm.launch": format!("0f8f5700-639d-411f-b170-{n:012x}"), "project": "hexascope",
         },
     })
 }
@@ -161,18 +161,18 @@ async fn 上限ちょうどの行を_1_度読んだ時の_memory_の山() {
     );
 
     let (pid, before, took, body) = tokio::task::spawn_blocking(move || {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_usagescope-server"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hexascope-server"));
         for (name, _) in std::env::vars() {
-            if name.starts_with("USAGESCOPE_") {
+            if name.starts_with("HEXASCOPE_") {
                 command.env_remove(name);
             }
         }
         let mut child = command
-            .env("USAGESCOPE_LISTEN", "127.0.0.1:0")
-            .env("USAGESCOPE_CASTLIST_URL", castlist)
+            .env("HEXASCOPE_LISTEN", "127.0.0.1:0")
+            .env("HEXASCOPE_CASTLIST_URL", castlist)
             .stdout(Stdio::piped())
             .spawn()
-            .expect("usagescope-server を起こす");
+            .expect("hexascope-server を起こす");
         let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
         let line = lines.next().expect("起きた時の行").expect("stdout を読む");
         let port: u16 = line
@@ -229,7 +229,7 @@ async fn 上限ちょうどの行を_1_度読んだ時の_memory_の山() {
     assert_eq!(answer["roles"].as_array().unwrap().len(), 5);
     assert_eq!(answer["keys"].as_array().unwrap().len(), 12);
 
-    println!("usagescope-server (pid {pid})");
+    println!("hexascope-server (pid {pid})");
     println!(
         "  行: {} 行（{PAGES} 頁 × {PER_PAGE} 行。1 行 {row_bytes} byte ほど）",
         PAGES * PER_PAGE

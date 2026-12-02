@@ -32,7 +32,7 @@ impl std::fmt::Display for Text {
 }
 
 /// 鍵の日本語の字（守りの層の鍵は、callboard の同じ鍵の字と同じ。`errors.method` と、中継の道の鍵
-/// （`errors.rows.…`・`errors.upstream`）は usagescope の物）。
+/// （`errors.rows.…`・`errors.upstream`）は hexascope の物）。
 fn ja(key: &'static str) -> &'static str {
     match key {
         "errors.host" => "Host は 127.0.0.1 か localhost だけを受ける",

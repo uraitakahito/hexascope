@@ -1,4 +1,4 @@
-//! 時の帯（中央の下）。期間を棒に分けた金額（芯の [`bars`](usagescope_core::bars)）と、時の窓（[`Window`]）と、
+//! 時の帯（中央の下）。期間を棒に分けた金額（芯の [`bars`](hexascope_core::bars)）と、時の窓（[`Window`]）と、
 //! 再生の ▶/■。
 //!
 //! - 帯の上で、窓の無い所を引くと窓を作り、窓の中を引くと動かし、窓の端の近く（[`EDGE_GRAB`] の内。狭い窓では、窓の幅の
@@ -9,9 +9,9 @@
 //!   進める（隠れた tab から戻った時に、終わりへ飛ばない）。終わりに着けば止める（窓は終わりに残す）。
 //! - 鍵（Space・Esc）を取るのは、どの部品にも focus が無く、選び（combo）などの popup が開いていない時だけ。
 //!
-//! 窓を動かす・端を動かす・再生の 1 歩の決まりは芯（`usagescope_core::timeline`）の純な計算。ここは描いて、指を渡すだけ。
+//! 窓を動かす・端を動かす・再生の 1 歩の決まりは芯（`hexascope_core::timeline`）の純な計算。ここは描いて、指を渡すだけ。
 use egui::{CursorIcon, Key, Modifiers, Rect, Sense, Stroke, pos2};
-use usagescope_core::{Bars, Dim, Edge, Span, Window, play_from, step};
+use hexascope_core::{Bars, Dim, Edge, Span, Window, play_from, step};
 
 use crate::app::mute;
 use crate::theme::{ACCENT, BG, LINE, OUTSIDE};

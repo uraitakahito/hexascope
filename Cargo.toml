@@ -1,4 +1,4 @@
-# AI の使用量（トークンと額）を見る画面と、それを配るサーバー（usagescope-server）。server は crates/server、
+# AI の使用量（トークンと額）を見る画面と、それを配るサーバー（hexascope-server）。server は crates/server、
 # 画面（egui。WebAssembly にして server が配る）は crates/app、答えの形と純な計算（server と画面の両方が使う）は crates/core。
 # castlist は、その定義（Smithy。model/ に release の tag から取って置く）から作った呼ぶ側の crate（crates/castlist-client/）で呼ぶ。
 [workspace]
@@ -11,7 +11,7 @@ default-members = ["crates/server", "crates/core", "crates/app"]
 
 [workspace.package]
 # 版はここだけに書く（release の検査が、この file の初めの `version = "…"` の行を tag と突き合わせる。ci/check-release-version.sh）。
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

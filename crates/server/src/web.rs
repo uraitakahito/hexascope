@@ -1,6 +1,6 @@
-//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/favicon.svg`・`/usagescope.js`・`/usagescope_bg.wasm`。
+//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/favicon.svg`・`/hexascope.js`・`/hexascope_bg.wasm`。
 //!
-//! 配る file は、binary に埋め込む。HTML・CSS・起こす script・tab の印は `web-src/` の物。`usagescope.js` と `usagescope_bg.wasm` は、
+//! 配る file は、binary に埋め込む。HTML・CSS・起こす script・tab の印は `web-src/` の物。`hexascope.js` と `hexascope_bg.wasm` は、
 //! 画面の crate を build した物（`ci/build-web.sh` が `web/` に置く）で、無ければ `build.rs` が代わりの物を用意する（[`KIND`]）。
 //! どれも `Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、`If-None-Match` が合えば 304 で返す
 //! （ブラウザは毎回確かめ、変わっていなければ本文を取り直さない）。
@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 
 /// 埋め込んだ画面が、build した物（`built`）か、代わりの物（`placeholder`）か。`/healthz` の `web` の欄に出す。
-pub(crate) const KIND: &str = env!("USAGESCOPE_WEB");
+pub(crate) const KIND: &str = env!("HEXASCOPE_WEB");
 
 /// 配る file 1 つ。
 #[derive(Clone, Copy, Debug)]
@@ -47,15 +47,15 @@ pub(crate) const ASSETS: [Asset; 6] = [
         body: include_bytes!("../web-src/favicon.svg"),
     },
     Asset {
-        path: "/usagescope.js",
+        path: "/hexascope.js",
         content_type: "text/javascript; charset=utf-8",
-        body: include_bytes!(concat!(env!("OUT_DIR"), "/usagescope.js")),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/hexascope.js")),
     },
     // ブラウザは、この型の答えだけを、読みながら組む（`WebAssembly.instantiateStreaming`）。
     Asset {
-        path: "/usagescope_bg.wasm",
+        path: "/hexascope_bg.wasm",
         content_type: "application/wasm",
-        body: include_bytes!(concat!(env!("OUT_DIR"), "/usagescope_bg.wasm")),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/hexascope_bg.wasm")),
     },
 ];
 

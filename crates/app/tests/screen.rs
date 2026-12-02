@@ -11,11 +11,11 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
-use usagescope_app::{
+use hexascope_app::{
     App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots, Start,
     Status,
 };
-use usagescope_core::{Answer, Dim, Eye, Matrix, Rect, Span, Window, project};
+use hexascope_core::{Answer, Dim, Eye, Matrix, Rect, Span, Window, project};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -178,7 +178,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
         }
     );
     let harness = harness(app);
-    assert!(shown(&harness, "usagescope"));
+    assert!(shown(&harness, "hexascope"));
     assert!(shown(&harness, READING));
     for period in ["7 日", "31 日", "90 日", "1 年"] {
         assert!(shown(&harness, period), "{period}");
@@ -358,10 +358,10 @@ fn 初めて開いて届かない時は_訳と_もう_1_度_の_button_を出す
     assert!(app.poll(NOW).is_some());
     app.failed(Failure::Connect);
     let mut harness = harness(app);
-    // 題は訳ごと: usagescope のサーバーにつながらない時に、castlist の名を出さない。
+    // 題は訳ごと: hexascope のサーバーにつながらない時に、castlist の名を出さない。
     assert!(shown(&harness, "サーバーにつながりません"));
     assert!(!shown(&harness, UNREACHABLE));
-    assert!(shown(&harness, "usagescope のサーバーにつながりません"));
+    assert!(shown(&harness, "hexascope のサーバーにつながりません"));
     assert!(!shown(&harness, READING));
     assert!(!shown(&harness, "横: 時刻"));
     assert_eq!(harness.state().status().state, "error");
@@ -397,7 +397,7 @@ fn 帯と題は_読めなかった訳ごと_castlist_の名は_castlist_に聞�
         (
             Failure::Connect,
             "サーバーにつながりません",
-            "サーバーにつながりません（usagescope のサーバーにつながりません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
+            "サーバーにつながりません（hexascope のサーバーにつながりません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
         ),
         (
             Failure::Busy,

@@ -1,4 +1,4 @@
-//! usagescope の芯: `/api/rows`（castlist の使用量の行の中継）の答えの形と、それを組む純な計算と、画面の計算。
+//! hexascope の芯: `/api/rows`（castlist の使用量の行の中継）の答えの形と、それを組む純な計算と、画面の計算。
 //!
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。

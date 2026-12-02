@@ -4,9 +4,9 @@
 # castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
 # 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
 # 使い方: ci/smoke-image.sh <image>
-# container の名は smoke-usagescope で始める（usagescope・castlist の設定の守りの match（--name usagescope など）に当てないため）。
-# 手元で流す時は、名と port を SMOKE_NAME・SMOKE_PORT で替えられる（既定は smoke-usagescope と 18814。
-# 動いている pagetray・castlist・callboard・usagescope の port（8801〜8804）とは別の port にする）。
+# container の名は smoke-hexascope で始める（hexascope・castlist の設定の守りの match（--name hexascope など）に当てないため）。
+# 手元で流す時は、名と port を SMOKE_NAME・SMOKE_PORT で替えられる（既定は smoke-hexascope と 18814。
+# 動いている pagetray・castlist・callboard・hexascope の port（8801〜8804）とは別の port にする）。
 set -euo pipefail
 
 usage='使い方: ci/smoke-image.sh <image>'
@@ -15,7 +15,7 @@ if [ $# -ne 1 ]; then
   echo "$usage" >&2
   exit 2
 fi
-name=${SMOKE_NAME:-smoke-usagescope}
+name=${SMOKE_NAME:-smoke-hexascope}
 port=${SMOKE_PORT:-18814}
 url=http://127.0.0.1:$port
 tmp=${RUNNER_TEMP:-/tmp}
@@ -52,18 +52,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 同じ network の container は、名で引ける。castlist は host に出さない（usagescope だけが聞く）。
+# 同じ network の container は、名で引ける。castlist は host に出さない（hexascope だけが聞く）。
 docker network create "$name-net" >/dev/null
 docker run -d --name "$name-castlist" --network "$name-net" "$CASTLIST_IMAGE"
 docker run -d --name "$name" --network "$name-net" -p "127.0.0.1:$port:8080" \
-  -e "USAGESCOPE_CASTLIST_URL=http://$name-castlist:8080" \
+  -e "HEXASCOPE_CASTLIST_URL=http://$name-castlist:8080" \
   "$image"
 up | tee "$tmp/healthz.json"
 jq -e '.status == "ok" and (.version | length > 0) and (.now | length > 0)' "$tmp/healthz.json" >/dev/null
 # 埋め込んだ画面が、build した物か（画面を作らずに build すると、代わりの物が埋め込まれ、ここが placeholder になる。その image は通さない）。
 jq -e '.web == "built"' "$tmp/healthz.json" >/dev/null || ng "/healthz の web が built でない（画面が埋め込まれていない image）: $(cat "$tmp/healthz.json")"
 
-# 守り: 外の Host は 403・Origin の付いた書く要求は 403・Origin の無い書く要求は 405（usagescope は書く道を持たない）。
+# 守り: 外の Host は 403・Origin の付いた書く要求は 403・Origin の無い書く要求は 405（hexascope は書く道を持たない）。
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 test "$(code -H 'Host: evil.example' "$url/healthz")" = 403
 test "$(code -X POST -H 'Origin: https://evil.example' --data '{}' "$url/")" = 403
@@ -90,34 +90,34 @@ grep -qF '<script type="module" src="boot.js"></script>' "$tmp/index.html" || ng
 test "$(code "$url/no/such")" = 404
 
 # 画面の wasm: 型が application/wasm で、頭の 4 byte が wasm の印（\0asm）で、1 MB より大きい（代わりの物は 100 byte ほど）。
-curl -fsS -D "$tmp/wasm-head.txt" -o "$tmp/usagescope_bg.wasm" "$url/usagescope_bg.wasm"
+curl -fsS -D "$tmp/wasm-head.txt" -o "$tmp/hexascope_bg.wasm" "$url/hexascope_bg.wasm"
 tr -d '\r' <"$tmp/wasm-head.txt" | grep -qix 'content-type: application/wasm'
 tr -d '\r' <"$tmp/wasm-head.txt" | grep -qix 'x-content-type-options: nosniff'
-magic=$(head -c 4 "$tmp/usagescope_bg.wasm" | od -An -tx1 | tr -d ' \n')
-test "$magic" = 0061736d || ng "/usagescope_bg.wasm の頭が wasm の印でない（${magic}）"
-size=$(wc -c <"$tmp/usagescope_bg.wasm" | tr -d ' ')
-test "$size" -gt 1048576 || ng "/usagescope_bg.wasm が小さい（${size} byte。1 MB より大きいはず）"
+magic=$(head -c 4 "$tmp/hexascope_bg.wasm" | od -An -tx1 | tr -d ' \n')
+test "$magic" = 0061736d || ng "/hexascope_bg.wasm の頭が wasm の印でない（${magic}）"
+size=$(wc -c <"$tmp/hexascope_bg.wasm" | tr -d ' ')
+test "$size" -gt 1048576 || ng "/hexascope_bg.wasm が小さい（${size} byte。1 MB より大きいはず）"
 # wasm を読む JavaScript: JavaScript の型で、代わりの物の字が無い。
-curl -fsS -D "$tmp/js-head.txt" -o "$tmp/usagescope.js" "$url/usagescope.js"
+curl -fsS -D "$tmp/js-head.txt" -o "$tmp/hexascope.js" "$url/hexascope.js"
 tr -d '\r' <"$tmp/js-head.txt" | grep -qi '^content-type: text/javascript'
-if grep -qF 'ci/build-web.sh' "$tmp/usagescope.js"; then
-  ng "/usagescope.js が代わりの物"
+if grep -qF 'ci/build-web.sh' "$tmp/hexascope.js"; then
+  ng "/hexascope.js が代わりの物"
 fi
 
 # 画面と一緒に配る物の許しの文（/licenses/<名>）: 画面の crate の一覧は text で、Rust の std の HTML は、画面より狭い CSP で返る。
 # 決めた名のほか（server だけの一覧・musl の文・path の形）は 404。
 licenses_csp="default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-curl -fsS -D "$tmp/lic-head.txt" -o "$tmp/web.third-party.txt" "$url/licenses/usagescope-web.third-party.txt"
-tr -d '\r' <"$tmp/lic-head.txt" | grep -qix 'content-type: text/plain; charset=utf-8' || ng "/licenses/usagescope-web.third-party.txt の型が text/plain でない"
-test "$(head -n 1 "$tmp/web.third-party.txt")" = "Third-party licenses" || ng "/licenses/usagescope-web.third-party.txt の頭の行が違う"
-grep -q '^  - egui' "$tmp/web.third-party.txt" || ng "/licenses/usagescope-web.third-party.txt に画面の crate（egui）が無い"
+curl -fsS -D "$tmp/lic-head.txt" -o "$tmp/web.third-party.txt" "$url/licenses/hexascope-web.third-party.txt"
+tr -d '\r' <"$tmp/lic-head.txt" | grep -qix 'content-type: text/plain; charset=utf-8' || ng "/licenses/hexascope-web.third-party.txt の型が text/plain でない"
+test "$(head -n 1 "$tmp/web.third-party.txt")" = "Third-party licenses" || ng "/licenses/hexascope-web.third-party.txt の頭の行が違う"
+grep -q '^  - egui' "$tmp/web.third-party.txt" || ng "/licenses/hexascope-web.third-party.txt に画面の crate（egui）が無い"
 curl -fsS -D "$tmp/std-head.txt" -o /dev/null "$url/licenses/rust-std-COPYRIGHT.html"
 tr -d '\r' <"$tmp/std-head.txt" | grep -qi '^content-type: text/html' || ng "/licenses/rust-std-COPYRIGHT.html の型が text/html でない"
 tr -d '\r' <"$tmp/std-head.txt" | grep -qixF "content-security-policy: $licenses_csp" || ng "/licenses/rust-std-COPYRIGHT.html の CSP が違う"
-for lic in usagescope-server.third-party.txt musl-COPYRIGHT ..%2Fusagescope-server; do
+for lic in hexascope-server.third-party.txt musl-COPYRIGHT ..%2Fhexascope-server; do
   test "$(code "$url/licenses/$lic")" = 404 || ng "/licenses/$lic が 404 でない"
 done
-grep -qF 'href="licenses/usagescope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
+grep -qF 'href="licenses/hexascope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
 # 中継の道: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。
 # 直近 1 日の窓。空の台帳なので、行は 0 でよい。時刻の作り方は、GNU の date と BSD の date の両方で通る形にする。
@@ -148,11 +148,11 @@ jq -e '.status == "ok" and .web == "built"' "$tmp/healthz.json" >/dev/null
 # 起きた時の行に、版と聞く先が出る（grep -q に pipe でつながない: grep が先に終わると、書く側が SIGPIPE で落ちる）。
 logs=$(mktemp)
 docker logs "$name" >"$logs" 2>&1
-grep -q "usagescope .* listen=0.0.0.0:8080 castlist=http://$name-castlist:8080" "$logs"
+grep -q "hexascope .* listen=0.0.0.0:8080 castlist=http://$name-castlist:8080" "$logs"
 grep -q 'signal SIGTERM' "$logs"
 rm -f "$logs"
 
-# castlist を止めても、usagescope は生きていると答え、入口は出る。中継の道は 502（restJson1 の形の BadGateway）。
+# castlist を止めても、hexascope は生きていると答え、入口は出る。中継の道は 502（restJson1 の形の BadGateway）。
 docker stop "$name-castlist" >/dev/null
 curl -fsS "$url/healthz" >/dev/null
 curl -fsS -o /dev/null "$url/"

@@ -12,8 +12,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 source_dir=${2:-$(dirname "$here")}
 
 # 決まり。名前や設定を変える時は、ここと ci/image-contents.txt を一緒に直す。
-BIN=usagescope-server
-WANT_ENV='["USAGESCOPE_LISTEN=0.0.0.0:8080"]'
+BIN=hexascope-server
+WANT_ENV='["HEXASCOPE_LISTEN=0.0.0.0:8080"]'
 DEFAULT_PATH='PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 WANT_LAYERS=2
 

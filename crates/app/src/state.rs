@@ -1,8 +1,8 @@
 //! 画面の状態のうち、描かない物: 期間・画面（散布図・空間）・欄の割り当て・選んだ点の鍵・初めの状態（URL の `#` の引数）・
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+use hexascope_core::{Answer, Axes, Dim, FRAME_SECONDS, View, Window};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use usagescope_core::{Answer, Axes, Dim, FRAME_SECONDS, View, Window};
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
 pub const REFRESH_MS: i64 = 600_000;
@@ -329,7 +329,7 @@ fn utc(seconds: i64) -> String {
 /// 読めなかった訳。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// usagescope のサーバーにつながらない。
+    /// hexascope のサーバーにつながらない。
     Connect,
     /// サーバーが castlist に聞けなかった（502）。
     Castlist,
@@ -356,7 +356,7 @@ impl Failure {
     /// 画面に出す訳の字。
     pub fn text(self) -> String {
         match self {
-            Failure::Connect => "usagescope のサーバーにつながりません".to_owned(),
+            Failure::Connect => "hexascope のサーバーにつながりません".to_owned(),
             Failure::Castlist => "サーバーが castlist に聞けません".to_owned(),
             Failure::Busy => "サーバーが混んでいるか、時間がかかりすぎました".to_owned(),
             Failure::Status(status) => format!("サーバーの答えが {status} でした"),
@@ -405,7 +405,7 @@ pub struct Status {
     /// 空間で、時の窓の外に描いた点（灰）のうち、いちばん手前の点の中心（`probe` と同じ形）。窓が無い時・窓の外の点を
     /// 描いていない時と、散布図の時は空。
     pub probe_outside: String,
-    /// 時の窓（[`usagescope_core::Window::text`]。`<始め>/<終わり>` の RFC 3339）。無ければ空。
+    /// 時の窓（[`hexascope_core::Window::text`]。`<始め>/<終わり>` の RFC 3339）。無ければ空。
     pub window: String,
     /// 再生しているか。
     pub playing: bool,
@@ -757,7 +757,7 @@ mod tests {
     #[test]
     fn 読めなかった訳の字() {
         for (why, text) in [
-            (Failure::Connect, "usagescope のサーバーにつながりません"),
+            (Failure::Connect, "hexascope のサーバーにつながりません"),
             (Failure::Castlist, "サーバーが castlist に聞けません"),
             (
                 Failure::Busy,
@@ -784,7 +784,7 @@ mod tests {
         }"#;
         let answer = read(200, body).unwrap();
         assert_eq!(answer.as_of.as_deref(), Some("2026-11-28T12:34:56.789Z"));
-        assert_eq!(answer.truncated_by, Some(usagescope_core::Cut::Pages));
+        assert_eq!(answer.truncated_by, Some(hexascope_core::Cut::Pages));
         assert_eq!(answer.actors, ["se.1"]);
         assert_eq!(answer.rows.len(), 1);
         assert_eq!(answer.rows.max_context, [7]);

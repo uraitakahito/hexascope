@@ -50,7 +50,7 @@ impl Castlist {
     /// `ListUsage`（`GET /api/usage`。castlist 2.1.0 から）の 1 頁。窓は `from <= toAt < to`。`next` は、前の答えの頁の印
     /// （中は読まず、もらった物をそのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。
     ///
-    /// castlist が問いを断った時（4xx。usagescope の問いの形が悪い）も、聞けなかった側に入れる（訳は記録に残る）。
+    /// castlist が問いを断った時（4xx。hexascope の問いの形が悪い）も、聞けなかった側に入れる（訳は記録に残る）。
     pub(crate) async fn usage_page(
         &self,
         from: DateTime,

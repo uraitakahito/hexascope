@@ -11,7 +11,7 @@
 # ci/ は folder ごと通す（要るのは ci/build-web.sh だけ。`!ci/build-web.sh` のように folder の中の 1 つだけを名指すと、
 # build の文脈を送る道具によっては、file の並びが崩れて build が止まる: 「changes out of order」）。動かす段には binary と /licenses しか写さない。
 !ci
-# 許しの文（image の /licenses）を作る物: cargo-about の設定と形・musl と著作権の行の file・usagescope の LICENSE。
+# 許しの文（image の /licenses）を作る物: cargo-about の設定と形・musl と著作権の行の file・hexascope の LICENSE。
 !about.toml
 !about.hbs
 !licenses

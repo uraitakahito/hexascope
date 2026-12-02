@@ -2,7 +2,7 @@
 # 公開する字（README・CHANGELOG・本の docs/src）と、画面や答えの字を持つ code（crates/server/src・crates/core/src・
 # 画面の crates/app/src・画面の HTML と script の crates/server/web-src）と、ブラウザの試験（e2e/tests）に、
 # 読む人の機械や、ある人の手元を前提にした言い方と、兄弟の画面でやめた呼び方が無いかを見る。
-# usagescope はだれの機械でも動かせる物として公開するので、「この Mac」のように 1 台を指す字や、ある人の home の path を書かない。
+# hexascope はだれの機械でも動かせる物として公開するので、「この Mac」のように 1 台を指す字や、ある人の home の path を書かない。
 # 呼び方は、兄弟（castlist・callboard）の画面で決まった字にそろえる（callboard の ci/check-wording.sh と同じ決まり）:
 # 鍵と値の組（labels）は「ラベル」（前の呼び方の「札」は書かない）、使用量の画面とデータの名は「使用量」（前の「費え」は書かない）。
 # 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え
@@ -32,7 +32,7 @@ fi
 status=0
 grep -HnE '(^|[^A-Za-z])Mac([^A-Za-z]|$)|/Users/[A-Za-z]|札|費え' "${files[@]}" >&2 || status=$?
 if [ "$status" -eq 0 ]; then
-  echo "NG: 公開する字に、1 台の機械やある人の手元を指す言い方か、前の呼び方（「札」「費え」）がある（上の行）。「usagescope を動かす機械」「host」のように、どの機械でも通じる言い方にし、鍵と値の組は「ラベル」、画面とデータの名は「使用量」と書く" >&2
+  echo "NG: 公開する字に、1 台の機械やある人の手元を指す言い方か、前の呼び方（「札」「費え」）がある（上の行）。「hexascope を動かす機械」「host」のように、どの機械でも通じる言い方にし、鍵と値の組は「ラベル」、画面とデータの名は「使用量」と書く" >&2
   exit 1
 fi
 if [ "$status" -ne 1 ]; then

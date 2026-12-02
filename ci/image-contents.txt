@@ -2,7 +2,7 @@ d ./licenses
 f ./licenses/musl-COPYRIGHT
 f ./licenses/rust-std-COPYRIGHT.html
 f ./licenses/third-party-holders.txt
-f ./licenses/usagescope-LICENSE
-f ./licenses/usagescope-server.third-party.txt
-f ./licenses/usagescope-web.third-party.txt
-f ./usagescope-server
+f ./licenses/hexascope-LICENSE
+f ./licenses/hexascope-server.third-party.txt
+f ./licenses/hexascope-web.third-party.txt
+f ./hexascope-server

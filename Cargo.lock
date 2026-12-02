@@ -1423,6 +1423,60 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
+name = "hexascope"
+version = "0.5.0"
+dependencies = [
+ "aws-smithy-http-client",
+ "aws-smithy-types",
+ "axum",
+ "castlist_client",
+ "flate2",
+ "hexascope-core",
+ "http-body 1.1.0",
+ "http-body-util",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "time",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "hexascope-app"
+version = "0.5.0"
+dependencies = [
+ "bytemuck",
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "egui_plot",
+ "egui_table",
+ "egui_tiles",
+ "ehttp",
+ "hexascope-core",
+ "log",
+ "serde_json",
+ "time",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "hexascope-core"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "http"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3727,60 +3781,6 @@ dependencies = [
  "form_urlencoded",
  "idna",
  "percent-encoding",
-]
-
-[[package]]
-name = "usagescope"
-version = "0.4.0"
-dependencies = [
- "aws-smithy-http-client",
- "aws-smithy-types",
- "axum",
- "castlist_client",
- "flate2",
- "http-body 1.1.0",
- "http-body-util",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "time",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "usagescope-core",
-]
-
-[[package]]
-name = "usagescope-app"
-version = "0.4.0"
-dependencies = [
- "bytemuck",
- "eframe",
- "egui",
- "egui_kittest",
- "egui_plot",
- "egui_table",
- "egui_tiles",
- "ehttp",
- "log",
- "serde_json",
- "time",
- "usagescope-core",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
-name = "usagescope-core"
-version = "0.4.0"
-dependencies = [
- "serde",
- "serde_json",
- "time",
 ]
 
 [[package]]

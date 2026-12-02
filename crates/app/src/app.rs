@@ -10,7 +10,7 @@
 //! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
-use usagescope_core::{
+use hexascope_core::{
     Answer, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Span, View, Window, bars,
     ramp,
 };
@@ -450,7 +450,7 @@ impl App {
     fn top(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").exact_size(40.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(RichText::new("usagescope").strong().size(15.0));
+                ui.label(RichText::new("hexascope").strong().size(15.0));
                 ui.separator();
                 for screen in Screen::ALL {
                     if ui
@@ -789,7 +789,7 @@ fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
         for (n, name) in names.iter().take(LEGEND_NAMES).enumerate() {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                let color = usagescope_core::PALETTE[n % usagescope_core::PALETTE.len()];
+                let color = hexascope_core::PALETTE[n % hexascope_core::PALETTE.len()];
                 ui.painter()
                     .circle_filled(rect.center(), 5.0, theme::color(color));
                 ui.label(RichText::new(name).size(11.5));
@@ -845,7 +845,7 @@ fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
 /// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻）それを、ほかは図の既定（10 の刻み）を使う。
 fn grid(
     view: &View,
-    dim: usagescope_core::Dim,
+    dim: hexascope_core::Dim,
     input: egui_plot::GridInput,
 ) -> Vec<egui_plot::GridMark> {
     let (lo, hi) = input.bounds;

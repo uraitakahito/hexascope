@@ -1,8 +1,8 @@
-//! build した画面（`web/usagescope.js` と `web/usagescope_bg.wasm`。`ci/build-web.sh` が置く）を、server に埋め込む支度。
+//! build した画面（`web/hexascope.js` と `web/hexascope_bg.wasm`。`ci/build-web.sh` が置く）を、server に埋め込む支度。
 //!
 //! 2 つとも在れば、それを `OUT_DIR` に写す。無ければ、代わりの物（画面がまだ build されていないことを書いた小さな
 //! JavaScript と、中身の無い wasm）を `OUT_DIR` に書く。だから `cargo test`・`cargo clippy` は、wasm の道具が無くても通る。
-//! どちらを埋め込んだかは、環境変数 `USAGESCOPE_WEB`（`built`・`placeholder`）で server に渡す（`/healthz` の `web` の欄）。
+//! どちらを埋め込んだかは、環境変数 `HEXASCOPE_WEB`（`built`・`placeholder`）で server に渡す（`/healthz` の `web` の欄）。
 // build の時に 1 度動く同期の道具（async の中ではないので、糸を塞いでも困らない）。
 #![allow(clippy::disallowed_methods)]
 
@@ -15,7 +15,7 @@ const NOT_BUILT: &str = "画面はまだ build されていません（ci/build-
 fn main() {
     let web = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("web");
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-    let (js, wasm) = (web.join("usagescope.js"), web.join("usagescope_bg.wasm"));
+    let (js, wasm) = (web.join("hexascope.js"), web.join("hexascope_bg.wasm"));
     let built = js.is_file() && wasm.is_file();
 
     // `web/` が出来た・変わった時に、埋め込む物を取り直す（`ci/build-web.sh` の後の build が、前の代わりの物を使い続けない）。
@@ -29,15 +29,15 @@ fn main() {
         println!("cargo:rerun-if-changed=.");
     }
     if built {
-        fs::copy(&js, out.join("usagescope.js")).expect("usagescope.js を写す");
-        fs::copy(&wasm, out.join("usagescope_bg.wasm")).expect("usagescope_bg.wasm を写す");
+        fs::copy(&js, out.join("hexascope.js")).expect("hexascope.js を写す");
+        fs::copy(&wasm, out.join("hexascope_bg.wasm")).expect("hexascope_bg.wasm を写す");
     } else {
-        fs::write(out.join("usagescope.js"), placeholder_js()).expect("usagescope.js を書く");
-        fs::write(out.join("usagescope_bg.wasm"), placeholder_wasm())
-            .expect("usagescope_bg.wasm を書く");
+        fs::write(out.join("hexascope.js"), placeholder_js()).expect("hexascope.js を書く");
+        fs::write(out.join("hexascope_bg.wasm"), placeholder_wasm())
+            .expect("hexascope_bg.wasm を書く");
     }
     println!(
-        "cargo:rustc-env=USAGESCOPE_WEB={}",
+        "cargo:rustc-env=HEXASCOPE_WEB={}",
         if built { "built" } else { "placeholder" }
     );
 }
@@ -55,7 +55,7 @@ fn placeholder_js() -> String {
 
 /// 代わりの wasm。頭（`\0asm` と版）と、訳を書いた名付きの節（custom section）だけの、中身の無い module。
 fn placeholder_wasm() -> Vec<u8> {
-    let name = b"usagescope";
+    let name = b"hexascope";
     let mut section = leb128(name.len());
     section.extend_from_slice(name);
     section.extend_from_slice(NOT_BUILT.as_bytes());

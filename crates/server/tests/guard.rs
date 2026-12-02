@@ -74,7 +74,7 @@ fn write(method: &str, path: &str, origin: Option<&str>) -> Request<Body> {
 async fn origin_の付いた書く要求は_forbidden_の形で断り_読む要求は通す() {
     let app = app();
     for method in ["POST", "PUT", "DELETE", "PATCH"] {
-        // 自分の origin からでも断る（usagescope は書く道を持たない）。
+        // 自分の origin からでも断る（hexascope は書く道を持たない）。
         for origin in ["http://127.0.0.1:8804", "http://evil.example", "null"] {
             let (status, headers, body) = send(&app, write(method, "/", Some(origin))).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {origin}: {body}");
@@ -163,11 +163,11 @@ async fn head_は_get_と同じ状態と_header_で_本文なし() {
 
 #[test]
 fn 時間切れは_5_秒_本文の上限は_2_mib() {
-    assert_eq!(usagescope::REQUEST_TIMEOUT, Duration::from_secs(5));
-    assert_eq!(usagescope::BODY_LIMIT, 2 * 1024 * 1024);
+    assert_eq!(hexascope::REQUEST_TIMEOUT, Duration::from_secs(5));
+    assert_eq!(hexascope::BODY_LIMIT, 2 * 1024 * 1024);
     assert_eq!(
-        usagescope::Config::default().timeout,
-        usagescope::REQUEST_TIMEOUT
+        hexascope::Config::default().timeout,
+        hexascope::REQUEST_TIMEOUT
     );
 }
 
@@ -182,11 +182,11 @@ fn get_with(body: Body) -> Request<Body> {
 #[tokio::test]
 async fn 上限までの本文は読み_超えた本文は_payload_too_large_の形で断る() {
     let app = app();
-    let body = vec![b' '; usagescope::BODY_LIMIT];
+    let body = vec![b' '; hexascope::BODY_LIMIT];
     let (status, _, answer) = send(&app, get_with(Body::from(body))).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
 
-    let body = vec![b' '; usagescope::BODY_LIMIT + 1];
+    let body = vec![b' '; hexascope::BODY_LIMIT + 1];
     let (status, headers, answer) = send(&app, get_with(Body::from(body))).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{answer}");
     let (message, code) = refused(&headers, &answer, "PayloadTooLarge");
@@ -213,7 +213,7 @@ impl http_body::Body for Chunks {
 
 #[tokio::test]
 async fn 長さを言わない本文も_上限を超えれば断る() {
-    let body = Bytes::from(vec![b' '; usagescope::BODY_LIMIT + 1]);
+    let body = Bytes::from(vec![b' '; hexascope::BODY_LIMIT + 1]);
     let chunks = Chunks(
         (0..body.len())
             .step_by(64 * 1024)
@@ -237,9 +237,9 @@ async fn 時間切れを過ぎた問い合わせは_unavailable_の形で返す(
         ),
         (Duration::from_secs(1), "1 秒", "errors.tooSlow.seconds", 1),
     ] {
-        let app = app_with(usagescope::Config {
+        let app = app_with(hexascope::Config {
             timeout,
-            ..usagescope::Config::default()
+            ..hexascope::Config::default()
         });
         let started = Instant::now();
         let (status, headers, body) =
@@ -288,7 +288,7 @@ async fn どの答えにも_nosniff_と_no_referrer_を付け_画面には_csp_�
                 ),
                 "{path}"
             );
-            assert_eq!(csp, Some(usagescope::CSP));
+            assert_eq!(csp, Some(hexascope::CSP));
         } else {
             assert_eq!(csp, None, "{path}");
         }
