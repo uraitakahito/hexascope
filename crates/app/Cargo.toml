@@ -1,8 +1,8 @@
-# usagescope の画面（egui）。WebAssembly にして、server（crates/server）が配る。
+# hexascope の画面（egui）。WebAssembly にして、server（crates/server）が配る。
 # 画面の計算（行のまとめ・欄・写し）は芯（crates/core）に在り、ここは描く所と、`/api/rows` を読む薄い層だけ。
 # native でも build・test できる（試験は egui_kittest で、部品を名で引いて見る）。ブラウザに出すのは wasm の時だけ。
 [package]
-name = "usagescope-app"
+name = "hexascope-app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -27,7 +27,7 @@ serde_json = "1"
 # 次に読む期間（from・to）を、RFC 3339 の字にする（server・芯と同じ版）。
 time = { version = "0.3", features = ["formatting"] }
 # 答えの形と、画面の計算。
-usagescope-core = { path = "../core" }
+hexascope-core = { path = "../core" }
 
 # ブラウザに出す時だけ要る物。native の依存に、窓の crate（winit。Linux では x11 か wayland の feature が要る）と
 # TLS の crate（ehttp が native で引く）を引き込まない。

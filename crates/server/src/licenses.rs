@@ -29,10 +29,10 @@ struct File {
 }
 
 /// 返す file。browser に届く物（画面の wasm に入る物）の許しの文だけ。server の binary だけに入る物の一覧
-/// （`usagescope-server.third-party.txt`）と musl の文は、image の `/licenses` にだけ置く。
+/// （`hexascope-server.third-party.txt`）と musl の文は、image の `/licenses` にだけ置く。
 const FILES: [File; 2] = [
     File {
-        name: "usagescope-web.third-party.txt",
+        name: "hexascope-web.third-party.txt",
         content_type: "text/plain; charset=utf-8",
         csp: None,
     },

@@ -1,7 +1,7 @@
-# usagescope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows）。data は持たない。
-# binary は usagescope-server（src/main.rs）。
+# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows）。data は持たない。
+# binary は hexascope-server（src/main.rs）。
 [package]
-name = "usagescope"
+name = "hexascope"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 
 [[bin]]
 # server を起こす binary。
-name = "usagescope-server"
+name = "hexascope-server"
 path = "src/main.rs"
 
 [dependencies]
@@ -21,7 +21,7 @@ aws-smithy-http-client = { version = "1.5.3", default-features = false, features
 # castlist に渡す・castlist が返す時刻の型。
 aws-smithy-types = "1.9.4"
 # /api/rows の答えの形と、それを組む計算。
-usagescope-core = { path = "../core" }
+hexascope-core = { path = "../core" }
 # query は、/api/rows の引数（from・to）を読むため。
 axum = { version = "0.8.9", default-features = false, features = ["http1", "query", "tokio"] }
 # 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。

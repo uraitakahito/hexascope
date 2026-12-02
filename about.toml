@@ -1,7 +1,7 @@
 # cargo-about（第三者の許しの文の一覧を作る道具）の設定。image の build の段（Containerfile）が、
-# about.hbs の形で、server の /licenses/usagescope-server.third-party.txt と、画面（wasm。crates/app を
-# --target wasm32-unknown-unknown で）の /licenses/usagescope-web.third-party.txt を作る。画面の一覧は、server が
-# /licenses/usagescope-web.third-party.txt の道で browser にも返す。
+# about.hbs の形で、server の /licenses/hexascope-server.third-party.txt と、画面（wasm。crates/app を
+# --target wasm32-unknown-unknown で）の /licenses/hexascope-web.third-party.txt を作る。画面の一覧は、server が
+# /licenses/hexascope-web.third-party.txt の道で browser にも返す。
 # accepted は deny.toml の allow と exceptions の許しを、同じ並び（MIT を先）で書く。片方を変えたら、もう片方も変える
 # （deny.toml に足して、ここに足し忘れると、image の build が --fail で落ちる）。
 accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-3-Clause", "OFL-1.1", "Ubuntu-font-1.0", "ISC"]

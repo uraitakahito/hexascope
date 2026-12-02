@@ -1,4 +1,4 @@
-//! 試験の道具: castlist の代わりに、決めた答えを返す偽の server を process の中に立て、usagescope の Router を直に呼ぶ。
+//! 試験の道具: castlist の代わりに、決めた答えを返す偽の server を process の中に立て、hexascope の Router を直に呼ぶ。
 // 試験ごとに使う物が違う。
 #![allow(dead_code)]
 
@@ -17,10 +17,10 @@ use axum::extract::{Query, Request};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use hexascope::config::Settings;
 use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
-use usagescope::config::Settings;
 
 /// 偽の server が受けた要求 1 つ。
 #[derive(Clone, Debug)]
@@ -92,13 +92,13 @@ impl Fake {
         self.seen.lock().unwrap().clone()
     }
 
-    /// この偽の castlist に聞く usagescope の Router。
+    /// この偽の castlist に聞く hexascope の Router。
     pub fn app(&self) -> Router {
-        usagescope::app(&settings(&self.url()))
+        hexascope::app(&settings(&self.url()))
     }
 
-    pub fn app_with(&self, config: usagescope::Config) -> Router {
-        usagescope::app_with(&settings(&self.url()), config)
+    pub fn app_with(&self, config: hexascope::Config) -> Router {
+        hexascope::app_with(&settings(&self.url()), config)
     }
 }
 
@@ -148,11 +148,11 @@ pub fn settings(castlist: &str) -> Settings {
 
 /// castlist を呼ばない道（守りの層・入口・`/healthz`）の試験の Router。聞く先は書くだけで、つながない。
 pub fn app() -> Router {
-    app_with(usagescope::Config::default())
+    app_with(hexascope::Config::default())
 }
 
-pub fn app_with(config: usagescope::Config) -> Router {
-    usagescope::app_with(&settings("http://127.0.0.1:9"), config)
+pub fn app_with(config: hexascope::Config) -> Router {
+    hexascope::app_with(&settings("http://127.0.0.1:9"), config)
 }
 
 pub async fn send(router: &Router, request: Request) -> (StatusCode, HeaderMap, String) {

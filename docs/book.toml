@@ -1,6 +1,6 @@
-# usagescope の本（mdBook）。作るのは `mdbook build docs`（CI の docs.yml も同じ）。
+# hexascope の本（mdBook）。作るのは `mdbook build docs`（CI の docs.yml も同じ）。
 [book]
-title = "usagescope"
+title = "hexascope"
 description = "AI の使用量（トークンと額）を、見る人が選んだ欄で見る画面"
 language = "ja"
 src = "src"
@@ -9,6 +9,6 @@ src = "src"
 build-dir = "book"
 
 [output.html]
-git-repository-url = "https://github.com/uraitakahito/usagescope"
-edit-url-template = "https://github.com/uraitakahito/usagescope/edit/main/docs/{path}"
-site-url = "/usagescope/"
+git-repository-url = "https://github.com/uraitakahito/hexascope"
+edit-url-template = "https://github.com/uraitakahito/hexascope/edit/main/docs/{path}"
+site-url = "/hexascope/"

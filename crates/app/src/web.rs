@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use usagescope_core::Answer;
+use hexascope_core::Answer;
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{DEPTH_BITS, Gpu};

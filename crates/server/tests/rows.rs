@@ -11,8 +11,8 @@ use common::castlist::{
     BARE, Ledger, SE, TPM, as_of, error, row_at, token, usage_actor, usage_routes, usage_row,
 };
 use common::{Fake, Stalled, get, json, nowhere, refused, send, settings, with_host};
+use hexascope::Config;
 use serde_json::{Value, json};
-use usagescope::Config;
 
 /// 偽の castlist を、この行で起こす。
 async fn start(ledger: Ledger) -> Fake {
@@ -200,7 +200,7 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
 
 #[tokio::test]
 async fn castlist_には_get_api_usage_を_max_results_1000_と_host_127_0_0_1_で送る() {
-    assert_eq!(usagescope::PAGE_SIZE, 1000);
+    assert_eq!(hexascope::PAGE_SIZE, 1000);
     let ledger = Ledger::new(vec![
         row_at("u-1", "2026-09-01T00:00:00Z"),
         row_at("u-2", "2026-09-02T00:00:00Z"),
@@ -251,8 +251,8 @@ fn five() -> Ledger {
 
 #[tokio::test]
 async fn 頁の上限で切れると_そこまでの行に_truncated_と_pages_の印を付けて_200() {
-    assert_eq!(usagescope::MAX_PAGES, 100);
-    assert_eq!(Config::default().max_pages, usagescope::MAX_PAGES);
+    assert_eq!(hexascope::MAX_PAGES, 100);
+    assert_eq!(Config::default().max_pages, hexascope::MAX_PAGES);
     let day = rows("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z");
 
     // 上限 2 頁: 3 頁目が在るので、2 頁（4 行）で切れる。
@@ -303,10 +303,10 @@ async fn 頁の上限で切れると_そこまでの行に_truncated_と_pages_�
 
 #[tokio::test]
 async fn 読む全体の期限を越えると_そこまでの行に_truncated_と_time_の印を付けて_200() {
-    assert_eq!(usagescope::UPSTREAM_BUDGET, Duration::from_secs(15));
+    assert_eq!(hexascope::UPSTREAM_BUDGET, Duration::from_secs(15));
     assert_eq!(
         Config::default().upstream_budget,
-        usagescope::UPSTREAM_BUDGET
+        hexascope::UPSTREAM_BUDGET
     );
     // 2 回目の問いから、答えるのに 3 秒かかる castlist。期限は 400 ms。
     let fake = start(five().slow_after(1, Duration::from_secs(3))).await;
@@ -333,7 +333,7 @@ async fn 読む全体の期限を越えると_そこまでの行に_truncated_�
 
 #[tokio::test]
 async fn castlist_を読むのは_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503() {
-    assert_eq!(usagescope::MAX_WAITING, 4);
+    assert_eq!(hexascope::MAX_WAITING, 4);
     // どの問いにも 300 ms かかる castlist。
     let (routes, gauge) = usage_routes(five().cap(1000).slow(Duration::from_millis(300)));
     let fake = Fake::start(routes).await;
@@ -435,7 +435,7 @@ async fn 期間は_utc_のミリ秒に切りそろえて_castlist_に聞き_答�
 
 #[tokio::test]
 async fn 引数が無い_読めない_期間が_366_日を超える問いは_400_で_castlist_を呼ばない() {
-    assert_eq!(usagescope::MAX_RANGE_DAYS, 366);
+    assert_eq!(hexascope::MAX_RANGE_DAYS, 366);
     let fake = start(five()).await;
     let app = fake.app();
     let t = "2026-11-22T00:00:00Z";
@@ -546,7 +546,7 @@ async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答え
         ("503", || {
             error(StatusCode::SERVICE_UNAVAILABLE, "Unavailable", "混んでいる")
         }),
-        // usagescope の問いの形が悪い時（castlist が断った）。
+        // hexascope の問いの形が悪い時（castlist が断った）。
         ("400", || {
             error(
                 StatusCode::BAD_REQUEST,
@@ -580,7 +580,7 @@ async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答え
     }
 
     // つながらない（閉じた口）。
-    let app = usagescope::app(&settings(&nowhere().await));
+    let app = hexascope::app(&settings(&nowhere().await));
     let (status, headers, body) = send(&app, get(&day)).await;
     bad_gateway(status, &headers, &body, "閉じた口");
 
@@ -611,10 +611,10 @@ async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答え
     assert_eq!(fake.seen().len(), 2);
 
     // 1 回の問いに答えない（1 回の問いを待つ長さを 200 ms にして見る。既定は 3 秒）。
-    assert_eq!(usagescope::UPSTREAM_TIMEOUT, Duration::from_secs(3));
+    assert_eq!(hexascope::UPSTREAM_TIMEOUT, Duration::from_secs(3));
     assert_eq!(
         Config::default().upstream_timeout,
-        usagescope::UPSTREAM_TIMEOUT
+        hexascope::UPSTREAM_TIMEOUT
     );
     let fake = start(five().slow(Duration::from_secs(3))).await;
     let app = fake.app_with(Config {
@@ -747,14 +747,14 @@ async fn 答えは_json_で_csp_は付かず_nosniff_と_no_store_が付く_書�
 
 #[tokio::test]
 async fn api_rows_だけは長い時間切れ_ほかの道は今の時間切れのまま() {
-    assert_eq!(usagescope::REQUEST_TIMEOUT, Duration::from_secs(5));
-    assert_eq!(usagescope::ROWS_TIMEOUT, Duration::from_secs(20));
+    assert_eq!(hexascope::REQUEST_TIMEOUT, Duration::from_secs(5));
+    assert_eq!(hexascope::ROWS_TIMEOUT, Duration::from_secs(20));
     let config = Config::default();
-    assert_eq!(config.timeout, usagescope::REQUEST_TIMEOUT);
-    assert_eq!(config.rows_timeout, usagescope::ROWS_TIMEOUT);
+    assert_eq!(config.timeout, hexascope::REQUEST_TIMEOUT);
+    assert_eq!(config.rows_timeout, hexascope::ROWS_TIMEOUT);
     // 呼ぶ先を待つ長さは、自分の時間切れより短い。
-    assert!(usagescope::UPSTREAM_TIMEOUT < usagescope::UPSTREAM_BUDGET);
-    assert!(usagescope::UPSTREAM_BUDGET < usagescope::ROWS_TIMEOUT);
+    assert!(hexascope::UPSTREAM_TIMEOUT < hexascope::UPSTREAM_BUDGET);
+    assert!(hexascope::UPSTREAM_BUDGET < hexascope::ROWS_TIMEOUT);
 
     // 短くした値で見る: ほかの道は 200 ms、/api/rows は 5 秒。castlist は、どの問いにも 600 ms かかる。
     let fake = start(five().cap(1000).slow(Duration::from_millis(600))).await;

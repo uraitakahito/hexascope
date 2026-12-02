@@ -20,7 +20,7 @@ struct Dir(PathBuf);
 impl Dir {
     fn new(name: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("usagescope-licenses-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("hexascope-licenses-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -31,9 +31,9 @@ impl Dir {
     }
 
     fn app(&self) -> Router {
-        common::app_with(usagescope::Config {
+        common::app_with(hexascope::Config {
             licenses_dir: self.0.clone(),
-            ..usagescope::Config::default()
+            ..hexascope::Config::default()
         })
     }
 }
@@ -47,9 +47,9 @@ impl Drop for Dir {
 #[tokio::test]
 async fn 画面の_crate_の一覧を_text_で返す() {
     let dir = Dir::new("web");
-    dir.put("usagescope-web.third-party.txt", "Third-party licenses\n");
+    dir.put("hexascope-web.third-party.txt", "Third-party licenses\n");
     let (status, headers, body) =
-        send(&dir.app(), get("/licenses/usagescope-web.third-party.txt")).await;
+        send(&dir.app(), get("/licenses/hexascope-web.third-party.txt")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, "Third-party licenses\n");
     assert_eq!(
@@ -76,14 +76,14 @@ async fn std_の_html_は_画面より狭い_csp_で返す() {
     // 守りの層が、画面の CSP で上書きしない。
     assert_eq!(
         headers.get(header::CONTENT_SECURITY_POLICY).unwrap(),
-        usagescope::LICENSES_HTML_CSP
+        hexascope::LICENSES_HTML_CSP
     );
-    assert_ne!(usagescope::LICENSES_HTML_CSP, usagescope::CSP);
+    assert_ne!(hexascope::LICENSES_HTML_CSP, hexascope::CSP);
     // 画面の HTML は、今までどおり画面の CSP。
     let (_, headers, _) = send(&dir.app(), get("/")).await;
     assert_eq!(
         headers.get(header::CONTENT_SECURITY_POLICY).unwrap(),
-        usagescope::CSP
+        hexascope::CSP
     );
 }
 
@@ -91,15 +91,15 @@ async fn std_の_html_は_画面より狭い_csp_で返す() {
 async fn 決めた名のほかは_404() {
     let dir = Dir::new("other");
     // folder に在っても、決めた名でなければ返さない。
-    dir.put("usagescope-server.third-party.txt", "server");
+    dir.put("hexascope-server.third-party.txt", "server");
     dir.put("musl-COPYRIGHT", "musl");
     for path in [
-        "/licenses/usagescope-server.third-party.txt",
+        "/licenses/hexascope-server.third-party.txt",
         "/licenses/musl-COPYRIGHT",
         "/licenses/",
         "/licenses",
         "/licenses/..%2Fetc%2Fpasswd",
-        "/licenses/%2E%2E%2Fusagescope-web.third-party.txt",
+        "/licenses/%2E%2E%2Fhexascope-web.third-party.txt",
     ] {
         let (status, _, body) = send(&dir.app(), get(path)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
@@ -109,7 +109,7 @@ async fn 決めた名のほかは_404() {
 #[tokio::test]
 async fn file_が無ければ_404() {
     let dir = Dir::new("empty");
-    for name in ["usagescope-web.third-party.txt", "rust-std-COPYRIGHT.html"] {
+    for name in ["hexascope-web.third-party.txt", "rust-std-COPYRIGHT.html"] {
         let (status, _, body) = send(&dir.app(), get(&format!("/licenses/{name}"))).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{name}: {body}");
     }
@@ -118,12 +118,12 @@ async fn file_が無ければ_404() {
 #[tokio::test]
 async fn 守りの層が効く() {
     let dir = Dir::new("guard");
-    dir.put("usagescope-web.third-party.txt", "Third-party licenses\n");
+    dir.put("hexascope-web.third-party.txt", "Third-party licenses\n");
     let (status, _, _) = send(
         &dir.app(),
         with_host(
             "GET",
-            "/licenses/usagescope-web.third-party.txt",
+            "/licenses/hexascope-web.third-party.txt",
             "evil.example",
         ),
     )
@@ -136,11 +136,11 @@ async fn 入口の_html_が_画面の一覧を指す() {
     let dir = Dir::new("index");
     let (_, _, html) = send(&dir.app(), get("/")).await;
     assert!(
-        html.contains("<link rel=\"license\" href=\"licenses/usagescope-web.third-party.txt\">"),
+        html.contains("<link rel=\"license\" href=\"licenses/hexascope-web.third-party.txt\">"),
         "{html}"
     );
     assert!(
-        html.contains("<a id=\"licenses\" href=\"licenses/usagescope-web.third-party.txt\">"),
+        html.contains("<a id=\"licenses\" href=\"licenses/hexascope-web.third-party.txt\">"),
         "{html}"
     );
 }

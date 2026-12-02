@@ -1,6 +1,6 @@
 //! `GET /api/rows?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）の、素の中継。
 //!
-//! 聞かれるたびに castlist を読み、小さな形（列ごとの配列。[`usagescope_core::Answer`]）にして返す。何も覚えない
+//! 聞かれるたびに castlist を読み、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にして返す。何も覚えない
 //! （控えも cache も持たない）。
 //!
 //! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
@@ -18,12 +18,12 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use hexascope_core::{Actor, Builder, Cut, Meta, Row, windows};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant;
-use usagescope_core::{Actor, Builder, Cut, Meta, Row, windows};
 
 use crate::Config;
 use crate::errors::{Text, reply};

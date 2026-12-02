@@ -4,10 +4,10 @@
 //! 点を描くのは、渡された描き手（[`Renderer`]。wasm の入口が GPU の描き手を渡す）。渡されていなければ（native の試験）、
 //! 点も egui の Painter で描く。
 //!
-//! 目と写しと選びと目盛りは芯（`usagescope_core::space`）の純な計算。ここは、それを描いて、指の操作を目に渡すだけ。
+//! 目と写しと選びと目盛りは芯（`hexascope_core::space`）の純な計算。ここは、それを描いて、指の操作を目に渡すだけ。
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
-use usagescope_core::space::{EXTENT, LABEL_GAP};
-use usagescope_core::{
+use hexascope_core::space::{EXTENT, LABEL_GAP};
+use hexascope_core::{
     Dim, Eye, Label, Matrix, PALETTE, Rect, View, Window, labels, pick_by, positions, project,
     scales, ticks,
 };
@@ -654,7 +654,7 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use usagescope_core::{Answer, Dim};
+    use hexascope_core::{Answer, Dim};
 
     /// 行が 2 つ（点も 2 つ）の答え。
     fn answer() -> Answer {

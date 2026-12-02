@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # castlist の定義（Smithy）から、呼ぶ側の crate（crates/castlist-client/）を作り直す。
-# usagescope は自分の定義を持たない（画面のサーバーで、castlist の API を呼ぶだけ）。
+# hexascope は自分の定義を持たない（画面のサーバーで、castlist の API を呼ぶだけ）。
 # 生成した物は repo に入れ、手で直さない。
 #   ci/gen.sh           定義（model/castlist/）を下の tag から取り直し、crate を作り直して置き換える
 #   ci/gen.sh --check   取った定義が下の digest と合うか、作り直した物と入れてある物が同じかを見る（CI が流す）。違えば exit 1。
@@ -108,7 +108,7 @@ arch=$(uname -m)
 [ "$arch" = arm64 ] && arch=aarch64
 platform="$os-$arch"
 want=$(sha_for "$platform") || ng "Smithy の CLI の無い機械: $platform"
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/usagescope-smithy/$SMITHY_VERSION-$platform"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/hexascope-smithy/$SMITHY_VERSION-$platform"
 smithy="$cache/smithy-cli-$platform/bin/smithy"
 # cache（手元の folder と、CI の actions/cache）には、取った zip を残す。毎回 zip の digest を見てから、zip から開き直す
 # （開いた物を cache から戻してそのまま使うと、digest を見ないまま走らせることになるため）。
@@ -177,7 +177,7 @@ for pair in $crates; do
   lib="$made/src/lib.rs"
   [ -f "$lib" ] || ng "$plugin の lib.rs が無い"
   { echo '#![allow(clippy::all)]'; cat "$lib"; } >"$lib.new" && mv "$lib.new" "$lib"
-  # 呼ぶ側の crate は、既定で https の client（rustls と aws-lc）を引く。usagescope が castlist を呼ぶのは、
+  # 呼ぶ側の crate は、既定で https の client（rustls と aws-lc）を引く。hexascope が castlist を呼ぶのは、
   # 同じ機械の中の http:// だけなので、既定の features から外し、その 2 つの features（rustls・default-https-client）も消す
   # （TLS の crate を build せず、license の見張りにも入れない）。features を残すと、workspace の member の features は
   # みな Cargo.lock の解決に入るので、build しない古い rustls（0.21。features の rustls が引く）の名が Cargo.lock に載り、

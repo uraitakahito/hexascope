@@ -3,14 +3,14 @@ import { expect, type Page } from '@playwright/test';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { inflateSync } from 'node:zlib';
 
-/** 試験の castlist（playwright.config.ts が起こす）。見本の行を置く時に、直に送る（usagescope は書く道を持たない）。 */
-export const CASTLIST = `http://127.0.0.1:${process.env.USAGESCOPE_E2E_CASTLIST_PORT}`;
+/** 試験の castlist（playwright.config.ts が起こす）。見本の行を置く時に、直に送る（hexascope は書く道を持たない）。 */
+export const CASTLIST = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_CASTLIST_PORT}`;
 
-/** 見本の行を読める usagescope（baseURL と同じ）。 */
-export const USAGESCOPE = `http://127.0.0.1:${process.env.USAGESCOPE_E2E_PORT}`;
+/** 見本の行を読める hexascope（baseURL と同じ）。 */
+export const HEXASCOPE = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_PORT}`;
 
-/** castlist に届かない usagescope（だれも待ち受けていない port に向けて起こした物）。 */
-export const DOWN = `http://127.0.0.1:${process.env.USAGESCOPE_E2E_DOWN_PORT}`;
+/** castlist に届かない hexascope（だれも待ち受けていない port に向けて起こした物）。 */
+export const DOWN = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOWN_PORT}`;
 
 /**
  * 見本の行（tests/seed.setup.ts が置く）を、画面が数えた時の数。

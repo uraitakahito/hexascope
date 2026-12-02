@@ -7,7 +7,7 @@ test('入口を開くと、見本の行を読んで、既定の割り当てで�
   const problems = collectProblems(page);
   const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
   await openReady(page);
-  await expect(page).toHaveTitle('usagescope');
+  await expect(page).toHaveTitle('hexascope');
 
   // 初めの期間は直近 31 日: 40 日前の行は入らず、同じ枠の 2 行は 1 点にまとまる。
   await expectCounts(page, SAMPLE.month);

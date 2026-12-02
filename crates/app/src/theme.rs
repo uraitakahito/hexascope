@@ -26,7 +26,7 @@ pub const OUTSIDE: Color32 = Color32::from_rgb(110, 116, 128);
 pub const OUTSIDE_FADE: f32 = 0.5;
 
 /// 芯の色（赤・緑・青）を、egui の色にする。
-pub fn color(rgb: usagescope_core::Rgb) -> Color32 {
+pub fn color(rgb: hexascope_core::Rgb) -> Color32 {
     Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }
 
@@ -51,7 +51,7 @@ pub fn apply(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use usagescope_core::{PALETTE, ramp};
+    use hexascope_core::{PALETTE, ramp};
 
     /// 成分（赤・緑・青）ごとの差の、いちばん大きい物。
     fn gap(a: [f32; 3], b: [f32; 3]) -> f32 {

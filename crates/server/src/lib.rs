@@ -1,4 +1,4 @@
-//! usagescope の server: AI の使用量（トークンと額）を見る画面を配る所。
+//! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
 //! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
@@ -29,7 +29,7 @@ pub use crate::rows::{
     MAX_PAGES, MAX_RANGE_DAYS, MAX_WAITING, PAGE_SIZE, UPSTREAM_BUDGET, UPSTREAM_TIMEOUT,
 };
 
-/// 画面の応答に付ける Content-Security-Policy。script と style は、usagescope 自身が配る file だけを許す。
+/// 画面の応答に付ける Content-Security-Policy。script と style は、hexascope 自身が配る file だけを許す。
 /// callboard の値に `'wasm-unsafe-eval'` を 1 つ足した物: 画面は WebAssembly で配るので、wasm を組んで動かすことだけを許す。
 /// JavaScript の `eval`（`'unsafe-eval'`）と inline の script・style は許さない。
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -112,7 +112,7 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
         .layer(middleware::from_fn(guard::stamp))
 }
 
-/// `GET /healthz`: usagescope 自身が生きているか（castlist・pagetray・callboard の `/healthz` と同じ形）。呼ぶ先には依らない。
+/// `GET /healthz`: hexascope 自身が生きているか（castlist・pagetray・callboard の `/healthz` と同じ形）。呼ぶ先には依らない。
 async fn healthz() -> Response {
     let now = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)

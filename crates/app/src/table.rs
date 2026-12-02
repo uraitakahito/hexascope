@@ -2,13 +2,13 @@
 //!
 //! - 初めの並びは金額の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
 //! - 行を押すと、その点を選ぶ（空間と右の盤と同じ選び）。図で点を選ぶと、表はその行まで巻いて、行を明るくする。
-//! - 上に、絞りの字の欄（[`usagescope_core::View::matcher`]）。
+//! - 上に、絞りの字の欄（[`hexascope_core::View::matcher`]）。
 //!
 //! 4.9 万点でも重くしない: 並べ替えは、答えか並べる欄が替わった時だけ（全部の点を並べて持つ）。窓か絞りが替わった時は、その
 //! 並びから行を拾い直すだけ。描くのは見えている行だけ（egui_table）。
 use egui::{Align, Color32, FontId, RichText, Sense};
 use egui_table::{CellInfo, Column, HeaderCellInfo, HeaderRow, Table, TableDelegate};
-use usagescope_core::{Dim, View, Window};
+use hexascope_core::{Dim, View, Window};
 
 use crate::state::Chosen;
 use crate::theme::{ACCENT, FG, MUTE};

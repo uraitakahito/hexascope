@@ -43,21 +43,21 @@ jobs:
       # wasm-bindgen の CLI（版は Cargo.lock の crate と同じ物。ci/build-web.sh が、版と target ごとの digest を固め、使うたびに見る）。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/usagescope-wasm-bindgen
+          path: ~/.cache/hexascope-wasm-bindgen
           key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/build-web.sh') }}
       # 画面（crates/app）を WebAssembly にして、server が埋め込む置き場（crates/server/web/）に置く。
       # Cargo.lock の wasm-bindgen の版が、ci/build-web.sh の表に無ければ、ここで落ちる（表に digest を足す）。
       - run: ci/build-web.sh
       # wasm の時だけ build する code（ブラウザの入口）も、clippy で見る。
-      - run: cargo clippy --locked --target wasm32-unknown-unknown -p usagescope-app -- -D warnings
+      - run: cargo clippy --locked --target wasm32-unknown-unknown -p hexascope-app -- -D warnings
       # build した画面を埋め込んだ server の試験（job test は、代わりの物を埋め込んで流す）。
-      # USAGESCOPE_EXPECT_WEB=built で、/healthz の web の欄が built であることも見る（tests/web.rs）。
-      - run: cargo test --locked -p usagescope
+      # HEXASCOPE_EXPECT_WEB=built で、/healthz の web の欄が built であることも見る（tests/web.rs）。
+      - run: cargo test --locked -p hexascope
         env:
-          USAGESCOPE_EXPECT_WEB: built
+          HEXASCOPE_EXPECT_WEB: built
   e2e:
     if: github.event_name != 'schedule'
-    # usagescope の画面を、出した版の castlist を相手に、本物のブラウザ（Chromium）で見る（e2e/ の Playwright の試験）。
+    # hexascope の画面を、出した版の castlist を相手に、本物のブラウザ（Chromium）で見る（e2e/ の Playwright の試験）。
     # 相手の castlist は、出した版の image（arm64）から取り出した binary なので、同じ種類の機械で流す。
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -70,12 +70,12 @@ jobs:
       # wasm-bindgen の CLI（job web と同じ。この機械の target は aarch64-unknown-linux-gnu）。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/usagescope-wasm-bindgen
+          path: ~/.cache/hexascope-wasm-bindgen
           key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/build-web.sh') }}
       - name: 画面を WebAssembly にして、server が埋め込む置き場に置く
         run: ci/build-web.sh
-      - name: 試験が起こす usagescope（画面を埋め込んだ物）を作る
-        run: cargo build --locked --bin usagescope-server
+      - name: 試験が起こす hexascope（画面を埋め込んだ物）を作る
+        run: cargo build --locked --bin hexascope-server
       - name: 相手の castlist の binary を、出した版の image から取り出す
         run: ci/castlist-binary.sh "$RUNNER_TEMP/castlist-server"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -100,8 +100,8 @@ jobs:
       - name: 画面の試験（開く・console と CSP・配る物・canvas・castlist に届かない時・URL の引数）
         working-directory: e2e
         run: |
-          USAGESCOPE_E2E_SERVER=../target/debug/usagescope-server \
-          USAGESCOPE_E2E_CASTLIST="$RUNNER_TEMP/castlist-server" \
+          HEXASCOPE_E2E_SERVER=../target/debug/hexascope-server \
+          HEXASCOPE_E2E_CASTLIST="$RUNNER_TEMP/castlist-server" \
           pnpm test
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -124,8 +124,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cache/usagescope-smithy
-            !~/.cache/usagescope-smithy/*/smithy-cli-*
+            ~/.cache/hexascope-smithy
+            !~/.cache/hexascope-smithy/*/smithy-cli-*
             ~/.m2/repository
           key: smithy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/gen.sh', 'model/smithy-build.json') }}
       # castlist から取った定義（model/）が固めた digest と合うか、そこから作った crate（crates/castlist-client/）が、入れてある物と同じか。
@@ -141,7 +141,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # 出どころの記録（provenance・SBOM）は付けない。付ける時は、中身を見てから。
-      - run: docker build --provenance=false --sbom=false -t usagescope:ci -f Containerfile .
+      - run: docker build --provenance=false --sbom=false -t hexascope:ci -f Containerfile .
       - name: gitleaks を入れる（版と checksum を固定）
         run: |
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
@@ -149,16 +149,16 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
       - name: image に、入ってよい物だけが入っているか（中身の一覧・設定・秘密の走査）
-        run: ci/check-image.sh usagescope:ci
+        run: ci/check-image.sh hexascope:ci
       - name: 空の image の中で起き、build した画面を配り、castlist に届き、断るべき物を断り、止めて起こし直せるか
-        run: ci/smoke-image.sh usagescope:ci
+        run: ci/smoke-image.sh hexascope:ci
   advisories:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
         with:
-          # 弱点と、crate の license（MIT の usagescope と一緒に配れる物か）。
+          # 弱点と、crate の license（MIT の hexascope と一緒に配れる物か）。
           command: check advisories licenses
           # workspace の member をみな見る（root は仮想の workspace）。
           # この action の既定は --all-features だが、arguments を書くと置き換わる。見るのは、CI で build する

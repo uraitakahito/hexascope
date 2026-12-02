@@ -1,10 +1,10 @@
-//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/favicon.svg`・`/usagescope.js`・`/usagescope_bg.wasm`。
+//! 画面を配る道: `/`（HTML）・`/app.css`・`/boot.js`・`/favicon.svg`・`/hexascope.js`・`/hexascope_bg.wasm`。
 //! - どれも、決まった Content-Type・`Cache-Control: no-cache`・中身の写しの `ETag`（`If-None-Match` が合えば 304）。
 //! - `Accept-Encoding: gzip` の問いには gzip で返す（`/api/rows` も）。守りの層が断る答えは、そのまま。
 //! - `HEAD` の答えの header は、`GET` と同じ。
 //!
 //! 画面（wasm と、それを読む JavaScript）は、build した物（`ci/build-web.sh`）が在ればそれ、無ければ代わりの物が
-//! 埋め込まれる。ここの試験は、どちらでも通る。環境変数 `USAGESCOPE_EXPECT_WEB=built` を付けて流すと、
+//! 埋め込まれる。ここの試験は、どちらでも通る。環境変数 `HEXASCOPE_EXPECT_WEB=built` を付けて流すと、
 //! build した物が埋め込まれていることも見る（CI の job `web`）。
 mod common;
 
@@ -27,8 +27,8 @@ const ASSETS: [(&str, &str); 6] = [
     ("/boot.js", "text/javascript; charset=utf-8"),
     // tab の印。無いと、ブラウザが /favicon.ico を取りに来て、console に 404 の誤りが出る。
     ("/favicon.svg", "image/svg+xml"),
-    ("/usagescope.js", "text/javascript; charset=utf-8"),
-    ("/usagescope_bg.wasm", "application/wasm"),
+    ("/hexascope.js", "text/javascript; charset=utf-8"),
+    ("/hexascope_bg.wasm", "application/wasm"),
 ];
 
 /// 画面がまだ build されていない時に、代わりに配る物に書いてある字。
@@ -119,7 +119,7 @@ async fn 配る道は_決まった_content_type_と_no_cache_と_etag_を付け_
         // CSP は、画面（HTML）にだけ付く。型の推し量りを止める header は、どれにも付く。
         assert_eq!(
             text(&headers, &header::CONTENT_SECURITY_POLICY),
-            (path == "/").then_some(usagescope::CSP),
+            (path == "/").then_some(hexascope::CSP),
             "{path}"
         );
         assert_eq!(
@@ -179,7 +179,7 @@ async fn 入口の_html_は_inline_の_script_と_style_を持たず_配る_file
     let (_, _, body) = get(&app(), "/").await;
     let html = String::from_utf8(body.to_vec()).unwrap();
     assert!(html.starts_with("<!doctype html>"), "{html}");
-    assert!(html.contains("<title>usagescope</title>"), "{html}");
+    assert!(html.contains("<title>hexascope</title>"), "{html}");
     assert!(html.contains("<canvas"), "{html}");
     assert!(
         html.contains("<link rel=\"stylesheet\" href=\"app.css\">"),
@@ -211,22 +211,22 @@ async fn 入口の_html_は_inline_の_script_と_style_を持たず_配る_file
     // 起こす script は、build した画面の JavaScript を読む。
     let (_, _, boot) = get(&app(), "/boot.js").await;
     let boot = String::from_utf8(boot.to_vec()).unwrap();
-    assert!(boot.contains("from './usagescope.js'"), "{boot}");
+    assert!(boot.contains("from './hexascope.js'"), "{boot}");
 }
 
 #[tokio::test]
 async fn healthz_は_画面が_build_した物か代わりの物かを答え_配る中身もそのとおり() {
     let app = app();
     let kind = web_kind(&app).await;
-    if std::env::var("USAGESCOPE_EXPECT_WEB").as_deref() == Ok("built") {
+    if std::env::var("HEXASCOPE_EXPECT_WEB").as_deref() == Ok("built") {
         assert_eq!(
             kind, "built",
             "ci/build-web.sh の後の build なのに、代わりの物が埋め込まれている"
         );
     }
-    let (_, _, js) = get(&app, "/usagescope.js").await;
+    let (_, _, js) = get(&app, "/hexascope.js").await;
     let js = String::from_utf8(js.to_vec()).unwrap();
-    let (_, _, wasm) = get(&app, "/usagescope_bg.wasm").await;
+    let (_, _, wasm) = get(&app, "/hexascope_bg.wasm").await;
     // どちらも、wasm の頭（`\0asm`）で始まる。
     assert_eq!(&wasm[..4], b"\0asm", "wasm の頭");
     match kind.as_str() {
@@ -286,7 +286,7 @@ async fn accept_encoding_gzip_の問いには_配る_file_を_gzip_で返し_無
             );
             assert_eq!(
                 text(&headers, &header::CONTENT_SECURITY_POLICY),
-                (path == "/").then_some(usagescope::CSP),
+                (path == "/").then_some(hexascope::CSP),
                 "{path}"
             );
             assert!(
@@ -402,16 +402,16 @@ async fn gzip_の問いでも_守りの層が断る答えは_そのままの形(
     plain(&headers, &body, "MethodNotAllowed");
     // 本文の上限（413）。
     let mut request = ask("GET", "/", &gzip);
-    *request.body_mut() = Body::from(vec![b' '; usagescope::BODY_LIMIT + 1]);
+    *request.body_mut() = Body::from(vec![b' '; hexascope::BODY_LIMIT + 1]);
     let (status, headers, body) = send(&app(), request).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     plain(&headers, &body, "PayloadTooLarge");
     // 時間切れ（503）。
-    let slow = app_with(usagescope::Config {
+    let slow = app_with(hexascope::Config {
         timeout: Duration::from_millis(200),
-        ..usagescope::Config::default()
+        ..hexascope::Config::default()
     });
-    let mut request = ask("GET", "/usagescope_bg.wasm", &gzip);
+    let mut request = ask("GET", "/hexascope_bg.wasm", &gzip);
     *request.body_mut() = Stalled::body(Duration::from_secs(3));
     let (status, headers, body) = send(&slow, request).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);

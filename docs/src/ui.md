@@ -6,7 +6,7 @@
 
 | 所 | 中身 |
 |---|---|
-| 上の帯 | 名（usagescope）・図の切り替え（散布図・空間。その図の tab を開き、最後に触った図にする）・期間の選び（7 日・31 日・90 日・1 年）・「読み直す」・最後に読めた時刻（UTC）と、行の数と点の数 |
+| 上の帯 | 名（hexascope）・図の切り替え（散布図・空間。その図の tab を開き、最後に触った図にする）・期間の選び（7 日・31 日・90 日・1 年）・「読み直す」・最後に読めた時刻（UTC）と、行の数と点の数 |
 | 知らせの帯 | 「途中まで」と「castlist に届きません」（下の「帯」）。出す物が在る時だけ、上の帯の下に出る |
 | 左の盤 | 最後に触った図（下の「画面の割り」）の欄の割り当て（散布図は X 軸・Y 軸・色・大きさの 4 つ、空間は Z 軸を足した 5 つの選び）と、色と大きさの凡例。図の枚がどれも見えていない時（表の tab だけを開いた時）は、「図が見えていない」の字だけ |
 | 右の盤 | 選んだ点の中身（下の「選び」）。点を選んでいる時と、空間の枚が見えている時に出る（選んでいなければ「点を押すと、ここに中身を出す」） |
@@ -175,7 +175,7 @@ http://127.0.0.1:<port>/#window=2026-11-27T00:00:00Z/2026-11-28T00:00:00Z&play=1
 | 答え | 題 | 訳 |
 |---|---|---|
 | 502 | castlist に届きません | サーバーが castlist に聞けません |
-| つながらない | サーバーにつながりません | usagescope のサーバーにつながりません |
+| つながらない | サーバーにつながりません | hexascope のサーバーにつながりません |
 | 503 | いまは読めません | サーバーが混んでいるか、時間がかかりすぎました |
 | ほかの状態 | 読めません | サーバーの答えが（状態の番号）でした |
 | 読めない本文 | 読めません | サーバーの答えを読めません |
@@ -216,15 +216,15 @@ http://127.0.0.1:<port>/#window=2026-11-27T00:00:00Z/2026-11-28T00:00:00Z&play=1
 | `/app.css` | style | `text/css; charset=utf-8` |
 | `/boot.js` | 画面を起こす script | `text/javascript; charset=utf-8` |
 | `/favicon.svg` | tab の印 | `image/svg+xml` |
-| `/usagescope.js` | wasm を読む JavaScript（wasm-bindgen が作る） | `text/javascript; charset=utf-8` |
-| `/usagescope_bg.wasm` | 画面（WebAssembly） | `application/wasm` |
-| `/licenses/usagescope-web.third-party.txt` | 画面の wasm に入る第三者の crate（egui と、その font など）の一覧と許しの文 | `text/plain; charset=utf-8` |
+| `/hexascope.js` | wasm を読む JavaScript（wasm-bindgen が作る） | `text/javascript; charset=utf-8` |
+| `/hexascope_bg.wasm` | 画面（WebAssembly） | `application/wasm` |
+| `/licenses/hexascope-web.third-party.txt` | 画面の wasm に入る第三者の crate（egui と、その font など）の一覧と許しの文 | `text/plain; charset=utf-8` |
 | `/licenses/rust-std-COPYRIGHT.html` | 画面の wasm に入る Rust の std とその依存の許しの文 | `text/html; charset=utf-8` |
 
 - `/licenses/` の 2 つのほかは、どれも binary に埋め込んである（file を読みに行かない）。`Cache-Control: no-cache` と、中身の写し（SHA-256 の頭）の `ETag` を付け、`If-None-Match` が合えば 304 で返す。
 - `Accept-Encoding: gzip` の問いには、gzip で返す（`/api/rows` も）。wasm は 7.9 MB ほどで、gzip 後は 2.4 MB ほど。
 - `/licenses/` の 2 つは、image の build の段で作って `/licenses` に置いた file を、問いの来た時に読んで返す（`crates/server/src/licenses.rs`。この 2 つの名のほかは 404。file の無い所（手元の `cargo run`）でも 404）。`Cache-Control: no-cache` を付け、`ETag` は付けない。`rust-std-COPYRIGHT.html` は外（Rust の toolchain）の HTML なので、画面より狭い CSP（`default-src 'none'`。何も読ませない）を付ける（inline の style が効かず、字だけの表示になる）。入口の HTML の右下の隅に、一覧への link（と `<link rel="license">`）がある。
-- HTML には inline の script・style が無い。CSP（[概要](index.md) の「守り」）は `script-src 'self' 'wasm-unsafe-eval'` のままで、画面は、usagescope が配る file と `/api/rows` にしか触らない。
+- HTML には inline の script・style が無い。CSP（[概要](index.md) の「守り」）は `script-src 'self' 'wasm-unsafe-eval'` のままで、画面は、hexascope が配る file と `/api/rows` にしか触らない。
 - 画面をまだ build していない server（[開発](development.md) の「画面を build する」）は、代わりの小さな file を配り、開くと「画面を起こせません: 画面はまだ build されていません（ci/build-web.sh を流す）」と出る。どちらを配っているかは、`/healthz` の `web` の欄（`built`・`placeholder`）で分かる。
 
 ## 効かない物

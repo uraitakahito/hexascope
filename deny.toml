@@ -1,4 +1,4 @@
-# 見るのは、usagescope を build する target の依存だけ（server と試験を動かす macOS・Linux と、画面の wasm）。
+# 見るのは、hexascope を build する target の依存だけ（server と試験を動かす macOS・Linux と、画面の wasm）。
 # 画面の crate（eframe・ehttp）は、ほかの target（Windows・Android など）だけの依存を多く持つが、それは build も配りもしない。
 [graph]
 targets = [
@@ -9,7 +9,7 @@ targets = [
   "aarch64-unknown-linux-musl",
   "wasm32-unknown-unknown",
 ]
-# ureq（と、その先の TLS の crate）は、ehttp の native の時だけの依存。usagescope は ehttp を wasm の時にだけ使うので、
+# ureq（と、その先の TLS の crate）は、ehttp の native の時だけの依存。hexascope は ehttp を wasm の時にだけ使うので、
 # build しない。cargo-deny は target を辺ごとに見る（wasm の辺の先の、native の辺も拾う）ので、名指して外す。
 exclude = ["ureq"]
 
@@ -17,7 +17,7 @@ exclude = ["ureq"]
 [advisories]
 yanked = "deny"
 
-# crate の license。usagescope は MIT で配る（binary に、crate の code が入る）。
+# crate の license。hexascope は MIT で配る（binary に、crate の code が入る）。
 # ここに無い license の crate が入ると落ちる。足す時は、MIT の物と一緒に配れるかを見てから、PR で足す。
 # 足したら about.toml の accepted にも同じ並びで足す（image の /licenses の一覧を作る cargo-about が、--fail で落ちる）。
 [licenses]

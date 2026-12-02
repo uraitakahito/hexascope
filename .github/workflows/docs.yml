@@ -1,6 +1,6 @@
 name: docs
 
-# docs/ の本（mdBook）を作り、GitHub Pages（https://uraitakahito.github.io/usagescope/）に出す。
+# docs/ の本（mdBook）を作り、GitHub Pages（https://uraitakahito.github.io/hexascope/）に出す。
 #   - PR・main への push: 作れるかを見るだけ（job docs）。出さない。
 #   - release の tag（v*）の push・手動の起動: 作った物を Pages に出す（job deploy）。
 # PR で動く job には pages・id-token の権限を渡さない（PR の branch から本物の site に出さないため）。

@@ -2,8 +2,8 @@
 //!
 //! | 名 | 中身 | 既定 |
 //! |---|---|---|
-//! | `USAGESCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
-//! | `USAGESCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
+//! | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
+//! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //!
 //! 聞く先は `http://<host>:<port>` の形だけを受ける（callboard が castlist の居場所を読む決まりと同じ）。
 
@@ -27,12 +27,12 @@ impl Settings {
     /// 名から値を引く関数で読む（試験は環境変数を使わずに呼ぶ）。空の値は、無いのと同じ。
     pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let get = |name: &str| get(name).filter(|v| !v.is_empty());
-        let name = "USAGESCOPE_CASTLIST_URL";
+        let name = "HEXASCOPE_CASTLIST_URL";
         let value = get(name)
             .ok_or_else(|| format!("{name} が無い（聞く先を http://<host>:<port> の形で書く）"))?;
         let castlist = parse_base(&value).map_err(|rule| format!("{name} は {rule}"))?;
         Ok(Self {
-            listen: get("USAGESCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
+            listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
         })
     }
@@ -71,7 +71,7 @@ mod tests {
         })
     }
 
-    const CASTLIST: (&str, &str) = ("USAGESCOPE_CASTLIST_URL", "http://castlist.box:8080/");
+    const CASTLIST: (&str, &str) = ("HEXASCOPE_CASTLIST_URL", "http://castlist.box:8080/");
 
     #[test]
     fn 聞く先だけを書けば_ほかは既定() {
@@ -85,14 +85,14 @@ mod tests {
     #[test]
     fn 書いた値を使い_空の値は無いのと同じ() {
         let settings = read(&[
-            ("USAGESCOPE_LISTEN", "127.0.0.1:18814"),
-            ("USAGESCOPE_CASTLIST_URL", "http://127.0.0.1:8802"),
+            ("HEXASCOPE_LISTEN", "127.0.0.1:18814"),
+            ("HEXASCOPE_CASTLIST_URL", "http://127.0.0.1:8802"),
         ])
         .unwrap();
         assert_eq!(settings.listen, "127.0.0.1:18814");
         assert_eq!(settings.castlist, "http://127.0.0.1:8802");
         assert_eq!(
-            read(&[("USAGESCOPE_LISTEN", ""), CASTLIST]).unwrap().listen,
+            read(&[("HEXASCOPE_LISTEN", ""), CASTLIST]).unwrap().listen,
             "0.0.0.0:8080"
         );
     }
@@ -101,12 +101,12 @@ mod tests {
     fn 聞く先が無ければ_名を書いて断る() {
         for pairs in [
             &[][..],
-            &[("USAGESCOPE_LISTEN", "127.0.0.1:18814")][..],
-            &[("USAGESCOPE_CASTLIST_URL", "")][..],
+            &[("HEXASCOPE_LISTEN", "127.0.0.1:18814")][..],
+            &[("HEXASCOPE_CASTLIST_URL", "")][..],
         ] {
             assert_eq!(
                 read(pairs).unwrap_err(),
-                "USAGESCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
+                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
             );
         }
     }
@@ -125,8 +125,8 @@ mod tests {
             "なんでも",
         ] {
             assert_eq!(
-                read(&[("USAGESCOPE_CASTLIST_URL", value)]).unwrap_err(),
-                format!("USAGESCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
+                read(&[("HEXASCOPE_CASTLIST_URL", value)]).unwrap_err(),
+                format!("HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
             );
         }
     }

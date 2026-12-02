@@ -1,4 +1,4 @@
-// 見本の行を、castlist の API で置く（ほかの試験より先に 1 度だけ。ブラウザの外から、castlist に直に送る。usagescope は書く道を持たない）。
+// 見本の行を、castlist の API で置く（ほかの試験より先に 1 度だけ。ブラウザの外から、castlist に直に送る。hexascope は書く道を持たない）。
 // 席は 3 つ:
 //   se.1     ラベル tpm.role = software-engineer・tpm.key = t-old・tpm.subject = t-e2e（課題は tpm.subject の t-e2e）
 //   tpm.1    ラベル tpm.role = tpm・tpm.key = t-key（tpm.subject は無い。課題は tpm.key の t-key）
@@ -15,7 +15,7 @@
 //   40 日前   u-other-out  other.1 Haiku  本体    31 日の外（初めの画面には出ない）で、90 日の内
 // 画面が数える数（helpers.ts の SAMPLE）: 7 日 = 6 行・5 点、31 日 = 7 行・6 点、90 日 = 8 行・7 点。
 import { expect, test as setup, type APIRequestContext } from '@playwright/test';
-import { CASTLIST, DOWN, USAGESCOPE } from './helpers';
+import { CASTLIST, DOWN, HEXASCOPE } from './helpers';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -35,7 +35,7 @@ function seat(prefix: string, session: string, labels: Record<string, string>): 
     issuer: 'tpm',
     kind: 'ai',
     namePrefix: prefix,
-    labels: { project: 'usagescope-e2e', ...labels },
+    labels: { project: 'hexascope-e2e', ...labels },
     bindings: [{ type: 'claude.session', value: session }],
     sentAt: now(),
   };
@@ -73,10 +73,10 @@ function usage(session: string, model: string, agent: string | undefined, ago: n
 }
 
 setup('見本の行を置く', async ({ request }) => {
-  // 試験が見るのは、build した画面を埋め込んだ usagescope（代わりの物を埋め込んだ server では、画面が起きない）。
-  for (const server of [USAGESCOPE, DOWN]) {
+  // 試験が見るのは、build した画面を埋め込んだ hexascope（代わりの物を埋め込んだ server では、画面が起きない）。
+  for (const server of [HEXASCOPE, DOWN]) {
     const health = await (await request.get(`${server}/healthz`)).json();
-    expect(health.web, '起こした usagescope-server が、画面を埋め込んでいない。ci/build-web.sh を流してから、server を build し直す').toBe('built');
+    expect(health.web, '起こした hexascope-server が、画面を埋め込んでいない。ci/build-web.sh を流してから、server を build し直す').toBe('built');
   }
 
   await send(request, 'post', '/api/actors', seat('se', 's-se', { 'tpm.role': 'software-engineer', 'tpm.key': 't-old', 'tpm.subject': 't-e2e' }));
