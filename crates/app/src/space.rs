@@ -29,6 +29,10 @@ const TICK_GAP: f32 = 8.0;
 /// 軸の名（`X モデル` の形）を、矢じりの先から離す長さ（画面の点の単位。矢の向きに離す）。
 const NAME_GAP: f32 = 6.0;
 
+/// 軸の名が先に置いた名に重なる時に、矢の向きへずらす 1 歩の長さと、歩の数の限り。
+const NAME_STEP: f32 = 14.0;
+const NAME_TRIES: usize = 6;
+
 /// 点の後に、点の上へ重ねて描く軸の矢の濃さ（点の下に隠れた矢の向きも見えるように、薄く透かして重ねる）。
 const ARROW_OVER: f32 = 0.45;
 
@@ -232,7 +236,7 @@ pub(crate) struct Room {
     pub(crate) probe: Option<Pos2>,
     /// 最後に描いた、時の窓の外の点のうち、いちばん手前の点の中心（窓が無い時と、描いた点が無ければ無い）。
     pub(crate) probe_outside: Option<Pos2>,
-    /// 最後に描いた、原点の丸の中心（原点が目の後ろで写らなければ無い）。
+    /// 最後に描いた、原点の丸の中心（原点が目の後ろで写らない時と、枠の外へ写る時は無い）。
     pub(crate) origin: Option<Pos2>,
     /// 最後の枚で、指の下に在った点（窓の外の点は当たらない）。
     pub(crate) hovered: Option<usize>,
@@ -377,7 +381,8 @@ impl Room {
         // 原点の印と軸の名は、点の後に描く（原点の近くの点に隠れない）。軸の矢の線は、ほかの辺と同じく点の先に描く
         // （点を隠さない）。
         let marks = scaffold(&painter, view, slots, &m, area);
-        self.origin = marks.origin;
+        // 寄って原点が枠の外へ写る時は、印に書かない（丸は枠で切られて見えない）。
+        self.origin = marks.origin.filter(|at| frame.contains(*at));
 
         let (dots, fresh) = dots(&mut self.dots, view, slots, lens, matched, &mut self.resend);
         let eye = self.eye;
@@ -591,6 +596,19 @@ fn beyond(at: Pos2, u: egui::Vec2, size: egui::Vec2, gap: f32) -> Pos2 {
     at + u * (gap + half)
 }
 
+/// 字の枠を、`others` のどれにも重ならない所まで、向き `u` へ [`NAME_STEP`] ずつずらす（ずらすのは [`NAME_TRIES`] 回まで。
+/// それでも重なれば、最後の所）。
+fn clear(rect: egui::Rect, u: egui::Vec2, others: &[egui::Rect]) -> egui::Rect {
+    let mut rect = rect;
+    for _ in 0..NAME_TRIES {
+        if !others.iter().any(|o| o.intersects(rect)) {
+            break;
+        }
+        rect = rect.translate(u * NAME_STEP);
+    }
+    rect
+}
+
 /// 矢じりの三角（先・根の 2 つの角）。`from` から `to` への線の、`to` の端に置く。写した線が矢じりより短い時
 /// （軸の向きに沿って見る時）は無い。
 fn head(from: Pos2, to: Pos2) -> Option<[Pos2; 3]> {
@@ -682,6 +700,8 @@ fn scaffold(
     };
     // 描いた字の枠（余白を足した物）。後の字は、これに重なれば描かない。
     let mut taken: Vec<egui::Rect> = Vec::new();
+    // 残した目盛りの字（置き所と字）。軸の矢の後に描く。
+    let mut tick_texts: Vec<(Pos2, Arc<Galley>)> = Vec::new();
 
     // 軸の矢: 原点から、辺の正の端へ。矢じりの所は線を止める（太い線の端が、矢じりの先からはみ出さない）。ここでは置き場だけ
     // 決め、目盛りの線の後・点の先に描き（点を隠さない）、点の後に薄く重ねる（[`Marks::paint`]。点の下に隠れた矢の向きも見える）。
@@ -712,6 +732,8 @@ fn scaffold(
                 beyond(end, u, galley.size(), NAME_GAP),
                 galley.size(),
             );
+            // 先に置いた軸の名に重なれば、矢の向きへずらす（2 本の矢の先が画面の上で寄る向き）。
+            let rect = clear(rect, u, &taken);
             taken.push(rect.expand(LABEL_GAP));
             marks.texts.push((rect.min, galley));
         }
@@ -783,13 +805,17 @@ fn scaffold(
             if taken.iter().any(|t| t.intersects(rect)) {
                 continue;
             }
-            painter.galley(rect.min, texts[n].clone(), FG);
+            tick_texts.push((rect.min, texts[n].clone()));
             kept.push(rect.expand(LABEL_GAP));
         }
         taken.extend(kept);
     }
-    // 軸の矢は、目盛りの線の後に描く（幅の端の目盛りの線は原点の辺に乗るので、先に描くと矢の上を灰の線が通る）。
+    // 軸の矢は、目盛りの線の後・目盛りの字の前に描く（幅の端の目盛りの線は原点の辺に乗るので、先に描くと矢の上を灰の線が
+    // 通る。目盛りの字は矢の辺のすぐ横に並ぶので、後に描くと字の上を矢が通る）。
     marks.arrows(painter, 1.0);
+    for (at, galley) in tick_texts {
+        painter.galley(at, galley, FG);
+    }
     marks
 }
 
@@ -965,6 +991,22 @@ mod tests {
             beyond(pos2(0.0, 0.0), vec2(0.0, -1.0), size, 6.0),
             pos2(0.0, -11.0)
         );
+    }
+
+    #[test]
+    fn 軸の名は_先に置いた名に重なれば矢の向きへずらし_重ならなければ動かさない() {
+        let rect = egui::Rect::from_center_size(pos2(100.0, 100.0), vec2(40.0, 10.0));
+        let u = vec2(1.0, 0.0);
+        assert_eq!(clear(rect, u, &[]), rect, "重ならない");
+        let other = egui::Rect::from_center_size(pos2(110.0, 100.0), vec2(40.0, 10.0));
+        let moved = clear(rect, u, &[other]);
+        assert!(!moved.intersects(other), "{moved:?}");
+        assert_eq!(moved.center().y, 100.0, "矢の向きにだけずらす");
+        assert!(moved.center().x > 100.0);
+        // 限りまでずらしても重なる時は、最後の所。
+        let wide = egui::Rect::from_center_size(pos2(500.0, 100.0), vec2(1000.0, 10.0));
+        let last = clear(rect, u, &[wide]);
+        assert_eq!(last.center().x, 100.0 + NAME_STEP * NAME_TRIES as f32);
     }
 
     #[test]
