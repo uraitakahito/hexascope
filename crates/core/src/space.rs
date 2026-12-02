@@ -473,10 +473,11 @@ pub fn ticks(view: &View, axis: impl Into<Axis>, scale: Scale) -> Vec<Tick> {
 fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
     let dim = axis.dim;
     let (lo, hi) = (scale.lo, scale.hi);
-    let tick = |value: f64, priority: f64| Tick {
+    // 目盛り 1 つ（`step` は等間隔の数の刻み。字の細かさを決める。ほかは NaN）。
+    let tick = |value: f64, priority: f64, step: f64| Tick {
         value,
         at: scale.at(value),
-        text: view.tick(axis, value),
+        text: view.tick_by(axis, value, step),
         priority,
         minor: false,
     };
@@ -490,7 +491,7 @@ fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
                 } else {
                     m.step
                 };
-                let mut t = tick(m.value, priority);
+                let mut t = tick(m.value, priority, f64::NAN);
                 if !m.label {
                     t.text.clear();
                 }
@@ -505,16 +506,18 @@ fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
     // 暦の切りに置けない狭い時刻の幅（1 時間より狭い。点が 1 つの時など）は、真ん中に 1 つだけ（5 つに割ると、
     // 分の境をまたいで 10:04 と 10:05 のように、幅より細かい違いの字が並ぶ）。
     if dim.kind() == Kind::Time && hi - lo < 3600.0 {
-        return vec![tick(lo + (hi - lo) / 2.0, 1.0)];
+        return vec![tick(lo + (hi - lo) / 2.0, 1.0, f64::NAN)];
     }
     if dim.kind() == Kind::Number
         && !axis.log()
         && let Some(values) = even_marks(lo, hi)
     {
-        return values.into_iter().map(|v| tick(v, 1.0)).collect();
+        let step = values[1] - values[0];
+        return values.into_iter().map(|v| tick(v, 1.0, step)).collect();
     }
+    let step = (hi - lo) / 4.0;
     (0..=4)
-        .map(|j| tick(lo + (hi - lo) * f64::from(j) / 4.0, 1.0))
+        .map(|j| tick(lo + step * f64::from(j), 1.0, step))
         .collect()
 }
 
@@ -1440,7 +1443,14 @@ mod tests {
     fn 等間隔の金額の小さな幅でも_目盛りの字は残り_値と合う() {
         let view = View::new(&answer(&many(3)));
         let linear = Axis::new(Dim::Cost, Spacing::Linear);
-        for (lo, hi) in [(0.001, 0.2), (0.0, 0.004), (0.0, 20.0), (1.0, 19.0)] {
+        for (lo, hi) in [
+            (0.001, 0.2),
+            (0.0, 0.004),
+            (0.0, 20.0),
+            (1.0, 19.0),
+            (10.0, 14.0),
+            (1.0, 1.3),
+        ] {
             let scale = Scale {
                 lo,
                 hi,

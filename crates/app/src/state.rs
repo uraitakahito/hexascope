@@ -80,9 +80,12 @@ impl Screen {
 pub struct Spacings([Option<Spacing>; 3]);
 
 impl Spacings {
-    /// 軸 `k`（0・1・2）の、欄 `dim` での刻み方。
+    /// 軸 `k`（0・1・2）の、欄 `dim` での刻み方（数でない欄は、選びに依らず欄の既定）。
     pub fn of(&self, k: usize, dim: Dim) -> Spacing {
-        self.0.get(k).copied().flatten().unwrap_or(dim.spacing())
+        match self.0.get(k).copied().flatten() {
+            Some(chosen) if dim.kind() == Kind::Number => chosen,
+            _ => dim.spacing(),
+        }
     }
 
     /// 軸 `k` の、欄 `dim` での欄と刻み方。
@@ -783,6 +786,11 @@ mod tests {
         );
         s.clear(2);
         assert_eq!(s, Spacings::default());
+        // 選んだ後に軸の欄が数でない欄になれば、その軸は欄の既定（選びが残っていても使わない）。
+        s.set(1, Dim::Cost, Spacing::Linear);
+        assert_eq!(s.of(1, Dim::Model), Spacing::Linear);
+        assert_eq!(s.of(1, Dim::Time), Dim::Time.spacing());
+        s.set(1, Dim::Cost, Spacing::Log);
         // 軸の番号の外は、何もしない。
         s.set(3, Dim::Cost, Spacing::Linear);
         s.clear(3);

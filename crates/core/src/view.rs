@@ -133,27 +133,47 @@ fn trimmed(x: f64, digits: usize) -> String {
 }
 
 /// 数を、短い字にする（`12k`・`3.4M`・`1.2B`。小数は 1 桁までで、`.0` は書かない。10 から上は小数を書かず、
-/// 1 より小さい数は、小数 3 桁か、0 でない頭の数字から 3 桁の、細かい方まで: `0.25`・`0.0015`）。丸めて次の単位に届く数（999.5 など）は、次の単位で書く（`1k`）。
+/// 1 より小さい数は、小数 3 桁か、0 でない頭の数字から 3 桁の、細かい方まで: `0.25`・`0.0015`）。丸めて次の単位に届く数
+/// （999.5 など）は、次の単位で書く（`1k`）。
 pub fn human(x: f64) -> String {
+    stepped(x, f64::NAN)
+}
+
+/// [`human`] と同じ形で、目盛りの刻み `step`（値の幅）を書き分けられる細かさまでは小数を書く（等間隔の軸の目盛り。
+/// 10〜14 を 0.5 ごとに置く時の `10.5`・150,000〜150,300 を 50 ごとに置く時の `150.05k`）。刻みが数でない・0 より
+/// 大きくない時は [`human`] と同じ。
+pub fn stepped(x: f64, step: f64) -> String {
     let a = x.abs();
-    let text = if a >= 999_950_000.0 {
-        format!("{}B", trimmed(a / 1e9, 1))
+    let (div, unit) = if a >= 999_950_000.0 {
+        (1e9, "B")
     } else if a >= 999_950.0 {
-        format!("{}M", trimmed(a / 1e6, 1))
+        (1e6, "M")
     } else if a >= 999.5 {
-        format!("{}k", trimmed(a / 1e3, 1))
+        (1e3, "k")
+    } else {
+        (1.0, "")
+    };
+    // 単位ごとの、ふだんの小数の桁の数。
+    let usual = if !unit.is_empty() {
+        1
     } else if a >= 10.0 {
-        trimmed(a, 0)
+        0
     } else if a >= 1.0 {
-        trimmed(a, 1)
+        1
     } else if a > 0.0 {
-        // 1 より小さい数の頭の数字の桁（0.0015 なら -3）から、3 桁目までの小数の桁の数（3 から 15 の内）。
-        let lead = a.log10().floor().clamp(-12.0, -1.0) as i32;
-        trimmed(a, (2 - lead) as usize)
+        // 1 より小さい数の頭の数字の桁（0.0015 なら -3）から、3 桁目までの小数の桁の数（3 から 14 の内）。
+        (2 - a.log10().floor().clamp(-12.0, -1.0) as i32) as usize
     } else {
         // 0 と、数でない値。
-        trimmed(a, 3)
+        3
     };
+    // 刻みを書き分ける小数の桁の数（刻みは 1・2・5 か 10 の冪なので、頭の数字の桁で足りる。0 から 14 の内）。
+    let need = if step.is_finite() && step > 0.0 {
+        (-(step / div).log10().floor()).clamp(0.0, 14.0) as usize
+    } else {
+        0
+    };
+    let text = format!("{}{unit}", trimmed(a / div, usual.max(need)));
     if x < 0.0 && text != "0" {
         format!("-{text}")
     } else {
@@ -589,8 +609,14 @@ impl View {
     }
 
     /// 軸の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
-    /// 金額は `$1.2k` の形、数は `12k`・`3.4M` の形（刻み方が log なら、座標の 10 の冪の値）。
+    /// 金額は `$1.2k` の形（負は `-$0.5`）、数は `12k`・`3.4M` の形（刻み方が log なら、座標の 10 の冪の値）。
     pub fn tick(&self, axis: impl Into<Axis>, v: f64) -> String {
+        self.tick_by(axis, v, f64::NAN)
+    }
+
+    /// [`View::tick`] と同じで、等間隔の数の目盛りは、刻み `step`（座標の幅）を書き分けられる細かさまで書く（[`stepped`]）。
+    /// log の数・時刻・カテゴリは、刻みを見ない。
+    pub fn tick_by(&self, axis: impl Into<Axis>, v: f64, step: f64) -> String {
         let axis = axis.into();
         let dim = axis.dim;
         if let Some((order, _)) = self.order(dim) {
@@ -606,11 +632,15 @@ impl View {
                 format!("{month:02}-{day:02} {hour:02}:{minute:02}")
             });
         }
-        let x = if axis.log() { 10f64.powf(v) } else { v };
-        if dim == Dim::Cost {
-            format!("${}", human(x))
+        let text = if axis.log() {
+            human(10f64.powf(v))
         } else {
-            human(x)
+            stepped(v, step)
+        };
+        match (dim, text.strip_prefix('-')) {
+            (Dim::Cost, Some(rest)) => format!("-${rest}"),
+            (Dim::Cost, None) => format!("${text}"),
+            _ => text,
         }
     }
 
@@ -1170,6 +1200,52 @@ mod tests {
         }
         // カテゴリが 1 つも無い時も、幅を持つ。
         assert_eq!(empty.range(Dim::Model), (-0.5, 0.5));
+    }
+
+    #[test]
+    fn 刻みを書き分けられる細かさまで書く字() {
+        for (x, step, text) in [
+            // 刻みを知らない時は human と同じ。
+            (10.5, f64::NAN, "10"),
+            (0.0015, f64::NAN, "0.0015"),
+            // 10〜14 を 0.5 ごと・1〜1.3 を 0.05 ごと。
+            (10.5, 0.5, "10.5"),
+            (12.0, 0.5, "12"),
+            (1.05, 0.05, "1.05"),
+            (1.25, 0.05, "1.25"),
+            // 散布図を $1.00〜$1.10 に寄せた時の 0.01 ごと。
+            (1.01, 0.01, "1.01"),
+            // 150,000〜150,300 を 50 ごと（k の単位で小数 2 桁）。
+            (150_050.0, 50.0, "150.05k"),
+            (150_000.0, 50.0, "150k"),
+            // 刻みが字の細かさより粗ければ、ふだんの書き方。
+            (25_000.0, 5_000.0, "25k"),
+            (0.025, 0.005, "0.025"),
+            (-0.5, 0.5, "-0.5"),
+            (0.0, 0.5, "0"),
+        ] {
+            assert_eq!(stepped(x, step), text, "{x} / {step}");
+        }
+        for x in [0.0, 0.25, 1.5, 999.5, 12_340.0, -1200.0] {
+            assert_eq!(stepped(x, f64::NAN), human(x), "{x}");
+            assert_eq!(stepped(x, 0.0), human(x), "{x}");
+        }
+    }
+
+    #[test]
+    fn 等間隔の金額の字は刻みまで書き_負は符号を先に書く() {
+        let view = View::new(&answer(&[BASE]));
+        let linear = Axis::new(Dim::Cost, Spacing::Linear);
+        assert_eq!(view.tick_by(linear, 10.5, 0.5), "$10.5");
+        assert_eq!(view.tick_by(linear, -0.5, 0.5), "-$0.5");
+        assert_eq!(view.tick(linear, -1200.0), "-$1.2k");
+        // log の数・時刻・カテゴリは、刻みを見ない。
+        let log = Axis::new(Dim::Cost, Spacing::Log);
+        assert_eq!(view.tick_by(log, 1.0, 0.001), view.tick(log, 1.0));
+        assert_eq!(
+            view.tick_by(Dim::Time, 0.0, 0.001),
+            view.tick(Dim::Time, 0.0)
+        );
     }
 
     #[test]

@@ -27,6 +27,6 @@ pub use timeline::{
 };
 pub use view::{
     COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, Matcher, PALETTE, Point, RADIUS_MAX,
-    RADIUS_MIN, Rgb, View, human, merge, radius, ramp,
+    RADIUS_MIN, Rgb, View, human, merge, radius, ramp, stepped,
 };
 pub use window::{WINDOW_DAYS, windows};

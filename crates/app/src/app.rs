@@ -898,9 +898,15 @@ fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
 }
 
 /// 散布図の目盛りの字（`range` は、いま見えている座標の幅）。字を書かない目盛り（log の欄の 3・4・6〜9 倍）は空の字。
-fn label(view: &View, axis: Axis, v: f64, range: &std::ops::RangeInclusive<f64>) -> String {
-    if view.labelled(axis, v, *range.start(), *range.end()) {
-        view.tick(axis, v)
+fn label(
+    view: &View,
+    axis: Axis,
+    mark: egui_plot::GridMark,
+    range: &std::ops::RangeInclusive<f64>,
+) -> String {
+    if view.labelled(axis, mark.value, *range.start(), *range.end()) {
+        // 等間隔の数は、目盛りの刻みを書き分けられる細かさまで書く。
+        view.tick_by(axis, mark.value, mark.step_size)
     } else {
         String::new()
     }
@@ -954,8 +960,8 @@ fn scatter(
         .show_background(false)
         .show_x(false)
         .show_y(false)
-        .x_axis_formatter(move |mark, range| label(view, ax, mark.value, range))
-        .y_axis_formatter(move |mark, range| label(view, ay, mark.value, range))
+        .x_axis_formatter(move |mark, range| label(view, ax, mark, range))
+        .y_axis_formatter(move |mark, range| label(view, ay, mark, range))
         .default_x_bounds(x.0, x.1)
         .default_y_bounds(y.0, y.1)
         // 目盛りを置く所。カテゴリ・時刻・log の欄は決まった所に置き、等間隔の数の欄は図の既定の刻みに任せる。
@@ -1119,6 +1125,14 @@ mod tests {
         View::new(&serde_json::from_value::<Answer>(body).unwrap())
     }
 
+    /// 刻みを知らない目盛り（字の細かさは、ふだんの書き方）。
+    fn mark(value: f64) -> egui_plot::GridMark {
+        egui_plot::GridMark {
+            value,
+            step_size: f64::NAN,
+        }
+    }
+
     fn input(lo: f64, hi: f64) -> egui_plot::GridInput {
         egui_plot::GridInput {
             bounds: (lo, hi),
@@ -1140,9 +1154,15 @@ mod tests {
             want.iter().map(|m| (m.value, m.step)).collect::<Vec<_>>()
         );
         let range = lo..=hi;
-        assert_eq!(label(&view, Dim::Cost.into(), 0.0, &range), "$1");
-        assert_eq!(label(&view, Dim::Cost.into(), 5f64.log10(), &range), "$5");
-        assert_eq!(label(&view, Dim::Cost.into(), 3f64.log10(), &range), "");
+        assert_eq!(label(&view, Dim::Cost.into(), mark(0.0), &range), "$1");
+        assert_eq!(
+            label(&view, Dim::Cost.into(), mark(5f64.log10()), &range),
+            "$5"
+        );
+        assert_eq!(
+            label(&view, Dim::Cost.into(), mark(3f64.log10()), &range),
+            ""
+        );
     }
 
     #[test]
@@ -1168,10 +1188,22 @@ mod tests {
         // 2 倍から 2.5 倍の幅（字の出る所が 1 つ）は、log の欄でも図に任せる。
         assert_eq!(ours(Dim::Turns, 0.30, 0.40), theirs(0.30, 0.40));
         let range = 0.30..=0.40;
-        assert!(!label(&view, Dim::Turns.into(), 0.35, &range).is_empty());
+        assert!(!label(&view, Dim::Turns.into(), mark(0.35), &range).is_empty());
         assert_eq!(
-            label(&view, Dim::MaxContext.into(), 25_000.0, &(0.0..=200_000.0)),
+            label(
+                &view,
+                Dim::MaxContext.into(),
+                mark(25_000.0),
+                &(0.0..=200_000.0)
+            ),
             "25k"
         );
+        // 等間隔の金額を $1.00〜$1.10 に寄せた時: 刻み 0.01 の目盛りの字は、刻みまで書く（みな「$1」にならない）。
+        let linear = Axis::new(Dim::Cost, Spacing::Linear);
+        let fine = egui_plot::GridMark {
+            value: 1.01,
+            step_size: 0.01,
+        };
+        assert_eq!(label(&view, linear, fine, &(1.0..=1.1)), "$1.01");
     }
 }
