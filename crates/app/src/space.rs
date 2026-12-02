@@ -1,12 +1,15 @@
-//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・軸の名・選んだ点と指を乗せた点の枠を、egui の Painter で描く。
+//! 空間の画面（3D）。軸の箱と格子・3 本の軸の目盛りの線と字・原点の印と軸の色の矢と軸の名・選んだ点と指を乗せた点の枠を、
+//! egui の Painter で描く。
 //! 引いて回す・輪で寄る・2 度押して目を既定に戻す・点に指を乗せると中身の小さな枠・押して選ぶと右の盤に中身。
 //!
 //! 点を描くのは、渡された描き手（[`Renderer`]。wasm の入口が GPU の描き手を渡す）。渡されていなければ（native の試験）、
 //! 点も egui の Painter で描く。
 //!
 //! 目と写しと選びと目盛りは芯（`hexascope_core::space`）の純な計算。ここは、それを描いて、指の操作を目に渡すだけ。
-use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
-use hexascope_core::space::{EXTENT, LABEL_GAP};
+use std::sync::Arc;
+
+use egui::{Color32, FontId, Galley, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
+use hexascope_core::space::{EXTENT, LABEL_GAP, ORIGIN};
 use hexascope_core::{
     Dim, Eye, Label, Matrix, PALETTE, Rect, View, Window, labels, pick_by, positions, project,
     scales, ticks,
@@ -23,8 +26,25 @@ const AXIS_FONT: f32 = 13.0;
 /// 目盛りの字を、軸の線から離す長さ（画面の点の単位）。
 const TICK_GAP: f32 = 8.0;
 
-/// 軸の字（X・Y・Z）を、箱の辺の端から先へ延ばして置く長さ（箱の中の長さ）。
-const NAME_REACH: f32 = 0.18;
+/// 軸の名（`X モデル` の形）を、矢じりの先から離す長さ（画面の点の単位。矢の向きに離す）。
+const NAME_GAP: f32 = 6.0;
+
+/// 点の後に、点の上へ重ねて描く軸の矢の濃さ（点の下に隠れた矢の向きも見えるように、薄く透かして重ねる）。
+const ARROW_OVER: f32 = 0.45;
+
+/// 原点の字と軸の名の下に敷く地の濃さ（点の色の上でも字が読めるように）。
+const PLATE: f32 = 0.75;
+
+/// 軸の矢（原点から出る 3 本の辺）の太さ（画面の点の単位。ほかの辺は 1）。
+const ARROW_WIDTH: f32 = 2.5;
+
+/// 矢じりの長さと、根の幅の半分（画面の点の単位）。
+const HEAD_LENGTH: f32 = 9.0;
+const HEAD_HALF: f32 = 4.0;
+
+/// 原点の丸の半径と、「原点」の字を丸から離す長さ（画面の点の単位）。
+const ORIGIN_RADIUS: f32 = 4.0;
+const ORIGIN_GAP: f32 = 6.0;
 
 /// 選んだ点の盤に出す欄（点に指を乗せた時の枠と同じ欄・同じ順）。
 const FIELDS: [Dim; 13] = [
@@ -212,6 +232,8 @@ pub(crate) struct Room {
     pub(crate) probe: Option<Pos2>,
     /// 最後に描いた、時の窓の外の点のうち、いちばん手前の点の中心（窓が無い時と、描いた点が無ければ無い）。
     pub(crate) probe_outside: Option<Pos2>,
+    /// 最後に描いた、原点の丸の中心（原点が目の後ろで写らなければ無い）。
+    pub(crate) origin: Option<Pos2>,
     /// 最後の枚で、指の下に在った点（窓の外の点は当たらない）。
     pub(crate) hovered: Option<usize>,
     /// 前の枚の指の構えと、その時の指の下の点。
@@ -352,7 +374,10 @@ impl Room {
         let area = Rect::new([frame.left(), frame.top()], [frame.right(), frame.bottom()]);
         let m = self.eye.matrix(area.aspect());
         let painter = ui.painter_at(frame);
-        scaffold(&painter, view, slots, &m, area);
+        // 原点の印と軸の名は、点の後に描く（原点の近くの点に隠れない）。軸の矢の線は、ほかの辺と同じく点の先に描く
+        // （点を隠さない）。
+        let marks = scaffold(&painter, view, slots, &m, area);
+        self.origin = marks.origin;
 
         let (dots, fresh) = dots(&mut self.dots, view, slots, lens, matched, &mut self.resend);
         let eye = self.eye;
@@ -389,6 +414,7 @@ impl Room {
                 self.counted = None;
             }
         }
+        marks.paint(&painter);
 
         // 指の下の点（重なれば目に近い方。芯の選びの決まり。窓の外の点は当たらない）。選び直すのは、指か目か窓が
         // 動いた枚と、点が替わった枚だけ。
@@ -520,14 +546,90 @@ fn paint(
     (drawn.len(), near(true), near(false))
 }
 
-/// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の字（X・Y・Z）・3 本の軸の目盛りの字（重なる字は間引く）。
+/// 点の後に描く物: 軸の矢を薄く重ねた物・原点の丸と「原点」の字・3 本の軸の名。原点の近くの点に隠れないように、点を描いた
+/// 後に描く。
+#[derive(Debug, Default)]
+struct Marks {
+    /// 原点の丸の中心（原点が写らなければ無い）。
+    origin: Option<Pos2>,
+    /// 軸の矢（線と、矢じりの三角。無ければ空）と、その色。
+    arrows: Vec<([Pos2; 2], Option<[Pos2; 3]>, Color32)>,
+    /// 字の置き所（左上）と、組んだ字。
+    texts: Vec<(Pos2, Arc<Galley>)>,
+}
+
+impl Marks {
+    /// 軸の矢を描く（`fade` を掛けた濃さで）。
+    fn arrows(&self, painter: &egui::Painter, fade: f32) {
+        for (line, tri, color) in &self.arrows {
+            let color = color.gamma_multiply(fade);
+            painter.line_segment(*line, Stroke::new(ARROW_WIDTH, color));
+            if let Some(tri) = tri {
+                painter.add(Shape::convex_polygon(tri.to_vec(), color, Stroke::NONE));
+            }
+        }
+    }
+
+    /// 点の後に描く物を描く。
+    fn paint(&self, painter: &egui::Painter) {
+        self.arrows(painter, ARROW_OVER);
+        if let Some(at) = self.origin {
+            painter.circle(at, ORIGIN_RADIUS, FG, Stroke::new(1.0, theme::BG));
+        }
+        for (at, galley) in &self.texts {
+            let rect = egui::Rect::from_min_size(*at, galley.size()).expand(2.0);
+            painter.rect_filled(rect, 3.0, theme::BG.gamma_multiply(PLATE));
+            painter.galley(*at, galley.clone(), FG);
+        }
+    }
+}
+
+/// 字の枠（大きさ `size`）を、`at` から向き `u`（長さ 1）へ、`gap` だけ離して置いた時の中心。字の枠の端が `at` から
+/// `gap` の所に来る。
+fn beyond(at: Pos2, u: egui::Vec2, size: egui::Vec2, gap: f32) -> Pos2 {
+    let half = size.x / 2.0 * u.x.abs() + size.y / 2.0 * u.y.abs();
+    at + u * (gap + half)
+}
+
+/// 矢じりの三角（先・根の 2 つの角）。`from` から `to` への線の、`to` の端に置く。写した線が矢じりより短い時
+/// （軸の向きに沿って見る時）は無い。
+fn head(from: Pos2, to: Pos2) -> Option<[Pos2; 3]> {
+    let d = to - from;
+    let length = d.length();
+    // 数でない長さも落とす。
+    if length.is_nan() || length <= HEAD_LENGTH {
+        return None;
+    }
+    let u = d / length;
+    let side = vec2(-u.y, u.x) * HEAD_HALF;
+    let base = to - u * HEAD_LENGTH;
+    Some([to, base + side, base - side])
+}
+
+/// 軸 `k` の、原点から出る辺の正の端（箱の中の位置）。
+fn axis_end(k: usize) -> [f32; 3] {
+    let mut p = ORIGIN;
+    p[k] = EXTENT[k];
+    p
+}
+
+/// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の色の矢・3 本の軸の目盛りの字（重なる字は間引く）。原点の丸と字・軸の名は
+/// 置き所を決めて返し、点の後に描く（[`Marks`]）。
 ///
 /// 格子を置くのは、目から見て奥の壁（x と y のそれぞれで、目の向きの側の壁）と床（z の目の向きの側の面。下から見上げる時は上の面）
 /// なので、回しても点の前に格子が来ない。
-/// 目盛りの字は、手前の辺に置く（X は手前の床の辺、Y は横の床の辺、Z は奥の縦の辺）。軸の字は、その辺の正の端の先。
-/// 字の間引きは軸 1 本ずつ（芯の [`labels`]。優先の尺度が軸ごとに違う）で、その後に、先に描いた軸の字と目盛りの字に
+/// 原点（[`ORIGIN`]。3 本の軸が始まる角）から出る 3 本の辺は、灰の辺でなく、軸の色の太い線と矢じり（軸の矢）で描く。軸の名
+/// （`X モデル` の形）は、その矢の先に置く。目に依らない所なので、回しても別の辺へ跳ばない。
+/// 目盛りの字は、手前の辺に置く（X は手前の床の辺、Y は横の床の辺、Z は奥の縦の辺）。
+/// 字の間引きは軸 1 本ずつ（芯の [`labels`]。優先の尺度が軸ごとに違う）で、その後に、先に置いた原点の字・軸の名と目盛りの字に
 /// 重なる字を落とす（2 本の軸の字が出会う、箱の角の所）。
-fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix, area: Rect) {
+fn scaffold(
+    painter: &egui::Painter,
+    view: &View,
+    slots: SpaceSlots,
+    m: &Matrix,
+    area: Rect,
+) -> Marks {
     let to = |p: [f32; 3]| project(m, p, area).map(|s| pos2(s.x, s.y));
     let line = |a: [f32; 3], b: [f32; 3], stroke: Stroke| {
         if let (Some(a), Some(b)) = (to(a), to(b)) {
@@ -548,11 +650,14 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
     let grid = Stroke::new(1.0, LINE);
     let edge = Stroke::new(1.0, MUTE.gamma_multiply(0.45));
 
-    // 箱の辺: 軸ごとに、それに沿う 4 本。
+    // 箱の辺: 軸ごとに、それに沿う 4 本。原点から出る 1 本は、下の軸の矢で描く。
     for k in 0..3 {
         let (u, v) = ((k + 1) % 3, (k + 2) % 3);
         for a in [-1.0, 1.0] {
             for b in [-1.0, 1.0] {
+                if a < 0.0 && b < 0.0 {
+                    continue;
+                }
                 let mut p = [0.0; 3];
                 p[u] = a * EXTENT[u];
                 p[v] = b * EXTENT[v];
@@ -570,24 +675,58 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
         (area.min[0] + area.max[0]) / 2.0,
         (area.min[1] + area.max[1]) / 2.0,
     ));
+    let mut marks = Marks {
+        origin: to(ORIGIN),
+        arrows: Vec::new(),
+        texts: Vec::new(),
+    };
     // 描いた字の枠（余白を足した物）。後の字は、これに重なれば描かない。
     let mut taken: Vec<egui::Rect> = Vec::new();
-    let names = [
-        ([ex + NAME_REACH, -fy, floor], "X"),
-        ([-fx, ey + NAME_REACH, floor], "Y"),
-        ([-fx, fy, ez + NAME_REACH], "Z"),
-    ];
-    for (k, (p, text)) in names.into_iter().enumerate() {
-        if let Some(at) = to(p) {
-            let rect = painter.text(
-                at,
-                Align2::CENTER_CENTER,
-                text,
+
+    // 軸の矢: 原点から、辺の正の端へ。矢じりの所は線を止める（太い線の端が、矢じりの先からはみ出さない）。ここでは置き場だけ
+    // 決め、目盛りの線の後・点の先に描き（点を隠さない）、点の後に薄く重ねる（[`Marks::paint`]。点の下に隠れた矢の向きも見える）。
+    // 軸の名（`X モデル`）は、画面の上で矢の向きに、矢じりの先から離して置く（矢じりに重ならない）。
+    if let Some(origin) = marks.origin {
+        for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
+            let Some(end) = to(axis_end(k)) else {
+                continue;
+            };
+            let tri = head(origin, end);
+            let stop = tri.map_or(end, |t| {
+                pos2((t[1].x + t[2].x) / 2.0, (t[1].y + t[2].y) / 2.0)
+            });
+            marks.arrows.push(([origin, stop], tri, axis_color(k)));
+            let galley = painter.layout_no_wrap(
+                format!("{axis} {}", dims[k].label()),
                 FontId::proportional(AXIS_FONT),
                 axis_color(k),
             );
+            let u = (end - origin).normalized();
+            // 軸の向きに沿って見る時（写した辺が点ほどの長さ）は、原点の右上に置く。
+            let u = if u.is_finite() && (end - origin).length() > 1.0 {
+                u
+            } else {
+                vec2(1.0, -1.0).normalized()
+            };
+            let rect = egui::Rect::from_center_size(
+                beyond(end, u, galley.size(), NAME_GAP),
+                galley.size(),
+            );
             taken.push(rect.expand(LABEL_GAP));
+            marks.texts.push((rect.min, galley));
         }
+        // 「原点」の字: 丸の横の、箱の中心から離れる側（目盛りの字は辺の上か下に並ぶので、横に置くと重なりにくい）。
+        let galley = painter.layout_no_wrap("原点".to_owned(), FontId::proportional(TICK_FONT), FG);
+        let side = if origin.x < center.x { -1.0 } else { 1.0 };
+        let at = beyond(
+            origin,
+            vec2(side, 0.0),
+            galley.size(),
+            ORIGIN_RADIUS + ORIGIN_GAP,
+        );
+        let rect = egui::Rect::from_center_size(at, galley.size());
+        taken.push(rect.expand(LABEL_GAP));
+        marks.texts.push((rect.min, galley));
     }
     for k in 0..3 {
         let marks = ticks(view, dims[k], scale[k]);
@@ -649,6 +788,9 @@ fn scaffold(painter: &egui::Painter, view: &View, slots: SpaceSlots, m: &Matrix,
         }
         taken.extend(kept);
     }
+    // 軸の矢は、目盛りの線の後に描く（幅の端の目盛りの線は原点の辺に乗るので、先に描くと矢の上を灰の線が通る）。
+    marks.arrows(painter, 1.0);
+    marks
 }
 
 #[cfg(test)]
@@ -780,5 +922,59 @@ mod tests {
         );
         drop(hover);
         assert_eq!(calls, 5, "選んだのは、初め・指・目・点・戻りの 5 枚だけ");
+    }
+
+    #[test]
+    fn 矢じりは_線の先の端に_線に沿って置き_写した線が短ければ無い() {
+        let from = pos2(10.0, 20.0);
+        let to = pos2(110.0, 20.0);
+        let [tip, a, b] = head(from, to).unwrap();
+        assert_eq!(tip, to, "先は線の端");
+        // 根の 2 つの角は、先から線を戻った所の両側。
+        for corner in [a, b] {
+            assert!((corner.x - (to.x - HEAD_LENGTH)).abs() < 1e-4, "{corner:?}");
+            assert!(
+                ((corner.y - to.y).abs() - HEAD_HALF).abs() < 1e-4,
+                "{corner:?}"
+            );
+        }
+        assert!(a.y != b.y, "両側");
+        // 斜めの線でも、根の真ん中は線の上。
+        let to = pos2(40.0, 60.0);
+        let [_, a, b] = head(from, to).unwrap();
+        let mid = pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        let along = (to - from).normalized();
+        assert!(((mid - from).normalized() - along).length() < 1e-4);
+        assert!(((to - mid).length() - HEAD_LENGTH).abs() < 1e-4);
+        // 軸の向きに沿って見る時（写した線が矢じりより短い）と、長さの無い線・数でない線は無い。
+        assert_eq!(head(from, from + vec2(HEAD_LENGTH, 0.0)), None);
+        assert_eq!(head(from, from), None);
+        assert_eq!(head(from, pos2(f32::NAN, 0.0)), None);
+    }
+
+    #[test]
+    fn 字の枠は_向きの先へ_端が離した長さの所に来るよう置く() {
+        let size = vec2(40.0, 10.0);
+        // 右へ: 中心は 幅の半分 + 離す長さ。
+        assert_eq!(
+            beyond(pos2(0.0, 0.0), vec2(1.0, 0.0), size, 6.0),
+            pos2(26.0, 0.0)
+        );
+        // 上へ: 高さの半分 + 離す長さ。
+        assert_eq!(
+            beyond(pos2(0.0, 0.0), vec2(0.0, -1.0), size, 6.0),
+            pos2(0.0, -11.0)
+        );
+    }
+
+    #[test]
+    fn 軸の矢の端は_原点から出る辺の正の端() {
+        for k in 0..3 {
+            let end = axis_end(k);
+            for j in 0..3 {
+                let want = if j == k { EXTENT[j] } else { ORIGIN[j] };
+                assert_eq!(end[j], want, "軸 {k} の成分 {j}");
+            }
+        }
     }
 }

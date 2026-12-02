@@ -15,7 +15,7 @@ use hexascope_app::{
     App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots, Start,
     Status,
 };
-use hexascope_core::{Answer, Dim, Eye, Matrix, Rect, Span, Window, project};
+use hexascope_core::{Answer, Dim, Eye, Matrix, ORIGIN, Rect, Span, Window, project};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -167,6 +167,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             drawn: 0,
             probe: String::new(),
             probe_outside: String::new(),
+            origin: String::new(),
             window: String::new(),
             playing: false,
             inside: 0,
@@ -269,6 +270,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             drawn: 0,
             probe: String::new(),
             probe_outside: String::new(),
+            origin: String::new(),
             window: String::new(),
             playing: false,
             inside: 4,
@@ -845,6 +847,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             drawn: 4,
             probe: opened.state().status().probe.clone(),
             probe_outside: String::new(),
+            origin: opened.state().status().origin.clone(),
             window: String::new(),
             playing: false,
             inside: 4,
@@ -854,6 +857,10 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             panes: "space,table".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
+    );
+    assert!(
+        !opened.state().status().origin.is_empty(),
+        "空間では原点の印を書く"
     );
     // 初めの状態で空間を開く（まだ読んでいない）。x などは空間の割り当てに効く。
     let mut app = App::starting(Start::parse("#view=space&x=role&z=turns"));
@@ -1215,6 +1222,42 @@ fn 描き手が受ける行列は芯の目の行列で_それで写した位置�
     let at = spot(&harness, 2);
     click_at(&mut harness, at);
     assert_eq!(harness.state().status().selected, KEY_2);
+}
+
+/// `data-origin` の字（`x,y`）を位置にする。空なら無い。
+fn origin_at(harness: &Harness<'_, App>) -> Option<Pos2> {
+    let text = harness.state().status().origin;
+    let (x, y) = text.split_once(',')?;
+    Some(pos2(x.parse().ok()?, y.parse().ok()?))
+}
+
+#[test]
+fn 原点の印は_芯の原点を目の行列で写した所で_回すと動き_2_度押すと戻る_散布図では空() {
+    let recorder = Recorder::default();
+    let mut harness = handed(&recorder);
+    let first = origin_at(&harness);
+    assert!(first.is_some(), "空間では原点の印を書く");
+    let eye = turned(&mut harness);
+    let (drawn, _) = recorder.last().unwrap();
+    let area = Rect::new(
+        [drawn.rect.left(), drawn.rect.top()],
+        [drawn.rect.right(), drawn.rect.bottom()],
+    );
+    assert_eq!(drawn.matrix, eye.matrix(area.aspect()));
+    let want = project(&drawn.matrix, ORIGIN, area).map(|s| pos2(s.x, s.y));
+    let got = origin_at(&harness);
+    assert!(want.is_some() && got.is_some());
+    // 印の字は小数 1 桁まで。
+    assert!(
+        (want.unwrap() - got.unwrap()).length() < 0.1,
+        "{want:?} と {got:?}"
+    );
+    assert!((got.unwrap() - first.unwrap()).length() > 1.0, "回すと動く");
+    double_click_at(&mut harness, MIDDLE);
+    assert_eq!(origin_at(&harness), first, "2 度押すと戻る");
+    // 散布図だけを見ている時は空。
+    press(&mut harness, "散布図");
+    assert_eq!(harness.state().status().origin, "");
 }
 
 // ---- 時の帯（棒・時の窓・再生） ----

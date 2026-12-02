@@ -405,6 +405,9 @@ pub struct Status {
     /// 空間で、時の窓の外に描いた点（灰）のうち、いちばん手前の点の中心（`probe` と同じ形）。窓が無い時・窓の外の点を
     /// 描いていない時と、散布図の時は空。
     pub probe_outside: String,
+    /// 空間の原点（3 本の軸が始まる角。[`hexascope_core::ORIGIN`]）の丸の中心（`probe` と同じ形。丸は点の後に描くので、
+    /// その画素は丸の色になる。e2e が見る）。原点が目の後ろで写らない時と、散布図の時は空。
+    pub origin: String,
     /// 時の窓（[`hexascope_core::Window::text`]。`<始め>/<終わり>` の RFC 3339）。無ければ空。
     pub window: String,
     /// 再生しているか。

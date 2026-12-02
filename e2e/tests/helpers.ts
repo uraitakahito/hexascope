@@ -135,6 +135,9 @@ export function pngColors(png: Buffer): { width: number; height: number; colors:
 /** 空間の地の色（crates/app/src/theme.rs の BG）。 */
 export const SPACE_BG: [number, number, number] = [13, 16, 22];
 
+/** 画面の字の色（crates/app/src/theme.rs の FG）。空間の原点の丸も、この色で塗る。 */
+export const FG: [number, number, number] = [226, 232, 242];
+
 /**
  * 時の窓の外の点（灰）を、空間の地の上に描いた時の色（crates/app/src/theme.rs の OUTSIDE (110, 116, 128) を、
  * OUTSIDE_FADE（0.5）の濃さで SPACE_BG に重ねた物。画面は gamma の値のまま重ねる）。

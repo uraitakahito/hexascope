@@ -1,7 +1,7 @@
 // 空間の画面（3D。docs/src/ui.md の「空間」）。canvas の中の部品（上の帯の切り替え）は DOM から押せないので、
 // 入口の URL の `#view=space` で開いて見る。
 import { expect, test } from '@playwright/test';
-import { SAMPLE, SPACE_BG, body, collectProblems, colorGap, expectCounts, expectSlots, openReady, pngColors, probeColor } from './helpers';
+import { FG, SAMPLE, SPACE_BG, body, collectProblems, colorGap, expectCounts, expectSlots, openReady, pngColors, probeColor } from './helpers';
 
 test('#view=space で開くと、空間の画面を既定の割り当てで出し、点を GPU で描く（console の誤りと CSP の違反は 0）', async ({ page }) => {
   const problems = collectProblems(page);
@@ -35,6 +35,32 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   const viewport = page.viewportSize()!;
   expect([shot.width, shot.height]).toEqual([viewport.width, viewport.height]);
 
+  expect(problems).toEqual([]);
+});
+
+test('空間の原点の丸は、点の後に描くので、その画素は丸の色（字の色）で、引いて回すと動いた先でも同じ（console の誤りは 0）', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#view=space');
+  await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
+  await expect(body(page)).toHaveAttribute('data-origin', /^\d+(\.\d+)?,\d+(\.\d+)?$/);
+  // 原点の丸（字の色）が描かれ、点に覆われていない: 丸の中心の画素は、字の色に近い（点が丸を覆えば、点の色になる）。
+  await expect
+    .poll(async () => colorGap(await probeColor(page, 'data-origin'), FG), { message: '原点の丸の画素と、字の色の差' })
+    .toBeLessThan(40);
+  // 引いて回す（空間の真ん中から右へ）。原点の印は動き、動いた先でも丸が描かれている。
+  const before = await body(page).getAttribute('data-origin');
+  const box = (await page.locator('canvas').boundingBox())!;
+  const from = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.35 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(from.x + 15 * k, from.y + 3 * k);
+  await page.mouse.up();
+  // 指を空間の外（上の帯）へ逃がす（指を乗せた点の小さな枠が、原点の丸に重ならないように）。
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await expect(body(page)).not.toHaveAttribute('data-origin', before!);
+  await expect
+    .poll(async () => colorGap(await probeColor(page, 'data-origin'), FG), { message: '回した後の原点の丸の画素と、字の色の差' })
+    .toBeLessThan(40);
   expect(problems).toEqual([]);
 });
 

@@ -10,6 +10,10 @@ use crate::view::View;
 /// 箱の、軸ごとの半分の幅（x・y・z）。高さを低めにした比は、試しの箱（1.35・1.35・0.95）と同じ。
 pub const EXTENT: [f32; 3] = [1.0, 1.0, 0.7];
 
+/// 原点: 3 本の軸が始まる箱の角（どの軸も、欄の幅のいちばん小さい端 [`Scale::lo`] が写る所）。値 0 の所ではない
+/// （幅は点の値の最小〜最大で、名の欄と log の欄には 0 が無い）。画面は、ここに印を置き、ここから軸の矢を出す。
+pub const ORIGIN: [f32; 3] = [-EXTENT[0], -EXTENT[1], -EXTENT[2]];
+
 /// 遠近の強さ（画面の短い辺の半分を 1 とした時の、目からの距離 1 の所の 1 の長さ）。既定の目で、
 /// 箱の角がどれも、縦横どちらの向きの枠にも収まる値。
 pub const FOCAL: f32 = 3.0;
@@ -1097,6 +1101,23 @@ mod tests {
         };
         assert!(positions(&empty, cats).is_empty());
         inside_box(&positions(&one, cats));
+    }
+
+    #[test]
+    fn 原点は_どの欄を割り当てても_3_本の軸の幅のいちばん小さい端が写る角() {
+        let view = View::new(&answer(&many(10)));
+        for dim in Dim::ALL {
+            let axes = Axes {
+                x: dim,
+                y: dim,
+                z: dim,
+            };
+            let s = scales(&view, axes);
+            for k in 0..3 {
+                assert!(near(s[k].at(s[k].lo), ORIGIN[k], 1e-6), "{dim:?} の軸 {k}");
+                assert_eq!(ORIGIN[k], -EXTENT[k]);
+            }
+        }
     }
 
     #[test]

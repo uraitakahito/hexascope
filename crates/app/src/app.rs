@@ -386,6 +386,10 @@ impl App {
                 (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
                 _ => String::new(),
             },
+            origin: match (seen, self.room.origin) {
+                (true, Some(at)) => format!("{:.1},{:.1}", at.x, at.y),
+                _ => String::new(),
+            },
             window: self.strip.window.map(|w| w.text()).unwrap_or_default(),
             playing: self.strip.playing,
             inside: loaded.map_or(0, |l| {
