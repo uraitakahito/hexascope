@@ -2,10 +2,10 @@
 
 AI の使用量（トークンと額）を、見る人が選んだ欄（次元）で見る画面。
 
-- 画面は Rust と egui（WebAssembly）で作り、hexascope のサーバーが配る。
+- 画面は Rust と WebAssemblyで作り、hexascope のサーバーが配る。
 - データは castlist（アクターの台帳）から読む。hexascope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
-v0.5.0 を出した（image は `ghcr.io/uraitakahito/hexascope:v0.5.0`。名を usagescope から hexascope に替えた版。動かし方は [動かす](run.md)、出し方は [release を出す](release.md)。変えたことは repo の `CHANGELOG.md`）。今あるのは:
+今あるのは:
 
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
