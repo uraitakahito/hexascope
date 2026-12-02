@@ -1424,7 +1424,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hexascope"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aws-smithy-http-client",
  "aws-smithy-types",
@@ -1448,7 +1448,7 @@ dependencies = [
 
 [[package]]
 name = "hexascope-app"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "hexascope-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
