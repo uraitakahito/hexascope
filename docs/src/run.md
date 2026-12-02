@@ -48,7 +48,7 @@ container start hexascope
 
 版を上げる時は、止めて消し、新しい版で「起こす」の `container run` を打つ。data を持たないので、写しも移行も無い。戻す時は、前の版で同じことをする。
 
-0.5.0 から 0.4.0 より前へ戻す時は、前の名で起こす: image は `ghcr.io/uraitakahito/usagescope:v<version>`（package を消した後は、手元の image の倉にある物。`container image ls` で見る）、設定は `USAGESCOPE_CASTLIST_URL`、container の名は `usagescope`（守りは repo の `.claude/roles/config.jsonc` の `infra.usagescope`。消した後なら先に戻す）。roster の版の file も前の名の `.usagescope-version` に戻す。
+0.5.0 から 0.4.0 以前へ戻す時は、前の名で起こす: image は `ghcr.io/uraitakahito/usagescope:v<version>`（package を消した後は、手元の image の倉にある物。`container image ls` で見る）、設定は `USAGESCOPE_CASTLIST_URL`、container の名は `usagescope`（守りは repo の `.claude/roles/config.jsonc` の `infra.usagescope`。消した後なら先に戻す）。roster の版の file も前の名の `.usagescope-version` に戻す。
 
 ```sh
 container stop hexascope
