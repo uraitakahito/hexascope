@@ -1,4 +1,4 @@
-//! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は 13（[`Dim::ALL`] の順）。
+//! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は 14（[`Dim::ALL`] の順）。
 //!
 //! - 初めの並びは金額の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
 //! - 行を押すと、その点を選ぶ（空間と右の盤と同じ選び）。図で点を選ぶと、表はその行まで巻いて、行を明るくする。
@@ -204,6 +204,20 @@ fn sorted(view: &View, sort: Sort) -> Vec<usize> {
         let names: Vec<String> = (0..points.len()).map(|i| view.text(sort.dim, i)).collect();
         order.sort_by(|a, b| {
             let o = names[*a].cmp(&names[*b]);
+            if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
+        });
+    } else if sort.dim == Dim::CostPerResponse {
+        // 割った値（f64）で比べる。回の数が 0 の点（値が無い）は、いちばん小さい物とする。
+        let per = |i: usize| {
+            let p = &points[i];
+            if p.turns > 0 {
+                p.cost_micro_usd as f64 / p.turns as f64
+            } else {
+                f64::NEG_INFINITY
+            }
+        };
+        order.sort_by(|a, b| {
+            let o = per(*a).total_cmp(&per(*b));
             if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
         });
     } else {

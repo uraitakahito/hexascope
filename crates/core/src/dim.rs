@@ -29,6 +29,8 @@ pub enum Dim {
     Agent,
     /// 金額（USD）。
     Cost,
+    /// 1 回あたりの金額（USD。点の金額 ÷ 点の回の数。回の数が 0 の点は値が無い）。
+    CostPerResponse,
     InputTokens,
     OutputTokens,
     CacheReadTokens,
@@ -41,7 +43,7 @@ pub enum Dim {
 
 impl Dim {
     /// どの欄も（画面の選びに出す順。欄を書いた順と同じで、`欄 as usize` が、ここでの位置）。
-    pub const ALL: [Dim; 13] = [
+    pub const ALL: [Dim; 14] = [
         Dim::Time,
         Dim::Model,
         Dim::Role,
@@ -49,6 +51,7 @@ impl Dim {
         Dim::Actor,
         Dim::Agent,
         Dim::Cost,
+        Dim::CostPerResponse,
         Dim::InputTokens,
         Dim::OutputTokens,
         Dim::CacheReadTokens,
@@ -67,6 +70,7 @@ impl Dim {
             Dim::Actor => "actor",
             Dim::Agent => "agent",
             Dim::Cost => "cost",
+            Dim::CostPerResponse => "costPerResponse",
             Dim::InputTokens => "inputTokens",
             Dim::OutputTokens => "outputTokens",
             Dim::CacheReadTokens => "cacheReadTokens",
@@ -86,6 +90,7 @@ impl Dim {
             Dim::Actor => "席",
             Dim::Agent => "手伝いの種類",
             Dim::Cost => "金額 (USD)",
+            Dim::CostPerResponse => "1 回あたりの金額 (USD)",
             Dim::InputTokens => "入力トークン",
             Dim::OutputTokens => "出力トークン",
             Dim::CacheReadTokens => "cache 読みトークン",
@@ -101,6 +106,7 @@ impl Dim {
             Dim::Time => Kind::Time,
             Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => Kind::Category,
             Dim::Cost
+            | Dim::CostPerResponse
             | Dim::InputTokens
             | Dim::OutputTokens
             | Dim::CacheReadTokens
@@ -110,11 +116,17 @@ impl Dim {
         }
     }
 
-    /// 既定で log の軸にするか（裾の長い数: 金額・トークン・回の数）。文脈の長さは、裾が長くないので、そのまま。
+    /// 金額の欄か（目盛りと点の字に `$` を付ける。log の軸の下の端も、数の欄と分ける）。
+    pub fn money(self) -> bool {
+        matches!(self, Dim::Cost | Dim::CostPerResponse)
+    }
+
+    /// 既定で log の軸にするか（裾の長い数: 金額・1 回あたりの金額・トークン・回の数）。文脈の長さは、裾が長くないので、そのまま。
     pub fn log(self) -> bool {
         matches!(
             self,
             Dim::Cost
+                | Dim::CostPerResponse
                 | Dim::InputTokens
                 | Dim::OutputTokens
                 | Dim::CacheReadTokens
@@ -209,6 +221,13 @@ mod tests {
             (Dim::Agent, "agent", "手伝いの種類", Kind::Category, false),
             (Dim::Cost, "cost", "金額 (USD)", Kind::Number, true),
             (
+                Dim::CostPerResponse,
+                "costPerResponse",
+                "1 回あたりの金額 (USD)",
+                Kind::Number,
+                true,
+            ),
+            (
                 Dim::InputTokens,
                 "inputTokens",
                 "入力トークン",
@@ -252,6 +271,12 @@ mod tests {
             assert_eq!(dim as usize, n, "{dim:?}");
         }
         for (dim, id, label, kind, log) in table {
+            // 金額の欄（`$` を付ける）は、金額と 1 回あたりの金額だけ。
+            assert_eq!(
+                dim.money(),
+                matches!(dim, Dim::Cost | Dim::CostPerResponse),
+                "{dim:?}"
+            );
             assert_eq!(dim.id(), id, "{dim:?}");
             assert_eq!(dim.label(), label, "{dim:?}");
             assert_eq!(dim.kind(), kind, "{dim:?}");

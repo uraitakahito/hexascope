@@ -40,6 +40,12 @@ test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page
   await openReady(page, '/#days=7&x=actor&y=maxContext&color=key&size=inputTokens');
   await expectSlots(page, 'actor', 'maxContext', 'key', 'inputTokens');
   await expectCounts(page, SAMPLE.week);
+
+  // 1 回あたりの金額の欄（t-jyst）も、id で割り当てられ、既定は log。
+  await page.goto('about:blank');
+  await openReady(page, '/#x=costPerResponse&y=cost');
+  await expectSlots(page, 'costPerResponse', 'cost', 'model', 'outputTokens');
+  await expect(body(page)).toHaveAttribute('data-x-scale', 'log');
   expect(problems).toEqual([]);
 });
 

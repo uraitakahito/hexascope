@@ -1070,7 +1070,7 @@ struct Scattered {
 pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
     let field = |dim: Dim| view.text(dim, i);
     let text = format!(
-        "{}\n{} ・ {}\n{} ・ {} ・ {}\n{} ・ {} 回\n入力 {} ・ 出力 {}\ncache 読み {} ・ 書き {}\n文脈 {}",
+        "{}\n{} ・ {}\n{} ・ {} ・ {}\n{} ・ {} 回 ・ 1 回 {}\n入力 {} ・ 出力 {}\ncache 読み {} ・ 書き {}\n文脈 {}",
         field(Dim::Time),
         field(Dim::Model),
         field(Dim::Agent),
@@ -1079,6 +1079,7 @@ pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &Vie
         field(Dim::Key),
         field(Dim::Cost),
         field(Dim::Turns),
+        field(Dim::CostPerResponse),
         field(Dim::InputTokens),
         field(Dim::OutputTokens),
         field(Dim::CacheReadTokens),

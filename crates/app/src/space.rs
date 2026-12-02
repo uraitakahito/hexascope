@@ -54,7 +54,7 @@ const ORIGIN_RADIUS: f32 = 4.0;
 const ORIGIN_GAP: f32 = 6.0;
 
 /// 選んだ点の盤に出す欄（点に指を乗せた時の枠と同じ欄・同じ順）。
-const FIELDS: [Dim; 13] = [
+const FIELDS: [Dim; 14] = [
     Dim::Time,
     Dim::Model,
     Dim::Agent,
@@ -63,6 +63,7 @@ const FIELDS: [Dim; 13] = [
     Dim::Key,
     Dim::Cost,
     Dim::Turns,
+    Dim::CostPerResponse,
     Dim::InputTokens,
     Dim::OutputTokens,
     Dim::CacheReadTokens,
