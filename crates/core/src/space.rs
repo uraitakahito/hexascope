@@ -4,7 +4,7 @@
 //! 画面（egui）を持たない純な計算。async でなく、外に触らず、どの入力でも panic しない。描くのは `crates/app`。
 //!
 //! 空間の向き: x は横、y は奥、z は高さ。点は、箱（x・y は −1〜+1、z は ±[`EXTENT`] の 3 つ目）の内に置く。
-use crate::dim::{Dim, Kind};
+use crate::dim::{Axis, Dim, Kind};
 use crate::view::View;
 
 /// 箱の、軸ごとの半分の幅（x・y・z）。高さを低めにした比は、試しの箱（1.35・1.35・0.95）と同じ。
@@ -300,18 +300,23 @@ pub fn pick_by(
     under.or(slack).map(|(i, _)| i)
 }
 
-/// 欄の割り当て（3 つの軸）。
+/// 欄の割り当て（3 つの軸。軸ごとに欄と刻み方）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Axes {
-    pub x: Dim,
-    pub y: Dim,
-    pub z: Dim,
+    pub x: Axis,
+    pub y: Axis,
+    pub z: Axis,
 }
 
 impl Axes {
+    /// x・y・z の順の軸。
+    pub fn axes(&self) -> [Axis; 3] {
+        [self.x, self.y, self.z]
+    }
+
     /// x・y・z の順の欄。
     pub fn dims(&self) -> [Dim; 3] {
-        [self.x, self.y, self.z]
+        self.axes().map(|a| a.dim)
     }
 }
 
@@ -341,9 +346,9 @@ impl Scale {
 
 /// 3 つの軸の写し（[`View::range`] の幅を、箱の幅 [`EXTENT`] に合わせる）。
 pub fn scales(view: &View, axes: Axes) -> [Scale; 3] {
-    let dims = axes.dims();
+    let axes = axes.axes();
     [0, 1, 2].map(|k| {
-        let (lo, hi) = view.range(dims[k]);
+        let (lo, hi) = view.range(axes[k]);
         Scale {
             lo,
             hi,
@@ -409,12 +414,12 @@ pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
 /// カテゴリの欄は、番号の位置の周りに [`spread`] だけ散らす。
 pub fn positions(view: &View, axes: Axes) -> Vec<[f32; 3]> {
     let s = scales(view, axes);
-    let dims = axes.dims();
+    let axes = axes.axes();
     (0..view.len())
         .map(|i| {
             [0, 1, 2].map(|k| {
-                let mut v = view.value(dims[k], i);
-                if dims[k].kind() == Kind::Category {
+                let mut v = view.value(axes[k], i);
+                if axes[k].dim.kind() == Kind::Category {
                     v += spread(view, i, k);
                 }
                 s[k].at(v)
@@ -447,8 +452,8 @@ const EVEN_MAX: f64 = 10.0;
 ///   2〜9 倍か 2・5 倍。字は [`Mark::label`] の所だけ）。
 /// - 等間隔の数: [`even_marks`]（1・2・5 の刻みの、切りのよい所）。
 /// - 上が答えない幅（狭い時刻・狭い log・幅の無い数）: 幅を 4 つに割った 5 つの所。
-pub fn ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
-    let mut out = raw_ticks(view, dim, scale);
+pub fn ticks(view: &View, axis: impl Into<Axis>, scale: Scale) -> Vec<Tick> {
+    let mut out = raw_ticks(view, axis.into(), scale);
     // 続く目盛りが同じ字なら、後の字を空にする（線は残す。点が 1 つで幅の狭い時刻の軸など）。
     for i in (1..out.len()).rev() {
         if !out[i].text.is_empty()
@@ -465,16 +470,17 @@ pub fn ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
 }
 
 /// [`ticks`] の、字の重なりを外す前の目盛り。
-fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
+fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
+    let dim = axis.dim;
     let (lo, hi) = (scale.lo, scale.hi);
     let tick = |value: f64, priority: f64| Tick {
         value,
         at: scale.at(value),
-        text: view.tick(dim, value),
+        text: view.tick(axis, value),
         priority,
         minor: false,
     };
-    if let Some(mut marks) = view.marks(dim, lo, hi) {
+    if let Some(mut marks) = view.marks(axis, lo, hi) {
         marks.sort_by(|a, b| a.value.total_cmp(&b.value));
         return marks
             .into_iter()
@@ -488,7 +494,7 @@ fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
                 if !m.label {
                     t.text.clear();
                 }
-                t.minor = dim.log() && m.step < 1.0;
+                t.minor = axis.log() && m.step < 1.0;
                 t
             })
             .collect();
@@ -502,7 +508,7 @@ fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
         return vec![tick(lo + (hi - lo) / 2.0, 1.0)];
     }
     if dim.kind() == Kind::Number
-        && !dim.log()
+        && !axis.log()
         && let Some(values) = even_marks(lo, hi)
     {
         return values.into_iter().map(|v| tick(v, 1.0)).collect();
@@ -607,6 +613,7 @@ pub fn labels(items: &[Label], rect: Rect) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dim::Spacing;
     use crate::rows::Answer;
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
@@ -1021,9 +1028,9 @@ mod tests {
         let scale = scales(
             &view,
             Axes {
-                x: Dim::Time,
-                y: Dim::Cost,
-                z: Dim::Model,
+                x: Dim::Time.into(),
+                y: Dim::Cost.into(),
+                z: Dim::Model.into(),
             },
         )[0];
         let ticks = ticks(&view, Dim::Time, scale);
@@ -1095,19 +1102,19 @@ mod tests {
         let view = View::new(&answer(&many(30)));
         let all = [
             Axes {
-                x: Dim::Model,
-                y: Dim::Role,
-                z: Dim::OutputTokens,
+                x: Dim::Model.into(),
+                y: Dim::Role.into(),
+                z: Dim::OutputTokens.into(),
             },
             Axes {
-                x: Dim::Time,
-                y: Dim::Cost,
-                z: Dim::MaxContext,
+                x: Dim::Time.into(),
+                y: Dim::Cost.into(),
+                z: Dim::MaxContext.into(),
             },
             Axes {
-                x: Dim::Actor,
-                y: Dim::Agent,
-                z: Dim::Key,
+                x: Dim::Actor.into(),
+                y: Dim::Agent.into(),
+                z: Dim::Key.into(),
             },
         ];
         for axes in all {
@@ -1121,9 +1128,9 @@ mod tests {
     fn 数の欄は_幅の両端が箱の壁_幅の無い欄と空の答えでも_panic_しない() {
         let view = View::new(&answer(&many(10)));
         let axes = Axes {
-            x: Dim::Cost,
-            y: Dim::OutputTokens,
-            z: Dim::MaxContext,
+            x: Dim::Cost.into(),
+            y: Dim::OutputTokens.into(),
+            z: Dim::MaxContext.into(),
         };
         let points = positions(&view, axes);
         // 点 0 がどの数もいちばん小さく、点 9 がいちばん大きい。
@@ -1140,27 +1147,30 @@ mod tests {
         let empty = View::new(&Answer::default());
         assert!(positions(&empty, axes).is_empty());
         let cats = Axes {
-            x: Dim::Model,
-            y: Dim::Role,
-            z: Dim::Agent,
+            x: Dim::Model.into(),
+            y: Dim::Role.into(),
+            z: Dim::Agent.into(),
         };
         assert!(positions(&empty, cats).is_empty());
         inside_box(&positions(&one, cats));
     }
 
     #[test]
-    fn 原点は_どの欄を割り当てても_3_本の軸の幅のいちばん小さい端が写る角() {
+    fn 原点は_どの欄と刻み方を割り当てても_3_本の軸の幅のいちばん小さい端が写る角() {
         let view = View::new(&answer(&many(10)));
         for dim in Dim::ALL {
-            let axes = Axes {
-                x: dim,
-                y: dim,
-                z: dim,
-            };
-            let s = scales(&view, axes);
-            for k in 0..3 {
-                assert!(near(s[k].at(s[k].lo), ORIGIN[k], 1e-6), "{dim:?} の軸 {k}");
-                assert_eq!(ORIGIN[k], -EXTENT[k]);
+            for spacing in Spacing::ALL {
+                let axis = Axis::new(dim, spacing);
+                let axes = Axes {
+                    x: axis,
+                    y: axis,
+                    z: axis,
+                };
+                let s = scales(&view, axes);
+                for k in 0..3 {
+                    assert!(near(s[k].at(s[k].lo), ORIGIN[k], 1e-6), "{axis:?} の軸 {k}");
+                    assert_eq!(ORIGIN[k], -EXTENT[k]);
+                }
             }
         }
     }
@@ -1169,9 +1179,9 @@ mod tests {
     fn 軸の写し_幅の両端が箱の壁_数でない値と幅の無い写しでも箱の内() {
         let view = View::new(&answer(&many(10)));
         let axes = Axes {
-            x: Dim::Model,
-            y: Dim::Cost,
-            z: Dim::MaxContext,
+            x: Dim::Model.into(),
+            y: Dim::Cost.into(),
+            z: Dim::MaxContext.into(),
         };
         let s = scales(&view, axes);
         for (k, dim) in axes.dims().into_iter().enumerate() {
@@ -1218,9 +1228,9 @@ mod tests {
     fn カテゴリの欄は_番号の位置の周りに散らす_隣の番号とは混ざらない() {
         let view = View::new(&answer(&many(30)));
         let axes = Axes {
-            x: Dim::Model,
-            y: Dim::Role,
-            z: Dim::Cost,
+            x: Dim::Model.into(),
+            y: Dim::Role.into(),
+            z: Dim::Cost.into(),
         };
         let points = positions(&view, axes);
         let s = scales(&view, axes);
@@ -1280,9 +1290,9 @@ mod tests {
         let base = View::new(&answer(&rows));
         let again = View::new(&answer(&rows));
         let axes = Axes {
-            x: Dim::Model,
-            y: Dim::Role,
-            z: Dim::Agent,
+            x: Dim::Model.into(),
+            y: Dim::Role.into(),
+            z: Dim::Agent.into(),
         };
         assert_eq!(
             positions(&base, axes),
@@ -1313,9 +1323,9 @@ mod tests {
     fn カテゴリの目盛りは名ごとに_並びの前ほど優先() {
         let view = View::new(&answer(&many(30)));
         let axes = Axes {
-            x: Dim::Model,
-            y: Dim::Cost,
-            z: Dim::OutputTokens,
+            x: Dim::Model.into(),
+            y: Dim::Cost.into(),
+            z: Dim::OutputTokens.into(),
         };
         let s = scales(&view, axes);
         let t = ticks(&view, Dim::Model, s[0]);
@@ -1336,9 +1346,9 @@ mod tests {
         let view = View::new(&answer(&many(10)));
         // 出力トークンは 10 から 100 まで（log の座標で 1 から 2）。
         let axes = Axes {
-            x: Dim::OutputTokens,
-            y: Dim::MaxContext,
-            z: Dim::Time,
+            x: Dim::OutputTokens.into(),
+            y: Dim::MaxContext.into(),
+            z: Dim::Time.into(),
         };
         let s = scales(&view, axes);
         let t = ticks(&view, Dim::OutputTokens, s[0]);
@@ -1427,6 +1437,26 @@ mod tests {
     }
 
     #[test]
+    fn 等間隔の金額の小さな幅でも_目盛りの字は残り_値と合う() {
+        let view = View::new(&answer(&many(3)));
+        let linear = Axis::new(Dim::Cost, Spacing::Linear);
+        for (lo, hi) in [(0.001, 0.2), (0.0, 0.004), (0.0, 20.0), (1.0, 19.0)] {
+            let scale = Scale {
+                lo,
+                hi,
+                extent: 1.0,
+            };
+            let t = ticks(&view, linear, scale);
+            assert!(t.len() >= 2, "{lo}..{hi}: {t:?}");
+            for tick in &t {
+                assert!(!tick.minor, "{tick:?}");
+                let back: f64 = tick.text.trim_start_matches('$').parse().expect("数の字");
+                assert!((back - tick.value).abs() <= 1e-12, "{lo}..{hi}: {tick:?}");
+            }
+        }
+    }
+
+    #[test]
     fn log_の幅が狭く_目盛りを答えない時は_幅を_4_つに割り_字を書く() {
         // 回の数が 3.2 から 3.8 ほど（log の座標で 0.5〜0.58。1〜9 倍の所が無い）。
         let view = View::new(&answer(&many(3)));
@@ -1451,9 +1481,9 @@ mod tests {
             },
         ]));
         let axes = Axes {
-            x: Dim::Time,
-            y: Dim::Cost,
-            z: Dim::Turns,
+            x: Dim::Time.into(),
+            y: Dim::Cost.into(),
+            z: Dim::Turns.into(),
         };
         let s = scales(&view, axes);
         let t = ticks(&view, Dim::Time, s[0]);

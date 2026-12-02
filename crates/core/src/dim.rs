@@ -122,6 +122,75 @@ impl Dim {
                 | Dim::Turns
         )
     }
+
+    /// 既定の刻み方（[`Dim::log`] の欄は log、ほかは等間隔）。見る人は、数の欄の軸で替えられる（[`Axis`]）。
+    pub fn spacing(self) -> Spacing {
+        if self.log() {
+            Spacing::Log
+        } else {
+            Spacing::Linear
+        }
+    }
+}
+
+/// 軸の刻み方（数の欄で、見る人が軸ごとに選ぶ）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Spacing {
+    /// 値の log10 を座標にする。
+    Log,
+    /// 値をそのまま座標にする（等間隔）。
+    Linear,
+}
+
+impl Spacing {
+    /// どの刻み方も（画面の button に出す順）。
+    pub const ALL: [Spacing; 2] = [Spacing::Log, Spacing::Linear];
+
+    /// id（URL の `#xscale=` などと、`data-x-scale` などの欄に書く）。
+    pub fn id(self) -> &'static str {
+        match self {
+            Spacing::Log => "log",
+            Spacing::Linear => "linear",
+        }
+    }
+
+    /// 画面に出す名。
+    pub fn label(self) -> &'static str {
+        match self {
+            Spacing::Log => "log",
+            Spacing::Linear => "等間隔",
+        }
+    }
+
+    /// id から（知らない id は無い）。
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+}
+
+/// 軸 1 本の、欄と刻み方。欄だけから作ると（`Dim` からの `into`）、欄の既定の刻み方（[`Dim::spacing`]）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Axis {
+    pub dim: Dim,
+    pub spacing: Spacing,
+}
+
+impl Axis {
+    /// 欄と刻み方。
+    pub fn new(dim: Dim, spacing: Spacing) -> Self {
+        Self { dim, spacing }
+    }
+
+    /// 座標が値の log10 か（数の欄で、刻み方が log の時だけ。時刻とカテゴリは、刻み方に依らず、いつも偽）。
+    pub fn log(self) -> bool {
+        self.dim.kind() == Kind::Number && self.spacing == Spacing::Log
+    }
+}
+
+impl From<Dim> for Axis {
+    fn from(dim: Dim) -> Self {
+        Self::new(dim, dim.spacing())
+    }
 }
 
 #[cfg(test)]
@@ -188,5 +257,34 @@ mod tests {
             assert_eq!(dim.kind(), kind, "{dim:?}");
             assert_eq!(dim.log(), log, "{dim:?}");
         }
+    }
+
+    #[test]
+    fn 刻み方は_log_と等間隔_欄の既定は_log_の欄が_log() {
+        assert_eq!(Spacing::ALL.map(Spacing::id), ["log", "linear"]);
+        assert_eq!(Spacing::ALL.map(Spacing::label), ["log", "等間隔"]);
+        for s in Spacing::ALL {
+            assert_eq!(Spacing::parse(s.id()), Some(s));
+        }
+        assert_eq!(Spacing::parse("Log"), None);
+        assert_eq!(Spacing::parse(""), None);
+        for dim in Dim::ALL {
+            let want = if dim.log() {
+                Spacing::Log
+            } else {
+                Spacing::Linear
+            };
+            assert_eq!(dim.spacing(), want, "{dim:?}");
+            assert_eq!(Axis::from(dim), Axis::new(dim, want), "{dim:?}");
+        }
+    }
+
+    #[test]
+    fn 軸の座標が_log_なのは_数の欄で刻み方が_log_の時だけ() {
+        assert!(Axis::new(Dim::Cost, Spacing::Log).log());
+        assert!(!Axis::new(Dim::Cost, Spacing::Linear).log());
+        assert!(Axis::new(Dim::MaxContext, Spacing::Log).log());
+        assert!(!Axis::new(Dim::Time, Spacing::Log).log());
+        assert!(!Axis::new(Dim::Model, Spacing::Log).log());
     }
 }

@@ -11,14 +11,15 @@
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::{
-    Answer, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Span, View, Window, bars,
-    ramp,
+    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, View,
+    Window, bars, ramp,
 };
 
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status,
+    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Spacings, Start,
+    Status, scale_id,
 };
 use crate::strip::{self, Strip};
 use crate::table::Sheet;
@@ -62,7 +63,7 @@ impl Dots {
         Self {
             order,
             at: (0..n)
-                .map(|i| [view.value(slots.x, i), view.value(slots.y, i)])
+                .map(|i| [view.value(slots.x_axis(), i), view.value(slots.y_axis(), i)])
                 .collect(),
             color: (0..n)
                 .map(|i| theme::color(view.color(slots.color, i)))
@@ -349,6 +350,7 @@ impl App {
                 y: s.y,
                 color: s.color,
                 size: s.size,
+                spacing: s.spacing,
             }
         } else {
             self.slots
@@ -375,6 +377,13 @@ impl App {
                 None => "false",
             },
             z: if seen { self.room.slots.z.id() } else { "" },
+            x_scale: scale_id(slots.x_axis()),
+            y_scale: scale_id(slots.y_axis()),
+            z_scale: if seen {
+                scale_id(self.room.slots.axes().z)
+            } else {
+                ""
+            },
             selected: self.room.selected(),
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
@@ -559,8 +568,8 @@ impl App {
                 Screen::Scatter => {
                     let before = self.slots;
                     let s = &mut self.slots;
-                    slot(ui, screen, "X 軸", &mut s.x);
-                    slot(ui, screen, "Y 軸", &mut s.y);
+                    axis_slot(ui, screen, "X 軸", &mut s.x, &mut s.spacing, 0);
+                    axis_slot(ui, screen, "Y 軸", &mut s.y, &mut s.spacing, 1);
                     slot(ui, screen, "色", &mut s.color);
                     slot(ui, screen, "大きさ", &mut s.size);
                     if before != self.slots {
@@ -571,14 +580,23 @@ impl App {
                 Screen::Space => {
                     let before: SpaceSlots = self.room.slots;
                     let s = &mut self.room.slots;
-                    slot(ui, screen, "X 軸", &mut s.x);
-                    slot(ui, screen, "Y 軸", &mut s.y);
-                    slot(ui, screen, "Z 軸", &mut s.z);
+                    axis_slot(ui, screen, "X 軸", &mut s.x, &mut s.spacing, 0);
+                    axis_slot(ui, screen, "Y 軸", &mut s.y, &mut s.spacing, 1);
+                    axis_slot(ui, screen, "Z 軸", &mut s.z, &mut s.spacing, 2);
                     slot(ui, screen, "色", &mut s.color);
                     slot(ui, screen, "大きさ", &mut s.size);
-                    if before != self.room.slots {
+                    let after = self.room.slots;
+                    // 刻み方を前のままにした割り当て（これが前と違えば、欄が替わった）。
+                    let same_spacing = SpaceSlots {
+                        spacing: before.spacing,
+                        ..after
+                    };
+                    if same_spacing != before {
                         // 空間の欄を替えたら、目は既定に戻す。
                         self.room.reassigned();
+                    } else if after != before {
+                        // 刻み方だけを替えたら、回した向きは保つ（同じ欄を別の物差しで見比べる）。
+                        self.room.respaced();
                     }
                     (self.room.slots.color, self.room.slots.size)
                 }
@@ -785,6 +803,39 @@ fn slot(ui: &mut egui::Ui, screen: Screen, name: &str, dim: &mut Dim) {
         .labelled_by(label.id);
 }
 
+/// 軸の欄の選びと、その下の刻み方の button（「log」「等間隔」。数の欄の時だけ）。欄を選び替えたら、刻み方は欄の既定に戻す。
+fn axis_slot(
+    ui: &mut egui::Ui,
+    screen: Screen,
+    name: &str,
+    dim: &mut Dim,
+    spacing: &mut Spacings,
+    k: usize,
+) {
+    let was = *dim;
+    slot(ui, screen, name, dim);
+    if *dim != was {
+        spacing.clear(k);
+    }
+    if dim.kind() != Kind::Number {
+        return;
+    }
+    ui.horizontal(|ui| {
+        let now = spacing.of(k, *dim);
+        for choice in Spacing::ALL {
+            let button = egui::Button::selectable(now == choice, choice.label())
+                .min_size(egui::vec2(98.0, 0.0));
+            if ui
+                .add(button)
+                .on_hover_text(format!("{name}の刻み方: {}", choice.label()))
+                .clicked()
+            {
+                spacing.set(k, *dim, choice);
+            }
+        }
+    });
+}
+
 /// 色の凡例: カテゴリは名と色、ほかは連なる色と両端の字。
 fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
     ui.label(RichText::new(format!("色: {}", dim.label())).strong());
@@ -847,27 +898,18 @@ fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
 }
 
 /// 散布図の目盛りの字（`range` は、いま見えている座標の幅）。字を書かない目盛り（log の欄の 3・4・6〜9 倍）は空の字。
-fn label(
-    view: &View,
-    dim: hexascope_core::Dim,
-    v: f64,
-    range: &std::ops::RangeInclusive<f64>,
-) -> String {
-    if view.labelled(dim, v, *range.start(), *range.end()) {
-        view.tick(dim, v)
+fn label(view: &View, axis: Axis, v: f64, range: &std::ops::RangeInclusive<f64>) -> String {
+    if view.labelled(axis, v, *range.start(), *range.end()) {
+        view.tick(axis, v)
     } else {
         String::new()
     }
 }
 
 /// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻・log の欄）それを、ほかは図の既定（10 の刻み）を使う。
-fn grid(
-    view: &View,
-    dim: hexascope_core::Dim,
-    input: egui_plot::GridInput,
-) -> Vec<egui_plot::GridMark> {
+fn grid(view: &View, axis: Axis, input: egui_plot::GridInput) -> Vec<egui_plot::GridMark> {
     let (lo, hi) = input.bounds;
-    match view.marks(dim, lo, hi) {
+    match view.marks(axis, lo, hi) {
         Some(marks) => marks
             .into_iter()
             .map(|m| egui_plot::GridMark {
@@ -895,22 +937,30 @@ fn scatter(
 ) -> Scattered {
     ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
-    let (x, y) = (pad(view.range(slots.x)), pad(view.range(slots.y)));
+    let (ax, ay) = (slots.x_axis(), slots.y_axis());
+    let (x, y) = (pad(view.range(ax)), pad(view.range(ay)));
     let below = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
     // 図は、範囲（寄せた所・動かした所）を id ごとに覚え、下の既定の範囲は、覚えが無い初めの 1 度しか効かない。
-    // 欄か答えが替わったら id を替えて、範囲を初めに戻す。
-    let plot = egui_plot::Plot::new(("scatter", slots.x.id(), slots.y.id(), generation))
+    // 欄か刻み方か答えが替わったら id を替えて、範囲を初めに戻す（刻み方が替われば座標も替わり、前の範囲は意味を持たない）。
+    let id = (
+        "scatter",
+        ax.dim.id(),
+        ax.spacing.id(),
+        ay.dim.id(),
+        ay.spacing.id(),
+    );
+    let plot = egui_plot::Plot::new((id, generation))
         .height((ui.available_height() - below).max(80.0))
         .show_background(false)
         .show_x(false)
         .show_y(false)
-        .x_axis_formatter(move |mark, range| label(view, slots.x, mark.value, range))
-        .y_axis_formatter(move |mark, range| label(view, slots.y, mark.value, range))
+        .x_axis_formatter(move |mark, range| label(view, ax, mark.value, range))
+        .y_axis_formatter(move |mark, range| label(view, ay, mark.value, range))
         .default_x_bounds(x.0, x.1)
         .default_y_bounds(y.0, y.1)
         // 目盛りを置く所。カテゴリ・時刻・log の欄は決まった所に置き、等間隔の数の欄は図の既定の刻みに任せる。
-        .x_grid_spacer(move |input| grid(view, slots.x, input))
-        .y_grid_spacer(move |input| grid(view, slots.y, input))
+        .x_grid_spacer(move |input| grid(view, ax, input))
+        .y_grid_spacer(move |input| grid(view, ay, input))
         .show(ui, |_| {});
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(format!("横: {}", slots.x.label())).color(MUTE));
@@ -1080,7 +1130,7 @@ mod tests {
     fn 散布図の_log_の軸は_view_の目盛りを使い_字は_1_2_5_倍だけ() {
         let view = view();
         let (lo, hi) = (-3.0, 1.5);
-        let marks = grid(&view, Dim::Cost, input(lo, hi));
+        let marks = grid(&view, Dim::Cost.into(), input(lo, hi));
         let want = view.marks(Dim::Cost, lo, hi).unwrap();
         assert_eq!(
             marks
@@ -1090,9 +1140,9 @@ mod tests {
             want.iter().map(|m| (m.value, m.step)).collect::<Vec<_>>()
         );
         let range = lo..=hi;
-        assert_eq!(label(&view, Dim::Cost, 0.0, &range), "$1");
-        assert_eq!(label(&view, Dim::Cost, 5f64.log10(), &range), "$5");
-        assert_eq!(label(&view, Dim::Cost, 3f64.log10(), &range), "");
+        assert_eq!(label(&view, Dim::Cost.into(), 0.0, &range), "$1");
+        assert_eq!(label(&view, Dim::Cost.into(), 5f64.log10(), &range), "$5");
+        assert_eq!(label(&view, Dim::Cost.into(), 3f64.log10(), &range), "");
     }
 
     #[test]
@@ -1106,7 +1156,7 @@ mod tests {
                 .collect()
         };
         let ours = |dim: Dim, lo: f64, hi: f64| -> Vec<f64> {
-            grid(&view, dim, input(lo, hi))
+            grid(&view, dim.into(), input(lo, hi))
                 .iter()
                 .map(|m| m.value)
                 .collect()
@@ -1118,9 +1168,9 @@ mod tests {
         // 2 倍から 2.5 倍の幅（字の出る所が 1 つ）は、log の欄でも図に任せる。
         assert_eq!(ours(Dim::Turns, 0.30, 0.40), theirs(0.30, 0.40));
         let range = 0.30..=0.40;
-        assert!(!label(&view, Dim::Turns, 0.35, &range).is_empty());
+        assert!(!label(&view, Dim::Turns.into(), 0.35, &range).is_empty());
         assert_eq!(
-            label(&view, Dim::MaxContext, 25_000.0, &(0.0..=200_000.0)),
+            label(&view, Dim::MaxContext.into(), 25_000.0, &(0.0..=200_000.0)),
             "25k"
         );
     }

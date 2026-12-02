@@ -43,6 +43,31 @@ test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page
   expect(problems).toEqual([]);
 });
 
+test('#xscale・#yscale・#zscale で軸の刻み方が替わり、欄の既定は log と等間隔', async ({ page }) => {
+  const problems = collectProblems(page);
+  // 初め: X は時刻（刻み方を選べない）、Y は金額（既定は log）。Z は空間の枚が見えている時だけ。
+  await openReady(page, '/');
+  await expect(body(page)).toHaveAttribute('data-x-scale', '');
+  await expect(body(page)).toHaveAttribute('data-y-scale', 'log');
+  await expect(body(page)).toHaveAttribute('data-z-scale', '');
+
+  // Y を等間隔に。欄の引数の前に書いても効く。
+  await page.goto('about:blank');
+  await openReady(page, '/#yscale=linear&y=cost&x=maxContext&xscale=log');
+  await expectSlots(page, 'maxContext', 'cost', 'model', 'outputTokens');
+  await expect(body(page)).toHaveAttribute('data-x-scale', 'log');
+  await expect(body(page)).toHaveAttribute('data-y-scale', 'linear');
+  await expectCounts(page, SAMPLE.month);
+
+  // 空間の Z を等間隔に。知らない値（Log）は読み飛ばし、Y（役割）は数でないので空。
+  await page.goto('about:blank');
+  await openReady(page, '/#view=space&zscale=linear&z=turns&yscale=Log');
+  await expect(body(page)).toHaveAttribute('data-z', 'turns');
+  await expect(body(page)).toHaveAttribute('data-z-scale', 'linear');
+  await expect(body(page)).toHaveAttribute('data-y-scale', '');
+  expect(problems).toEqual([]);
+});
+
 test('知らない名と値は読み飛ばし、そこは既定のまま', async ({ page }) => {
   const problems = collectProblems(page);
   // days=8 は選べない期間、y=nope は知らない欄、zoom は知らない名。読める x と size だけが替わる。

@@ -266,6 +266,11 @@ impl Room {
         self.dots = None;
     }
 
+    /// 軸の刻み方だけが替わった（点の値を作り直す。目と選びは保つ）。
+    pub(crate) fn respaced(&mut self) {
+        self.dots = None;
+    }
+
     /// 絞りが替わった（点の値を作り直し、描き手に送り直す）。選びは保つ。
     pub(crate) fn refiltered(&mut self, matched: &[bool]) {
         // 位置と色は作り直さず、見せる点だけを替えて、描き手に送り直す。
@@ -693,7 +698,7 @@ fn scaffold(
     }
 
     let scale = scales(view, slots.axes());
-    let dims = slots.axes().dims();
+    let axes = slots.axes().axes();
     let center = to([0.0, 0.0, 0.0]).unwrap_or(pos2(
         (area.min[0] + area.max[0]) / 2.0,
         (area.min[1] + area.max[1]) / 2.0,
@@ -722,7 +727,7 @@ fn scaffold(
             });
             marks.arrows.push(([origin, stop], tri, axis_color(k)));
             let galley = painter.layout_no_wrap(
-                format!("{axis} {}", dims[k].label()),
+                format!("{axis} {}", axes[k].dim.label()),
                 FontId::proportional(AXIS_FONT),
                 axis_color(k),
             );
@@ -756,7 +761,7 @@ fn scaffold(
         marks.texts.push((rect.min, galley));
     }
     for k in 0..3 {
-        let marks = ticks(view, dims[k], scale[k]);
+        let marks = ticks(view, axes[k], scale[k]);
         // 線を描き、字の置き所を量る。
         let mut items = Vec::new();
         let mut texts = Vec::new();
