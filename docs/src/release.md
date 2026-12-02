@@ -2,7 +2,7 @@
 
 image は public で、だれでも取って中を見られる。**出すのは release の workflow（`.github/workflows/release.yml`）だけ**で、手元から `push` しない（手元の build には、commit していない file と、自分の home の path が入りうる）。hexascope に CLI は無いので、release に付ける file も無い。
 
-1. `Cargo.toml` の `[workspace.package]` の `version` を上げ（`Cargo.lock` の `hexascope`・`hexascope-app`・`hexascope-core` の版も替わる）、`CHANGELOG.md` に `## <version>` の節を足し、`README.md` と `docs/src/index.md` の「v<版> を出した」の字を替える PR を merge する（本は tag の push で出て、tag は打ち直さないので、tag の前に替える）。節には、呼ぶ先（castlist）の要る版を書く。
+1. `Cargo.toml` の `[workspace.package]` の `version` を上げ（`Cargo.lock` の `hexascope`・`hexascope-app`・`hexascope-core` の版も替わる）、`CHANGELOG.md` に `## <version>` の節を足し、`README.md` の「v<版> を出した」の字を替える PR を merge する（tag は打ち直さないので、tag の前に替える）。節には、呼ぶ先（castlist）の要る版を書く。
 2. main のその commit に tag を打って push する: `git tag v<version>` を打ち、別の回に `roster push --tag v<version>` で push する（roster の担当は素の `git push` を打たない。`roster push --tag` は tag の commit が origin の main に在る時だけ push する）。roster を使わない時は、`git tag v<version>` の後に `git push origin v<version>`。
 3. workflow の `check`（書き込みの権限が無い）が、tag が `Cargo.toml` の初めの `version = "…"` と合い CHANGELOG.md にその節があるか（`ci/check-release-version.sh`）・tag が main の上にあるか・image の中身の一覧・設定・秘密の走査（下の「image に入る物」）・動くか（`ci/smoke-image.sh`）を見る。**1 つでも落ちれば、`push` は動かず、image は出ない。**
 4. `push`（`packages: write` と、release を書くための `contents: write`）が、確かめたその image（作り直さない）を `ghcr.io/uraitakahito/hexascope:v<version>` に置き、release に digest と中身の一覧を書く。同じ tag がもう ghcr.io にあれば置かない。
