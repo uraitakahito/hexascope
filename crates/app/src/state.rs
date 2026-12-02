@@ -786,11 +786,13 @@ mod tests {
         );
         s.clear(2);
         assert_eq!(s, Spacings::default());
-        // 選んだ後に軸の欄が数でない欄になれば、その軸は欄の既定（選びが残っていても使わない）。
-        s.set(1, Dim::Cost, Spacing::Linear);
+        // 選んだ後に軸の欄が数でない欄になれば、その軸は欄の既定（選びの log が残っていても使わない）。
+        s.set(1, Dim::MaxContext, Spacing::Log);
+        assert_eq!(s.of(1, Dim::MaxContext), Spacing::Log);
         assert_eq!(s.of(1, Dim::Model), Spacing::Linear);
-        assert_eq!(s.of(1, Dim::Time), Dim::Time.spacing());
-        s.set(1, Dim::Cost, Spacing::Log);
+        assert_eq!(s.of(1, Dim::Time), Spacing::Linear);
+        assert!(!s.axis(1, Dim::Model).log());
+        s.clear(1);
         // 軸の番号の外は、何もしない。
         s.set(3, Dim::Cost, Spacing::Linear);
         s.clear(3);
