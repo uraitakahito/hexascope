@@ -291,13 +291,24 @@ fn clock(seconds: f64) -> Option<(i32, u8, u8, u8, u8)> {
 /// 軸の目盛りの数の上限（時刻の欄。越える幅は、図の既定の刻みに任せる）。
 pub const MARKS_MAX: usize = 400;
 
+/// log の欄の、目盛りの幅の桁の数（log10 の座標の幅）の上限。越える幅（写しを広げすぎた時）は、目盛りを図に任せる。
+pub(crate) const DECADES_MAX: f64 = 40.0;
+
+/// log の欄の、1 桁の 2〜9 倍のどれにも細い線を引く、見えている桁の数の上限（この値ちょうどを含む）。
+pub(crate) const DECADES_ALL: f64 = 4.0;
+
+/// log の欄の、1 桁の 2 倍と 5 倍だけに細い線を引く、見えている桁の数の上限（この値ちょうどを含む）。越えれば 10 倍ごとだけ。
+pub(crate) const DECADES_TWO_FIVE: f64 = 8.0;
+
 /// 軸の目盛り 1 つ。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     /// 図の上の座標。
     pub value: f64,
-    /// この目盛りの刻み（座標の幅。大きいほど太い線で、字が出やすい）。
+    /// この目盛りの刻み（座標の幅。となりの目盛りまでのおよその幅で、大きいほど太い線で、字が残りやすい）。
     pub step: f64,
+    /// 字を書くか（偽なら線だけ。log の欄の 3・4・6〜9 倍）。
+    pub label: bool,
 }
 
 /// 太い線と細い線を合わせる（細い線は、太い線の無い所だけ）。
@@ -312,6 +323,7 @@ fn two(
         .map(|value| Mark {
             value,
             step: thick_step,
+            label: true,
         })
         .collect();
     let taken: Vec<f64> = marks.iter().map(|m| m.value).collect();
@@ -321,9 +333,80 @@ fn two(
             .map(|value| Mark {
                 value,
                 step: thin_step,
+                label: true,
             }),
     );
     marks
+}
+
+/// log10 の座標 `v` が、1 桁の何倍（1〜9）の所か。整数の倍の所でなければ `None`。
+fn multiple(v: f64) -> Option<u8> {
+    if !v.is_finite() {
+        return None;
+    }
+    // 1 から 10 の手前の値。
+    let m = 10f64.powf(v - v.floor());
+    let n = m.round();
+    if (m - n).abs() > 1e-9 * n {
+        return None;
+    }
+    // 10 ちょうど（丸めの誤りで 9.999…）は、次の桁の 1 倍。1 から 10 の内の整数なので u8 に収まる。
+    Some(if n >= 10.0 { 1 } else { n as u8 })
+}
+
+/// log の欄の目盛り（log10 の座標 `v`）に字を書くか。1 倍（10 の冪）・2 倍・5 倍の所と、見えている幅 `span`（座標の幅）が
+/// 1 桁より狭い時の 1〜9 倍の所。
+pub(crate) fn log_label(v: f64, span: f64) -> bool {
+    match multiple(v) {
+        Some(1 | 2 | 5) => true,
+        Some(_) => span < 1.0,
+        None => false,
+    }
+}
+
+/// log の欄（log10 の座標）の目盛り（座標の順）。10 倍ごと（1 倍）と、その間の細い線。細い線は、見えている桁の数（`hi - lo`）が
+/// [`DECADES_ALL`] まで（ちょうどを含む）は 2〜9 倍のどれにも、[`DECADES_TWO_FIVE`] までは 2 倍と 5 倍だけ、越えれば無い。
+/// 字は [`log_label`]（1・2・5 倍と、1 桁より狭い幅の 1〜9 倍）。刻み（[`Mark::step`]）は、10 倍が 1、2・5 倍が 0.3、
+/// ほかの倍は次の倍までの幅（log10((m+1)/m)）。
+/// 幅が無い・逆さ・数でない時、[`DECADES_MAX`] を越える時、字の出る目盛りが 2 つに満たない時（2 倍から 2.5 倍ほどの狭い幅）は
+/// `None`（図の既定の刻みに任せる）。
+pub(crate) fn log_marks(lo: f64, hi: f64) -> Option<Vec<Mark>> {
+    if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+        return None;
+    }
+    let span = hi - lo;
+    if span > DECADES_MAX {
+        return None;
+    }
+    let subs: &[u8] = if span <= DECADES_ALL {
+        &[2, 3, 4, 5, 6, 7, 8, 9]
+    } else if span <= DECADES_TWO_FIVE {
+        &[2, 5]
+    } else {
+        &[]
+    };
+    let mut marks = Vec::new();
+    // 幅は DECADES_MAX まで（上で見た）なので、桁の番号は i32 に収まる。
+    let (first, last) = (lo.floor() as i32, hi.ceil() as i32);
+    for k in first..=last {
+        for m in std::iter::once(1u8).chain(subs.iter().copied()) {
+            let value = f64::from(k) + f64::from(m).log10();
+            if !(lo..=hi).contains(&value) {
+                continue;
+            }
+            let step = match m {
+                1 => 1.0,
+                2 | 5 => 0.3,
+                _ => (f64::from(m + 1) / f64::from(m)).log10(),
+            };
+            marks.push(Mark {
+                value,
+                step,
+                label: log_label(value, span),
+            });
+        }
+    }
+    (marks.iter().filter(|m| m.label).count() >= 2).then_some(marks)
 }
 
 /// `lo` から `hi`（UNIX の秒）の内の、暦の月の初め（UTC の 1 日の 0 時）。時刻の型に収まらない幅は無い。
@@ -522,7 +605,8 @@ impl View {
     /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
     ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
     ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
-    /// - ほかの欄は `None`（図の既定の刻みに任せる）。
+    /// - log の欄（[`Dim::log`]）: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
+    /// - ほかの欄（等間隔の数）は `None`（図の既定の刻みに任せる）。
     pub fn marks(&self, dim: Dim, lo: f64, hi: f64) -> Option<Vec<Mark>> {
         if !(lo.is_finite() && hi.is_finite() && lo < hi) {
             return None;
@@ -534,10 +618,17 @@ impl View {
             let mut marks = Vec::new();
             let mut value = first;
             while value <= last {
-                marks.push(Mark { value, step: 1.0 });
+                marks.push(Mark {
+                    value,
+                    step: 1.0,
+                    label: true,
+                });
                 value += 1.0;
             }
             return Some(marks);
+        }
+        if dim.log() {
+            return log_marks(lo, hi);
         }
         if dim.kind() != Kind::Time {
             return None;
@@ -579,6 +670,13 @@ impl View {
             two(months(lo, hi)?, MONTH, multiples(WEEK, MONDAY), WEEK)
         };
         (marks.len() <= MARKS_MAX).then_some(marks)
+    }
+
+    /// 座標 `v` の目盛りに字を書くか（`lo`・`hi` は、いま見えている座標の幅）。[`View::marks`] が目盛りを答える log の欄は
+    /// [`log_label`]（[`Mark::label`] と同じ）、ほかの欄と、答えない幅（図の既定の刻みに任せた所）は、いつも書く。
+    /// 図の目盛りの字を決める所（[`Mark::label`] を運べない図）が呼ぶ。
+    pub fn labelled(&self, dim: Dim, v: f64, lo: f64, hi: f64) -> bool {
+        !dim.log() || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
@@ -1417,15 +1515,142 @@ mod tests {
     }
 
     #[test]
-    fn 数の欄と_幅の無い時刻は_目盛りを図に任せる() {
+    fn 等間隔の数の欄と_幅の無い時刻は_目盛りを図に任せる() {
         let view = View::new(&answer(&[BASE]));
-        assert_eq!(view.marks(Dim::Cost, -3.0, 2.0), None);
-        assert_eq!(view.marks(Dim::Turns, 0.0, 2.0), None);
+        // log の欄は答える（下の log_marks の試験）。等間隔の数の欄（文脈の長さ）は、図の既定の刻みに任せる。
+        assert!(view.marks(Dim::Cost, -3.0, 2.0).is_some());
+        assert!(view.marks(Dim::Turns, 0.0, 2.0).is_some());
+        assert_eq!(view.marks(Dim::MaxContext, 0.0, 200_000.0), None);
         // 幅が無い・逆さ・数でない時は、置かない（図に任せる）。
         assert_eq!(view.marks(Dim::Time, 5.0, 5.0), None);
         assert_eq!(view.marks(Dim::Time, 9.0, 1.0), None);
         assert_eq!(view.marks(Dim::Time, f64::NAN, 1.0), None);
         assert_eq!(view.marks(Dim::Model, f64::NEG_INFINITY, 1.0), None);
+    }
+
+    /// 目盛りの（座標・刻み・字を書くか）。
+    fn triples(marks: &[Mark]) -> Vec<(f64, f64, bool)> {
+        marks.iter().map(|m| (m.value, m.step, m.label)).collect()
+    }
+
+    /// 目盛りの所を、1 桁の何倍か（桁の番号, 倍）にする。
+    fn multiples(marks: &[Mark]) -> Vec<(i32, u8)> {
+        marks
+            .iter()
+            .map(|m| {
+                (
+                    m.value.floor() as i32,
+                    multiple(m.value).expect("整数の倍の所"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn log_の目盛りは_10_倍ごとと_4_桁までは_2_から_9_倍の細い線_字は_1_2_5_倍() {
+        // 1 から 100（2 桁）。
+        let marks = log_marks(0.0, 2.0).expect("2 桁は置く");
+        let mut want: Vec<(i32, u8)> = Vec::new();
+        for k in 0..2 {
+            want.extend((1..=9).map(|m| (k, m)));
+        }
+        want.push((2, 1));
+        assert_eq!(multiples(&marks), want);
+        for m in &marks {
+            let n = multiple(m.value).unwrap();
+            assert_eq!(m.label, matches!(n, 1 | 2 | 5), "{m:?}");
+            let step = match n {
+                1 => 1.0,
+                2 | 5 => 0.3,
+                _ => (f64::from(n + 1) / f64::from(n)).log10(),
+            };
+            assert_eq!(m.step, step, "{m:?}");
+        }
+        // 座標の順。
+        assert!(marks.windows(2).all(|w| w[0].value < w[1].value));
+        // 1 倍の所は、10 の冪ちょうど。
+        assert_eq!(marks[0].value, 0.0);
+        assert_eq!(marks.last().map(|m| m.value), Some(2.0));
+    }
+
+    #[test]
+    fn log_の細い線は_見えている桁の数で減る_境はちょうどを含む() {
+        let subs = |lo: f64, hi: f64| -> Vec<u8> {
+            let mut s: Vec<u8> = multiples(&log_marks(lo, hi).expect("置く"))
+                .into_iter()
+                .map(|(_, m)| m)
+                .filter(|m| *m != 1)
+                .collect();
+            s.sort_unstable();
+            s.dedup();
+            s
+        };
+        // 4 桁ちょうどまでは 2〜9 倍。
+        assert_eq!(subs(0.0, DECADES_ALL), [2, 3, 4, 5, 6, 7, 8, 9]);
+        // 4 桁を越えて 8 桁ちょうどまでは、2 倍と 5 倍だけ。
+        assert_eq!(subs(0.0, DECADES_ALL + 0.01), [2, 5]);
+        assert_eq!(subs(-3.0, -3.0 + DECADES_TWO_FIVE), [2, 5]);
+        // 8 桁を越えると 10 倍ごとだけ。
+        assert_eq!(subs(0.0, DECADES_TWO_FIVE + 0.01), Vec::<u8>::new());
+        assert_eq!(
+            log_marks(0.0, DECADES_TWO_FIVE + 0.01).map(|m| m.len()),
+            Some(9)
+        );
+        // 40 桁を越える幅（写しを広げすぎた時）は、図に任せる。
+        assert!(log_marks(0.0, DECADES_MAX).is_some());
+        assert_eq!(log_marks(0.0, DECADES_MAX + 0.5), None);
+    }
+
+    #[test]
+    fn log_の幅が_1_桁より狭いと_1_から_9_倍のどれにも字_字が_2_つに満たない幅は図に任せる() {
+        // 1 から 8 ほど（0.9 桁）: 1〜8 倍のどれにも字。
+        let marks = log_marks(0.0, 0.9).expect("置く");
+        assert_eq!(
+            multiples(&marks)
+                .into_iter()
+                .map(|(_, m)| m)
+                .collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5, 6, 7]
+        );
+        assert!(marks.iter().all(|m| m.label));
+        // 2 倍から 2.5 倍（0.3〜0.4）: 字の出る所が 2 倍の 1 つだけ。2.2 から 2.8: 字の出る所が無い。
+        assert_eq!(log_marks(0.30, 0.40), None);
+        assert_eq!(log_marks(2.2f64.log10(), 2.8f64.log10()), None);
+        // 幅が無い・逆さ・数でない時は、置かない。
+        assert_eq!(log_marks(1.0, 1.0), None);
+        assert_eq!(log_marks(2.0, 1.0), None);
+        assert_eq!(log_marks(f64::NAN, 1.0), None);
+        assert_eq!(log_marks(0.0, f64::INFINITY), None);
+    }
+
+    #[test]
+    fn log_の欄は_view_の_marks_が答え_字を書くかは_labelled_と同じ() {
+        let view = View::new(&answer(&[BASE]));
+        let (lo, hi) = (-3.0, 2.0);
+        let marks = view.marks(Dim::Cost, lo, hi).expect("log の欄は答える");
+        assert_eq!(triples(&marks), triples(&log_marks(lo, hi).unwrap()));
+        for m in &marks {
+            assert_eq!(view.labelled(Dim::Cost, m.value, lo, hi), m.label, "{m:?}");
+        }
+        // 3 倍は、5 桁の幅では線も無いが、字を書かない所。1 桁より狭い幅なら書く。
+        assert!(!view.labelled(Dim::Cost, 3f64.log10(), 0.0, 2.0));
+        assert!(view.labelled(Dim::Cost, 3f64.log10(), 0.0, 0.9));
+        // 図に任せる幅（2 倍から 2.5 倍）・等間隔の数・時刻の欄は、いつも書く。
+        assert!(view.labelled(Dim::Cost, 0.35, 0.30, 0.40));
+        assert!(view.labelled(Dim::MaxContext, 12_345.0, 0.0, 200_000.0));
+        assert!(view.labelled(Dim::Time, 1.5, 0.0, 9.0));
+    }
+
+    #[test]
+    fn 整数の倍の所は_丸めの誤りを見ない_10_ちょうどは次の桁の_1_倍() {
+        assert_eq!(multiple(0.0), Some(1));
+        assert_eq!(multiple(2.0 + 2f64.log10()), Some(2));
+        assert_eq!(multiple(-1.0 + 5f64.log10()), Some(5));
+        assert_eq!(multiple(1.0 + 9f64.log10()), Some(9));
+        // 1 の手前（丸めで 0.99999…）は、10 倍ちょうど。
+        assert_eq!(multiple(1.0 - 1e-15), Some(1));
+        assert_eq!(multiple(0.35), None);
+        assert_eq!(multiple(f64::NAN), None);
     }
 
     #[test]

@@ -433,15 +433,20 @@ pub struct Tick {
     /// 字。
     pub text: String,
     /// 字を残す順の優先（大きいほど先に残す）。カテゴリは名の並びの前ほど（金額の大きい名ほど）、時刻は太い線ほど高い。
+    /// log の欄は 10 倍・2 倍と 5 倍・ほかの倍の順に高い。
     pub priority: f64,
+    /// 細い線（log の欄の、10 倍でない所）。画面は薄く描く。
+    pub minor: bool,
 }
 
-/// [`View::marks`] が答えない数の欄の、log の 10 倍ごとの目盛りの数の上限。越える幅（写しを広げすぎた時）は、幅を 4 つに割る。
-const DECADES_MAX: f64 = 40.0;
+/// 等間隔の数の欄の目盛りの本数の上限（[`even_marks`]）。
+const EVEN_MAX: f64 = 10.0;
 
 /// 軸 1 本の目盛り（欄の座標の順）。字は [`View::tick`]。
-/// - カテゴリと時刻: [`View::marks`] の所（カテゴリは名ごと、時刻は暦の切りのよい所）。
-/// - ほかの数（と、[`View::marks`] が答えない幅の時刻）: log の欄は 10 倍ごと（2 つ以上在れば）、ほかは幅を 4 つに割った 5 つの所。
+/// - カテゴリ・時刻・log の欄: [`View::marks`] の所（カテゴリは名ごと、時刻は暦の切りのよい所、log は 10 倍ごとと、その間の
+///   2〜9 倍か 2・5 倍。字は [`Mark::label`] の所だけ）。
+/// - 等間隔の数: [`even_marks`]（1・2・5 の刻みの、切りのよい所）。
+/// - 上が答えない幅（狭い時刻・狭い log・幅の無い数）: 幅を 4 つに割った 5 つの所。
 pub fn ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
     let mut out = raw_ticks(view, dim, scale);
     // 続く目盛りが同じ字なら、後の字を空にする（線は残す。点が 1 つで幅の狭い時刻の軸など）。
@@ -467,6 +472,7 @@ fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
         at: scale.at(value),
         text: view.tick(dim, value),
         priority,
+        minor: false,
     };
     if let Some(mut marks) = view.marks(dim, lo, hi) {
         marks.sort_by(|a, b| a.value.total_cmp(&b.value));
@@ -478,7 +484,12 @@ fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
                 } else {
                     m.step
                 };
-                tick(m.value, priority)
+                let mut t = tick(m.value, priority);
+                if !m.label {
+                    t.text.clear();
+                }
+                t.minor = dim.log() && m.step < 1.0;
+                t
             })
             .collect();
     }
@@ -490,17 +501,51 @@ fn raw_ticks(view: &View, dim: Dim, scale: Scale) -> Vec<Tick> {
     if dim.kind() == Kind::Time && hi - lo < 3600.0 {
         return vec![tick(lo + (hi - lo) / 2.0, 1.0)];
     }
-    if dim.log() {
-        let (first, last) = (lo.ceil(), hi.floor());
-        if last > first && last - first <= DECADES_MAX {
-            // 0 から DECADES_MAX までの、整数の数。
-            let n = (last - first) as usize;
-            return (0..=n).map(|j| tick(first + j as f64, 1.0)).collect();
-        }
+    if dim.kind() == Kind::Number
+        && !dim.log()
+        && let Some(values) = even_marks(lo, hi)
+    {
+        return values.into_iter().map(|v| tick(v, 1.0)).collect();
     }
     (0..=4)
         .map(|j| tick(lo + (hi - lo) * f64::from(j) / 4.0, 1.0))
         .collect()
+}
+
+/// 等間隔の数の目盛りの所（小さい順）。刻みは 1・2・5 に 10 の冪を掛けた切りのよい数（字の [`crate::human`] が書き切れる
+/// 細かさ。2.5 の刻みは 12.5 が「12」になるので使わない）で、幅の内の目盛りが [`EVEN_MAX`] 本以下になるいちばん細かい物。
+/// 幅の端ちょうどの目盛りは、割り算の丸めで落とさない。幅が無い・逆さ・数でない時と、目盛りが 2 本に満たない時は `None`。
+fn even_marks(lo: f64, hi: f64) -> Option<Vec<f64>> {
+    if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+        return None;
+    }
+    // 割り算の丸めの余裕（刻みの単位。0.7 / 0.1 = 6.999… を 7 と読む）。
+    const SLACK: f64 = 1e-9;
+    // 幅の内の、刻み `step` の倍数の番号（初めと終わり）。
+    let range = |step: f64| ((lo / step - SLACK).ceil(), (hi / step + SLACK).floor());
+    // いちばん細かい候補は、幅を EVEN_MAX で割った値の 10 の冪。そこから粗い方へ見る。
+    let mut power = 10f64.powf(((hi - lo) / EVEN_MAX).log10().floor());
+    if !(power.is_finite() && power > 0.0) {
+        return None;
+    }
+    // 10 の冪を 1 つ上げるごとに 1・2・5 を見るので、3 つ目の冪までには本数が EVEN_MAX 以下になる。
+    for _ in 0..3 {
+        for f in [1.0, 2.0, 5.0] {
+            let step = f * power;
+            let (first, last) = range(step);
+            if last - first + 1.0 > EVEN_MAX {
+                continue;
+            }
+            // 0 から EVEN_MAX までの、整数の数。
+            let n = (last - first).max(-1.0) + 1.0;
+            let values: Vec<f64> = (0..n as usize)
+                .map(|j| ((first + j as f64) * step).clamp(lo, hi))
+                .collect();
+            return (values.len() >= 2).then_some(values);
+        }
+        power *= 10.0;
+    }
+    None
 }
 
 /// 目盛りの字 1 つの、画面の上の置き所（画面が量って渡す）。
@@ -1287,7 +1332,7 @@ mod tests {
     }
 
     #[test]
-    fn 数の目盛り_log_の欄は_10_倍ごと_ほかは幅を_4_つに割った所() {
+    fn 数の目盛り_log_の欄は_10_倍ごとと_2_から_9_倍の細い線_等間隔は切りのよい数() {
         let view = View::new(&answer(&many(10)));
         // 出力トークンは 10 から 100 まで（log の座標で 1 から 2）。
         let axes = Axes {
@@ -1297,17 +1342,31 @@ mod tests {
         };
         let s = scales(&view, axes);
         let t = ticks(&view, Dim::OutputTokens, s[0]);
-        assert_eq!(t.iter().map(|t| t.value).collect::<Vec<_>>(), [1.0, 2.0]);
+        let want: Vec<f64> = (1..=10).map(|m| 1.0 + f64::from(m).log10()).collect();
+        assert_eq!(t.len(), want.len());
+        for (tick, want) in t.iter().zip(&want) {
+            assert!((tick.value - want).abs() < 1e-12, "{tick:?} {want}");
+        }
+        // 字は 10 倍・2 倍・5 倍だけ。ほかの倍は線だけで、細い線（10 倍でない所）は薄く描く印が付く。
         assert_eq!(
             t.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
-            ["10", "100"]
+            ["10", "20", "", "", "50", "", "", "", "", "100"]
         );
+        assert_eq!(
+            t.iter().map(|t| t.minor).collect::<Vec<_>>(),
+            [false, true, true, true, true, true, true, true, true, false]
+        );
+        // 字を残す順は、10 倍・2 倍と 5 倍・ほかの倍。
+        assert!(t[0].priority > t[1].priority && t[1].priority == t[4].priority);
+        assert!(t[4].priority > t[2].priority);
+        // 等間隔の数は、幅を 4 つに割った所でなく、1・2・5 の刻みの切りのよい数（0 から 900 → 100 ごとの 10 本）。
         let t = ticks(&view, Dim::MaxContext, s[1]);
         assert_eq!(
             t.iter().map(|t| t.value).collect::<Vec<_>>(),
-            [0.0, 225.0, 450.0, 675.0, 900.0]
+            (0..=9).map(|j| f64::from(j) * 100.0).collect::<Vec<_>>()
         );
-        assert_eq!(t[4].text, "900");
+        assert_eq!(t[9].text, "900");
+        assert!(t.iter().all(|t| !t.minor));
         // 目盛りはみな、箱の内。
         for dim in [Dim::OutputTokens, Dim::MaxContext] {
             let k = if dim == Dim::OutputTokens { 0 } else { 1 };
@@ -1315,6 +1374,70 @@ mod tests {
                 assert!(tick.at.abs() <= EXTENT[k] + 1e-6, "{tick:?}");
             }
         }
+    }
+
+    #[test]
+    fn 等間隔の目盛りは_1_2_5_の刻みで_10_本まで_字は値と合う() {
+        // 12,345 から 187,654 → 20k ごとの 9 本。
+        assert_eq!(
+            even_marks(12_345.0, 187_654.0),
+            Some((1..=9).map(|j| f64::from(j) * 20_000.0).collect())
+        );
+        // 0 から 8 → 1 ごとの 9 本。0 から 20 → 2 ごとの 11 本は多いので 5 ごと。
+        assert_eq!(even_marks(0.0, 8.0), Some((0..=8).map(f64::from).collect()));
+        assert_eq!(
+            even_marks(0.0, 20.0),
+            Some(vec![0.0, 5.0, 10.0, 15.0, 20.0])
+        );
+        // 幅の端ちょうどの目盛りは、割り算の丸め（0.7 / 0.1 = 6.999…）で落とさない。
+        let tenths = even_marks(0.0, 0.7).expect("置く");
+        assert_eq!(tenths.len(), 8);
+        assert_eq!(tenths.last(), Some(&0.7));
+        // 小さな値（$0.001〜$0.2）でも、刻みは切りのよい数で、目盛りは 2 本以上。
+        let small = even_marks(0.001, 0.2).expect("置く");
+        assert!((small[1] - small[0] - 0.02).abs() < 1e-12, "{small:?}");
+        for (lo, hi) in [
+            (0.0, 1.0),
+            (-7.0, 3.0),
+            (1e9, 3e9),
+            (1.0, 19.0),
+            (0.0, 2_000.0),
+            (0.0, 0.02),
+        ] {
+            let marks = even_marks(lo, hi).expect("置く");
+            assert!((2..=10).contains(&marks.len()), "{lo}..{hi}: {marks:?}");
+            assert!(marks.iter().all(|v| (lo..=hi).contains(v)), "{marks:?}");
+            // 字は値と合う（`human` が書き切れる細かさ）。
+            for v in marks {
+                let text = crate::human(v);
+                let back: f64 = if let Some(k) = text.strip_suffix('k') {
+                    k.parse::<f64>().unwrap() * 1e3
+                } else if let Some(b) = text.strip_suffix('B') {
+                    b.parse::<f64>().unwrap() * 1e9
+                } else {
+                    text.parse().unwrap()
+                };
+                assert!((back - v).abs() <= 1e-9 * v.abs().max(1.0), "{v} → {text}");
+            }
+        }
+        // 幅が無い・逆さ・数でない時は、置かない。
+        assert_eq!(even_marks(5.0, 5.0), None);
+        assert_eq!(even_marks(5.0, 1.0), None);
+        assert_eq!(even_marks(f64::NAN, 1.0), None);
+    }
+
+    #[test]
+    fn log_の幅が狭く_目盛りを答えない時は_幅を_4_つに割り_字を書く() {
+        // 回の数が 3.2 から 3.8 ほど（log の座標で 0.5〜0.58。1〜9 倍の所が無い）。
+        let view = View::new(&answer(&many(3)));
+        let scale = Scale {
+            lo: 3.2f64.log10(),
+            hi: 3.8f64.log10(),
+            extent: 1.0,
+        };
+        let t = ticks(&view, Dim::Turns, scale);
+        assert_eq!(t.len(), 5);
+        assert!(t.iter().all(|t| !t.text.is_empty() && !t.minor), "{t:?}");
     }
 
     #[test]

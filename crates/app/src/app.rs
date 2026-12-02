@@ -846,7 +846,21 @@ fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
     .inner
 }
 
-/// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻）それを、ほかは図の既定（10 の刻み）を使う。
+/// 散布図の目盛りの字（`range` は、いま見えている座標の幅）。字を書かない目盛り（log の欄の 3・4・6〜9 倍）は空の字。
+fn label(
+    view: &View,
+    dim: hexascope_core::Dim,
+    v: f64,
+    range: &std::ops::RangeInclusive<f64>,
+) -> String {
+    if view.labelled(dim, v, *range.start(), *range.end()) {
+        view.tick(dim, v)
+    } else {
+        String::new()
+    }
+}
+
+/// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻・log の欄）それを、ほかは図の既定（10 の刻み）を使う。
 fn grid(
     view: &View,
     dim: hexascope_core::Dim,
@@ -890,11 +904,11 @@ fn scatter(
         .show_background(false)
         .show_x(false)
         .show_y(false)
-        .x_axis_formatter(move |mark, _| view.tick(slots.x, mark.value))
-        .y_axis_formatter(move |mark, _| view.tick(slots.y, mark.value))
+        .x_axis_formatter(move |mark, range| label(view, slots.x, mark.value, range))
+        .y_axis_formatter(move |mark, range| label(view, slots.y, mark.value, range))
         .default_x_bounds(x.0, x.1)
         .default_y_bounds(y.0, y.1)
-        // 目盛りを置く所。カテゴリと時刻は決まった所に置き、数の欄は図の既定の刻みに任せる。
+        // 目盛りを置く所。カテゴリ・時刻・log の欄は決まった所に置き、等間隔の数の欄は図の既定の刻みに任せる。
         .x_grid_spacer(move |input| grid(view, slots.x, input))
         .y_grid_spacer(move |input| grid(view, slots.y, input))
         .show(ui, |_| {});
@@ -1033,4 +1047,81 @@ pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &Vie
         egui::StrokeKind::Outside,
     );
     painter.galley(rect.min + margin, galley, FG);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hexascope_core::{Answer, Dim};
+
+    /// 行が 1 つの答え（散布図の目盛りは、欄の種類と見えている幅だけで決まる）。
+    fn view() -> View {
+        let body = serde_json::json!({
+            "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "rows": {
+                "t": ["2026-11-01T00:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
+                "costMicroUsd": [1000], "inputTokens": [0], "outputTokens": [10], "cacheReadTokens": [0],
+                "cacheWriteTokens": [0], "turns": [1], "maxContext": [100]
+            }
+        });
+        View::new(&serde_json::from_value::<Answer>(body).unwrap())
+    }
+
+    fn input(lo: f64, hi: f64) -> egui_plot::GridInput {
+        egui_plot::GridInput {
+            bounds: (lo, hi),
+            base_step_size: (hi - lo) / 100.0,
+        }
+    }
+
+    #[test]
+    fn 散布図の_log_の軸は_view_の目盛りを使い_字は_1_2_5_倍だけ() {
+        let view = view();
+        let (lo, hi) = (-3.0, 1.5);
+        let marks = grid(&view, Dim::Cost, input(lo, hi));
+        let want = view.marks(Dim::Cost, lo, hi).unwrap();
+        assert_eq!(
+            marks
+                .iter()
+                .map(|m| (m.value, m.step_size))
+                .collect::<Vec<_>>(),
+            want.iter().map(|m| (m.value, m.step)).collect::<Vec<_>>()
+        );
+        let range = lo..=hi;
+        assert_eq!(label(&view, Dim::Cost, 0.0, &range), "$1");
+        assert_eq!(label(&view, Dim::Cost, 5f64.log10(), &range), "$5");
+        assert_eq!(label(&view, Dim::Cost, 3f64.log10(), &range), "");
+    }
+
+    #[test]
+    fn 散布図の等間隔の軸と_狭い_log_の幅は_図の既定の刻みで_字はいつも書く() {
+        let view = view();
+        // 図の既定の刻み（egui_plot の 10 の刻み）の所と、散布図の目盛りの所。
+        let theirs = |lo: f64, hi: f64| -> Vec<f64> {
+            egui_plot::log_grid_spacer(10)(input(lo, hi))
+                .iter()
+                .map(|m| m.value)
+                .collect()
+        };
+        let ours = |dim: Dim, lo: f64, hi: f64| -> Vec<f64> {
+            grid(&view, dim, input(lo, hi))
+                .iter()
+                .map(|m| m.value)
+                .collect()
+        };
+        assert_eq!(
+            ours(Dim::MaxContext, 0.0, 200_000.0),
+            theirs(0.0, 200_000.0)
+        );
+        // 2 倍から 2.5 倍の幅（字の出る所が 1 つ）は、log の欄でも図に任せる。
+        assert_eq!(ours(Dim::Turns, 0.30, 0.40), theirs(0.30, 0.40));
+        let range = 0.30..=0.40;
+        assert!(!label(&view, Dim::Turns, 0.35, &range).is_empty());
+        assert_eq!(
+            label(&view, Dim::MaxContext, 25_000.0, &(0.0..=200_000.0)),
+            "25k"
+        );
+    }
 }
