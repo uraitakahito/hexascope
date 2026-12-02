@@ -58,18 +58,5 @@
         "container rm hexascope",
       ],
     },
-    // 前の名の container（0.4.0 まで）。名を hexascope に替える間（t-m4pw の段 1〜5）、まだ動いている container usagescope を守る。
-    // DevOps Engineer 担当が hexascope に入れ替えた後に消す（t-m4pw の段 5）。
-    "usagescope": {
-      "guard": "tpm",
-      "match": [
-        "--name usagescope",
-        "container start usagescope",
-        "container stop usagescope",
-        "container kill usagescope",
-        "container delete usagescope",
-        "container rm usagescope",
-      ],
-    },
   },
 }
