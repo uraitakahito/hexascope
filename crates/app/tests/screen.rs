@@ -2056,6 +2056,24 @@ fn 表は窓の内の点を_初めは金額の大きい順に出す() {
 }
 
 #[test]
+fn 一回あたりの金額で並べると_割った値の順になる() {
+    // 点 0: $1.50 ÷ 4 回 = $0.375・点 1: $0.04 ÷ 2 回 = $0.02・点 2: $2.50 ÷ 6 回 ≒ $0.417・点 3: $0.90 ÷ 2 回 = $0.45。
+    // 金額の順（2・0・3・1）とは違う。
+    let mut harness = loaded(answer(sample()));
+    press(&mut harness, "並べる: 1 回あたりの金額 (USD)");
+    let first = table_rows(&harness);
+    press(&mut harness, "並べる: 1 回あたりの金額 (USD)");
+    let second = table_rows(&harness);
+    assert_eq!(
+        (first, second),
+        (
+            vec![KEY_3, KEY_2, KEY_0, KEY_1],
+            vec![KEY_1, KEY_0, KEY_2, KEY_3]
+        )
+    );
+}
+
+#[test]
 fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() {
     let mut harness = loaded(answer(sample()));
     press(&mut harness, "並べる: 時刻");

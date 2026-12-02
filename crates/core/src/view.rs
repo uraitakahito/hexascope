@@ -15,6 +15,10 @@ pub const FRAME_SECONDS: i64 = 600;
 /// log の軸で、これより小さい金額（USD。0 と負も）を寄せる下の端。
 pub const COST_FLOOR: f64 = 0.001;
 
+/// log の軸で、これより小さい 1 回あたりの金額（USD。0 と、回の数が 0 の点も）を寄せる下の端。安い model の 1 回は
+/// 0.001 ドルを下回るので、金額の下の端より 1 桁下げる。
+pub const PER_RESPONSE_FLOOR: f64 = 0.0001;
+
 /// log の軸で、これより小さい数（トークン・回の数。0 と負も）を寄せる下の端。
 pub const COUNT_FLOOR: f64 = 1.0;
 
@@ -533,6 +537,9 @@ impl View {
         // 図の座標にするので、大きな数の端数は落ちてよい。
         match dim {
             Dim::Cost => p.cost_micro_usd as f64 / 1e6,
+            // castlist の行の回の数は 1 以上で、点は行の和なので 0 にはならない。0 なら 0（log の軸では下の端に寄せる）。
+            Dim::CostPerResponse if p.turns > 0 => p.cost_micro_usd as f64 / 1e6 / p.turns as f64,
+            Dim::CostPerResponse => 0.0,
             Dim::InputTokens => p.input_tokens as f64,
             Dim::OutputTokens => p.output_tokens as f64,
             Dim::CacheReadTokens => p.cache_read_tokens as f64,
@@ -560,10 +567,10 @@ impl View {
         }
         let x = self.number(dim, i);
         if axis.log() {
-            let floor = if dim == Dim::Cost {
-                COST_FLOOR
-            } else {
-                COUNT_FLOOR
+            let floor = match dim {
+                Dim::Cost => COST_FLOOR,
+                Dim::CostPerResponse => PER_RESPONSE_FLOOR,
+                _ => COUNT_FLOOR,
             };
             x.max(floor).log10()
         } else {
@@ -637,10 +644,10 @@ impl View {
         } else {
             stepped(v, step)
         };
-        match (dim, text.strip_prefix('-')) {
-            (Dim::Cost, Some(rest)) => format!("-${rest}"),
-            (Dim::Cost, None) => format!("${text}"),
-            _ => text,
+        match (dim.money(), text.strip_prefix('-')) {
+            (true, Some(rest)) => format!("-${rest}"),
+            (true, None) => format!("${text}"),
+            (false, _) => text,
         }
     }
 
@@ -736,7 +743,8 @@ impl View {
     }
 
     /// 点 `i` の、欄の中身の字（点に指を乗せた時に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）、
-    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、数は 3 桁ごとに `,` を入れた字。無い点は空。
+    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、1 回あたりの金額は `$0.106`（0.001 ドルより小さければ 4 桁まで。
+    /// 回の数が 0 なら `—`）、数は 3 桁ごとに `,` を入れた字。無い点は空。
     pub fn text(&self, dim: Dim, i: usize) -> String {
         let Some(p) = self.points.get(i) else {
             return String::new();
@@ -756,6 +764,16 @@ impl View {
                 let usd = self.number(dim, i);
                 if usd == 0.0 || usd.abs() >= 0.01 {
                     format!("${usd:.2}")
+                } else {
+                    format!("${usd:.4}")
+                }
+            }
+            // 1 回あたりは小数 3 桁（callboard の「1 回あたり」と同じ桁。0.001 ドルより小さければ 4 桁）。回の数が 0 なら「—」。
+            Dim::CostPerResponse if p.turns <= 0 => "—".to_owned(),
+            Dim::CostPerResponse => {
+                let usd = self.number(dim, i);
+                if usd == 0.0 || usd.abs() >= 0.001 {
+                    format!("${usd:.3}")
                 } else {
                     format!("${usd:.4}")
                 }
@@ -1387,6 +1405,64 @@ mod tests {
             let r = view.radius(Dim::Time, i);
             assert!((RADIUS_MIN..=RADIUS_MAX).contains(&r), "{r}");
         }
+    }
+
+    #[test]
+    fn 一回あたりの金額は_金額を回の数で割り_log_の下の端は_0_0001_ドル_回が無ければ字は線() {
+        let a = answer(&[
+            // $2 ÷ 10 回 = $0.2。
+            R {
+                actor: "a.1",
+                cost: 2_000_000,
+                turns: 10,
+                ..BASE
+            },
+            // $0.0005 ÷ 1 回（安い model の 1 回。0.001 ドルより小さい）。
+            R {
+                actor: "b.1",
+                cost: 500,
+                ..BASE
+            },
+            // $0.00003 ÷ 1 回: 下の端（0.0001 ドル）に寄せる。
+            R {
+                actor: "c.1",
+                cost: 30,
+                ..BASE
+            },
+            // 回の数が 0 の点（castlist の行では起きない）: 値は無く、log の軸では下の端、等間隔の軸では 0。
+            R {
+                actor: "d.1",
+                cost: 100,
+                turns: 0,
+                ..BASE
+            },
+        ]);
+        let view = View::new(&a);
+        assert_eq!(PER_RESPONSE_FLOOR, 0.0001);
+        assert!(Dim::CostPerResponse.log() && Dim::CostPerResponse.money());
+        close(view.value(Dim::CostPerResponse, 0), 0.2f64.log10());
+        close(view.value(Dim::CostPerResponse, 1), 0.0005f64.log10());
+        close(view.value(Dim::CostPerResponse, 2), -4.0);
+        close(view.value(Dim::CostPerResponse, 3), -4.0);
+        let linear = Axis::new(Dim::CostPerResponse, Spacing::Linear);
+        close(view.value(linear, 0), 0.2);
+        close(view.value(linear, 3), 0.0);
+        // 点の字は小数 3 桁（0.001 ドルより小さければ 4 桁）。回が 0 なら「—」。
+        assert_eq!(view.text(Dim::CostPerResponse, 0), "$0.200");
+        assert_eq!(view.text(Dim::CostPerResponse, 1), "$0.0005");
+        assert_eq!(view.text(Dim::CostPerResponse, 3), "—");
+        // 目盛りの字: 0.001 ドルより下も読める（$0 にならない）。
+        assert_eq!(view.tick(Dim::CostPerResponse, -4.0), "$0.0001");
+        assert_eq!(
+            view.tick(Dim::CostPerResponse, 0.0002f64.log10()),
+            "$0.0002"
+        );
+        assert_eq!(
+            view.tick(Dim::CostPerResponse, 0.0005f64.log10()),
+            "$0.0005"
+        );
+        assert_eq!(view.tick(Dim::CostPerResponse, -1.0), "$0.1");
+        assert_eq!(view.range(Dim::CostPerResponse), (-4.0, 0.2f64.log10()));
     }
 
     #[test]
