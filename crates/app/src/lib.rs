@@ -28,7 +28,8 @@ mod web;
 pub use app::App;
 pub use space::{Dots, EDGE, FILL, Renderer, Scene};
 pub use state::{
-    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Start, Status, read,
+    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Spacings, Start,
+    Status, read, scale_id,
 };
 
 // 試験（tests/）が使う。

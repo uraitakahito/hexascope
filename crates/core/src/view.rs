@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::dim::{Dim, Kind};
+use crate::dim::{Axis, Dim, Kind, Spacing};
 use crate::rows::{Answer, NO_NAME};
 
 /// 行をまとめる時の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
@@ -133,22 +133,47 @@ fn trimmed(x: f64, digits: usize) -> String {
 }
 
 /// 数を、短い字にする（`12k`・`3.4M`・`1.2B`。小数は 1 桁までで、`.0` は書かない。10 から上は小数を書かず、
-/// 1 より小さい数は 3 桁まで）。丸めて次の単位に届く数（999.5 など）は、次の単位で書く（`1k`）。
+/// 1 より小さい数は、小数 3 桁か、0 でない頭の数字から 3 桁の、細かい方まで: `0.25`・`0.0015`）。丸めて次の単位に届く数
+/// （999.5 など）は、次の単位で書く（`1k`）。
 pub fn human(x: f64) -> String {
+    stepped(x, f64::NAN)
+}
+
+/// [`human`] と同じ形で、目盛りの刻み `step`（値の幅）を書き分けられる細かさまでは小数を書く（等間隔の軸の目盛り。
+/// 10〜14 を 0.5 ごとに置く時の `10.5`・150,000〜150,300 を 50 ごとに置く時の `150.05k`）。刻みが数でない・0 より
+/// 大きくない時は [`human`] と同じ。
+pub fn stepped(x: f64, step: f64) -> String {
     let a = x.abs();
-    let text = if a >= 999_950_000.0 {
-        format!("{}B", trimmed(a / 1e9, 1))
+    let (div, unit) = if a >= 999_950_000.0 {
+        (1e9, "B")
     } else if a >= 999_950.0 {
-        format!("{}M", trimmed(a / 1e6, 1))
+        (1e6, "M")
     } else if a >= 999.5 {
-        format!("{}k", trimmed(a / 1e3, 1))
-    } else if a >= 10.0 {
-        trimmed(a, 0)
-    } else if a >= 1.0 {
-        trimmed(a, 1)
+        (1e3, "k")
     } else {
-        trimmed(a, 3)
+        (1.0, "")
     };
+    // 単位ごとの、ふだんの小数の桁の数。
+    let usual = if !unit.is_empty() {
+        1
+    } else if a >= 10.0 {
+        0
+    } else if a >= 1.0 {
+        1
+    } else if a > 0.0 {
+        // 1 より小さい数の頭の数字の桁（0.0015 なら -3）から、3 桁目までの小数の桁の数（3 から 14 の内）。
+        (2 - a.log10().floor().clamp(-12.0, -1.0) as i32) as usize
+    } else {
+        // 0 と、数でない値。
+        3
+    };
+    // 刻みを書き分ける小数の桁の数（刻みは 1・2・5 か 10 の冪なので、頭の数字の桁で足りる。0 から 14 の内）。
+    let need = if step.is_finite() && step > 0.0 {
+        (-(step / div).log10().floor()).clamp(0.0, 14.0) as usize
+    } else {
+        0
+    };
+    let text = format!("{}{unit}", trimmed(a / div, usual.max(need)));
     if x < 0.0 && text != "0" {
         format!("-{text}")
     } else {
@@ -443,8 +468,9 @@ pub struct View {
     keys: Order,
     actors: Order,
     agents: Order,
-    /// 欄ごとの座標の幅（[`Dim::ALL`] と同じ並び）。作る時に 1 度だけ量る（点ごとの色と大きさが、何度も引く）。
-    ranges: [(f64, f64); Dim::ALL.len()],
+    /// 欄ごと・刻み方ごとの座標の幅（[`Dim::ALL`] と [`Spacing::ALL`] と同じ並び）。作る時に 1 度だけ量る
+    /// （点ごとの色と大きさが、何度も引く）。
+    ranges: [[(f64, f64); Spacing::ALL.len()]; Dim::ALL.len()],
 }
 
 impl View {
@@ -463,7 +489,8 @@ impl View {
             points,
             ranges: Default::default(),
         };
-        view.ranges = Dim::ALL.map(|dim| view.measure(dim));
+        view.ranges =
+            Dim::ALL.map(|dim| Spacing::ALL.map(|spacing| view.measure(Axis::new(dim, spacing))));
         view
     }
 
@@ -516,9 +543,12 @@ impl View {
         }
     }
 
-    /// 点 `i` の、図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、log の欄（[`Dim::log`]）は log10
-    /// （[`COST_FLOOR`]・[`COUNT_FLOOR`] より小さい値は、その端に寄せる）、ほかの数はそのまま。無い点は 0。
-    pub fn value(&self, dim: Dim, i: usize) -> f64 {
+    /// 点 `i` の、図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、刻み方が log の数（[`Axis::log`]）は log10
+    /// （[`COST_FLOOR`]・[`COUNT_FLOOR`] より小さい値は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない）。無い点は 0。
+    /// 欄だけを渡すと、欄の既定の刻み方（[`Dim::spacing`]）。
+    pub fn value(&self, axis: impl Into<Axis>, i: usize) -> f64 {
+        let axis = axis.into();
+        let dim = axis.dim;
         let Some(p) = self.points.get(i) else {
             return 0.0;
         };
@@ -529,7 +559,7 @@ impl View {
             return p.t_ms as f64 / 1000.0;
         }
         let x = self.number(dim, i);
-        if dim.log() {
+        if axis.log() {
             let floor = if dim == Dim::Cost {
                 COST_FLOOR
             } else {
@@ -543,14 +573,16 @@ impl View {
 
     /// 欄の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
     /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
-    pub fn range(&self, dim: Dim) -> (f64, f64) {
-        // `Dim::ALL` は、欄を書いた順（番号の順）に並ぶ。
-        self.ranges[dim as usize]
+    /// 等間隔の数も、0 からでなく、点のいちばん小さい値から（原点は、刻み方に依らず幅の下の端）。
+    pub fn range(&self, axis: impl Into<Axis>) -> (f64, f64) {
+        let axis = axis.into();
+        // `Dim::ALL`・`Spacing::ALL` は、書いた順（番号の順）に並ぶ。
+        self.ranges[axis.dim as usize][axis.spacing as usize]
     }
 
     /// 欄の座標の幅を量る（どの点も見る）。
-    fn measure(&self, dim: Dim) -> (f64, f64) {
-        if let Some((order, _)) = self.order(dim) {
+    fn measure(&self, axis: Axis) -> (f64, f64) {
+        if let Some((order, _)) = self.order(axis.dim) {
             return (-0.5, order.names.len().max(1) as f64 - 0.5);
         }
         if self.points.is_empty() {
@@ -558,7 +590,7 @@ impl View {
         }
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for i in 0..self.points.len() {
-            let v = self.value(dim, i);
+            let v = self.value(axis, i);
             lo = lo.min(v);
             hi = hi.max(v);
         }
@@ -577,8 +609,16 @@ impl View {
     }
 
     /// 軸の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
-    /// 金額は `$1.2k` の形、数は `12k`・`3.4M` の形。
-    pub fn tick(&self, dim: Dim, v: f64) -> String {
+    /// 金額は `$1.2k` の形（負は `-$0.5`）、数は `12k`・`3.4M` の形（刻み方が log なら、座標の 10 の冪の値）。
+    pub fn tick(&self, axis: impl Into<Axis>, v: f64) -> String {
+        self.tick_by(axis, v, f64::NAN)
+    }
+
+    /// [`View::tick`] と同じで、等間隔の数の目盛りは、刻み `step`（座標の幅）を書き分けられる細かさまで書く（[`stepped`]）。
+    /// log の数・時刻・カテゴリは、刻みを見ない。
+    pub fn tick_by(&self, axis: impl Into<Axis>, v: f64, step: f64) -> String {
+        let axis = axis.into();
+        let dim = axis.dim;
         if let Some((order, _)) = self.order(dim) {
             let n = v.round();
             if (v - n).abs() > 0.01 || n < 0.0 {
@@ -592,11 +632,15 @@ impl View {
                 format!("{month:02}-{day:02} {hour:02}:{minute:02}")
             });
         }
-        let x = if dim.log() { 10f64.powf(v) } else { v };
-        if dim == Dim::Cost {
-            format!("${}", human(x))
+        let text = if axis.log() {
+            human(10f64.powf(v))
         } else {
-            human(x)
+            stepped(v, step)
+        };
+        match (dim, text.strip_prefix('-')) {
+            (Dim::Cost, Some(rest)) => format!("-${rest}"),
+            (Dim::Cost, None) => format!("${text}"),
+            _ => text,
         }
     }
 
@@ -605,9 +649,11 @@ impl View {
     /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
     ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
     ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
-    /// - log の欄（[`Dim::log`]）: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
-    /// - ほかの欄（等間隔の数）は `None`（図の既定の刻みに任せる）。
-    pub fn marks(&self, dim: Dim, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+    /// - 刻み方が log の数（[`Axis::log`]）: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
+    /// - 等間隔の数は `None`（図の既定の刻みに任せる）。
+    pub fn marks(&self, axis: impl Into<Axis>, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+        let axis = axis.into();
+        let dim = axis.dim;
         if !(lo.is_finite() && hi.is_finite() && lo < hi) {
             return None;
         }
@@ -627,7 +673,7 @@ impl View {
             }
             return Some(marks);
         }
-        if dim.log() {
+        if axis.log() {
             return log_marks(lo, hi);
         }
         if dim.kind() != Kind::Time {
@@ -675,8 +721,8 @@ impl View {
     /// 座標 `v` の目盛りに字を書くか（`lo`・`hi` は、いま見えている座標の幅）。[`View::marks`] が目盛りを答える log の欄は
     /// [`log_label`]（[`Mark::label`] と同じ）、ほかの欄と、答えない幅（図の既定の刻みに任せた所）は、いつも書く。
     /// 図の目盛りの字を決める所（[`Mark::label`] を運べない図）が呼ぶ。
-    pub fn labelled(&self, dim: Dim, v: f64, lo: f64, hi: f64) -> bool {
-        !dim.log() || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
+    pub fn labelled(&self, axis: impl Into<Axis>, v: f64, lo: f64, hi: f64) -> bool {
+        !axis.into().log() || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
@@ -1157,10 +1203,62 @@ mod tests {
     }
 
     #[test]
+    fn 刻みを書き分けられる細かさまで書く字() {
+        for (x, step, text) in [
+            // 刻みを知らない時は human と同じ。
+            (10.5, f64::NAN, "10"),
+            (0.0015, f64::NAN, "0.0015"),
+            // 10〜14 を 0.5 ごと・1〜1.3 を 0.05 ごと。
+            (10.5, 0.5, "10.5"),
+            (12.0, 0.5, "12"),
+            (1.05, 0.05, "1.05"),
+            (1.25, 0.05, "1.25"),
+            // 散布図を $1.00〜$1.10 に寄せた時の 0.01 ごと。
+            (1.01, 0.01, "1.01"),
+            // 150,000〜150,300 を 50 ごと（k の単位で小数 2 桁）。
+            (150_050.0, 50.0, "150.05k"),
+            (150_000.0, 50.0, "150k"),
+            // 刻みが字の細かさより粗ければ、ふだんの書き方。
+            (25_000.0, 5_000.0, "25k"),
+            (0.025, 0.005, "0.025"),
+            (-0.5, 0.5, "-0.5"),
+            (0.0, 0.5, "0"),
+        ] {
+            assert_eq!(stepped(x, step), text, "{x} / {step}");
+        }
+        for x in [0.0, 0.25, 1.5, 999.5, 12_340.0, -1200.0] {
+            assert_eq!(stepped(x, f64::NAN), human(x), "{x}");
+            assert_eq!(stepped(x, 0.0), human(x), "{x}");
+        }
+    }
+
+    #[test]
+    fn 等間隔の金額の字は刻みまで書き_負は符号を先に書く() {
+        let view = View::new(&answer(&[BASE]));
+        let linear = Axis::new(Dim::Cost, Spacing::Linear);
+        assert_eq!(view.tick_by(linear, 10.5, 0.5), "$10.5");
+        assert_eq!(view.tick_by(linear, -0.5, 0.5), "-$0.5");
+        assert_eq!(view.tick(linear, -1200.0), "-$1.2k");
+        // log の数・時刻・カテゴリは、刻みを見ない。
+        let log = Axis::new(Dim::Cost, Spacing::Log);
+        assert_eq!(view.tick_by(log, 1.0, 0.001), view.tick(log, 1.0));
+        assert_eq!(
+            view.tick_by(Dim::Time, 0.0, 0.001),
+            view.tick(Dim::Time, 0.0)
+        );
+    }
+
+    #[test]
     fn 数の短い字() {
         for (x, text) in [
             (0.0, "0"),
             (0.001, "0.001"),
+            // 1 より小さい数は、頭の数字から 3 桁まで（小さな幅の等間隔の目盛り 0.0015 が「0.002」にならない）。
+            (0.0015, "0.0015"),
+            (0.0125, "0.0125"),
+            (0.012_345, "0.0123"),
+            (0.123_45, "0.123"),
+            (0.999_6, "1"),
             (0.25, "0.25"),
             (0.5, "0.5"),
             (1.0, "1"),
@@ -1639,6 +1737,59 @@ mod tests {
         assert!(view.labelled(Dim::Cost, 0.35, 0.30, 0.40));
         assert!(view.labelled(Dim::MaxContext, 12_345.0, 0.0, 200_000.0));
         assert!(view.labelled(Dim::Time, 1.5, 0.0, 9.0));
+    }
+
+    #[test]
+    fn 等間隔の刻み方は_値そのものを座標にし_0_も寄せず_幅も字も目盛りも刻み方ごと() {
+        let view = View::new(&answer(&[
+            R {
+                actor: "a",
+                cost: 20_000_000,
+                turns: 0,
+                ..BASE
+            },
+            R {
+                actor: "b",
+                cost: 0,
+                turns: 40,
+                ..BASE
+            },
+            R {
+                actor: "c",
+                cost: 500,
+                turns: 3,
+                ..BASE
+            },
+        ]));
+        let linear = Axis::new(Dim::Cost, Spacing::Linear);
+        let log = Axis::new(Dim::Cost, Spacing::Log);
+        // 座標: 等間隔は USD そのまま（0 も $0.0005 も寄せない）。log は今と同じ（欄だけを渡すと log）。
+        let costs: Vec<f64> = (0..3).map(|i| view.value(linear, i)).collect();
+        assert_eq!(costs, [20.0, 0.0, 0.0005]);
+        for i in 0..3 {
+            assert_eq!(view.value(log, i), view.value(Dim::Cost, i));
+        }
+        assert_eq!(view.value(log, 1), COST_FLOOR.log10());
+        // 幅は刻み方ごと（等間隔は 0 から 20、log は $0.001 の端から $20）。
+        assert_eq!(view.range(linear), (0.0, 20.0));
+        assert_eq!(view.range(log), (COST_FLOOR.log10(), 20f64.log10()));
+        assert_eq!(view.range(Dim::Cost), view.range(log));
+        // 回の数（既定は log）も等間隔にできる。0 は 0 の所。
+        assert_eq!(
+            view.range(Axis::new(Dim::Turns, Spacing::Linear)),
+            (0.0, 40.0)
+        );
+        // 文脈の長さ（既定は等間隔）を log にすると、1 より小さい値は 1 の端に寄る。
+        let context = Axis::new(Dim::MaxContext, Spacing::Log);
+        assert_eq!(view.value(context, 0), 0.0);
+        // 字: 等間隔の座標は値そのもの、log は 10 の冪。
+        assert_eq!(view.tick(linear, 10.0), "$10");
+        assert_eq!(view.tick(linear, 0.025), "$0.025");
+        assert_eq!(view.tick(log, 1.0), "$10");
+        // 目盛り: log は答え、等間隔は図の既定に任せる。字はいつも書く。
+        assert!(view.marks(log, -3.0, 2.0).is_some());
+        assert_eq!(view.marks(linear, 0.0, 20.0), None);
+        assert!(view.labelled(linear, 3.0, 0.0, 20.0));
     }
 
     #[test]

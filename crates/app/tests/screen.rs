@@ -12,10 +12,12 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots, Start,
-    Status,
+    App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots,
+    Spacings, Start, Status,
 };
-use hexascope_core::{Answer, Dim, Eye, Matrix, ORIGIN, Rect, Span, Window, project};
+use hexascope_core::{
+    Answer, Axis, Dim, Eye, Matrix, ORIGIN, Rect, Spacing, Span, Window, project,
+};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -138,6 +140,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             y: Dim::Cost,
             color: Dim::Model,
             size: Dim::OutputTokens,
+            spacing: Spacings::default(),
         }
     );
     assert!(!app.loading());
@@ -162,6 +165,9 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             color: "model",
             size: "outputTokens",
             z: "",
+            x_scale: "",
+            y_scale: "log",
+            z_scale: "",
             selected: String::new(),
             renderer: "",
             drawn: 0,
@@ -202,6 +208,7 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
             y: Dim::Cost,
             color: Dim::Role,
             size: Dim::Turns,
+            spacing: Spacings::default(),
         }
     );
     // まだ何も読んでいない。初めに読むのは、渡した期間（今から 7 日遡る）。
@@ -265,6 +272,9 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             color: "model",
             size: "outputTokens",
             z: "",
+            x_scale: "",
+            y_scale: "log",
+            z_scale: "",
             selected: String::new(),
             renderer: "",
             drawn: 0,
@@ -307,6 +317,7 @@ fn 欄を選び替えると_軸の名と凡例の題が替わる() {
             y: Dim::MaxContext,
             color: Dim::Role,
             size: Dim::CacheReadTokens,
+            spacing: Spacings::default(),
         }
     );
     let status = harness.state().status();
@@ -779,6 +790,7 @@ fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役
             z: Dim::OutputTokens,
             color: Dim::Cost,
             size: Dim::Turns,
+            spacing: Spacings::default(),
         }
     );
     // 凡例の題も、空間の割り当て。
@@ -842,6 +854,9 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             color: "cost",
             size: "turns",
             z: "outputTokens",
+            x_scale: "",
+            y_scale: "",
+            z_scale: "log",
             selected: String::new(),
             renderer: "painter",
             drawn: 4,
@@ -1034,6 +1049,67 @@ fn 空間の欄を替えると目は既定に戻り_読み直しと期間の替�
     // 空間の欄を替える: 既定に戻す。
     choose(&mut harness, "Z 軸", "文脈の長さ");
     assert_eq!(harness.state().eye(), Eye::default(), "欄の替わり");
+}
+
+/// 刻み方の button の数（「log」と「等間隔」は、数の欄の軸ごとに 1 組）。
+fn spacing_buttons(harness: &Harness<'_, App>) -> usize {
+    harness.query_all_by_label("等間隔").count()
+}
+
+#[test]
+fn 刻み方の_button_は数の欄の軸だけに在り_押すと座標が替わり_欄を替えると既定に戻る() {
+    let mut harness = loaded(answer(sample()));
+    // 散布図の初め: X は時刻（数でない）、Y は金額。button は Y の 1 組だけ。
+    assert_eq!(spacing_buttons(&harness), 1);
+    let status = harness.state().status();
+    assert_eq!((status.x_scale, status.y_scale), ("", "log"));
+    let before = harness.state().bounds();
+    press(&mut harness, "等間隔");
+    let status = harness.state().status();
+    assert_eq!((status.x_scale, status.y_scale), ("", "linear"));
+    assert_eq!(
+        harness.state().slots().y_axis(),
+        Axis::new(Dim::Cost, Spacing::Linear)
+    );
+    // 座標が替わるので、図の範囲は新しい座標の初めに戻る。
+    harness.run();
+    assert_ne!(harness.state().bounds(), before, "範囲");
+    // log に戻せる。
+    press(&mut harness, "log");
+    assert_eq!(harness.state().status().y_scale, "log");
+    press(&mut harness, "等間隔");
+    // X も数の欄にすれば、button は 2 組。
+    choose(&mut harness, "X 軸", "文脈の長さ");
+    assert_eq!(spacing_buttons(&harness), 2);
+    assert_eq!(harness.state().status().x_scale, "linear");
+    // Y の欄を替えると、刻み方はその欄の既定に戻る（回の数は log）。
+    choose(&mut harness, "Y 軸", "回の数");
+    assert_eq!(harness.state().status().y_scale, "log");
+    // カテゴリにすれば、その軸の button は無くなる。
+    choose(&mut harness, "Y 軸", "モデル");
+    assert_eq!(spacing_buttons(&harness), 1);
+    assert_eq!(harness.state().status().y_scale, "");
+}
+
+#[test]
+fn 空間で刻み方だけを替えると目は保ち_点は作り直す() {
+    let mut harness = space(answer(sample()));
+    // 空間の初め: X はモデル、Y は役割、Z は出力トークン。button は Z の 1 組だけ。
+    assert_eq!(spacing_buttons(&harness), 1);
+    assert_eq!(harness.state().status().z_scale, "log");
+    let eye = turned(&mut harness);
+    let before = harness.state().spot(0);
+    press(&mut harness, "等間隔");
+    harness.run();
+    assert_eq!(harness.state().status().z_scale, "linear");
+    assert_eq!(
+        harness.state().space_slots().axes().z,
+        Axis::new(Dim::OutputTokens, Spacing::Linear)
+    );
+    assert_eq!(harness.state().eye(), eye, "刻み方だけの替わりでは目を保つ");
+    assert_ne!(harness.state().spot(0), before, "点の位置が替わる");
+    // 散布図の割り当ての刻み方は替わらない。
+    assert_eq!(harness.state().slots(), Slots::default());
 }
 
 #[test]

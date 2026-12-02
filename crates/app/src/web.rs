@@ -129,7 +129,7 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
 }
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
-/// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
+/// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
 /// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-truncated`・`data-as-of`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
@@ -147,6 +147,10 @@ fn write(status: &Status) {
         ("x", status.x.to_owned()),
         ("y", status.y.to_owned()),
         ("z", status.z.to_owned()),
+        // `xScale` などは、属性の名では `data-x-scale` など。
+        ("xScale", status.x_scale.to_owned()),
+        ("yScale", status.y_scale.to_owned()),
+        ("zScale", status.z_scale.to_owned()),
         ("color", status.color.to_owned()),
         ("size", status.size.to_owned()),
         ("selected", status.selected.clone()),

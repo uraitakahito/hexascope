@@ -15,7 +15,7 @@ pub mod timeline;
 pub mod view;
 pub mod window;
 
-pub use dim::{Dim, Kind};
+pub use dim::{Axis, Dim, Kind, Spacing};
 pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{
     Axes, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, labels, pick, pick_by, positions,
@@ -27,6 +27,6 @@ pub use timeline::{
 };
 pub use view::{
     COST_FLOOR, COUNT_FLOOR, FRAME_SECONDS, MARKS_MAX, Mark, Matcher, PALETTE, Point, RADIUS_MAX,
-    RADIUS_MIN, Rgb, View, human, merge, radius, ramp,
+    RADIUS_MIN, Rgb, View, human, merge, radius, ramp, stepped,
 };
 pub use window::{WINDOW_DAYS, windows};
