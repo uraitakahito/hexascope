@@ -130,7 +130,7 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
 /// `data-y`・`data-z`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
-/// `data-probe-outside`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-truncated`・`data-as-of`）。
+/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-truncated`・`data-as-of`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -155,6 +155,7 @@ fn write(status: &Status) {
         ("probe", status.probe.clone()),
         // `probeOutside` は、属性の名では `data-probe-outside`。
         ("probeOutside", status.probe_outside.clone()),
+        ("origin", status.origin.clone()),
         ("window", status.window.clone()),
         ("playing", status.playing.to_string()),
         ("inside", status.inside.to_string()),
