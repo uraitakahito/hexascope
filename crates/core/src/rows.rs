@@ -7,6 +7,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::price::{self, Status};
+
 /// 役割と課題を読むラベルの鍵。課題は `tpm.subject` を先に見て、無ければ `tpm.key`。
 const ROLE: &str = "tpm.role";
 const SUBJECT: &str = "tpm.subject";
@@ -65,6 +67,11 @@ pub struct Answer {
     pub roles: Vec<String>,
     pub keys: Vec<String>,
     pub agents: Vec<String>,
+    /// 値段の表（[`crate::price::PRICES`]）に無い model の名（行に初めて出た順）。その行の額の内訳は 4 つとも 0。
+    pub unpriced_models: Vec<String>,
+    /// 値段の表の額が、記録の額に丸めの内で合わなかった model の名（行に初めて出た順。表が古い見込み。
+    /// [`crate::price::Status::Mispriced`]）。その行の内訳は、表の割合で按分したまま。
+    pub mispriced_models: Vec<String>,
     pub rows: Columns,
 }
 
@@ -87,6 +94,12 @@ pub struct Columns {
     pub cache_read_tokens: Vec<i64>,
     /// cache に書いたトークン（5 分の物と 1 時間の物の和）。
     pub cache_write_tokens: Vec<i64>,
+    /// 額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。値段の表で按分した物で、4 つの和は
+    /// `cost_micro_usd`（[`crate::price`]）。値段の表に無い model の行（[`Answer::unpriced_models`]）は 4 つとも 0 で、和は合わない。
+    pub cache_read_cost_micro_usd: Vec<i64>,
+    pub cache_write_cost_micro_usd: Vec<i64>,
+    pub output_cost_micro_usd: Vec<i64>,
+    pub input_cost_micro_usd: Vec<i64>,
     pub turns: Vec<i64>,
     /// 区間の内でいちばん長い文脈（トークン）。
     pub max_context: Vec<i64>,
@@ -112,6 +125,8 @@ pub struct Row<'a> {
     pub agent: Option<&'a str>,
     /// 区間の終わりの時刻（`toAt`。RFC 3339）。
     pub t: String,
+    /// 速さの種類（castlist の行の `speed`。`standard`・`fast`）。値段の表の見張りだけに使う。
+    pub speed: &'a str,
     pub cost_micro_usd: i64,
     pub input_tokens: i64,
     pub output_tokens: i64,
@@ -190,6 +205,8 @@ pub struct Builder {
     roles: Table,
     keys: Table,
     agents: Table,
+    unpriced: Vec<String>,
+    mispriced: Vec<String>,
     rows: Columns,
 }
 
@@ -230,6 +247,17 @@ impl Builder {
                 .get(row.actor_id)
                 .copied()
                 .unwrap_or((NO_NAME, NO_NAME, NO_NAME));
+            let split = price::split(&row);
+            let flagged = match split.status {
+                Status::Priced => None,
+                Status::Unpriced => Some(&mut self.unpriced),
+                Status::Mispriced => Some(&mut self.mispriced),
+            };
+            if let Some(names) = flagged
+                && !names.iter().any(|n| n == row.model)
+            {
+                names.push(row.model.to_owned());
+            }
             let seat = self.actors.number(row.actor_id, name);
             let (role, key) = (self.roles.number(role), self.keys.number(key));
             let columns = &mut self.rows;
@@ -249,6 +277,11 @@ impl Builder {
                 row.cache_write_5m_tokens
                     .saturating_add(row.cache_write_1h_tokens),
             );
+            let [read, write, output, input] = split.parts;
+            columns.cache_read_cost_micro_usd.push(read);
+            columns.cache_write_cost_micro_usd.push(write);
+            columns.output_cost_micro_usd.push(output);
+            columns.input_cost_micro_usd.push(input);
             columns.turns.push(row.turns);
             columns.max_context.push(row.max_context);
         }
@@ -269,6 +302,8 @@ impl Builder {
             roles: self.roles.names,
             keys: self.keys.names,
             agents: self.agents.names,
+            unpriced_models: self.unpriced,
+            mispriced_models: self.mispriced,
             rows: self.rows,
         }
     }
@@ -291,6 +326,7 @@ mod tests {
             model,
             agent,
             t: t.to_owned(),
+            speed: "standard",
             cost_micro_usd: 1,
             input_tokens: 2,
             output_tokens: 3,
@@ -340,10 +376,12 @@ mod tests {
                 "asOf": null, "from": "2026-11-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
                 "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
+                "unpricedModels": [], "mispricedModels": [],
                 "rows": {
                     "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
-                    "cacheWriteTokens": [], "turns": [], "maxContext": [],
+                    "cacheWriteTokens": [], "cacheReadCostMicroUsd": [], "cacheWriteCostMicroUsd": [],
+                    "outputCostMicroUsd": [], "inputCostMicroUsd": [], "turns": [], "maxContext": [],
                 },
             })
         );
@@ -438,6 +476,46 @@ mod tests {
         assert_eq!(rows.max_context, [8; 5]);
         assert_eq!(NO_NAME, "（無し）");
         assert_eq!(MAIN, "main");
+    }
+
+    #[test]
+    fn 額の内訳を按分して列に足し_表に無い_model_と表の合わない_model_の名を_1_度ずつ積む() {
+        let mut builder = Builder::new();
+        let priced = |model, cost| Row {
+            cache_read_tokens: 1_000_000,
+            output_tokens: 10_000,
+            input_tokens: 0,
+            cache_write_5m_tokens: 0,
+            cache_write_1h_tokens: 100_000,
+            cost_micro_usd: cost,
+            ..row("a", model, None, "2026-12-01T00:00:00Z")
+        };
+        builder.page(
+            [
+                // Opus 5.5 の表どおり: 読み $0.2・書き 1 時間 $0.8・出力 $0.2。
+                priced("claude-opus-5-5", 1_200_000),
+                // 表に無い model（2 度出ても名は 1 つ）。
+                priced("claude-new-6", 999),
+                priced("claude-new-6", 1),
+                // 表より高い額（表が古い見込み）。和は記録の額のまま。
+                priced("claude-opus-5-5-x", 2_400_001),
+            ],
+            &[],
+        );
+        let answer = builder.finish(Meta::default());
+        let rows = &answer.rows;
+        assert_eq!(rows.cache_read_cost_micro_usd, [200_000, 0, 0, 400_000]);
+        assert_eq!(rows.cache_write_cost_micro_usd, [800_000, 0, 0, 1_600_001]);
+        assert_eq!(rows.output_cost_micro_usd, [200_000, 0, 0, 400_000]);
+        assert_eq!(rows.input_cost_micro_usd, [0; 4]);
+        assert_eq!(answer.unpriced_models, ["claude-new-6"]);
+        assert_eq!(answer.mispriced_models, ["claude-opus-5-5-x"]);
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(json["unpricedModels"], serde_json::json!(["claude-new-6"]));
+        assert_eq!(
+            json["rows"]["cacheWriteCostMicroUsd"],
+            serde_json::json!([800_000, 0, 0, 1_600_001])
+        );
     }
 
     #[test]

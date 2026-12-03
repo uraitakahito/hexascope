@@ -303,6 +303,7 @@ async fn read(
                     model: &row.model,
                     agent: row.agent.as_deref(),
                     t: text(&row.to_at)?,
+                    speed: &row.speed,
                     cost_micro_usd: row.cost_micro_usd,
                     input_tokens: row.input_tokens,
                     output_tokens: row.output_tokens,

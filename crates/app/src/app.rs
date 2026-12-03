@@ -1592,11 +1592,11 @@ mod tests {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
-            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "unpricedModels": [], "mispricedModels": [],
             "rows": {
                 "t": ["2026-11-01T00:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                 "costMicroUsd": [1000], "inputTokens": [0], "outputTokens": [10], "cacheReadTokens": [0],
-                "cacheWriteTokens": [0], "turns": [1], "maxContext": [100]
+                "cacheWriteTokens": [0], "cacheReadCostMicroUsd": [0], "cacheWriteCostMicroUsd": [0], "outputCostMicroUsd": [0], "inputCostMicroUsd": [0], "turns": [1], "maxContext": [100]
             }
         });
         View::new(&serde_json::from_value::<Answer>(body).unwrap())
