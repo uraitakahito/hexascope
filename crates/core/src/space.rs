@@ -557,16 +557,30 @@ fn raw_ticks(view: &View, axis: Axis, scale: Scale, step: Option<f64>) -> Vec<Ti
         return vec![tick(lo + (hi - lo) / 2.0, 1.0, f64::NAN)];
     }
     let chosen = step.filter(|s| s.is_finite() && *s > 0.0);
-    if dim.kind() == Kind::Number
-        && !axis.log()
-        && let Some(values) = match chosen {
-            // 決めた刻みで置けない（細かすぎる・2 本に満たない）時は、決めない時と同じ。
-            Some(step) => marks_at(lo, hi, step).or_else(|| even_marks(lo, hi)),
-            None => even_marks(lo, hi),
+    if dim.kind() == Kind::Number && !axis.log() {
+        // 刻みを決めた時（そろえた軸どうし）は、本数が足りなくても、その刻みで置く（格子と「1 マス」の字を、組のどの軸でも
+        // 同じ刻みにする）。決めた刻みの所が 2 本に満たない狭い軸は、幅の両端にも字だけの目盛り（細い線）を足す。
+        // 刻みが幅に比べて細かすぎる（1000 本を越える）時だけ、決めない時と同じにする。
+        if let Some(step) = chosen
+            && let Some(values) = values_at(lo, hi, step)
+        {
+            let mut out: Vec<Tick> = values.iter().map(|&v| tick(v, 1.0, step)).collect();
+            if out.len() < 2 {
+                for end in [lo, hi] {
+                    if values.iter().all(|v| (v - end).abs() > step * SLACK) {
+                        let mut t = tick(end, 0.5, step);
+                        t.minor = true;
+                        out.push(t);
+                    }
+                }
+                out.sort_by(|a, b| a.value.total_cmp(&b.value));
+            }
+            return out;
         }
-    {
-        let step = values[1] - values[0];
-        return values.into_iter().map(|v| tick(v, 1.0, step)).collect();
+        if let Some(values) = even_marks(lo, hi) {
+            let step = values[1] - values[0];
+            return values.into_iter().map(|v| tick(v, 1.0, step)).collect();
+        }
     }
     let step = (hi - lo) / 4.0;
     (0..=4)
@@ -618,6 +632,12 @@ pub fn even_step(lo: f64, hi: f64) -> Option<f64> {
 /// 幅の内の、刻み `step` の倍数の所（小さい順。幅の端ちょうどの目盛りは、割り算の丸めで落とさない）。目盛りが 2 本に
 /// 満たない時と、本数が多すぎる時（刻みが幅に比べて細かすぎる。1000 本を越える）は `None`。
 fn marks_at(lo: f64, hi: f64, step: f64) -> Option<Vec<f64>> {
+    values_at(lo, hi, step).filter(|values| values.len() >= 2)
+}
+
+/// 幅の内の、刻み `step` の倍数の所（小さい順。0 本・1 本もある）。幅か刻みが使えない時と、本数が多すぎる時（刻みが
+/// 幅に比べて細かすぎる。1000 本を越える）は `None`。
+fn values_at(lo: f64, hi: f64, step: f64) -> Option<Vec<f64>> {
     if !(lo.is_finite() && hi.is_finite() && lo < hi && step.is_finite() && step > 0.0) {
         return None;
     }
@@ -627,10 +647,11 @@ fn marks_at(lo: f64, hi: f64, step: f64) -> Option<Vec<f64>> {
     if !(n.is_finite() && n <= 1000.0) {
         return None;
     }
-    let values: Vec<f64> = (0..n as usize)
-        .map(|j| ((first + j as f64) * step).clamp(lo, hi))
-        .collect();
-    (values.len() >= 2).then_some(values)
+    Some(
+        (0..n as usize)
+            .map(|j| ((first + j as f64) * step).clamp(lo, hi))
+            .collect(),
+    )
 }
 
 /// 目盛りの字 1 つの、画面の上の置き所（画面が量って渡す）。
@@ -1843,5 +1864,28 @@ mod tests {
             ticks(&view, axis, scale)
         );
         assert_eq!(even_step(1.0, 1.0), None);
+        // 広い軸の刻み（200）が、狭い軸の幅（0〜90 の出力の座標）より粗い時も、その刻みで置き（0 の 1 本）、
+        // 幅の両端に字だけの細い目盛りを足す（軸ごとの細かい刻みに戻らない）。
+        let out = Axis::new(Dim::OutputTokens, Spacing::Linear);
+        let os = scales(&view, tokens(Spacing::Linear))[0];
+        let narrow = ticks_by(&view, out, os, Some(200.0));
+        let on_step: Vec<f64> = narrow
+            .iter()
+            .filter(|t| !t.minor)
+            .map(|t| t.value)
+            .collect();
+        assert!(
+            on_step.iter().all(|v| (v / 200.0).fract().abs() < 1e-9),
+            "決めた刻みの所だけ: {narrow:?}"
+        );
+        assert!(
+            narrow.iter().any(|t| t.minor && t.value == os.lo),
+            "{narrow:?}"
+        );
+        assert!(
+            narrow.iter().any(|t| t.minor && t.value == os.hi),
+            "{narrow:?}"
+        );
+        assert!(narrow.iter().all(|t| !t.text.is_empty()), "{narrow:?}");
     }
 }

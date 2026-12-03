@@ -137,6 +137,11 @@ pub fn note(view: &View, axes: &[Axis], on: &[bool]) -> Note {
     if on.iter().filter(|m| **m).count() >= 2 {
         return Note::Aligned;
     }
+    // 「潰れるので伸ばしている」のは、既定で潰れる軸を外すと 2 本残らない時（既定がどれもそろえない時）だけ。人が
+    // チェックを外した時・ほかの軸でまだそろえられる時は、そろえていないだけ。
+    if defaults(view, axes).iter().any(|m| *m) {
+        return Note::Free;
+    }
     let top = widest(view, axes, &can);
     let narrowest = (0..axes.len())
         .filter(|&k| can[k] && squashed(view, axes, &can, k))
@@ -352,6 +357,13 @@ mod tests {
         }
         // 人が潰れる組をそろえた時は、そろえている。
         assert_eq!(note(&v, &lin, &[true, true]), Note::Aligned);
+        // 3 本で、既定は出力と cache 読みをそろえる。人がみな外しても、潰れるせいではないので「そろえていない」。
+        let three = [
+            ax(Dim::InputTokens, LIN),
+            ax(Dim::OutputTokens, LIN),
+            ax(Dim::CacheReadTokens, LIN),
+        ];
+        assert_eq!(note(&v, &three, &[false, false, false]), Note::Free);
         let none = [ax(Dim::Time, LIN), ax(Dim::Cost, LOG)];
         assert_eq!(note(&v, &none, &[false, false]), Note::Unavailable);
         assert_eq!(
