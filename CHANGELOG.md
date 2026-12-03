@@ -10,6 +10,7 @@
 - **点の枠と右の盤**: 金額と回の数の行に「1 回 $0.122」を足した。
 - **表**: 列が 14 になった。1 回あたりの金額で並べると、割った値の順（回の数が 0 の点は、いちばん小さい）。
 - **URL の引数**（`#x=costPerResponse` など）と **`data-` の欄**（`data-x="costPerResponse"` など）に、新しい id が入る。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.9.0`。本の「動かす」の「版を上げる」）。data が無いので、写しも移行も要らない。開いている画面は読み込み直す。
 
 ## 0.8.0
 
@@ -54,6 +55,7 @@ image と画面に、配る時に添える許しの文を置く版（t-p9jg）�
 - **image に `/licenses` を足す**: server の binary と画面の wasm に入る第三者の crate の一覧と許しの文（`usagescope-server.third-party.txt`・`usagescope-web.third-party.txt`。image の build の段で cargo-about が `Cargo.lock` から作る）・Rust の std とその依存（`rust-std-COPYRIGHT.html`）・static に入る musl libc（`musl-COPYRIGHT`）・LICENSE の file も authors も持たない crate の著作権の行（`third-party-holders.txt`）・usagescope 自身の MIT（`usagescope-LICENSE`）。前は、MIT・BSD-3-Clause・OFL-1.1（egui の font）などが求める許しの文を、image にも画面にも添えていなかった。image の layer は 1 枚から 2 枚になる。
 - **新しい道 `GET /licenses/<名>`**: browser に届く物（画面の wasm）の許しの文を返す: `usagescope-web.third-party.txt`（`text/plain`）と `rust-std-COPYRIGHT.html`（`text/html`。画面より狭い CSP `default-src 'none'` を付ける）。ほかの名は 404。image の `/licenses` の file を読むので、image の外（手元の `cargo run`）では 404。入口の HTML の右下の隅に、一覧への link を置いた。
 - 守りの層は、道が自分で CSP を付けた HTML の答えには、画面の CSP を重ねない（`/licenses/rust-std-COPYRIGHT.html` のため。ほかの答えは前と同じ）。
+- **動かし方**: 変わらない（image を `ghcr.io/uraitakahito/usagescope:v0.4.0` にして起こし直す。設定・口・data は 0.3.0 と同じ。data が無いので、写しも移行も要らない）。
 
 ## 0.3.0
 
