@@ -1,11 +1,13 @@
 //! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
-//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、画面が読む API 2 つ: `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）と
-//! `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
+//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、画面が読む API 3 つ: `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）・
+//! `/api/four-keys`（four-keys の変更と週の数の中継。`four_keys.rs`。four-keys を呼ぶ所も `upstream.rs`）と
+//! `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL・four-keys の有無・callboard への link の頭。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
+mod four_keys;
 mod guard;
 mod licenses;
 mod rows;
@@ -25,6 +27,7 @@ use axum::routing::get;
 use tower_http::compression::CompressionLayer;
 
 use crate::config::Settings;
+pub use crate::four_keys::{FOUR_KEYS_RUNNING, FOUR_KEYS_TIMEOUT, FOUR_KEYS_WAIT, MAX_CHANGES};
 pub use crate::licenses::{DEFAULT_DIR as DEFAULT_LICENSES_DIR, HTML_CSP as LICENSES_HTML_CSP};
 pub use crate::rows::{
     MAX_PAGES, MAX_RANGE_DAYS, MAX_WAITING, PAGE_SIZE, UPSTREAM_BUDGET, UPSTREAM_TIMEOUT,
@@ -47,9 +50,15 @@ pub fn csp(agent_docs: Option<&str>) -> String {
 /// 画面が設定を読む道。
 pub const CONFIG_PATH: &str = "/api/config";
 
-/// `GET /api/config` の答え: 画面に渡す設定（`{"agentDocs": <解説の JSON の URL か null>}`）。中継も読み込みもしない。
-pub fn config_answer(agent_docs: Option<&str>) -> Response {
-    let body = serde_json::json!({ "agentDocs": agent_docs });
+/// `GET /api/config` の答え: 画面に渡す設定。中継も読み込みもしない。
+/// `{"agentDocs": <解説の JSON の URL か null>, "fourKeys": <four-keys に聞く先が在るか>, "callboardLink": <callboard への link の頭>}`。
+/// four-keys に聞く先の字は渡さない（画面は `/api/four-keys` を読むだけ）。
+pub fn config_answer(settings: &Settings) -> Response {
+    let body = serde_json::json!({
+        "agentDocs": settings.agent_docs,
+        "fourKeys": settings.four_keys.is_some(),
+        "callboardLink": settings.callboard_link,
+    });
     (
         [
             (header::CONTENT_TYPE, "application/json"),
@@ -83,6 +92,12 @@ pub struct Config {
     pub upstream_budget: Duration,
     /// 1 つの問いで読む頁の上限（既定は [`MAX_PAGES`]）。
     pub max_pages: usize,
+    /// four-keys への 1 回の問いを待つ長さ（既定は [`FOUR_KEYS_TIMEOUT`]）。
+    pub four_keys_timeout: Duration,
+    /// four-keys を読む順を待てる長さ（既定は [`FOUR_KEYS_WAIT`]）。
+    pub four_keys_wait: Duration,
+    /// `/api/four-keys` の答えに入れる変更の数の上限（既定は [`MAX_CHANGES`]）。
+    pub max_changes: usize,
     /// `/licenses/<名>` が読む folder（既定は [`DEFAULT_LICENSES_DIR`]。image の `/licenses`）。
     pub licenses_dir: PathBuf,
 }
@@ -95,6 +110,9 @@ impl Default for Config {
             upstream_timeout: UPSTREAM_TIMEOUT,
             upstream_budget: UPSTREAM_BUDGET,
             max_pages: MAX_PAGES,
+            four_keys_timeout: FOUR_KEYS_TIMEOUT,
+            four_keys_wait: FOUR_KEYS_WAIT,
+            max_changes: MAX_CHANGES,
             licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
         }
     }
@@ -109,13 +127,21 @@ pub fn app(settings: &Settings) -> Router {
 pub fn app_with(settings: &Settings, config: Config) -> Router {
     let relay = Arc::new(rows::Relay::new(&settings.castlist, &config));
     let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
-    let agent_docs = settings.agent_docs.clone();
+    let four_keys_relay = Arc::new(four_keys::Relay::new(
+        settings.four_keys.as_deref(),
+        &config,
+    ));
+    let answer_settings = Arc::new(settings.clone());
     let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route(rows::PATH, get(rows::rows))
         .route(
+            four_keys::PATH,
+            get(move |params| async move { four_keys::four_keys(&four_keys_relay, params).await }),
+        )
+        .route(
             CONFIG_PATH,
-            get(move || async move { config_answer(agent_docs.as_deref()) }),
+            get(move || async move { config_answer(&answer_settings) }),
         );
     let licenses_dir = Arc::new(config.licenses_dir.clone());
     router =

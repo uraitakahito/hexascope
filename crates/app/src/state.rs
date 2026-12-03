@@ -1389,6 +1389,14 @@ mod tests {
             Ok(Some("https://d.example/agents.json".to_owned()))
         );
         assert_eq!(read_config(200, br#"{"agentDocs":null}"#), Ok(None));
+        // 0.16 から足した欄（four-keys の有無・callboard の link の頭）は、ここでは読み飛ばす。
+        assert_eq!(
+            read_config(
+                200,
+                br#"{"agentDocs":"https://d.example/agents.json","fourKeys":true,"callboardLink":"http://127.0.0.1:8803"}"#
+            ),
+            Ok(Some("https://d.example/agents.json".to_owned()))
+        );
         assert!(read_config(200, br#"{"agentDocs":3}"#).is_err());
         assert!(read_config(200, br#"{}"#).is_err());
         assert!(read_config(200, b"x").is_err());

@@ -11,7 +11,7 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 | container | `hexascope`（`127.0.0.1:8804` → 中の 8080。メモリは Apple Container の下限の 200 MiB、CPU は 1） |
 | URL | host のブラウザから `http://127.0.0.1:8804/`（画面） |
 | data | 無い（DB も volume も持たない） |
-| 記録 | `container logs hexascope`（stdout だけ。起きた時の行・止める合図・castlist に聞けなかった時の行・守りが断った要求の行。問い合わせごとの行は出さない） |
+| 記録 | `container logs hexascope`（stdout だけ。起きた時の行・止める合図・castlist や four-keys に聞けなかった時の行・守りが断った要求の行。問い合わせごとの行は出さない） |
 
 ## 設定
 
@@ -21,10 +21,15 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 |---|---|---|
 | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080`（image の既定のままでよい） |
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（必ず書く） |
+| `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL。画面（ブラウザ）が直に読む | 無い（解説を出さない） |
+| `HEXASCOPE_FOUR_KEYS_URL` | four-keys に聞く先（`/api/four-keys` の中継） | 無い（`/api/four-keys` は 404） |
+| `HEXASCOPE_CALLBOARD_LINK_URL` | 画面が出す callboard への link の頭。ブラウザが開く URL なので、host の callboard の URL を書く | `http://127.0.0.1:8803` |
 
-- 聞く先は `http://<host>:<port>` の形だけを受ける（path・`https://` は受けない）。
+- 聞く先（castlist・four-keys）は `http://<host>:<port>` の形だけを受ける（path・`https://` は受けない）。
 - hexascope は container の中から聞くので、聞く先は同じ network の container の名で書く（container の中の `127.0.0.1` は container 自身で、host の port には届かない）。
-- castlist へは、つなぐ先に関わらず `Host: 127.0.0.1` で送る（castlist は、`Host` が `127.0.0.1`・`localhost` でない要求を断る）。castlist には `GET` しか送らない。
+- castlist・four-keys へは、つなぐ先に関わらず `Host: 127.0.0.1` で送る（どちらも、`Host` が `127.0.0.1`・`localhost` でない要求を断る）。`GET` しか送らない。
+- 解説の JSON の URL は `https://<host>[:<port>]/<path>` の形だけ（字の決まりは [開発](development.md) の設定の表）。
+- callboard の link の頭は `http://<host>:<port>` の形だけで、host は小文字の英数字と `.`・`-` だけ、path は書かない（後ろの `/` は落とす）。
 
 ## 起こす
 
@@ -35,6 +40,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
 - `HEXASCOPE_AGENT_DOCS_URL` は、手伝いの種類の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「手伝いの種類の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
+- four-keys を読む時は、上の行に `-e HEXASCOPE_FOUR_KEYS_URL=http://four-keys.box:8080` を足す（four-keys は container の名 `four-keys.box` で届く）。書かなければ `/api/four-keys` が 404 になるだけで、ほかは同じ。callboard の link の頭（`HEXASCOPE_CALLBOARD_LINK_URL`）は、既定の `http://127.0.0.1:8803` のままでよい。
 - **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/rows` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、図と表に何も出さず、帯で行の数を知らせる（[概要](index.md) の「額の内訳」）。
 
 > [!WARNING]
@@ -90,4 +96,4 @@ container start hexascope
 3. `lsof -nP -iTCP:8804 -sTCP:LISTEN` が `127.0.0.1:8804` だけを出す（`*:` で始まる行があれば LAN に開いている）。
 4. ブラウザで `http://127.0.0.1:8804/` を開き、散布図の画面が出る（[画面](ui.md)）。「castlist に届きません」と出た時は、 `container logs hexascope` の `呼ぶ先に聞けない` の行（`upstream=` 呼ぶ先・`api=` 聞く先・`error=` 詳しい訳。名が引けないのか、port が違うのか、castlist が古い（404）のかは、ここで分かる）を読む。
 5. 画面が 403 になる時は、`container logs hexascope` の `refused` の行（`reason="host"` は `Host` が `127.0.0.1`・`localhost` でない、`reason="origin"` は `Origin` の付いた書く要求、`reason="method"` は `GET`・`HEAD` のほかの method）を読む。
-6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL>` で終わる（`HEXASCOPE_AGENT_DOCS_URL` を書かなければ `agent_docs=-`）。
+6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL> four_keys=<four-keys に聞く先> callboard_link=<callboard の link の頭>` で終わる（`HEXASCOPE_AGENT_DOCS_URL`・`HEXASCOPE_FOUR_KEYS_URL` を書かなければ `agent_docs=-`・`four_keys=-`）。

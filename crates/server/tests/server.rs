@@ -143,7 +143,8 @@ impl Server {
 #[test]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）が出る。
+    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）と、four-keys に聞く先（無ければ -）と、
+    // callboard への link の頭が出る。
     assert!(
         server
             .line
@@ -154,7 +155,9 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=-"),
+            .ends_with(
+                " castlist=http://127.0.0.1:9 agent_docs=- four_keys=- callboard_link=http://127.0.0.1:8803"
+            ),
         "{}",
         server.line
     );
@@ -335,4 +338,22 @@ fn 引数を付けると_使い方を出して_2_で終わる() {
     assert_eq!(output.status.code(), Some(2));
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(err.contains("使い方: hexascope-server"), "{err}");
+}
+
+#[test]
+fn four_keys_に聞く先か_callboard_の_link_が読めない値なら_訳を出して起きない() {
+    for (name, value) in [
+        ("HEXASCOPE_FOUR_KEYS_URL", "https://127.0.0.1:8807"),
+        ("HEXASCOPE_CALLBOARD_LINK_URL", "http://Callboard.box:8803"),
+    ] {
+        let (code, out) = refuses(&[("HEXASCOPE_LISTEN", "127.0.0.1:0"), CASTLIST, (name, value)]);
+        assert_eq!(code, Some(1), "{name}: {out}");
+        assert!(out.contains("ERROR"), "{out}");
+        assert!(
+            out.contains(&format!("{name} は http://<host>:<port> の形")),
+            "{out}"
+        );
+        assert!(out.contains(value), "{out}");
+        assert!(!out.contains(" listen="), "{out}");
+    }
 }

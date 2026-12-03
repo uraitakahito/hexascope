@@ -158,7 +158,7 @@ fn bad_gateway() -> Response {
 /// - 読めた時刻でも、UTC に直すと時刻の型の端を越える物が在る（`9999-12-31T23:00:00-05:00`）。そのまま直すと panic するので、
 ///   ここで確かめて断る（release の binary は panic で process ごと落ちる）。
 /// - castlist は、ミリ秒より下を切って比べる。切らずに送ると、答えに書く期間と、castlist が見た窓がずれる。
-fn settle(text: &str) -> Option<OffsetDateTime> {
+pub(crate) fn settle(text: &str) -> Option<OffsetDateTime> {
     let t = OffsetDateTime::parse(text, &Rfc3339)
         .ok()?
         .checked_to_offset(UtcOffset::UTC)?;
@@ -169,12 +169,12 @@ fn settle(text: &str) -> Option<OffsetDateTime> {
 }
 
 /// [`settle`] を通った時刻を、RFC 3339 の字にする（UTC で、字にできる年なので、失敗しない）。
-fn utc(t: OffsetDateTime) -> String {
+pub(crate) fn utc(t: OffsetDateTime) -> String {
     t.format(&Rfc3339).unwrap_or_default()
 }
 
-/// castlist に渡す時刻。
-fn smithy(t: OffsetDateTime) -> DateTime {
+/// castlist・four-keys に渡す時刻。
+pub(crate) fn smithy(t: OffsetDateTime) -> DateTime {
     DateTime::from_secs_and_nanos(t.unix_timestamp(), t.nanosecond())
 }
 

@@ -30,6 +30,11 @@ if [ "$tag" != "$CASTLIST_VERSION" ]; then
   echo "NG: ci/gen.sh の CASTLIST_TAG（v${tag}）と、ci/upstream.env の版（${CASTLIST_VERSION}）が違う" >&2
   exit 1
 fi
+tag=$(sed -n 's/^FOURKEYS_TAG=v\(.*\)$/\1/p' "$here/gen.sh")
+if [ "$tag" != "$FOURKEYS_VERSION" ]; then
+  echo "NG: ci/gen.sh の FOURKEYS_TAG（v${tag}）と、ci/upstream.env の four-keys の版（${FOURKEYS_VERSION}）が違う" >&2
+  exit 1
+fi
 
 ng() {
   echo "NG: $*" >&2
@@ -118,10 +123,14 @@ for lic in hexascope-server.third-party.txt musl-COPYRIGHT ..%2Fhexascope-server
   test "$(code "$url/licenses/$lic")" = 404 || ng "/licenses/$lic が 404 でない"
 done
 
-# 画面に渡す設定（/api/config）: JSON で、手伝いの種類の解説の JSON の URL を返す（ここでは設定しないので null）。
+# 画面に渡す設定（/api/config）: JSON で、手伝いの種類の解説の JSON の URL（ここでは設定しないので null）・four-keys に聞く先が在るか
+# （設定しないので false）・callboard への link の頭（既定）を返す。
 curl -fsS -D "$tmp/config-head.txt" -o "$tmp/config.json" "$url/api/config"
 tr -d '\r' <"$tmp/config-head.txt" | grep -qix 'content-type: application/json' || ng "/api/config の型が application/json でない"
-jq -e '.agentDocs == null' "$tmp/config.json" >/dev/null || ng "/api/config の agentDocs が null でない: $(cat "$tmp/config.json")"
+jq -e '.agentDocs == null and .fourKeys == false and .callboardLink == "http://127.0.0.1:8803"' "$tmp/config.json" >/dev/null || ng "/api/config が設定の無い時の形でない: $(cat "$tmp/config.json")"
+# four-keys に聞く先を設定しないので、/api/four-keys は 404（restJson1 の形の NotFound）。
+curl -s -D "$tmp/four-keys-head.txt" -o "$tmp/four-keys.json" "$url/api/four-keys?from=2026-11-23T00:00:00Z&to=2026-11-30T00:00:00Z"
+tr -d '\r' <"$tmp/four-keys-head.txt" | grep -qix 'x-amzn-errortype: notfound' || ng "/api/four-keys が設定の無い時に NotFound でない: $(cat "$tmp/four-keys.json")"
 grep -qF 'href="licenses/hexascope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
 # 中継の道: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。

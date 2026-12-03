@@ -2,6 +2,16 @@
 
 版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## Unreleased
+
+four-keys（開発の 4 つの数）を読む中継と設定を足す版の、server の側（t-9gxu の段 H1）。画面はまだ変えない（課題の点と週の数の行は後の段）。欄・`/api/rows`・URL の引数・呼ぶ先の castlist の要る版（2.3.0 から）・口（8080）は 0.15.0 と同じ。
+
+- **口が 1 つ増えた**: `GET /api/four-keys?from&to`。four-keys の `ListChanges`・`GetMetrics`（既定と `recordedOnly=true`）の 3 つを同じ `from`・`to` で並べて読み、変更（`repo`・`number`・`issueKey`・`leadTimeHours`・`mergedAt`・`deployedAt`）と repo・週ごとの数（デプロイ・障害・推し量りの障害・記した物だけのデプロイと障害）を写して返す。覚えない。聞く先が無ければ 404、聞けなければ 502、込んでいれば 503。変更は 20,000 までで、越えれば `truncated`。
+- **`/api/config` に欄が 2 つ増えた**: `fourKeys`（four-keys に聞く先が在るか）・`callboardLink`（callboard への link の頭）。
+- **設定が 2 つ増えた**（どちらも任意）: `HEXASCOPE_FOUR_KEYS_URL`（four-keys に聞く先。`http://<host>:<port>`）・`HEXASCOPE_CALLBOARD_LINK_URL`（既定 `http://127.0.0.1:8803`）。起きた時の行に `four_keys=…`・`callboard_link=…` が増えた。
+- **呼ぶ先の four-keys は 0.1.1 から**（定義を v0.1.1 の tag から取り、呼ぶ側の crate `crates/four-keys-client/` を作った）。four-keys を読まないなら、要らない。
+- **動かし方**: four-keys を読む時は、起こす行に `-e HEXASCOPE_FOUR_KEYS_URL=http://four-keys.box:8080` を足す（本の「動かす」の「起こす」）。書かなければ 0.15.0 と同じ。
+
 ## 0.15.0
 
 「手伝いの種類」の値（`main`・`general-purpose`・`Explore`・`fork` など）の意味を、点の吹き出しと右の盤に出す版（t-fz5e）と、内訳の無い前の行の数の帯を消した版（t-p39f）。hexascope はデータを持たない（Product Manager の決まり）ので、解説の文は roster の docs の頁「手伝いの種類」が持ち、画面がその `agents.json` を開いている間だけ読む。欄・`/api/rows`・URL の引数・呼ぶ先の castlist の要る版（2.3.0 から）・口（8080）は 0.14.0 と同じ。
