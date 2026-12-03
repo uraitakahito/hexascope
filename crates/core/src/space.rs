@@ -763,6 +763,10 @@ mod tests {
             a.rows.output_tokens.push(r.output);
             a.rows.cache_read_tokens.push(0);
             a.rows.cache_write_tokens.push(0);
+            a.rows.cache_read_cost_micro_usd.push(0);
+            a.rows.cache_write_cost_micro_usd.push(0);
+            a.rows.output_cost_micro_usd.push(0);
+            a.rows.input_cost_micro_usd.push(0);
             a.rows.turns.push(1);
             a.rows.max_context.push(r.context);
         }

@@ -22,6 +22,8 @@ period-year = 1 年
 notice-failure = { $title }（{ $text }）。出しているのは、{ $time } に読めた行です。
 notice-cut-pages = 途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。
 notice-cut-time = 途中まで: castlist を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
+notice-unpriced = 値段の表に無い model: { $models }（その行の金額の内訳は 0）。
+notice-mispriced = 値段の表が古いかもしれない model: { $models }（金額の内訳の割合がずれうる）。
 failure-castlist-title = castlist に届きません
 failure-connect-title = サーバーにつながりません
 failure-busy-title = いまは読めません
@@ -74,6 +76,10 @@ dim-actor = 席
 dim-agent = 手伝いの種類
 dim-cost = 金額 (USD)
 dim-cost-per-response = 1 回あたりの金額 (USD)
+dim-cache-read-cost = cache 読みの金額 (USD)
+dim-cache-write-cost = cache 書きの金額 (USD)
+dim-output-cost = 出力の金額 (USD)
+dim-input-cost = 入力の金額 (USD)
 dim-input-tokens = 入力トークン
 dim-output-tokens = 出力トークン
 dim-cache-read-tokens = cache 読みトークン
@@ -103,6 +109,7 @@ point-hover =
     { $cost } ・ { $turns } 回 ・ 1 回 { $cost-per-response }
     入力 { $input } ・ 出力 { $output }
     cache 読み { $cache-read } ・ 書き { $cache-write }
+    金額の内訳: cache 読み { $cost-cache-read } ・ 書き { $cost-cache-write } ・ 出力 { $cost-output } ・ 入力 { $cost-input }
     文脈 { $context }
 
 ## 空間

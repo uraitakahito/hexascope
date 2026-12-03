@@ -33,6 +33,8 @@ period-year = 1y
 notice-failure = { $title } ({ $text }). Showing rows read at { $time }.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the castlist time limit. Shorten the period or reload later.
+notice-unpriced = Models missing from the price table: { $models } (their cost breakdown is 0).
+notice-mispriced = Price table may be out of date for: { $models } (the cost breakdown may be off).
 failure-castlist-title = Cannot reach castlist
 failure-connect-title = Cannot connect to the server
 failure-busy-title = Cannot read now
@@ -85,6 +87,10 @@ dim-actor = Seat
 dim-agent = Agent type
 dim-cost = Cost (USD)
 dim-cost-per-response = Cost/turn (USD)
+dim-cache-read-cost = Cache read cost (USD)
+dim-cache-write-cost = Cache write cost (USD)
+dim-output-cost = Output cost (USD)
+dim-input-cost = Input cost (USD)
 dim-input-tokens = Input tokens
 dim-output-tokens = Output tokens
 dim-cache-read-tokens = Cache read tokens
@@ -114,6 +120,7 @@ point-hover =
     { $cost } · turns { $turns } · { $cost-per-response }/turn
     In { $input } · Out { $output }
     Cache read { $cache-read } · write { $cache-write }
+    Cost: cache read { $cost-cache-read } · write { $cost-cache-write } · out { $cost-output } · in { $cost-input }
     Context { $context }
 
 ## 空間

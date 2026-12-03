@@ -38,6 +38,9 @@ struct Loaded {
     rows: usize,
     /// 途中までなら、その訳。
     cut: Option<Cut>,
+    /// 値段の表に無い model と、表の額が記録の額に合わない model の名（知らせの帯に出す）。
+    unpriced: Vec<String>,
+    mispriced: Vec<String>,
     /// castlist が答えた時刻（RFC 3339）。
     as_of: Option<String>,
     /// 答えの期間（読めなければ無く、時の帯も出さない）。
@@ -194,6 +197,8 @@ impl App {
             view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
+            unpriced: answer.unpriced_models,
+            mispriced: answer.mispriced_models,
             as_of: answer.as_of,
             span,
         });
@@ -598,7 +603,7 @@ impl App {
         });
     }
 
-    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）。
+    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）・値段の表に無い model・値段の表が古いかもしれない model。
     fn notices(&self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
             return;
@@ -618,6 +623,15 @@ impl App {
             Some(Cut::Pages) => lines.push(t("notice-cut-pages")),
             Some(Cut::Time) => lines.push(t("notice-cut-time")),
             None => {}
+        }
+        // 金額の内訳を按分できなかった・按分の割合がずれうる model（値段の表。本の「額の内訳」）。
+        if !loaded.unpriced.is_empty() {
+            let models = loaded.unpriced.join(", ");
+            lines.push(t_args("notice-unpriced", &[("models", models.into())]));
+        }
+        if !loaded.mispriced.is_empty() {
+            let models = loaded.mispriced.join(", ");
+            lines.push(t_args("notice-mispriced", &[("models", models.into())]));
         }
         if lines.is_empty() {
             return;
@@ -1559,6 +1573,10 @@ pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &Vie
             ("output", field(Dim::OutputTokens)),
             ("cache-read", field(Dim::CacheReadTokens)),
             ("cache-write", field(Dim::CacheWriteTokens)),
+            ("cost-cache-read", field(Dim::CacheReadCost)),
+            ("cost-cache-write", field(Dim::CacheWriteCost)),
+            ("cost-output", field(Dim::OutputCost)),
+            ("cost-input", field(Dim::InputCost)),
             ("context", field(Dim::MaxContext)),
         ],
     );
