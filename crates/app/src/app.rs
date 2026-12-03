@@ -12,15 +12,15 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
-    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, Unit,
-    View, Window, bars, ramp,
+    AgentDocs, Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing,
+    Span, Unit, View, Window, bars, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Aligned, Aligns, Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots,
+    Aligned, Aligns, Chosen, Docs, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots,
     Spacings, Start, Status, letters, scale_id,
 };
 use crate::strip::{self, Strip};
@@ -131,6 +131,12 @@ pub struct App {
     sheet: Sheet,
     /// 上の帯の、名（hexascope）の後ろから「読み直す」までの幅（前の枚で量った物。狭い窓で名を落とすかを決める）。
     top_rest: f32,
+    /// 手伝いの種類の解説（roster の docs から、開いている間だけ読む。hexascope は持たない）。
+    docs: Docs,
+    /// 解説を読み始めたか（開いて初めの 1 度）。
+    docs_asked: bool,
+    /// 解説の読み直しを求められた（「読み直す」・「もう 1 度」）。
+    docs_wanted: bool,
 }
 
 impl App {
@@ -232,6 +238,26 @@ impl App {
             return;
         }
         self.failure = Some(why);
+    }
+
+    /// 解説（手伝いの種類の docs）を今読み始めるべきなら真（開いて初めの 1 度と、「読み直す」・「もう 1 度」の後）。
+    /// 真を返した時から、[`App::docs_loaded`] を渡されるまでが読んでいる間（前に読めた表は、その間も出したまま）。
+    pub fn docs_request(&mut self) -> bool {
+        if self.docs_asked && !self.docs_wanted {
+            return false;
+        }
+        self.docs_asked = true;
+        self.docs_wanted = false;
+        if self.docs.table().is_none() {
+            self.docs = Docs::Loading;
+        }
+        true
+    }
+
+    /// 解説の読みの結果を渡す（設定が無ければ [`Docs::Off`]、読めなければ [`Docs::Failed`]。読み直しで読めなかった時は、
+    /// 前に読めた表を捨てる（docs が消した・替えた物を出し続けない））。
+    pub fn docs_loaded(&mut self, docs: Docs) {
+        self.docs = docs;
     }
 
     /// 今（UNIX の時刻。ミリ秒）読むべきなら、次に読む問いを返す（返した時から、答えか訳を渡されるまでが「読んでいる間」）。
@@ -469,6 +495,7 @@ impl App {
             },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
             lang: self.lang.id(),
+            docs: self.docs.id(),
         }
     }
 
@@ -494,7 +521,7 @@ impl App {
         if let Some(loaded) = &self.loaded {
             // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。
             if self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space) {
-                self.room.detail(ui, &loaded.view);
+                self.room.detail(ui, &loaded.view, self.docs.table());
             }
             self.side(ui);
         }
@@ -561,6 +588,7 @@ impl App {
                     .clicked()
                 {
                     self.wanted = true;
+                    self.docs_wanted = true;
                 }
                 let measured = ui.cursor().min.x - rest;
                 if measured != self.top_rest {
@@ -756,7 +784,7 @@ impl App {
             };
             ui.separator();
             if let Some(loaded) = &self.loaded {
-                color_legend(ui, &loaded.view, color);
+                color_legend(ui, &loaded.view, color, self.docs.table());
                 ui.add_space(4.0);
                 size_legend(ui, &loaded.view, size);
             }
@@ -809,6 +837,7 @@ impl App {
                 Some(why) if !self.loading => {
                     if unreachable(ui, why) {
                         self.wanted = true;
+                        self.docs_wanted = true;
                     }
                 }
                 _ => {
@@ -831,6 +860,7 @@ impl App {
             .all(|on| *on);
         let mut panes = Panes {
             view: &loaded.view,
+            docs: self.docs.table(),
             slots: self.slots,
             aligned,
             generation: self.generation,
@@ -873,6 +903,8 @@ impl App {
 /// 割りの枚を描く物（egui_tiles の Behavior）。図は今までの描き方のまま、枚の中に描く。
 struct Panes<'a> {
     view: &'a View,
+    /// 手伝いの種類の解説（読めた時だけ）。
+    docs: Option<&'a AgentDocs>,
     slots: Slots,
     /// 散布図の X と Y をそろえているか。
     aligned: bool,
@@ -921,6 +953,7 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                     let drawn = scatter(
                         ui,
                         self.view,
+                        self.docs,
                         self.slots,
                         self.aligned,
                         self.generation,
@@ -934,7 +967,9 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                     *self.plotted = Some(drawn.transform);
                     *self.ring = drawn.ring;
                 }
-                Pane::Space => self.room.show(ui, self.view, self.lens, self.matched),
+                Pane::Space => self
+                    .room
+                    .show(ui, self.view, self.docs, self.lens, self.matched),
                 Pane::Table => {
                     let shown = self
                         .sheet
@@ -1212,7 +1247,7 @@ fn fraction(ratio: f64) -> String {
 }
 
 /// 色の凡例: カテゴリは名と色、ほかは連なる色と両端の字。
-fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
+fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim, docs: Option<&AgentDocs>) {
     ui.label(RichText::new(t_args("legend-color", &[("dim", i18n::dim(dim).into())])).strong());
     if dim.kind() == Kind::Category {
         let names = view.categories(dim);
@@ -1222,7 +1257,13 @@ fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
                 let color = hexascope_core::PALETTE[n % hexascope_core::PALETTE.len()];
                 ui.painter()
                     .circle_filled(rect.center(), 5.0, theme::color(color));
-                ui.label(RichText::new(i18n::name(name)).size(11.5));
+                let label = ui.label(RichText::new(i18n::name(name)).size(11.5));
+                // 手伝いの種類の名に指を乗せると、docs の要約（無い名は「docs に解説なし」）。
+                if dim == Dim::Agent
+                    && let Some(docs) = docs
+                {
+                    label.on_hover_text(agent_doc_line(docs, name));
+                }
             });
         }
         if names.len() > LEGEND_NAMES {
@@ -1479,6 +1520,7 @@ fn ratio_lines(
 fn scatter(
     ui: &mut egui::Ui,
     view: &View,
+    docs: Option<&AgentDocs>,
     slots: Slots,
     aligned: bool,
     generation: u64,
@@ -1633,7 +1675,7 @@ fn scatter(
     }
     if let Some((i, _, pos)) = nearest {
         painter.circle_stroke(pos, dots.radius[i] + 3.0, Stroke::new(2.0, FG));
-        tooltip(&painter, frame, pos, view, i);
+        tooltip(&painter, frame, pos, view, docs, i);
     }
     let bounds = plot.transform.bounds();
     let (min, max) = (bounds.min(), bounds.max());
@@ -1658,7 +1700,14 @@ struct Scattered {
 }
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
-pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
+pub(crate) fn tooltip(
+    painter: &egui::Painter,
+    frame: Rect,
+    at: Pos2,
+    view: &View,
+    docs: Option<&AgentDocs>,
+    i: usize,
+) {
     let field = |dim: Dim| i18n::field(view, dim, i).into();
     let text = t_args(
         "point-hover",
@@ -1683,7 +1732,10 @@ pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &Vie
             ("context", field(Dim::MaxContext)),
         ],
     );
-    let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), FG);
+    let galley = painter.layout_job(hover_job(
+        &text,
+        docs.map(|d| d.get(&view.text(Dim::Agent, i))),
+    ));
     let margin = vec2(8.0, 6.0);
     let size = galley.size() + margin * 2.0;
     let anchor = if at.x + 18.0 + size.x > frame.right() {
@@ -1704,6 +1756,37 @@ pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &Vie
         egui::StrokeKind::Outside,
     );
     painter.galley(rect.min + margin, galley, FG);
+}
+
+/// 凡例の hover の 1 行: 手伝いの種類 `name` の docs の要約か、「docs に解説なし」。
+fn agent_doc_line(docs: &AgentDocs, name: &str) -> String {
+    docs.get(name)
+        .map_or_else(|| t("agent-docs-none"), |doc| doc.summary.clone())
+}
+
+/// 点の吹き出しの字の組み: `point-hover` の字に、解説の行を足す。解説の行は、2 行目（「モデル ・ 手伝いの種類」。
+/// `point-hover` の訳の並び。ja.ftl・en.ftl とも同じ）の下に、`└ <要約>`（青）か `└ docs に解説なし`（薄字）で入れる。
+/// `doc` が `None` なら解説を読めていない（設定が無い・読めない）ので、足さない。
+fn hover_job(text: &str, doc: Option<Option<&hexascope_core::AgentDoc>>) -> egui::text::LayoutJob {
+    let font = FontId::proportional(12.0);
+    let format = |color: Color32| egui::TextFormat::simple(font.clone(), color);
+    let mut job = egui::text::LayoutJob::default();
+    for (n, line) in text.split('\n').enumerate() {
+        if n > 0 {
+            job.append("\n", 0.0, format(FG));
+        }
+        job.append(line, 0.0, format(FG));
+        if n == 1
+            && let Some(doc) = doc
+        {
+            let (line, color) = match doc {
+                Some(doc) => (doc.summary.clone(), ACCENT),
+                None => (t("agent-docs-none"), MUTE),
+            };
+            job.append(&format!("\n└ {line}"), 0.0, format(color));
+        }
+    }
+    job
 }
 
 #[cfg(test)]
@@ -1897,5 +1980,47 @@ mod tests {
         assert_eq!(fraction(0.04), "1/30");
         // 潰れの限り（1/20 より狭い）の 1/23 を「1/20」と書かない。
         assert_eq!(fraction(1.0 / 23.0), "1/30");
+    }
+
+    #[test]
+    fn 吹き出しは_2_行目の下に解説の行を足し_読めていなければ足さない() {
+        crate::i18n::set(Lang::Ja);
+        let text = "時刻\nモデル ・ main\n席 ・ 役割\n金額";
+        let doc = hexascope_core::AgentDoc {
+            url: "https://docs.example/a/#main".to_owned(),
+            summary: "席の本体の会話。".to_owned(),
+        };
+        let lines = |job: &egui::text::LayoutJob| {
+            job.text.split('\n').map(str::to_owned).collect::<Vec<_>>()
+        };
+        let color_of = |job: &egui::text::LayoutJob, needle: &str| {
+            let start = job.text.find(needle).unwrap();
+            job.sections
+                .iter()
+                .find(|s| s.byte_range.contains(&egui::epaint::text::ByteIndex(start)))
+                .unwrap()
+                .format
+                .color
+        };
+        // 解説が在る名: 2 行目の下に「└ 要約」（青）。
+        let job = hover_job(text, Some(Some(&doc)));
+        assert_eq!(
+            lines(&job),
+            [
+                "時刻",
+                "モデル ・ main",
+                "└ 席の本体の会話。",
+                "席 ・ 役割",
+                "金額"
+            ]
+        );
+        assert_eq!(color_of(&job, "└ 席"), ACCENT);
+        assert_eq!(color_of(&job, "金額"), FG);
+        // docs に無い名: 「└ docs に解説なし」（薄字）。
+        let job = hover_job(text, Some(None));
+        assert_eq!(lines(&job)[2], "└ docs に解説なし");
+        assert_eq!(color_of(&job, "└ docs"), MUTE);
+        // 読めていない（設定が無い・読めない）: 今のまま。
+        assert_eq!(hover_job(text, None).text, text);
     }
 }

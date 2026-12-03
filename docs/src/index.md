@@ -2,6 +2,9 @@
 
 AI の使用量（トークンと額）を、見る人が選んだ欄（次元）で見る画面。
 
+> [!IMPORTANT]
+> **hexascope はデータを持たない**（表示と分析に特化する。Product Manager の決まり、2026-12-04）。hexascope が持つのは、画面の言葉（`crates/app/locales/*.ftl`）・計算の仕方・URL の設定だけ。値とその意味（使用量の行・手伝いの種類の解説など）は、ほかの持ち主（castlist・roster の docs）から、開いている間だけ読んで出す（控えも cache も写しも持たない）。新しい欄や解説を足す時も、この決まりを守る（持ち主の側に置き、hexascope は読む）。
+
 - 画面は Rust と WebAssemblyで作り、hexascope のサーバーが配る。
 - データは castlist（アクターの台帳）から読む。hexascope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
@@ -10,7 +13,9 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
-- `GET /api/rows`（castlist の使用量の行の中継。下の「`/api/rows`」）。画面が読む、ただ 1 つの API。
+- `GET /api/rows`（castlist の使用量の行の中継。下の「`/api/rows`」）。
+- `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
+- 手伝いの種類の解説（点の吹き出しと右の盤。[画面](ui.md) の「手伝いの種類の解説」）。解説の文は roster の docs の頁「[手伝いの種類](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
 要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳。下の「額の内訳」）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
@@ -79,13 +84,17 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - `from`・`to` は、UTC のミリ秒にそろえてから castlist に聞く（ミリ秒より下は切る。castlist が比べる細かさと同じ）。答えの `from`・`to` も、そろえた後の字。
 - 答えは `application/json` で、`Cache-Control: no-store` を付ける。`Accept-Encoding: gzip` の問いには、gzip で返す。
 
+## `/api/config`
+
+`GET /api/config`。画面に渡す設定を返す: `{"agentDocs": "<手伝いの種類の解説の JSON の URL>"}`（環境変数 `HEXASCOPE_AGENT_DOCS_URL`。無ければ `null`）。hexascope は解説を中継も保存もしない。画面が、この URL（roster の docs の `agents.json`。GitHub Pages は `Access-Control-Allow-Origin: *` を返す）をブラウザから直に読む。`application/json` で、`Cache-Control: no-store`。
+
 ## 守り
 
 castlist・pagetray・callboard と同じ守りを、hexascope の入口に持つ。
 
 - `Host` が `127.0.0.1`・`localhost`（port は問わない）でない要求は 403（外の site が名前を付け替えて届ける要求を断る物）。
 - hexascope は書く道を持たない。`GET`・`HEAD` のほかの要求は、`Origin` が付いていれば 403（browser で開いたほかのページからの書き込みを断る物）、付いていなくても 405。
-- 画面（HTML）の応答には Content-Security-Policy を付け、hexascope 自身が配る script と style だけを許す（inline の script と style も断る。入口の HTML は、配る file を指すだけ）。`script-src` には `'wasm-unsafe-eval'` を足してある。画面を WebAssembly で配るためで、wasm を組んで動かすことだけを許し、JavaScript の `eval` は許さない。許しの文の `/licenses/rust-std-COPYRIGHT.html`（外から来た HTML）だけは、より狭い `default-src 'none'` を付ける（何も読ませない）。
+- 画面（HTML）の応答には Content-Security-Policy を付け、hexascope 自身が配る script と style だけを許す（inline の script と style も断る。入口の HTML は、配る file を指すだけ）。`script-src` には `'wasm-unsafe-eval'` を足してある。画面を WebAssembly で配るためで、wasm を組んで動かすことだけを許し、JavaScript の `eval` は許さない。`connect-src` は `'self'` で、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL 1 つを足す（画面が手伝いの種類の解説の JSON を直に読むため。path が `/` で終わらない URL なので、その URL だけに当たり、同じ host のほかの頁には広がらない。URL の字は起きる時に確かめ、`;`・`,`・空白などは受けない）。許しの文の `/licenses/rust-std-COPYRIGHT.html`（外から来た HTML）だけは、より狭い `default-src 'none'` を付ける（何も読ませない）。
 - どの答えにも、型の推し量りを止める header（`X-Content-Type-Options: nosniff`）と、referrer を送らせない header（`Referrer-Policy: no-referrer`）を付ける。
 - 1 つの問い合わせは 5 秒まで（`/api/rows` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
 - 断る答えは、castlist・pagetray・callboard と同じ形の JSON（header `X-Amzn-Errortype` に型の名、本文に `message`・`code`・`values`）。`Host`・`Origin`・method で断った要求は、記録（stdout）に 1 行残す。

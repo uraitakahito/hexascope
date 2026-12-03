@@ -122,6 +122,8 @@ space-arrow = { $axis } { $dim }
 space-origin = 原点
 space-chosen = 選んだ点
 space-chosen-hint = 点を押すと、ここに中身を出す
+agent-docs-link = docs で読む ↗
+agent-docs-none = docs に解説なし
 
 ## 表と、しまった帯
 

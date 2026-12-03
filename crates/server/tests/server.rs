@@ -143,7 +143,7 @@ impl Server {
 #[test]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先が出る。
+    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）が出る。
     assert!(
         server
             .line
@@ -152,7 +152,9 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
         server.line
     );
     assert!(
-        server.line.ends_with(" castlist=http://127.0.0.1:9"),
+        server
+            .line
+            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=-"),
         "{}",
         server.line
     );

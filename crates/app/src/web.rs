@@ -2,6 +2,8 @@
 //!
 //! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
 //! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
+//! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
+//! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 //! 言語は、入口の `boot.js` が決めて `<html lang>` に書いた物を、起きた時に読む（決めは `boot.js` の 1 か所だけ）。
 //! 画面で言語を替えたら、`<html lang>` と、URL の `#` の `lang=` を書き替える（読み直さない・戻るの履歴を増やさない）。
@@ -13,7 +15,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
-use crate::state::{Failure, Request, Start, Status, hash_with_lang, read};
+use crate::state::{
+    Docs, Failure, Request, Start, Status, hash_with_lang, read, read_config, read_docs,
+};
 use crate::{App, theme};
 
 /// 画面を描いている間、次の読み直しの時を見るために、描き直す間。
@@ -21,6 +25,9 @@ const TICK: Duration = Duration::from_secs(5);
 
 /// 読んだ結果の置き場（読み終えた側が置き、描く側が取る）。
 type Inbox = Arc<Mutex<Option<Result<Answer, Failure>>>>;
+
+/// 解説の読みの結果の置き場。
+type DocsInbox = Arc<Mutex<Option<Docs>>>;
 
 /// JavaScript から起こす取っ手。
 #[wasm_bindgen]
@@ -115,6 +122,7 @@ fn relang(lang: Lang) {
 struct Shell {
     app: App,
     inbox: Inbox,
+    docs: DocsInbox,
     /// `data-` の欄に書いてある状態。
     written: Option<Status>,
 }
@@ -126,6 +134,12 @@ impl eframe::App for Shell {
             Some(Ok(answer)) => self.app.loaded(answer),
             Some(Err(why)) => self.app.failed(why),
             None => {}
+        }
+        if let Some(docs) = self.docs.lock().ok().and_then(|mut docs| docs.take()) {
+            self.app.docs_loaded(docs);
+        }
+        if self.app.docs_request() {
+            fetch_docs(self.docs.clone(), ui.ctx().clone());
         }
         // 今の時刻（UNIX の時刻。ミリ秒）。小数は切り捨てる。
         let now_ms = web_sys::js_sys::Date::now() as i64;
@@ -171,9 +185,46 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
+/// `/api/config` を読み、解説の JSON の URL があれば、それを直に読む（CSP の `connect-src` が、その URL だけを許す）。
+/// 結果を `inbox` に置いて、描き直しを求める。
+fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
+    let put = move |docs: Docs, ctx: &egui::Context| {
+        if let Ok(mut inbox) = inbox.lock() {
+            *inbox = Some(docs);
+        }
+        ctx.request_repaint();
+    };
+    ehttp::fetch(ehttp::Request::get("/api/config"), move |response| {
+        let config = response
+            .map_err(|e| e.to_string())
+            .and_then(|r| read_config(r.status, &r.bytes));
+        let url = match config {
+            Ok(Some(url)) => url,
+            Ok(None) => return put(Docs::Off, &ctx),
+            Err(error) => {
+                log::warn!("解説の設定を読めない: {error}");
+                return put(Docs::Failed, &ctx);
+            }
+        };
+        let source = url.clone();
+        ehttp::fetch(ehttp::Request::get(&url), move |response| {
+            let docs = response
+                .map_err(|e| e.to_string())
+                .and_then(|r| read_docs(&source, r.status, &r.bytes));
+            match docs {
+                Ok(docs) => put(Docs::Ready(docs), &ctx),
+                Err(error) => {
+                    log::warn!("手伝いの種類の解説を読めない: {error}");
+                    put(Docs::Failed, &ctx);
+                }
+            }
+        });
+    });
+}
+
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
 /// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
-/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`）。
+/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -217,6 +268,7 @@ fn write(status: &Status) {
         // `asOf` は、属性の名では `data-as-of`。
         ("asOf", status.as_of.clone()),
         ("lang", status.lang.to_owned()),
+        ("docs", status.docs.to_owned()),
     ] {
         if let Err(error) = data.set(name, &value) {
             log::warn!("data-{name} を書けない: {error:?}");

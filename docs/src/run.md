@@ -30,10 +30,11 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 
 ```sh
 container image pull ghcr.io/uraitakahito/hexascope:v<version>
-container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCOPE_CASTLIST_URL=http://castlist.box:8080 ghcr.io/uraitakahito/hexascope:v<version>
+container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCOPE_CASTLIST_URL=http://castlist.box:8080 -e HEXASCOPE_AGENT_DOCS_URL=https://uraitakahito.github.io/roster/agents.json ghcr.io/uraitakahito/hexascope:v<version>
 ```
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
+- `HEXASCOPE_AGENT_DOCS_URL` は、手伝いの種類の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「手伝いの種類の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
 - **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/rows` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、図と表に何も出さず、帯で行の数を知らせる（[概要](index.md) の「額の内訳」）。
 
 > [!WARNING]
@@ -89,4 +90,4 @@ container start hexascope
 3. `lsof -nP -iTCP:8804 -sTCP:LISTEN` が `127.0.0.1:8804` だけを出す（`*:` で始まる行があれば LAN に開いている）。
 4. ブラウザで `http://127.0.0.1:8804/` を開き、散布図の画面が出る（[画面](ui.md)）。「castlist に届きません」と出た時は、 `container logs hexascope` の `呼ぶ先に聞けない` の行（`upstream=` 呼ぶ先・`api=` 聞く先・`error=` 詳しい訳。名が引けないのか、port が違うのか、castlist が古い（404）のかは、ここで分かる）を読む。
 5. 画面が 403 になる時は、`container logs hexascope` の `refused` の行（`reason="host"` は `Host` が `127.0.0.1`・`localhost` でない、`reason="origin"` は `Origin` の付いた書く要求、`reason="method"` は `GET`・`HEAD` のほかの method）を読む。
-6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先>` で終わる。
+6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL>` で終わる（`HEXASCOPE_AGENT_DOCS_URL` を書かなければ `agent_docs=-`）。

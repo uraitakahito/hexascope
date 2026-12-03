@@ -28,12 +28,13 @@ ci/gen.sh --check                                                  # 取った�
 cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
 ```
 
-設定は環境変数 2 つ。形が違えば、訳を出して起きない。
+設定は環境変数 3 つ。形が違えば、訳を出して起きない。
 
 | 名 | 中身 | 既定 |
 |---|---|---|
-| `HEXASCOPE_LISTEN` | 待ち受ける所。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`hexascope <版> listen=… castlist=…`）に出る | `0.0.0.0:8080` |
+| `HEXASCOPE_LISTEN` | 待ち受ける所。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`hexascope <版> listen=… castlist=… agent_docs=…`）に出る | `0.0.0.0:8080` |
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先。`http://<host>:<port>` の形だけ（path・`https://` は受けない） | 無い（要る） |
+| `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`。8804 では `https://uraitakahito.github.io/roster/agents.json`）。`https://<host>[:<port>]/<path>` の形だけ（試験のために `http://127.0.0.1:<port>/<path>`・`http://localhost:<port>/<path>` も）。path は英数字と `/`・`-`・`_`・`.`・`~` だけで、`/` で終わらない（CSP の `connect-src` にそのまま書くため。`?`・`#`・`;`・`,`・空白・利用者の名は受けない）。画面の `/api/config` が返し、CSP の `connect-src` に足す | 無い（解説を出さない） |
 
 ## 置き場所
 
@@ -120,7 +121,7 @@ HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test
 - **相手の castlist**: 版は `ci/upstream.env` の `CASTLIST_VERSION`。
   - CI（job `e2e`）は、`ci/castlist-binary.sh` が、出した版の image（`ci/upstream.env` の `CASTLIST_IMAGE`）から binary を取り出す。image の中身は arm64 の Linux の binary なので、job は同じ種類の機械（`ubuntu-24.04-arm`）で流す。
   - ほかの機械では、castlist の同じ版の tag を build した binary を渡す。castlist の repo を変えないように、tag を別の folder に取り出して build する: `git -C <castlist の repo> archive v<版> | tar -x -C <空の folder>` の後、その folder で `cargo build --locked --bin castlist-server`（binary は `target/debug/castlist-server`）。
-- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、hexascope を 2 つ。1 つは上の castlist に向け、もう 1 つは、だれも待ち受けていない port に向ける（castlist に届かない時の画面を見る）。試験が終われば、どれも止まる。動いている castlist には触らない。
+- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、roster の docs の代わり（`e2e/docs-stub.mjs`。手伝いの種類の解説の JSON を `Access-Control-Allow-Origin: *` で返す）と、hexascope を 3 つ。1 つは上の castlist に向け（解説の設定は無い）、1 つは、だれも待ち受けていない port に向け（castlist に届かない時の画面を見る）、1 つは上の castlist に向けて、解説の JSON の URL に docs の代わりを設定する（`e2e/tests/docs.spec.ts`）。試験が終われば、どれも止まる。動いている castlist には触らない。
 - **見本の行**（`e2e/tests/seed.setup.ts`。ほかの試験より先に 1 度だけ置く）: 席は 3 つ（`tpm.role`・`tpm.key`・`tpm.subject` の在る `se.1`、`tpm.role`・`tpm.key` の在る `tpm.1`、どれも無い `other.1`）、モデルは 2 つ、行は 8 つ。時刻は「今」から決める: 6 行は 2 時間前の時（UTC）の内（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、画面で 1 点にまとまる）、1 行は 10 日前、1 行は 40 日前。だから画面の数は、直近 7 日が 6 行・5 点、31 日が 7 行・6 点、90 日が 8 行・7 点。
 - **console と CSP**: どの試験も、console の誤り（error）・script の例外・CSP の違反（`securitypolicyviolation`）を集め、1 つも無いことを見る。警告（egui の `Canvas2D … willReadFrequently` や、software で描く時の知らせ）は数えない。castlist に届かない時の試験だけは、ブラウザが書く「502 の答え」の 1 行を許す。
 - **描く道**: 画面は wgpu で描き、WebGPU が使えなければ WebGL2 に替わる。headless の Chromium は WebGPU の adapter を持たない（macOS で流した時は、console に `No available adapters.` と出て、WebGL2 の software の描き手になった）。CI の Linux でも同じ見込みで、この試験が見るのは WebGL2 の道。WebGPU の道は、この試験では見ない。

@@ -532,3 +532,50 @@ fn 右の盤の名と値は_盤の幅に収まる() {
     }
     apart(&panel, "右の盤");
 }
+
+#[test]
+fn 英語の画面の右の盤の_docs_の要約と_link_は_盤の幅に収まる() {
+    let width = 1280.0;
+    let entries: Vec<Value> = ["main", "Explore"]
+        .map(|name| {
+            json!({
+                "name": name,
+                "url": format!("https://docs.example/roster/agents/#{name}"),
+                "summary": "A summary long enough to wrap inside the narrow right panel of the space view"
+            })
+        })
+        .into();
+    let raw = serde_json::from_value(json!({
+        "version": 1,
+        "page": "https://docs.example/roster/agents/",
+        "agents": entries,
+    }))
+    .unwrap();
+    let docs = hexascope_core::AgentDocs::from_raw("https://docs.example/roster/agents.json", raw)
+        .unwrap();
+    let mut harness = english("#view=space", sample(), width);
+    harness
+        .state_mut()
+        .docs_loaded(hexascope_app::Docs::Ready(docs));
+    let at = harness.state().spot(0).expect("点 0 が空間に写る");
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run();
+    assert!(!harness.state().status().selected.is_empty(), "点を選んだ");
+    let link = harness.get_by_label("Read in the docs (Japanese) ↗");
+    assert_eq!(link.accesskit_node().role(), Role::Link);
+    for node in [
+        link,
+        harness.get_by_label(
+            "A summary long enough to wrap inside the narrow right panel of the space view",
+        ),
+    ] {
+        let rect = node.rect();
+        assert!(
+            rect.min.x >= width - SIDE && rect.max.x <= width - 4.0,
+            "右の盤の「{:?}」が盤の内に無い（{rect:?}）",
+            node.accesskit_node().label()
+        );
+    }
+}

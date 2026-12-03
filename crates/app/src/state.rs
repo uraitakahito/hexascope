@@ -1,7 +1,10 @@
 //! 画面の状態のうち、描かない物: 期間・画面（散布図・空間）・欄の割り当て・選んだ点の鍵・初めの状態（URL の `#` の引数）・
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
-use hexascope_core::{Answer, Axes, Axis, Dim, FRAME_SECONDS, Kind, Spacing, View, Window};
+use hexascope_core::{
+    AgentDocs, Answer, Axes, Axis, Dim, FRAME_SECONDS, Kind, Spacing, View, Window,
+};
 use time::OffsetDateTime;
 
 use crate::i18n::{t, t_args};
@@ -579,6 +582,69 @@ pub fn read(status: u16, body: &[u8]) -> Result<Answer, Failure> {
     }
 }
 
+/// 手伝いの種類の解説（roster の docs の `agents.json`）の、読みの状態。hexascope は解説を持たず、開いている間だけ持つ。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Docs {
+    /// 設定が無い（`/api/config` の `agentDocs` が `null`）か、まだ読み始めていない。解説を出さない。
+    #[default]
+    Off,
+    /// 読んでいる間。解説を出さない（読み直しの間は、前の表を出したまま）。
+    Loading,
+    /// 読めた表。
+    Ready(AgentDocs),
+    /// 読めなかった（設定の道・docs の JSON のどちらか）。解説を出さない（図を見るのは妨げない）。
+    Failed,
+}
+
+impl Docs {
+    /// 出す表（読めた時だけ）。
+    pub fn table(&self) -> Option<&AgentDocs> {
+        match self {
+            Self::Ready(docs) => Some(docs),
+            _ => None,
+        }
+    }
+
+    /// 状態の id（`data-docs`）: `off`・`loading`・`ready`・`failed`。
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Loading => "loading",
+            Self::Ready(_) => "ready",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// `/api/config` の答えから、解説の JSON の URL を読む（無ければ `Ok(None)`）。200 のほか・読めない本文は誤り。
+pub fn read_config(status: u16, body: &[u8]) -> Result<Option<String>, String> {
+    if status != 200 {
+        return Err(format!("/api/config が {status}"));
+    }
+    let config: serde_json::Value =
+        serde_json::from_slice(body).map_err(|e| format!("/api/config を読めない: {e}"))?;
+    match config.get("agentDocs") {
+        Some(serde_json::Value::String(url)) => Ok(Some(url.clone())),
+        Some(serde_json::Value::Null) => Ok(None),
+        _ => Err("/api/config の agentDocs が字でも null でもない".to_owned()),
+    }
+}
+
+/// 解説の JSON（`source` から読んだ答え）を、確かめた表にする。200 のほか・大きすぎる本文・読めない本文は誤り。
+pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, String> {
+    if status != 200 {
+        return Err(format!("{source} が {status}"));
+    }
+    if body.len() > agent_docs::BODY_MAX {
+        return Err(format!(
+            "{source} の本文が大きすぎる（{} バイト）",
+            body.len()
+        ));
+    }
+    let raw = serde_json::from_slice(body).map_err(|e| format!("{source} を読めない: {e}"))?;
+    AgentDocs::from_raw(source, raw)
+}
+
 /// 画面の今の状態（wasm の時、`document.body` の `data-` の欄に書く。e2e の試験が読む）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
@@ -641,6 +707,8 @@ pub struct Status {
     pub as_of: String,
     /// 画面の言語の id（`ja`・`en`）。
     pub lang: &'static str,
+    /// 手伝いの種類の解説の読みの状態（[`Docs::id`]）。
+    pub docs: &'static str,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -1312,5 +1380,38 @@ mod tests {
             }),
             "encodeURIComponent で作った link"
         );
+    }
+
+    #[test]
+    fn 設定の道の答えから_解説の_json_の_url_を読む() {
+        assert_eq!(
+            read_config(200, br#"{"agentDocs":"https://d.example/agents.json"}"#),
+            Ok(Some("https://d.example/agents.json".to_owned()))
+        );
+        assert_eq!(read_config(200, br#"{"agentDocs":null}"#), Ok(None));
+        assert!(read_config(200, br#"{"agentDocs":3}"#).is_err());
+        assert!(read_config(200, br#"{}"#).is_err());
+        assert!(read_config(200, b"x").is_err());
+        assert!(read_config(404, br#"{"agentDocs":null}"#).is_err());
+    }
+
+    #[test]
+    fn 解説の_json_は_200_で_上限までの本文だけを読む() {
+        let source = "https://d.example/r/agents.json";
+        let body = br#"{"version":1,"page":"https://d.example/r/agents/","agents":[{"name":"main","url":"https://d.example/r/agents/#main","summary":"x"}]}"#;
+        let docs = read_docs(source, 200, body).unwrap();
+        assert_eq!(docs.get("main").unwrap().summary, "x");
+        assert!(read_docs(source, 404, body).is_err());
+        assert!(read_docs(source, 200, b"<html>").is_err());
+        assert!(read_docs(source, 200, br#"{"version":2,"agents":[]}"#).is_err());
+        let big = vec![b' '; agent_docs::BODY_MAX + 1];
+        assert!(
+            read_docs(source, 200, &big)
+                .unwrap_err()
+                .contains("大きすぎる")
+        );
+        assert_eq!(Docs::Ready(docs).id(), "ready");
+        assert_eq!(Docs::default().id(), "off");
+        assert!(Docs::Failed.table().is_none());
     }
 }
