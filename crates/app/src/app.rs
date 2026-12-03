@@ -674,7 +674,7 @@ impl App {
         }
     }
 
-    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）・額の内訳の無い前の行。
+    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）。
     fn notices(&self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
             return;

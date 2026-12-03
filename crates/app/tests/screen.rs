@@ -2344,6 +2344,10 @@ fn 額の内訳の無い前の行は_図にも表にも出さず_帯でも知ら
     let mut json = sample();
     json["withoutCosts"] = json!(3);
     let harness = loaded(answer(json));
+    // 点と行の数は、前の行が無い時と同じ（前の行は数えるだけで、図にも表にも入らない）。帯の枚も出ない。
+    let status = harness.state().status();
+    assert_eq!((status.rows, status.points), (5, 4));
+    assert!(harness.query_by_label_contains("castlist 2.3.0").is_none());
     assert!(
         harness
             .query_by_label_contains("金額の内訳の無い")
