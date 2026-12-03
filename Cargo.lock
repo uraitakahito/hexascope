@@ -1488,6 +1488,7 @@ dependencies = [
  "axum",
  "castlist_client",
  "flate2",
+ "four_keys_client",
  "hexascope-core",
  "http-body 1.1.0",
  "http-body-util",

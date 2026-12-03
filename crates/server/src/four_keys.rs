@@ -1,15 +1,37 @@
 //! `GET /api/four-keys?from=<RFC 3339>&to=<RFC 3339>`: four-keys の変更と週の数の、素の中継。
 //!
-//! 聞かれるたびに four-keys を読み、画面が使う欄だけを写して返す（[`hexascope_core::FourKeys`]）。何も覚えない。
+//! 聞かれるたびに four-keys を読み、画面が使う欄だけを写して返す（[`hexascope_core::FourKeys`]）。何も覚えない
+//! （控えも cache も持たない）。数を束ねる・足す計算はしない（画面の側でする）。
+//!
+//! - 聞く先の設定（`HEXASCOPE_FOUR_KEYS_URL`）が無ければ 404。
+//! - 引数の読み方は `/api/rows` と同じ（UTC のミリ秒にそろえる。期間は 366 日まで）。`from >= to` なら呼ばずに空の答え。
+//! - `ListChanges`・`GetMetrics`（既定）・`GetMetrics`（`recordedOnly=true`）の 3 つを、同じ `from`・`to` で並べて読む。
+//!   期間は窓に分けない（中央値と段は足せないので、1 度で聞く）。どれか 1 つでも聞けなければ 502（何も返さない）。
+//! - `/api/rows` の読む順（castlist の `Queue`）は使わない。別に、同時に読める問いを [`FOUR_KEYS_RUNNING`] に限り、
+//!   順を待てるのは [`FOUR_KEYS_WAIT`] まで（過ぎれば 503）。1 回の問いは [`FOUR_KEYS_TIMEOUT`] で切る（送り直さない）。
+//!   待つ長さと問いの長さを足しても、道の時間切れ（[`crate::REQUEST_TIMEOUT`] の 5 秒）より短い。
+//! - `ListChanges` は頁送りも件数の上限も無いので、答えの変更の数を [`MAX_CHANGES`] までにし、越えた分は後ろを切って
+//!   切れた印（`truncated`）を付ける。
+use std::collections::HashMap;
 use std::time::Duration;
 
+use aws_smithy_types::DateTime;
+use aws_smithy_types::date_time::Format;
 use axum::extract::Query;
 use axum::extract::rejection::QueryRejection;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use four_keys_client::operation::get_metrics::GetMetricsOutput;
+use hexascope_core::FourKeys;
+use hexascope_core::four_keys::{Change, Week};
 use serde::Deserialize;
+use time::OffsetDateTime;
+use tokio::sync::Semaphore;
 
 use crate::Config;
+use crate::errors::{Text, reply};
+use crate::rows::{MAX_RANGE_DAYS, settle, smithy, utc};
+use crate::upstream::{Failed, FourKeys as Api};
 
 /// この道の path。
 pub(crate) const PATH: &str = "/api/four-keys";
@@ -29,28 +51,190 @@ pub const MAX_CHANGES: usize = 20_000;
 
 /// 中継の道が持つ物。
 #[derive(Debug)]
-pub(crate) struct Relay {}
+pub(crate) struct Relay {
+    /// 聞く先。設定が無ければ無い。
+    api: Option<Api>,
+    /// 同時に読める問いの席。
+    seats: Semaphore,
+    wait: Duration,
+    max_changes: usize,
+}
 
 impl Relay {
     /// `four_keys` は聞く先（`http://<host>:<port>`）。無ければ、この道は 404。
-    pub(crate) fn new(_four_keys: Option<&str>, _config: &Config) -> Self {
-        Self {}
+    pub(crate) fn new(four_keys: Option<&str>, config: &Config) -> Self {
+        Self {
+            api: four_keys.map(|api| Api::new(api, config.four_keys_timeout)),
+            seats: Semaphore::new(FOUR_KEYS_RUNNING),
+            wait: config.four_keys_wait,
+            max_changes: config.max_changes,
+        }
     }
 }
 
 /// 引数。
 #[derive(Debug, Deserialize)]
 pub(crate) struct Params {
-    #[allow(dead_code)]
     from: Option<String>,
-    #[allow(dead_code)]
     to: Option<String>,
+}
+
+fn invalid(message: &Text) -> Response {
+    reply(StatusCode::BAD_REQUEST, "ValidationException", message)
 }
 
 /// `GET /api/four-keys`。
 pub(crate) async fn four_keys(
-    _relay: &Relay,
-    _params: Result<Query<Params>, QueryRejection>,
+    relay: &Relay,
+    params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    StatusCode::NOT_IMPLEMENTED.into_response()
+    let Some(api) = &relay.api else {
+        return reply(
+            StatusCode::NOT_FOUND,
+            "NotFound",
+            &Text::new("errors.fourKeys.notConfigured"),
+        );
+    };
+    let unreadable = || invalid(&Text::new("errors.fourKeys.time"));
+    let Ok(Query(params)) = params else {
+        return unreadable();
+    };
+    let (Some(from), Some(to)) = (params.from, params.to) else {
+        return invalid(&Text::new("errors.fourKeys.missing"));
+    };
+    let (Some(from), Some(to)) = (settle(&from), settle(&to)) else {
+        return unreadable();
+    };
+    if to - from > time::Duration::days(MAX_RANGE_DAYS) {
+        return invalid(
+            &Text::new("errors.fourKeys.tooLong").with_n(MAX_RANGE_DAYS.unsigned_abs()),
+        );
+    }
+    let mut answer = FourKeys {
+        from: utc(from),
+        to: utc(to),
+        ..FourKeys::default()
+    };
+    // 期間が無い（`from >= to`）なら、four-keys を呼ばず、並びもしない。
+    if from < to {
+        let Ok(Ok(_seat)) = tokio::time::timeout(relay.wait, relay.seats.acquire()).await else {
+            tracing::info!(reason = "errors.fourKeys.busy", path = PATH, "refused");
+            return reply(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Unavailable",
+                &Text::new("errors.fourKeys.busy"),
+            );
+        };
+        if read(api, from, to, relay.max_changes, &mut answer)
+            .await
+            .is_err()
+        {
+            return reply(
+                StatusCode::BAD_GATEWAY,
+                "BadGateway",
+                &Text::new("errors.fourKeys.upstream"),
+            );
+        }
+    }
+    answer.as_of = utc(OffsetDateTime::now_utc());
+    let body = serde_json::to_vec(&answer).expect("答えは JSON にできる");
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// 3 つを並べて読み、`answer` の変更と週に写す。
+async fn read(
+    api: &Api,
+    from: OffsetDateTime,
+    to: OffsetDateTime,
+    max_changes: usize,
+    answer: &mut FourKeys,
+) -> Result<(), Failed> {
+    let (from, to) = (smithy(from), smithy(to));
+    let (changes, metrics, recorded) = tokio::join!(
+        api.changes(from, to),
+        api.metrics(from, to, false),
+        api.metrics(from, to, true),
+    );
+    let (changes, metrics, recorded) = (changes?, metrics?, recorded?);
+
+    answer.truncated = changes.changes.len() > max_changes;
+    if answer.truncated {
+        tracing::warn!(
+            changes = changes.changes.len(),
+            max = max_changes,
+            from = answer.from,
+            to = answer.to,
+            "変更を上限で切った"
+        );
+    }
+    answer.changes = changes
+        .changes
+        .iter()
+        .take(max_changes)
+        .map(|c| {
+            Ok(Change {
+                repo: c.repo.clone(),
+                number: c.number,
+                issue_key: c.issue_key.clone(),
+                lead_time_hours: c.lead_time_hours,
+                merged_at: text(&c.merged_at)?,
+                deployed_at: c.deployed_at.as_ref().map(text).transpose()?,
+            })
+        })
+        .collect::<Result<_, Failed>>()?;
+
+    let recorded = by_week(&recorded);
+    answer.weeks = metrics
+        .repos
+        .iter()
+        .flat_map(|repo| repo.weeks.iter().map(move |week| (repo, week)))
+        .map(|(repo, week)| {
+            let (recorded_deployments, recorded_failed_deployments) = recorded
+                .get(&(repo.repo.as_str(), week.week.as_str()))
+                .copied()
+                .unwrap_or_default();
+            Week {
+                repo: repo.repo.clone(),
+                week: week.week.clone(),
+                monday: week.monday.clone(),
+                deployments: week.numbers.deployments,
+                failed_deployments: week.numbers.failed_deployments,
+                inferred_failed_deployments: week.numbers.inferred_failed_deployments,
+                recorded_deployments,
+                recorded_failed_deployments,
+            }
+        })
+        .collect();
+    Ok(())
+}
+
+/// 記した物だけの答えの、repo と週ごとの（デプロイ・障害が結ばれたデプロイ）。
+fn by_week(recorded: &GetMetricsOutput) -> HashMap<(&str, &str), (i32, i32)> {
+    recorded
+        .repos
+        .iter()
+        .flat_map(|repo| {
+            repo.weeks.iter().map(move |week| {
+                (
+                    (repo.repo.as_str(), week.week.as_str()),
+                    (week.numbers.deployments, week.numbers.failed_deployments),
+                )
+            })
+        })
+        .collect()
+}
+
+/// four-keys の答えの時刻を、RFC 3339 の字にする。字にできない時刻（年が 4 桁に収まらない）は、読めない答え。
+fn text(t: &DateTime) -> Result<String, Failed> {
+    t.fmt(Format::DateTime).map_err(|e| {
+        tracing::warn!(upstream = "four-keys", error = %e, "呼ぶ先の答えの時刻を読めない");
+        Failed
+    })
 }

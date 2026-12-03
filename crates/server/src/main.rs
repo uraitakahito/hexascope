@@ -26,7 +26,7 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL で起きる）";
+const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL・HEXASCOPE_FOUR_KEYS_URL・HEXASCOPE_CALLBOARD_LINK_URL で起きる）";
 
 /// 起きて、止める合図まで受け続ける。
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
@@ -47,11 +47,13 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
     tracing::info!(
-        "hexascope {} listen={} castlist={} agent_docs={}",
+        "hexascope {} listen={} castlist={} agent_docs={} four_keys={} callboard_link={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
         settings.castlist,
         settings.agent_docs.as_deref().unwrap_or("-"),
+        settings.four_keys.as_deref().unwrap_or("-"),
+        settings.callboard_link,
     );
     axum::serve(listener, hexascope::app(&settings))
         .with_graceful_shutdown(async move {

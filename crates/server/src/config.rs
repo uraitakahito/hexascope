@@ -54,12 +54,21 @@ impl Settings {
         let agent_docs = get(name)
             .map(|value| parse_docs_url(&value).map_err(|rule| format!("{name} は {rule}")))
             .transpose()?;
+        let name = "HEXASCOPE_FOUR_KEYS_URL";
+        let four_keys = get(name)
+            .map(|value| parse_base(&value).map_err(|rule| format!("{name} は {rule}")))
+            .transpose()?;
+        let name = "HEXASCOPE_CALLBOARD_LINK_URL";
+        let callboard_link = get(name)
+            .map(|value| parse_link(&value).map_err(|rule| format!("{name} は {rule}")))
+            .transpose()?
+            .unwrap_or_else(|| DEFAULT_CALLBOARD_LINK.to_owned());
         Ok(Self {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
             agent_docs,
-            four_keys: None,
-            callboard_link: DEFAULT_CALLBOARD_LINK.to_owned(),
+            four_keys,
+            callboard_link,
         })
     }
 }
@@ -111,7 +120,17 @@ pub fn parse_docs_url(url: &str) -> Result<String, String> {
 
 /// callboard への link の頭を確かめる（字の決まりは、この file の頭）。後ろの `/` を落とした字を返す。
 pub fn parse_link(url: &str) -> Result<String, String> {
-    Ok(url.to_owned())
+    let rule = || {
+        format!(
+            "http://<host>:<port> の形で、host は小文字の英数字と . - だけ・path は無い（{url}）"
+        )
+    };
+    let base = parse_base(url).map_err(|_| rule())?;
+    let lower = base
+        .strip_prefix("http://")
+        .and_then(|addr| addr.rsplit_once(':'))
+        .is_some_and(|(host, _)| !host.bytes().any(|b| b.is_ascii_uppercase()));
+    if lower { Ok(base) } else { Err(rule()) }
 }
 
 /// `http://<host>:<port>`（後ろの `/` は無くてよい）を、後ろの `/` の無い形にそろえる。path・利用者の名・`https://` は受けない。

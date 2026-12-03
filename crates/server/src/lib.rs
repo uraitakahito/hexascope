@@ -51,8 +51,14 @@ pub fn csp(agent_docs: Option<&str>) -> String {
 pub const CONFIG_PATH: &str = "/api/config";
 
 /// `GET /api/config` の答え: 画面に渡す設定。中継も読み込みもしない。
+/// `{"agentDocs": <解説の JSON の URL か null>, "fourKeys": <four-keys に聞く先が在るか>, "callboardLink": <callboard への link の頭>}`。
+/// four-keys に聞く先の字は渡さない（画面は `/api/four-keys` を読むだけ）。
 pub fn config_answer(settings: &Settings) -> Response {
-    let body = serde_json::json!({ "agentDocs": settings.agent_docs });
+    let body = serde_json::json!({
+        "agentDocs": settings.agent_docs,
+        "fourKeys": settings.four_keys.is_some(),
+        "callboardLink": settings.callboard_link,
+    });
     (
         [
             (header::CONTENT_TYPE, "application/json"),
