@@ -3323,3 +3323,95 @@ fn four_keys_の答えが切れていれば_課題の点に切れた印を出す
     choose_kind(&mut harness, USAGE);
     assert!(!shown(&harness, ISSUES_CUT));
 }
+
+// review-10 の指摘。
+
+const FOUR_KEYS_LOADING: &str = "four-keys を読んでいます";
+/// 7 日の期間の初め（NOW から 7 日遡る）。
+const WEEK_FROM: &str = "2026-11-21T12:34:56Z";
+
+/// 答えの期間を 7 日にした物（行と four-keys の答えのどちらにも使う）。
+fn week(mut json: Value) -> Value {
+    json["from"] = json!(WEEK_FROM);
+    json
+}
+
+/// 課題の点を出していない（読んでいる訳を出し、課題は押せず、使用量の点）。
+fn issues_waiting(harness: &Harness<'_, App>) {
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.issues), ("usage", 0));
+    assert!(!kind_enabled(harness, ISSUES));
+    assert!(shown(harness, FOUR_KEYS_LOADING));
+}
+
+#[test]
+fn 期間を替えて行だけ落ちた時は_課題の点を出さない() {
+    let mut harness = issues_shown(four_keys());
+    press(&mut harness, "7 日");
+    let request = harness.state_mut().poll(NOW).expect("7 日で読む");
+    assert_eq!(request.from, WEEK_FROM);
+    // 7 日の行は読めず（31 日の行が残る）、four-keys だけ 7 日で読めた: 31 日の額と 7 日の変更を結ばない。
+    harness.state_mut().failed(Failure::Busy);
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness
+        .state_mut()
+        .four_keys_loaded(Ok(fk(week(four_keys()))));
+    harness.run();
+    issues_waiting(&harness);
+}
+
+#[test]
+fn 期間を替えた直後_新しい行と古い_four_keys_の答えでは点を出さず_four_keys_が届けば出す() {
+    let mut harness = issues_shown(four_keys());
+    press(&mut harness, "7 日");
+    let request = harness.state_mut().poll(NOW).expect("7 日で読む");
+    harness.state_mut().loaded(answer(week(sample())));
+    harness.run();
+    issues_waiting(&harness);
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness
+        .state_mut()
+        .four_keys_loaded(Ok(fk(week(four_keys()))));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.issues), ("issues", 2));
+}
+
+#[test]
+fn 同じ設定がまた届いても_課題の散布図の動かした所は戻らない() {
+    let mut harness = issues_shown(four_keys());
+    let (one, two) = (issue_spot(&harness, "t-1"), issue_spot(&harness, "t-2"));
+    // 2 つの点の間の下（点の無い所）から、左へ動かす。
+    let from = pos2((one.x + two.x) / 2.0, (one.y + two.y) / 2.0 + 20.0);
+    drag(&mut harness, from, vec2(-30.0, 0.0));
+    let moved = issue_spot(&harness, "t-2");
+    assert!(moved.x < two.x - 10.0, "{two:?} → {moved:?}");
+    // 「読み直す」で設定がまた届いた（four-keys の状態も答えも同じ）。
+    harness.state_mut().configured(Some(config(true)));
+    harness.run();
+    assert_eq!(issue_spot(&harness, "t-2"), moved);
+}
+
+#[test]
+fn 表だけを開いても_課題の点の切れた印と結べない物と額の注を出す() {
+    let mut json = four_keys();
+    json["truncated"] = json!(true);
+    let mut harness = issues_shown(json);
+    open_sheet(&mut harness);
+    // 表の tab を、上の tab の箱の帯（空間の tab の右）へ引いて、その箱の tab にする（図はどれも見えない）。
+    let to = harness.get_by_label(SPACE_TAB).rect().right_center() + vec2(60.0, 0.0);
+    drag_tab(&mut harness, TABLE_TAB, to);
+    assert_eq!(harness.state().status().panes, "table");
+    assert!(shown(&harness, "図が見えていない"));
+    assert!(shown(&harness, ISSUES_CUT));
+    assert!(shown(
+        &harness,
+        "結べなかった物: 額 $0.00（Key の無い席）・$0.00（変更の無い課題）・変更 1（額の無い課題）・1（Key の無い変更）"
+    ));
+    assert!(shown(
+        &harness,
+        "額は、額の内訳の有る行（castlist 2.3.0 から）だけ"
+    ));
+    // 割り当ての部品は出さない。
+    assert!(!combo(&harness, "X 軸"));
+}
