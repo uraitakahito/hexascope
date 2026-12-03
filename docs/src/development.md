@@ -14,6 +14,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --target wasm32-unknown-unknown -p hexascope-app -- -D warnings   # wasm の時だけ build する code（ブラウザの入口）
 cargo test --locked                                                # 画面（wasm）は build せず、代わりの物を埋め込んだ server で流す
 cargo test --locked -p castlist_client                             # 定義の例から作った、生成した crate の中の試験（protocol の試験）
+cargo test --locked -p four_keys_client                            # 同じく four-keys の crate の中の試験
 ci/check-wording.sh                                                # 公開する字と答えの字に、1 台の機械や人の手元を指す言い方と、兄弟の画面でやめた呼び方が無いか
 ci/test-check-wording.sh                                           # 上の見張りが、悪い例を当てるか
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
@@ -23,7 +24,7 @@ ci/build-web.sh                                                    # 画面を W
 HEXASCOPE_LISTEN=127.0.0.1:18814 HEXASCOPE_CASTLIST_URL=http://127.0.0.1:8802 cargo run --bin hexascope-server   # 手元で起こす（止めるのは Ctrl-C。castlist は読むだけ）
 mdbook build docs                                                  # この本を作る
 shellcheck ci/*.sh                                                 # ci/ の script の書き方
-ci/gen.sh                                                          # castlist の定義を tag から取り直し、呼ぶ側の crate を作り直す
+ci/gen.sh                                                          # castlist・four-keys の定義を tag から取り直し、呼ぶ側の crate を作り直す
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
 cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
 ```
@@ -47,7 +48,8 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/core/src/space.rs` | 3D の空間の計算（芯の内）。目（向き・距離と、引いて回す・輪で寄る量の決まり）と、その行列（CPU の写しと GPU の shader が同じ物を使う）・点を画面の位置と深さに写す・指に近い点を選ぶ・欄の割り当てから点の 3D の位置を作る（カテゴリの欄は、点のまとめの鍵の字から決まる散らし）・軸の写しと目盛り・重なる目盛りの字の間引き・そろえた軸の箱の辺（`edges`。今の箱を越えない）と、刻みを決めた目盛り（`ticks_by`）。画面（`crates/app`）が呼ぶ |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
-| `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
+| `crates/four-keys-client/` | four-keys の定義から作った、呼ぶ側の crate。**手で直さない** |
+| `model/` | castlist・four-keys の release の tag から取った定義（`model/castlist/`・`model/four-keys/`）と、生成器の設定（`smithy-build.json`） |
 | `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist と hexascope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
 | `Containerfile`・`.dockerignore` | image の作り方（build の段で画面と binary と許しの文の一覧を作り、空の image に binary 1 つと `/licenses` を置く）と、build の中に入れる物（名指した物だけ） |
 | `.github/workflows/` | `ci.yml`（PR と main の確かめ）・`docs.yml`（本）・`release.yml`（tag で image を出す。[release を出す](release.md)） |
@@ -147,18 +149,18 @@ ci/scan-binary.sh <binary>           # binary の中の字だけを見る（imag
 
 ## 定義と生成
 
-hexascope は自分の API の定義を持たない。castlist の定義（Smithy）を、castlist の repo の release の tag から取り、呼ぶ側の crate を作る（callboard と同じやり方）。
+hexascope は自分の API の定義を持たない。castlist と four-keys の定義（Smithy）を、それぞれの repo の release の tag から取り、呼ぶ側の crate を作る（callboard と同じやり方）。four-keys の定義は `ai.common` を使わないので、castlist の版と揃える要は無い。
 
-- 取る版は `ci/gen.sh` の頭（`CASTLIST_TAG` と、file ごとの digest）に固めてある。`ci/gen.sh` は、取った file の digest が合わなければ何も替えない。
-- 生成した crate（`crates/castlist-client/`）は repo に入れ、**手で直さない**。workspace の member だが、既定の命令（`default-members`）の外で、clippy は掛けない（server の crate が引くので `cargo clippy` も見るが、`ci/gen.sh` が `lib.rs` の頭に `#![allow(clippy::all)]` を足す）。中の protocol の試験は `cargo test --locked -p castlist_client` で流す。fmt は生成器が `rust-toolchain.toml` の rustfmt で整えた物を、`cargo fmt --all --check` が見る。
+- 取る版は `ci/gen.sh` の頭（`CASTLIST_TAG`・`FOURKEYS_TAG` と、file ごとの digest）に固めてある。`ci/gen.sh` は、取った file の digest が合わなければ何も替えない。four-keys の digest の行は、gitleaks が鍵と見違えるので、`# gitleaks:allow` を付けて別の行に足してある。
+- 生成した crate（`crates/castlist-client/`・`crates/four-keys-client/`）は repo に入れ、**手で直さない**。workspace の member だが、既定の命令（`default-members`）の外で、clippy は掛けない（server の crate が引くので `cargo clippy` も見るが、`ci/gen.sh` が `lib.rs` の頭に `#![allow(clippy::all)]` を足す）。中の protocol の試験は `cargo test --locked -p castlist_client`・`cargo test --locked -p four_keys_client` で流す。fmt は生成器が `rust-toolchain.toml` の rustfmt で整えた物を、`cargo fmt --all --check` が見る。
 - 生成器の版は `model/smithy-build.json`（Maven の物）と `ci/gen.sh`（Smithy の CLI と digest）に書く。CLI と trait の package の版は揃える。`smithy-build.json` に名指した Maven の物は、公開から 2 日たっていなければ `ci/gen.sh` が断る。
 - `ci/gen.sh` が要る物: `curl`・`unzip`・`jq`・`shasum` か `sha256sum`・`rustfmt`（Smithy の CLI は JRE を同梱しているので、Java は要らない）。CI の job `model` が `ci/gen.sh --check` を流す。
 
-### castlist の版を上げる時
+### castlist・four-keys の版を上げる時
 
-1. `ci/gen.sh` の tag と digest を替える（digest は、その tag の `model/model/` の file の SHA-256）。`ci/upstream.env` の、castlist の image の digest と版も、一緒に替える（`ci/smoke-image.sh` が、2 つの版が同じかを見る）。
+1. `ci/gen.sh` の tag と digest を替える（digest は、その tag の `model/model/` の file の SHA-256）。`ci/upstream.env` の、その image の digest と版も、一緒に替える（`ci/smoke-image.sh` が、castlist・four-keys のそれぞれで 2 つの版が同じかを見る）。
 2. `ci/gen.sh` を流し、取った定義と作り直した crate を、同じ commit に入れる。
-3. 動いている castlist が、その版より古くないことを見る（新しい操作を呼ぶと、古い server は 404 を返す）。
+3. 動いている castlist・four-keys が、その版より古くないことを見る（新しい操作を呼ぶと、古い server は 404 を返す）。
 
 ## 試験を先に書く
 
@@ -178,7 +180,7 @@ hexascope は自分の API の定義を持たない。castlist の定義（Smith
 | 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」・散布図と空間の切り替えと画面ごとの割り当て・空間の目（引く・輪・2 度押し）とその決まり・押した点の盤と鍵で持つ選び）。空間の点は、画面が最後に描いた位置（`App::spot`）を指で押す。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
 | ブラウザ | 出した版の castlist と、同じ commit の hexascope（build した画面を埋め込んだ物）を、それぞれが自分で取った port（`127.0.0.1:0`）で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と画面と欄）・空間の画面の印（`data-view`・`data-z`・`data-renderer`）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
 | image | 空の image の中で起き、埋め込んだ画面が build した物（`/healthz` の `web` が `built`・wasm が本物）で、出した版の castlist の image に名で届いて `/api/rows` が答え、castlist を止めると 502 を返し、断るべき物を断り、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>`（CI の job `image`） |
-| 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`（CI の job `test`） |
+| 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`・`cargo test --locked -p four_keys_client`（CI の job `test`） |
 | memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
 

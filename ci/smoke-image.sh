@@ -30,6 +30,11 @@ if [ "$tag" != "$CASTLIST_VERSION" ]; then
   echo "NG: ci/gen.sh の CASTLIST_TAG（v${tag}）と、ci/upstream.env の版（${CASTLIST_VERSION}）が違う" >&2
   exit 1
 fi
+tag=$(sed -n 's/^FOURKEYS_TAG=v\(.*\)$/\1/p' "$here/gen.sh")
+if [ "$tag" != "$FOURKEYS_VERSION" ]; then
+  echo "NG: ci/gen.sh の FOURKEYS_TAG（v${tag}）と、ci/upstream.env の four-keys の版（${FOURKEYS_VERSION}）が違う" >&2
+  exit 1
+fi
 
 ng() {
   echo "NG: $*" >&2

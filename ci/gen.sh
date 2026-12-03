@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# castlist の定義（Smithy）から、呼ぶ側の crate（crates/castlist-client/）を作り直す。
-# hexascope は自分の定義を持たない（画面のサーバーで、castlist の API を呼ぶだけ）。
+# castlist・four-keys の定義（Smithy）から、呼ぶ側の crate（crates/castlist-client/・crates/four-keys-client/）を作り直す。
+# hexascope は自分の定義を持たない（画面のサーバーで、castlist・four-keys の API を呼ぶだけ）。
 # 生成した物は repo に入れ、手で直さない。
-#   ci/gen.sh           定義（model/castlist/）を下の tag から取り直し、crate を作り直して置き換える
+#   ci/gen.sh           定義（model/castlist/・model/four-keys/）を下の tag から取り直し、2 つの crate を作り直して置き換える
 #   ci/gen.sh --check   取った定義が下の digest と合うか、作り直した物と入れてある物が同じかを見る（CI が流す）。違えば exit 1。
-#                       castlist には取りに行かない（入れてある物を digest で見る）
+#                       castlist・four-keys には取りに行かない（入れてある物を digest で見る）
 # 要る物: curl・unzip・jq・shasum か sha256sum・rustfmt（rustup。rust-toolchain.toml の版）。Smithy の CLI は JRE を同梱しているので、Java は要らない。
 # 生成器の版は model/smithy-build.json に書く。そこに名指した Maven の物は、公開から 2 日たっていなければ使わない
 # （crate と pnpm の待ちに合わせた物。名指した物だけを見て、それが引く物は見ない）。
 # 作るのは repo の中（model/build。git は無視）。字の並びは rust-toolchain.toml の版の rustfmt で整える（下の 4）。
-# 作り方は callboard の ci/gen.sh と同じ（違うのは、取る定義が castlist の物だけで、作る crate が 1 つなこと）。
+# 作り方は callboard の ci/gen.sh と同じ（違うのは、取る定義が castlist・four-keys の物だけで、作る crate が 2 つなこと）。
 # macOS の bash（3.2）でも動く書き方にする。
 set -euo pipefail
 
@@ -29,18 +29,25 @@ sha_for() {
 # ci/gen.sh を流して、取った定義と crate を作り直し、同じ commit に入れる。
 # 並びは「置く folder:file:digest」。
 CASTLIST_TAG=v2.3.0
+# four-keys の定義は ai.common を使わない（castlist の版と揃える要は無い）。t-9gxu で足した。
+FOURKEYS_TAG=v0.1.1
 PINS="castlist:common.smithy:6425614b79d58d7149f17396cebc3eb30e0e6c511516957d82004eb329fb66d0
 castlist:castlist.smithy:783737f1b5f00dd8b6603e534058cdaa51bf0f54b7180f8a8292848ccef622df"
+# four-keys の行は、名の「keys」で gitleaks が digest を鍵と見違えるので、行の終わりに断りを書けるよう別に足す（callboard と同じ。t-9gxu）。
+PINS="$PINS
+four-keys:four-keys.smithy:49699af7f360873c80d2644f79a563b49c156c6832ba958f63b287dd086ebcfe" # gitleaks:allow
 # 取る所（folder の名 → その repo の、tag の model/model/）。
 raw_for() {
   case "$1" in
     castlist) echo "https://raw.githubusercontent.com/uraitakahito/castlist/$CASTLIST_TAG/model/model" ;;
+    four-keys) echo "https://raw.githubusercontent.com/uraitakahito/four-keys/$FOURKEYS_TAG/model/model" ;;
     *) return 1 ;;
   esac
 }
 tag_for() {
   case "$1" in
     castlist) echo "$CASTLIST_TAG" ;;
+    four-keys) echo "$FOURKEYS_TAG" ;;
     *) return 1 ;;
   esac
 }
@@ -51,7 +58,7 @@ CURL_RETRY=(--retry 5 --retry-connrefused --retry-delay 5 --connect-timeout 20)
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 # 作る crate: 生成器の plugin の名（同じ plugin を 2 度使う物は、smithy-build.json の `<plugin>::<名>` の名）と、置き場。
-crates="rust-client-codegen:crates/castlist-client"
+crates="rust-client-codegen:crates/castlist-client four-keys-client:crates/four-keys-client"
 check=false
 case "${1:-}" in
   --check) check=true ;;
@@ -67,7 +74,7 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# 1. 取った定義（model/castlist/）。--check は入れてある物を digest で見るだけ。ほかは tag から取り直してから見る。
+# 1. 取った定義（model/castlist/・model/four-keys/）。--check は入れてある物を digest で見るだけ。ほかは tag から取り直してから見る。
 if ! $check; then
   for pin in $PINS; do
     dir=${pin%%:*}
@@ -97,9 +104,11 @@ for pin in $PINS; do
   [ "$got" = "$want" ] || ng "model/$dir/$f が $dir の $(tag_for "$dir") の物と違う（${got}。$want のはず）"
 done
 # 固めた file のほかの物が、定義の folder に無いか（あれば、digest を見ないまま生成に入る）。
-for path in "$root/model/castlist"/*; do
-  f=$(basename "$path")
-  echo "$PINS" | grep -qx "castlist:$f:[0-9a-f]*" || ng "model/castlist/ に、取った定義のほかの file がある: $f"
+for dir in castlist four-keys; do
+  for path in "$root/model/$dir"/*; do
+    f=$(basename "$path")
+    echo "$PINS" | grep -qx "$dir:$f:[0-9a-f]*" || ng "model/$dir/ に、取った定義のほかの file がある: $f"
+  done
 done
 
 # 2. Smithy の CLI を取る（版と digest を確かめ、cache に置く）。
@@ -177,7 +186,7 @@ for pair in $crates; do
   lib="$made/src/lib.rs"
   [ -f "$lib" ] || ng "$plugin の lib.rs が無い"
   { echo '#![allow(clippy::all)]'; cat "$lib"; } >"$lib.new" && mv "$lib.new" "$lib"
-  # 呼ぶ側の crate は、既定で https の client（rustls と aws-lc）を引く。hexascope が castlist を呼ぶのは、
+  # 呼ぶ側の crate は、既定で https の client（rustls と aws-lc）を引く。hexascope が castlist・four-keys を呼ぶのは、
   # 同じ機械の中の http:// だけなので、既定の features から外し、その 2 つの features（rustls・default-https-client）も消す
   # （TLS の crate を build せず、license の見張りにも入れない）。features を残すと、workspace の member の features は
   # みな Cargo.lock の解決に入るので、build しない古い rustls（0.21。features の rustls が引く）の名が Cargo.lock に載り、
