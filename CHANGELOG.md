@@ -2,6 +2,17 @@
 
 版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.13.0
+
+金額の内訳を、量（トークン）でなく額（USD）で読めるようにする版（t-p39f。Product Manager が選んだ「欄を足す」・欄の名の組 1「… の金額 (USD)」・計算する所は hexascope）。呼ぶ先の castlist の要る版（2.1.0 から）・設定（環境変数）・口（8080）は 0.12.0 と同じ。
+
+- **欄を 4 つ足した**: 「cache 読みの金額 (USD)」「cache 書きの金額 (USD)」「出力の金額 (USD)」「入力の金額 (USD)」（英語は Cache read cost (USD) など。id は `cacheReadCost`・`cacheWriteCost`・`outputCost`・`inputCost`）。単位は USD なので、金額・1 回あたりの金額と同じ尺度にそろえられる。既定は log の軸で、下の端は 0.000001 ドル。表・右の盤・点に指を乗せた時の枠にも出る。
+- **額の内訳の作り**: server が、roster の値段の表の写し（`crates/core/src/price.rs`）で、行の金額を 4 つに割り振る（整数の按分で、4 つの和は金額にぴったり合う。ただし値段の表に無い model の行は 4 つとも 0 で、和は合わない）。Haiku 5.5 の長い文脈の割増が 1 行に混ざる時だけ、割合は目安。
+- **`/api/rows`**: `rows` に `cacheReadCostMicroUsd`・`cacheWriteCostMicroUsd`・`outputCostMicroUsd`・`inputCostMicroUsd`、答えの頭に `unpricedModels`（値段の表に無い model）・`mispricedModels`（値段の表の額が記録の額に合わない model）を足した（本の「概要」の「額の内訳」）。
+- **知らせの帯**: 値段の表に無い model と、値段の表が古いかもしれない model を知らせる。
+- **表の並べ替え**: 新しい欄で並べると、その額の順に並ぶ（欄ごとの腕を書き切った）。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.13.0`。本の「動かす」の「版を上げる」）。data が無いので、写しも移行も要らない。開いている画面は読み込み直す。
+
 ## 0.12.0
 
 画面を日本語と英語の 2 つで出す版（HEXASCOPE-5。Product Manager が選んだ「画面だけを Fluent の訳の file で訳す」・「初めはブラウザの言語に従い、上の帯で切り替える」）。`/api/rows`・呼ぶ先の castlist の要る版（2.1.0 から）・設定（環境変数）・口（8080）は 0.11.0 と同じ。
