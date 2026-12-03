@@ -10,6 +10,7 @@
 //! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
+use hexascope_core::align::{self, Note};
 use hexascope_core::{
     Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, View,
     Window, bars, ramp,
@@ -18,8 +19,8 @@ use hexascope_core::{
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Spacings, Start,
-    Status, scale_id,
+    Aligned, Aligns, Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots,
+    Spacings, Start, Status, letters, scale_id,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -299,6 +300,25 @@ impl App {
         self.bounds
     }
 
+    /// 最後に描いた散布図の、図の箱（画面の点の単位。範囲 [`App::bounds`] が写る所）。描いていなければ無い。
+    pub fn scatter_frame(&self) -> Option<Rect> {
+        self.plotted.map(|t| *t.frame())
+    }
+
+    /// 今の画面の、そろえの今（見せるチェック・効いている軸・状態）。答えが無ければ、空の答えで決める。
+    pub fn aligned(&self) -> Aligned {
+        let empty = View::default();
+        let view = self.loaded.as_ref().map_or(&empty, |l| &l.view);
+        match self.screen {
+            Screen::Scatter => self.slots.align.resolve(view, &self.slots.axes()),
+            Screen::Space => self
+                .room
+                .slots
+                .align
+                .resolve(view, &self.room.slots.axes().axes()),
+        }
+    }
+
     /// 読んでいる間か。
     pub fn loading(&self) -> bool {
         self.loading
@@ -329,6 +349,11 @@ impl App {
         self.room.eye
     }
 
+    /// 最後に描いた空間の、箱の半分の幅（X・Y・Z。そろえた軸は 1 単位が同じ長さ）。まだ描いていなければ無い。
+    pub fn space_edges(&self) -> Option<[f32; 3]> {
+        self.room.edges
+    }
+
     /// 最後に描いた空間の、点 `i` の画面の上の位置（写らない点・まだ描いていない点は無い）。
     pub fn spot(&self, i: usize) -> Option<Pos2> {
         self.room.spot(i)
@@ -351,12 +376,14 @@ impl App {
                 color: s.color,
                 size: s.size,
                 spacing: s.spacing,
+                align: s.align,
             }
         } else {
             self.slots
         };
         // 空間の印（Z 軸・選んだ点・描き手・描いた点）は、空間の枚が見えている時に書く（右の盤と同じ決まり）。
         let seen = self.layout.visible().contains(&Pane::Space);
+        let aligned = self.aligned();
         Status {
             state: match (loaded, self.failure) {
                 (Some(_), _) => "ready",
@@ -384,6 +411,8 @@ impl App {
             } else {
                 ""
             },
+            align: letters(&aligned.on),
+            align_note: aligned.note.id(),
             selected: self.room.selected(),
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
@@ -570,15 +599,28 @@ impl App {
                 return;
             }
             let screen = self.screen;
+            let empty = View::default();
+            let view = self.loaded.as_ref().map_or(&empty, |l| &l.view);
             let (color, size) = match screen {
                 Screen::Scatter => {
                     let before = self.slots;
                     let s = &mut self.slots;
                     axis_slot(ui, screen, "X 軸", &mut s.x, &mut s.spacing, 0);
                     axis_slot(ui, screen, "Y 軸", &mut s.y, &mut s.spacing, 1);
+                    // 軸の欄を選び替えたら、そろえる軸のチェックは既定に戻す。
+                    if (s.x, s.y) != (before.x, before.y) {
+                        s.align.clear();
+                    }
+                    let axes = s.axes();
+                    align_box(ui, &mut s.align, view, &axes);
                     slot(ui, screen, "色", &mut s.color);
                     slot(ui, screen, "大きさ", &mut s.size);
-                    if before != self.slots {
+                    // 点の値は、そろえには依らない。
+                    if (Slots {
+                        align: before.align,
+                        ..self.slots
+                    }) != before
+                    {
                         self.dots = None;
                     }
                     (self.slots.color, self.slots.size)
@@ -589,19 +631,25 @@ impl App {
                     axis_slot(ui, screen, "X 軸", &mut s.x, &mut s.spacing, 0);
                     axis_slot(ui, screen, "Y 軸", &mut s.y, &mut s.spacing, 1);
                     axis_slot(ui, screen, "Z 軸", &mut s.z, &mut s.spacing, 2);
+                    if (s.x, s.y, s.z) != (before.x, before.y, before.z) {
+                        s.align.clear();
+                    }
+                    let axes = s.axes().axes();
+                    align_box(ui, &mut s.align, view, &axes);
                     slot(ui, screen, "色", &mut s.color);
                     slot(ui, screen, "大きさ", &mut s.size);
                     let after = self.room.slots;
-                    // 刻み方を前のままにした割り当て（これが前と違えば、欄が替わった）。
+                    // 刻み方とそろえを前のままにした割り当て（これが前と違えば、欄が替わった）。
                     let same_spacing = SpaceSlots {
                         spacing: before.spacing,
+                        align: before.align,
                         ..after
                     };
                     if same_spacing != before {
                         // 空間の欄を替えたら、目は既定に戻す。
                         self.room.reassigned();
                     } else if after != before {
-                        // 刻み方だけを替えたら、回した向きは保つ（同じ欄を別の物差しで見比べる）。
+                        // 刻み方かそろえだけを替えたら、回した向きは保つ（同じ欄を別の物差しで見比べる）。
                         self.room.respaced();
                     }
                     (self.room.slots.color, self.room.slots.size)
@@ -675,9 +723,17 @@ impl App {
             ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
             return;
         }
+        let aligned = self
+            .slots
+            .align
+            .resolve(&loaded.view, &self.slots.axes())
+            .on
+            .iter()
+            .all(|on| *on);
         let mut panes = Panes {
             view: &loaded.view,
             slots: self.slots,
+            aligned,
             generation: self.generation,
             dots: self
                 .dots
@@ -719,6 +775,8 @@ impl App {
 struct Panes<'a> {
     view: &'a View,
     slots: Slots,
+    /// 散布図の X と Y をそろえているか。
+    aligned: bool,
     generation: u64,
     dots: &'a Dots,
     room: &'a mut Room,
@@ -765,6 +823,7 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                         ui,
                         self.view,
                         self.slots,
+                        self.aligned,
                         self.generation,
                         self.dots,
                         self.lens.window,
@@ -883,6 +942,92 @@ fn axis_slot(
     });
 }
 
+/// 軸の大文字の字（X・Y・Z の順）。
+const AXIS_NAMES: [&str; 3] = ["X", "Y", "Z"];
+
+/// 「同じ尺度にそろえる軸」の題・軸ごとのチェック（そろえられない軸は灰にし、指を乗せると訳）・状態の 1 行。
+/// チェックを押すと、その画面は人の選びを保つ（[`Aligns::set`]）。
+fn align_box(ui: &mut egui::Ui, align: &mut Aligns, view: &View, axes: &[Axis]) {
+    ui.add_space(4.0);
+    ui.label(RichText::new("同じ尺度にそろえる軸").strong().size(12.5));
+    let now = align.resolve(view, axes);
+    let can = align::eligible(axes);
+    ui.horizontal(|ui| {
+        for (k, name) in AXIS_NAMES.iter().take(axes.len()).enumerate() {
+            let mut on = now.checks[k];
+            let response = ui.add_enabled(can[k], egui::Checkbox::new(&mut on, *name));
+            let response = match align::why_not(axes, k) {
+                Some(why) => response.on_disabled_hover_text(why),
+                None => response.on_hover_text(format!("{name} 軸をそろえる")),
+            };
+            if response.changed() {
+                align.set(&now.checks, k, on);
+            }
+        }
+    });
+    ui.label(mute(&note_text(view, axes, &now)));
+}
+
+/// そろえの状態の 1 行の字。
+fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
+    let names = |on: bool| -> Vec<&str> {
+        AXIS_NAMES
+            .iter()
+            .zip(&now.on)
+            .take(axes.len())
+            .filter(|(_, o)| **o == on)
+            .map(|(n, _)| *n)
+            .collect()
+    };
+    match now.note {
+        Note::Aligned => {
+            let on = names(true);
+            let ones = vec!["1"; on.len()];
+            let mut text = format!("{} = {}", on.join(" : "), ones.join(" : "));
+            for off in names(false) {
+                text.push_str(&format!("・{off} は伸ばす"));
+            }
+            // 人が潰れる軸をそろえた時は、潰れていることも書く。
+            let widths: Vec<f64> = axes.iter().map(|a| align::width(view, *a)).collect();
+            let top = (0..axes.len())
+                .filter(|&k| now.on[k])
+                .map(|k| widths[k])
+                .fold(0.0, f64::max);
+            for k in (0..axes.len()).filter(|&k| now.on[k]) {
+                let ratio = widths[k] / top;
+                if top > 0.0 && ratio < align::SQUASH {
+                    text.push_str(&format!(
+                        "・{} は {} に潰れる",
+                        AXIS_NAMES[k],
+                        fraction(ratio)
+                    ));
+                }
+            }
+            text
+        }
+        Note::Free => "どの軸も伸ばす（そろえていない）".to_owned(),
+        Note::Squashed { axis, ratio } => format!(
+            "そろえると {} が {} に潰れるので、伸ばしています",
+            AXIS_NAMES.get(axis).copied().unwrap_or("?"),
+            fraction(ratio)
+        ),
+        Note::Unavailable => {
+            "そろえられる軸が無い（単位と刻み方が同じ数の軸が 2 本要る）".to_owned()
+        }
+    }
+}
+
+/// 1 より小さい比を `1/500` の形にする（分母は頭の 1 桁に丸める）。
+fn fraction(ratio: f64) -> String {
+    if !(ratio.is_finite() && ratio > 0.0) {
+        return "0".to_owned();
+    }
+    let n = 1.0 / ratio;
+    let power = 10f64.powf(n.log10().floor());
+    let rounded = (n / power).round() * power;
+    format!("1/{rounded:.0}")
+}
+
 /// 色の凡例: カテゴリは名と色、ほかは連なる色と両端の字。
 fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
     ui.label(RichText::new(format!("色: {}", dim.label())).strong());
@@ -959,65 +1104,237 @@ fn label(
     }
 }
 
-/// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻・log の欄）それを、ほかは図の既定（10 の刻み）を使う。
-fn grid(view: &View, axis: Axis, input: egui_plot::GridInput) -> Vec<egui_plot::GridMark> {
+/// 散布図の目盛りの字の間の限り（画面の点の単位。横・縦）。egui_plot は、目盛りの間がこれ以下だと字を描かない。
+const LABEL_SPACING: [f32; 2] = [60.0, 20.0];
+
+/// 散布図の格子の線の間の限り（egui_plot の既定と同じ値。目盛りを置く所が受ける刻みの元は、1 点あたりの値のこの倍）。
+const GRID_MIN: f32 = 8.0;
+
+/// 等間隔の数の軸の目盛りの刻み: 1 点あたりの値 `per_point` で、目盛りの間が `min` 点より広くなる、いちばん細かい
+/// 1・2・5 の刻み（egui_plot は間がちょうど `min` の字を描かないので、1 点足す）。
+fn even_tick(per_point: f64, min: f32) -> f64 {
+    align::step_at_least(per_point * f64::from(min + 1.0))
+}
+
+/// 刻み `step` の倍数の所の目盛り（10 倍の刻みの倍数の所は、太い線にするため、10 倍の刻みで渡す）。多すぎる時は無い。
+fn even_grid(lo: f64, hi: f64, step: f64) -> Option<Vec<egui_plot::GridMark>> {
+    if !(lo.is_finite() && hi.is_finite() && lo < hi && step.is_finite() && step > 0.0) {
+        return None;
+    }
+    let (first, last) = ((lo / step).ceil(), (hi / step).floor());
+    if last - first > 1000.0 {
+        return None;
+    }
+    let mut marks = Vec::new();
+    let mut n = first;
+    while n <= last {
+        let thick = (n / 10.0).fract() == 0.0;
+        marks.push(egui_plot::GridMark {
+            value: n * step,
+            step_size: if thick { step * 10.0 } else { step },
+        });
+        n += 1.0;
+    }
+    Some(marks)
+}
+
+/// 軸の目盛りを置く所。欄が決まった所に置くなら（カテゴリ・時刻・log の欄）それを使う。等間隔の数の欄は、目盛りの間が
+/// `min` 点より広くなるいちばん細かい 1・2・5 の刻み（[`even_tick`]）の所だけに置く（字もその刻みに付き、軸の名の
+/// 「1 マス」と同じ）。ほか（狭い log の幅など）は図の既定（10 の刻み）。
+fn grid(
+    view: &View,
+    axis: Axis,
+    input: egui_plot::GridInput,
+    min: f32,
+) -> Vec<egui_plot::GridMark> {
     let (lo, hi) = input.bounds;
-    match view.marks(axis, lo, hi) {
-        Some(marks) => marks
+    if let Some(marks) = view.marks(axis, lo, hi) {
+        return marks
             .into_iter()
             .map(|m| egui_plot::GridMark {
                 value: m.value,
                 step_size: m.step,
             })
-            .collect(),
-        None => egui_plot::log_grid_spacer(10)(input),
+            .collect();
+    }
+    if axis.dim.kind() == Kind::Number && !axis.log() {
+        let per_point = input.base_step_size / f64::from(GRID_MIN);
+        if let Some(marks) = even_grid(lo, hi, even_tick(per_point, min)) {
+            return marks;
+        }
+    }
+    egui_plot::log_grid_spacer(10)(input)
+}
+
+/// 軸の「1 マス」の値の字（`lo`・`hi` は見えている座標の幅、`even` は等間隔の数の軸の刻み）。等間隔の数は刻みの値
+/// （金額は `$0.5` の形）、log の数は、見えている幅が 1 桁以上で 10 倍ごとに目盛りを置く時だけ「10 倍」、時刻は太い線の
+/// 暦の刻み（6 時間・1 日・1 週・1 か月）。カテゴリと、上に当たらない幅は無い。
+pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>) -> Option<String> {
+    match axis.dim.kind() {
+        Kind::Category => None,
+        Kind::Time => {
+            let step = view
+                .marks(axis, lo, hi)?
+                .iter()
+                .map(|m| m.step)
+                .fold(0.0, f64::max);
+            const HOUR: f64 = 3600.0;
+            let text = if step >= 30.0 * 24.0 * HOUR {
+                "1 か月"
+            } else if step >= 7.0 * 24.0 * HOUR {
+                "1 週"
+            } else if step >= 24.0 * HOUR {
+                "1 日"
+            } else if step >= 6.0 * HOUR {
+                "6 時間"
+            } else {
+                return None;
+            };
+            Some(text.to_owned())
+        }
+        Kind::Number if axis.log() => {
+            (hi - lo >= 1.0 && view.marks(axis, lo, hi).is_some()).then(|| "10 倍".to_owned())
+        }
+        Kind::Number => even.map(|step| view.tick_by(axis, step, step)),
+    }
+}
+
+/// 散布図の軸の名（`横: 回の数　1 マス = 100` の形。「1 マス」の字が無ければ名だけ）。
+fn axis_name(side: &str, dim: Dim, unit: Option<String>) -> String {
+    match unit {
+        Some(unit) => format!("{side}: {}　1 マス = {unit}", dim.label()),
+        None => format!("{side}: {}", dim.label()),
+    }
+}
+
+/// 10 の冪 `10^n` の字（`n` が 6 までは数字、ほかは `1e{n}`）。
+fn power_text(n: i32) -> String {
+    if n <= 6 {
+        10u64.pow(n.unsigned_abs()).to_string()
+    } else {
+        format!("1e{n}")
+    }
+}
+
+/// 比の線の字（`k` は縦 = 横 × 10^k の k）: `1 : 1`・`× 10`・`× 1/100` の形。
+fn ratio_text(k: i32) -> String {
+    match k {
+        0 => "1 : 1".to_owned(),
+        k if k > 0 => format!("× {}", power_text(k)),
+        k => format!("× 1/{}", power_text(-k)),
+    }
+}
+
+/// 比の線（log どうしをそろえた時）: 縦 = 横 × 10^k の斜めの線を、見えている範囲に入る k ごとに薄い点線で引き、上か右の
+/// 端に字。点の下に描く（点を隠さない）。線が多すぎる幅では引かない。
+fn ratio_lines(painter: &egui::Painter, transform: &egui_plot::PlotTransform) {
+    let b = transform.bounds();
+    let (x0, x1, y0, y1) = (b.min()[0], b.max()[0], b.min()[1], b.max()[1]);
+    let (first, last) = ((y0 - x1).ceil(), (y1 - x0).floor());
+    if !(first.is_finite() && last.is_finite()) || last - first > 40.0 {
+        return;
+    }
+    let color = MUTE.gamma_multiply(0.5);
+    let stroke = Stroke::new(1.0, color);
+    let mut k = first;
+    while k <= last {
+        let (from, to) = ((y0 - k).max(x0), (y1 - k).min(x1));
+        if from < to {
+            let at = |x: f64| transform.position_from_point(&egui_plot::PlotPoint::new(x, x + k));
+            let (a, b) = (at(from), at(to));
+            painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 4.0, 4.0));
+            painter.text(
+                b + vec2(-4.0, 4.0),
+                Align2::RIGHT_TOP,
+                ratio_text(k as i32),
+                FontId::proportional(11.0),
+                color,
+            );
+        }
+        k += 1.0;
     }
 }
 
 /// 2D の散布図（egui_plot の軸と操作の上に、点を自分で描く）。点に指を乗せると、その行の中身を小さな枠に出す。
 /// 時の窓の外の点は、灰で薄く、窓の内の点の下に描き、指で選ばない。絞りに合わない点（`matched` が偽）は描かず、指で選ばない。
 /// 点を押すと、その点を選ぶ（空間と表と同じ選び。押した所の点が無ければ、選びは替えない）。選んだ点には枠を描く。
+/// `aligned` なら X と Y をそろえる（1 単位（log は 1 桁）が縦横で同じ長さ。範囲を広げて比を合わせる）。
 #[allow(clippy::too_many_arguments)]
 fn scatter(
     ui: &mut egui::Ui,
     view: &View,
     slots: Slots,
+    aligned: bool,
     generation: u64,
     dots: &Dots,
     window: Option<Window>,
     matched: &[bool],
     chosen: &mut Option<(Chosen, usize)>,
 ) -> Scattered {
-    ui.label(RichText::new(format!("縦: {}", slots.y.label())).color(MUTE));
+    // 縦の軸の名の置き場（字は「1 マス」の刻みが決まる図の後に書く）。
+    let name_height = ui.text_style_height(&egui::TextStyle::Body);
+    let (top, _) = ui.allocate_exact_size(vec2(ui.available_width(), name_height), Sense::hover());
     let pad = |(lo, hi): (f64, f64)| (lo - (hi - lo) * 0.04, hi + (hi - lo) * 0.06);
     let (ax, ay) = (slots.x_axis(), slots.y_axis());
     let (x, y) = (pad(view.range(ax)), pad(view.range(ay)));
-    let below = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+    let below = name_height + ui.spacing().item_spacing.y;
+    // 目盛りの字の間の限り。そろえた等間隔の軸どうしは、1 点あたりの値が同じなので、横の限りを両方に使い、刻みを 1 つにする。
+    let [x_min, y_min] = if aligned {
+        [LABEL_SPACING[0]; 2]
+    } else {
+        LABEL_SPACING
+    };
     // 図は、範囲（寄せた所・動かした所）を id ごとに覚え、下の既定の範囲は、覚えが無い初めの 1 度しか効かない。
-    // 欄か刻み方か答えが替わったら id を替えて、範囲を初めに戻す（刻み方が替われば座標も替わり、前の範囲は意味を持たない）。
+    // 欄か刻み方かそろえか答えが替わったら id を替えて、範囲を初めに戻す（刻み方が替われば座標も替わり、前の範囲は意味を持たない）。
     let id = (
         "scatter",
         ax.dim.id(),
         ax.spacing.id(),
         ay.dim.id(),
         ay.spacing.id(),
+        aligned,
     );
     let plot = egui_plot::Plot::new((id, generation))
         .height((ui.available_height() - below).max(80.0))
         .show_background(false)
         .show_x(false)
         .show_y(false)
+        .grid_spacing(egui::Rangef::new(GRID_MIN, 300.0))
         .x_axis_formatter(move |mark, range| label(view, ax, mark, range))
         .y_axis_formatter(move |mark, range| label(view, ay, mark, range))
-        .default_x_bounds(x.0, x.1)
-        .default_y_bounds(y.0, y.1)
-        // 目盛りを置く所。カテゴリ・時刻・log の欄は決まった所に置き、等間隔の数の欄は図の既定の刻みに任せる。
-        .x_grid_spacer(move |input| grid(view, ax, input))
-        .y_grid_spacer(move |input| grid(view, ay, input))
-        .show(ui, |_| {});
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(format!("横: {}", slots.x.label())).color(MUTE));
+        // 目盛りを置く所。カテゴリ・時刻・log の欄は決まった所に、等間隔の数の欄は字の付く刻みの所だけに置く。
+        .x_grid_spacer(move |input| grid(view, ax, input, x_min))
+        .y_grid_spacer(move |input| grid(view, ay, input, y_min));
+    let plot = if aligned {
+        // そろえる時は、範囲を広げて比を合わせる道（既定の範囲で渡すと、egui_plot は Y の幅を縮めて合わせ、点が切れる）。
+        plot.data_aspect(1.0)
+            .auto_bounds(true)
+            .include_x(x.0)
+            .include_x(x.1)
+            .include_y(y.0)
+            .include_y(y.1)
+            .set_margin_fraction(egui::Vec2::ZERO)
+    } else {
+        plot.default_x_bounds(x.0, x.1).default_y_bounds(y.0, y.1)
+    };
+    let plot = plot.show(ui, |_| {});
+    // 軸の名と「1 マス」の値（見えている範囲と図の箱の大きさから、目盛りと同じ決まりで刻みを出す）。
+    let (bounds, per_point) = (plot.transform.bounds(), plot.transform.dvalue_dpos());
+    let units = [(ax, 0, x_min), (ay, 1, y_min)].map(|(axis, k, min)| {
+        let even = even_tick(per_point[k].abs(), min);
+        unit(view, axis, bounds.min()[k], bounds.max()[k], Some(even))
     });
+    let [x_unit, y_unit] = units;
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(axis_name("横", slots.x, x_unit)).color(MUTE));
+    });
+    // 縦の軸の名は、図の上に空けておいた所の左に書く（今までの置き場と同じ）。
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(top)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| ui.label(RichText::new(axis_name("縦", slots.y, y_unit)).color(MUTE)),
+    );
 
     let frame = *plot.transform.frame();
     let painter = ui.painter_at(frame);
@@ -1036,6 +1353,10 @@ fn scatter(
     // 窓の外の点（先に描くので、窓の内の点の下になる）。
     let mut faint = Vec::new();
     let points = view.points();
+    // 比の線は、log どうしをそろえた時だけ（点の下に描く）。
+    if aligned && ax.log() && ay.log() {
+        ratio_lines(&painter, &plot.transform);
+    }
     for &i in &dots.order {
         let [px, py] = dots.at[i];
         let pos = plot
@@ -1192,7 +1513,7 @@ mod tests {
     fn 散布図の_log_の軸は_view_の目盛りを使い_字は_1_2_5_倍だけ() {
         let view = view();
         let (lo, hi) = (-3.0, 1.5);
-        let marks = grid(&view, Dim::Cost.into(), input(lo, hi));
+        let marks = grid(&view, Dim::Cost.into(), input(lo, hi), LABEL_SPACING[1]);
         let want = view.marks(Dim::Cost, lo, hi).unwrap();
         assert_eq!(
             marks
@@ -1214,7 +1535,7 @@ mod tests {
     }
 
     #[test]
-    fn 散布図の等間隔の軸と_狭い_log_の幅は_図の既定の刻みで_字はいつも書く() {
+    fn 散布図の狭い_log_の幅は_図の既定の刻みで_字はいつも書く() {
         let view = view();
         // 図の既定の刻み（egui_plot の 10 の刻み）の所と、散布図の目盛りの所。
         let theirs = |lo: f64, hi: f64| -> Vec<f64> {
@@ -1224,15 +1545,11 @@ mod tests {
                 .collect()
         };
         let ours = |dim: Dim, lo: f64, hi: f64| -> Vec<f64> {
-            grid(&view, dim.into(), input(lo, hi))
+            grid(&view, dim.into(), input(lo, hi), LABEL_SPACING[1])
                 .iter()
                 .map(|m| m.value)
                 .collect()
         };
-        assert_eq!(
-            ours(Dim::MaxContext, 0.0, 200_000.0),
-            theirs(0.0, 200_000.0)
-        );
         // 2 倍から 2.5 倍の幅（字の出る所が 1 つ）は、log の欄でも図に任せる。
         assert_eq!(ours(Dim::Turns, 0.30, 0.40), theirs(0.30, 0.40));
         let range = 0.30..=0.40;
@@ -1253,5 +1570,97 @@ mod tests {
             step_size: 0.01,
         };
         assert_eq!(label(&view, linear, fine, &(1.0..=1.1)), "$1.01");
+    }
+
+    #[test]
+    fn 散布図の等間隔の軸は_字の間が限りより広いいちばん細かい_1_2_5_の刻みだけに目盛りを置く() {
+        let view = view();
+        // 0〜200k を 1000 点で見る（1 点 200）。横（60 点）は 61 × 200 = 12.2k 以上 → 20k、縦（20 点）は 4.2k 以上 → 5k。
+        let input = || egui_plot::GridInput {
+            bounds: (0.0, 200_000.0),
+            base_step_size: 200.0 * f64::from(GRID_MIN),
+        };
+        for (min, step) in [(LABEL_SPACING[0], 20_000.0), (LABEL_SPACING[1], 5_000.0)] {
+            let marks = grid(&view, Dim::MaxContext.into(), input(), min);
+            let values: Vec<f64> = marks.iter().map(|m| m.value).collect();
+            let want: Vec<f64> = (0..=(200_000.0 / step) as i32)
+                .map(|n| f64::from(n) * step)
+                .collect();
+            assert_eq!(values, want, "{min}");
+            // 10 倍の刻みの所だけ、太い線（字の細かさは、どちらでも書き分けられる）。
+            assert!(
+                marks
+                    .iter()
+                    .all(|m| m.step_size == step || m.step_size == step * 10.0)
+            );
+            assert_eq!(even_tick(200.0, min), step);
+        }
+        // 「1 マス」の字は、その刻み（金額は $ の形）。
+        let range = view.range(Dim::MaxContext);
+        assert_eq!(
+            unit(
+                &view,
+                Dim::MaxContext.into(),
+                range.0,
+                range.1,
+                Some(20_000.0)
+            )
+            .as_deref(),
+            Some("20k")
+        );
+        let money = Axis::new(Dim::Cost, Spacing::Linear);
+        assert_eq!(
+            unit(&view, money, 0.0, 3.0, Some(0.5)).as_deref(),
+            Some("$0.5")
+        );
+    }
+
+    #[test]
+    fn 一マスの字は_log_は_1_桁以上で_10_倍_時刻は暦の刻み_カテゴリは無い() {
+        let view = view();
+        assert_eq!(
+            unit(&view, Dim::Cost.into(), -3.0, 1.0, None).as_deref(),
+            Some("10 倍")
+        );
+        // 1 桁より狭い幅は書かない。
+        assert_eq!(unit(&view, Dim::Cost.into(), 0.0, 0.8, None), None);
+        let day = 24.0 * 3600.0;
+        for (days, text) in [
+            (2.0, "6 時間"),
+            (10.0, "1 日"),
+            (60.0, "1 週"),
+            (400.0, "1 か月"),
+        ] {
+            assert_eq!(
+                unit(
+                    &view,
+                    Dim::Time.into(),
+                    1_793_491_200.0,
+                    1_793_491_200.0 + days * day,
+                    None
+                )
+                .as_deref(),
+                Some(text),
+                "{days} 日"
+            );
+        }
+        assert_eq!(unit(&view, Dim::Model.into(), -0.5, 0.5, None), None);
+        assert_eq!(axis_name("横", Dim::Model, None), "横: モデル");
+        assert_eq!(
+            axis_name("縦", Dim::OutputTokens, Some("10 倍".to_owned())),
+            "縦: 出力トークン　1 マス = 10 倍"
+        );
+    }
+
+    #[test]
+    fn 比の線の字と_潰れの比の字() {
+        assert_eq!(
+            [-3, -1, 0, 1, 2].map(ratio_text),
+            ["× 1/1000", "× 1/10", "1 : 1", "× 10", "× 100"]
+        );
+        assert_eq!(fraction(1.0 / 500.0), "1/500");
+        assert_eq!(fraction(0.0023), "1/400");
+        assert_eq!(fraction(0.0011), "1/900");
+        assert_eq!(fraction(0.04), "1/30");
     }
 }

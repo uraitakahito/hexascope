@@ -9,13 +9,13 @@
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
-use hexascope_core::space::{EXTENT, LABEL_GAP, ORIGIN};
+use hexascope_core::space::LABEL_GAP;
 use hexascope_core::{
-    Dim, Eye, Label, Matrix, PALETTE, Rect, View, Window, labels, pick_by, positions, project,
-    scales, ticks,
+    Axes, Dim, Eye, Kind, Label, Matrix, PALETTE, Rect, View, Window, align, edges, even_step,
+    labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
 };
 
-use crate::app::{mute, tooltip};
+use crate::app::{mute, tooltip, unit};
 use crate::state::{Chosen, SpaceSlots};
 use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
 
@@ -127,17 +127,20 @@ pub struct Dots {
     pub t: Vec<f32>,
     /// 絞りに合うか。合わない点は描かず、指で選ばない（GPU には送らない。絞りが替わると点を作り直して送り直す）。
     pub shown: Vec<bool>,
+    /// 位置を決めた箱の半分の幅（芯の [`edges`]）。そろえが替わって辺が替われば、点を作り直す。
+    edges: [f32; 3],
 }
 
 impl Dots {
-    fn new(view: &View, slots: SpaceSlots, lens: Lens, matched: &[bool]) -> Self {
+    fn new(view: &View, slots: SpaceSlots, lens: Lens, matched: &[bool], edges: [f32; 3]) -> Self {
         let n = view.len();
         Self {
+            edges,
             shown: (0..n)
                 .map(|i| matched.get(i).copied().unwrap_or(true))
                 .collect(),
             t: view.points().iter().map(|p| lens.seconds(p.t_ms)).collect(),
-            at: positions(view, slots.axes()),
+            at: positions_in(view, slots.axes(), edges),
             radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
             fill: (0..n)
                 .map(|i| theme::color(view.color(slots.color, i)).gamma_multiply(FILL))
@@ -168,7 +171,8 @@ pub trait Renderer: std::fmt::Debug {
 }
 
 /// 点の値。無ければ作る。返す真偽は、いま作ったか（描き手に点を送り直すか）。
-/// 点を作り直すのは、答えか割り当てが替わった時だけ（[`Room::answered`]・[`Room::reassigned`] が点の値を捨てる）。絞りが
+/// 点を作り直すのは、答えか割り当てが替わった時と、箱の辺 `edges` が替わった時（そろえの替わり）だけ（[`Room::answered`]・
+/// [`Room::reassigned`] が点の値を捨てる）。絞りが
 /// 替わった時は、見せる点だけを替えて送り直す（[`Room::refiltered`]）。時の窓が替わっても作り直さず、送り直さない。
 fn dots<'a>(
     kept: &'a mut Option<Dots>,
@@ -176,14 +180,42 @@ fn dots<'a>(
     slots: SpaceSlots,
     lens: Lens,
     matched: &[bool],
+    edges: [f32; 3],
     resend: &mut bool,
 ) -> (&'a Dots, bool) {
+    if kept.as_ref().is_some_and(|d| d.edges != edges) {
+        *kept = None;
+    }
     // 作り直した時と、見せる点（絞り）を替えた時に送り直す。
     let fresh = kept.is_none() | std::mem::take(resend);
     (
-        kept.get_or_insert_with(|| Dots::new(view, slots, lens, matched)),
+        kept.get_or_insert_with(|| Dots::new(view, slots, lens, matched, edges)),
         fresh,
     )
+}
+
+/// 軸ごとの、等間隔の数の目盛りの刻み（ほかの軸は無い）。そろえた等間隔の軸（`on`）は、いちばん広い軸の刻み
+/// （芯の [`even_step`]）を、どの軸にも使う（1 マスが同じ値・同じ長さになる）。そろえない軸は、軸ごとの刻み。
+fn steps(view: &View, axes: Axes, on: [bool; 3]) -> [Option<f64>; 3] {
+    let axes = axes.axes();
+    let linear = |k: usize| axes[k].dim.kind() == Kind::Number && !axes[k].log();
+    let own = |k: usize| {
+        let (lo, hi) = view.range(axes[k]);
+        even_step(lo, hi)
+    };
+    let widest = (0..3)
+        .filter(|&k| on[k] && linear(k))
+        .max_by(|&a, &b| align::width(view, axes[a]).total_cmp(&align::width(view, axes[b])));
+    let shared = widest.and_then(own);
+    [0, 1, 2].map(|k| {
+        if !linear(k) {
+            None
+        } else if on[k] {
+            shared
+        } else {
+            own(k)
+        }
+    })
 }
 
 /// 指の構え: 指の位置と、目と、描く枠と、時の窓。これが前の枚と同じなら、指の下の点も同じ。
@@ -250,6 +282,8 @@ pub(crate) struct Room {
     pub(crate) renderer: Option<Box<dyn Renderer>>,
     /// 見せる点（絞り）を替えたので、次の枚で描き手に点を送り直す。
     resend: bool,
+    /// 最後に描いた箱の半分の幅（そろえた軸は 1 単位が同じ長さ）。まだ描いていなければ無い。
+    pub(crate) edges: Option<[f32; 3]>,
 }
 
 impl Room {
@@ -351,13 +385,23 @@ impl Room {
     /// （`matched` が偽）は描かず、指で選ばない。
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &View, lens: Lens, matched: &[bool]) {
         let slots = self.slots;
-        // 軸の名。Painter で描く字は部品の木に載らないので、名は部品の字として出す（空間の中には X・Y・Z の字だけ）。
+        let axes = slots.axes();
+        // 箱の辺（そろえた軸は 1 単位が同じ長さ。そろえない軸は今の辺）と、等間隔の軸の目盛りの刻み。
+        let on = slots.align.resolve(view, &axes.axes()).on;
+        let on = [0, 1, 2].map(|k| on.get(k).copied().unwrap_or(false));
+        let edges = edges(view, axes, on);
+        let steps = steps(view, axes, on);
+        self.edges = Some(edges);
+        // 軸の名と「1 マス」の値。Painter で描く字は部品の木に載らないので、名は部品の字として出す（空間の中には X・Y・Z の字だけ）。
         ui.horizontal(|ui| {
-            for (k, (axis, dim)) in [("X", slots.x), ("Y", slots.y), ("Z", slots.z)]
-                .into_iter()
-                .enumerate()
-            {
-                ui.label(RichText::new(format!("{axis}: {}", dim.label())).color(axis_color(k)));
+            for (k, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+                let axis = axes.axes()[k];
+                let (lo, hi) = view.range(axis);
+                let text = match unit(view, axis, lo, hi, steps[k]) {
+                    Some(u) => format!("{name}: {}（1 マス {u}）", axis.dim.label()),
+                    None => format!("{name}: {}", axis.dim.label()),
+                };
+                ui.label(RichText::new(text).color(axis_color(k)));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(mute(
@@ -389,11 +433,19 @@ impl Room {
         let painter = ui.painter_at(frame);
         // 原点の印と軸の名は、点の後に描く（原点の近くの点に隠れない）。軸の矢の線は、ほかの辺と同じく点の先に描く
         // （点を隠さない）。
-        let marks = scaffold(&painter, view, slots, &m, area);
+        let marks = scaffold(&painter, view, axes, edges, steps, &m, area);
         // 寄って原点が枠の外へ写る時は、印に書かない（丸は枠で切られて見えない）。
         self.origin = marks.origin.filter(|at| frame.contains(*at));
 
-        let (dots, fresh) = dots(&mut self.dots, view, slots, lens, matched, &mut self.resend);
+        let (dots, fresh) = dots(
+            &mut self.dots,
+            view,
+            slots,
+            lens,
+            matched,
+            edges,
+            &mut self.resend,
+        );
         let eye = self.eye;
         self.last = Some((area, m));
         // 点 `i` が時の窓の内か。
@@ -633,10 +685,10 @@ fn head(from: Pos2, to: Pos2) -> Option<[Pos2; 3]> {
     Some([to, base + side, base - side])
 }
 
-/// 軸 `k` の、原点から出る辺の正の端（箱の中の位置）。
-fn axis_end(k: usize) -> [f32; 3] {
-    let mut p = ORIGIN;
-    p[k] = EXTENT[k];
+/// 箱の半分の幅 `edges` の時の、軸 `k` の、原点から出る辺の正の端（箱の中の位置）。
+fn axis_end(edges: [f32; 3], k: usize) -> [f32; 3] {
+    let mut p = origin(edges);
+    p[k] = edges[k];
     p
 }
 
@@ -645,15 +697,18 @@ fn axis_end(k: usize) -> [f32; 3] {
 ///
 /// 格子を置くのは、目から見て奥の壁（x と y のそれぞれで、目の向きの側の壁）と床（z の目の向きの側の面。下から見上げる時は上の面）
 /// なので、回しても点の前に格子が来ない。
-/// 原点（[`ORIGIN`]。3 本の軸が始まる角）から出る 3 本の辺は、灰の辺でなく、軸の色の太い線と矢じり（軸の矢）で描く。軸の名
+/// 原点（芯の [`origin`]。3 本の軸が始まる角）から出る 3 本の辺は、灰の辺でなく、軸の色の太い線と矢じり（軸の矢）で描く。軸の名
 /// （`X モデル` の形）は、その矢の先に置く。目に依らない所なので、回しても別の辺へ跳ばない。
 /// 目盛りの字は、手前の辺に置く（X は手前の床の辺、Y は横の床の辺、Z は奥の縦の辺）。
 /// 字の間引きは軸 1 本ずつ（芯の [`labels`]。優先の尺度が軸ごとに違う）で、その後に、先に置いた原点の字・軸の名と目盛りの字に
 /// 重なる字を落とす（2 本の軸の字が出会う、箱の角の所）。
+/// 箱の半分の幅は `edges`（芯の [`edges`]）、等間隔の軸の目盛りの刻みは `steps`（[`steps`]）。
 fn scaffold(
     painter: &egui::Painter,
     view: &View,
-    slots: SpaceSlots,
+    axes: Axes,
+    edges: [f32; 3],
+    steps: [Option<f64>; 3],
     m: &Matrix,
     area: Rect,
 ) -> Marks {
@@ -663,14 +718,10 @@ fn scaffold(
             painter.line_segment([a, b], stroke);
         }
     };
-    let [ex, ey, ez] = EXTENT;
+    let [ex, ey, ez] = edges;
     // 目から箱の中心へ向かう向き（行列の 4 行目）。その向きの側の壁が奥。
     let far = |k: usize| {
-        if m[3][k] >= 0.0 {
-            EXTENT[k]
-        } else {
-            -EXTENT[k]
-        }
+        if m[3][k] >= 0.0 { edges[k] } else { -edges[k] }
     };
     // 床も、目から見て奥の側（上から見る時は下の面、下から見上げる時は上の面）に置く。点の前に格子が来ないように。
     let (fx, fy, floor) = (far(0), far(1), far(2));
@@ -688,24 +739,24 @@ fn scaffold(
                     continue;
                 }
                 let mut p = [0.0; 3];
-                p[u] = a * EXTENT[u];
-                p[v] = b * EXTENT[v];
+                p[u] = a * edges[u];
+                p[v] = b * edges[v];
                 let mut q = p;
-                p[k] = -EXTENT[k];
-                q[k] = EXTENT[k];
+                p[k] = -edges[k];
+                q[k] = edges[k];
                 line(p, q, edge);
             }
         }
     }
 
-    let scale = scales(view, slots.axes());
-    let axes = slots.axes().axes();
+    let scale = scales_in(view, axes, edges);
+    let axes = axes.axes();
     let center = to([0.0, 0.0, 0.0]).unwrap_or(pos2(
         (area.min[0] + area.max[0]) / 2.0,
         (area.min[1] + area.max[1]) / 2.0,
     ));
     let mut marks = Marks {
-        origin: to(ORIGIN),
+        origin: to(origin(edges)),
         arrows: Vec::new(),
         texts: Vec::new(),
     };
@@ -719,7 +770,7 @@ fn scaffold(
     // 軸の名（`X モデル`）は、画面の上で矢の向きに、矢じりの先から離して置く（矢じりに重ならない）。
     if let Some(origin) = marks.origin {
         for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-            let Some(end) = to(axis_end(k)) else {
+            let Some(end) = to(axis_end(edges, k)) else {
                 continue;
             };
             let tri = head(origin, end);
@@ -762,7 +813,7 @@ fn scaffold(
         marks.texts.push((rect.min, galley));
     }
     for k in 0..3 {
-        let marks = ticks(view, axes[k], scale[k]);
+        let marks = ticks_by(view, axes[k], scale[k], steps[k]);
         // 線を描き、字の置き所を量る。
         let mut items = Vec::new();
         let mut texts = Vec::new();
@@ -863,6 +914,7 @@ mod tests {
                 room.slots,
                 Lens::default(),
                 &[],
+                hexascope_core::space::EXTENT,
                 &mut room.resend,
             )
             .1
@@ -882,6 +934,24 @@ mod tests {
         room.reassigned();
         assert!(fresh(&mut room), "割り当てを替えた後の初めの枚");
         assert!(!fresh(&mut room), "割り当てを替えた後の 2 枚目");
+        // 箱の辺の替わり（そろえの替わり）: 送る。
+        let squeezed = [0.5, 1.0, 0.7];
+        let mut resend = false;
+        let fresh_in = |room: &mut Room, resend: &mut bool| {
+            dots(
+                &mut room.dots,
+                &view,
+                room.slots,
+                Lens::default(),
+                &[],
+                squeezed,
+                resend,
+            )
+            .1
+        };
+        assert!(fresh_in(&mut room, &mut resend), "辺が替わった後の初めの枚");
+        assert!(!fresh_in(&mut room, &mut resend), "辺が替わった後の 2 枚目");
+        assert_eq!(room.dots.as_ref().unwrap().edges, squeezed);
     }
 
     #[test]
@@ -1023,12 +1093,16 @@ mod tests {
 
     #[test]
     fn 軸の矢の端は_原点から出る辺の正の端() {
-        for k in 0..3 {
-            let end = axis_end(k);
-            for j in 0..3 {
-                let want = if j == k { EXTENT[j] } else { ORIGIN[j] };
-                assert_eq!(end[j], want, "軸 {k} の成分 {j}");
+        use hexascope_core::space::EXTENT;
+        for edges in [EXTENT, [0.5, 1.0, 0.02]] {
+            for k in 0..3 {
+                let end = axis_end(edges, k);
+                for j in 0..3 {
+                    let want = if j == k { edges[j] } else { -edges[j] };
+                    assert_eq!(end[j], want, "軸 {k} の成分 {j}");
+                }
             }
         }
+        assert_eq!(origin(EXTENT), hexascope_core::ORIGIN);
     }
 }
