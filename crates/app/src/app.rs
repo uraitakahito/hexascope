@@ -1017,14 +1017,16 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
     }
 }
 
-/// 1 より小さい比を `1/500` の形にする（分母は頭の 1 桁に丸める）。
+/// 1 より小さい比を `1/500` の形にする（分母は頭の 1 桁に切り上げる。潰れの限り 1/20 より狭い 1/23 を「1/20」と
+/// 書かず「1/30」と書く）。
 fn fraction(ratio: f64) -> String {
     if !(ratio.is_finite() && ratio > 0.0) {
         return "0".to_owned();
     }
     let n = 1.0 / ratio;
     let power = 10f64.powf(n.log10().floor());
-    let rounded = (n / power).round() * power;
+    // 割り算の丸めの余裕（5.000000001 を 6 に切り上げない）。
+    let rounded = (n / power - 1e-9).ceil() * power;
     format!("1/{rounded:.0}")
 }
 
@@ -1104,16 +1106,17 @@ fn label(
     }
 }
 
-/// 散布図の目盛りの字の間の限り（画面の点の単位。横・縦）。egui_plot は、目盛りの間がこれ以下だと字を描かない。
-const LABEL_SPACING: [f32; 2] = [60.0, 20.0];
+/// 散布図の目盛りの字の間の限り（画面の点の単位。横・縦）。egui_plot は、目盛りの間が 60・20 点以下だと字を描かず、
+/// 80・30 点までは薄く描く（濃くなりきるのは 80・30 点から）ので、刻みは、間がこれ以上になる物から選ぶ。
+const LABEL_SPACING: [f32; 2] = [80.0, 30.0];
 
 /// 散布図の格子の線の間の限り（egui_plot の既定と同じ値。目盛りを置く所が受ける刻みの元は、1 点あたりの値のこの倍）。
 const GRID_MIN: f32 = 8.0;
 
-/// 等間隔の数の軸の目盛りの刻み: 1 点あたりの値 `per_point` で、目盛りの間が `min` 点より広くなる、いちばん細かい
-/// 1・2・5 の刻み（egui_plot は間がちょうど `min` の字を描かないので、1 点足す）。
+/// 等間隔の数の軸の目盛りの刻み: 1 点あたりの値 `per_point` で、目盛りの間が `min` 点以上になる、いちばん細かい
+/// 1・2・5 の刻み（`min` は [`LABEL_SPACING`]。字が濃くなりきる間）。
 fn even_tick(per_point: f64, min: f32) -> f64 {
-    align::step_at_least(per_point * f64::from(min + 1.0))
+    align::step_at_least(per_point * f64::from(min))
 }
 
 /// 刻み `step` の倍数の所の目盛り（10 倍の刻みの倍数の所は、太い線にするため、10 倍の刻みで渡す）。多すぎる時は無い。
@@ -1121,7 +1124,9 @@ fn even_grid(lo: f64, hi: f64, step: f64) -> Option<Vec<egui_plot::GridMark>> {
     if !(lo.is_finite() && hi.is_finite() && lo < hi && step.is_finite() && step > 0.0) {
         return None;
     }
-    let (first, last) = ((lo / step).ceil(), (hi / step).floor());
+    // 割り算の丸めの余裕（0.7 / 0.1 = 6.999… を 7 と読み、端の目盛りを落とさない。芯の目盛りと同じ）。
+    const SLACK: f64 = 1e-9;
+    let (first, last) = ((lo / step - SLACK).ceil(), (hi / step + SLACK).floor());
     if last - first > 1000.0 {
         return None;
     }
@@ -1225,17 +1230,28 @@ fn ratio_text(k: i32) -> String {
     }
 }
 
-/// 比の線（log どうしをそろえた時）: 縦 = 横 × 10^k の斜めの線を、見えている範囲に入る k ごとに薄い点線で引き、上か右の
-/// 端に字。点の下に描く（点を隠さない）。線が多すぎる幅では引かない。
-fn ratio_lines(painter: &egui::Painter, transform: &egui_plot::PlotTransform) {
+/// 比の線（log どうしをそろえた時）: 縦 = 横 × 10^k の斜めの線を、点の比（log10 の縦 − 横）の下と上を 1 桁ずつ広げた
+/// 内で、見えている範囲に入る k ごとに薄い点線で引き、上か右の端に字（前の字と重なる字は落とす）。点の下に描く（点を
+/// 隠さない）。線が多すぎる幅では引かない。`ks` は点の比の下と上（点が無ければ無い）。
+fn ratio_lines(
+    painter: &egui::Painter,
+    transform: &egui_plot::PlotTransform,
+    ks: Option<(f64, f64)>,
+) {
+    let Some((k_lo, k_hi)) = ks else {
+        return;
+    };
     let b = transform.bounds();
     let (x0, x1, y0, y1) = (b.min()[0], b.max()[0], b.min()[1], b.max()[1]);
-    let (first, last) = ((y0 - x1).ceil(), (y1 - x0).floor());
+    let first = (y0 - x1).ceil().max((k_lo - 1.0).floor());
+    let last = (y1 - x0).floor().min((k_hi + 1.0).ceil());
     if !(first.is_finite() && last.is_finite()) || last - first > 40.0 {
         return;
     }
     let color = MUTE.gamma_multiply(0.5);
     let stroke = Stroke::new(1.0, color);
+    // 書いた字の枠（重なる字は落とす）。
+    let mut placed: Vec<egui::Rect> = Vec::new();
     let mut k = first;
     while k <= last {
         let (from, to) = ((y0 - k).max(x0), (y1 - k).min(x1));
@@ -1243,13 +1259,15 @@ fn ratio_lines(painter: &egui::Painter, transform: &egui_plot::PlotTransform) {
             let at = |x: f64| transform.position_from_point(&egui_plot::PlotPoint::new(x, x + k));
             let (a, b) = (at(from), at(to));
             painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 4.0, 4.0));
-            painter.text(
-                b + vec2(-4.0, 4.0),
-                Align2::RIGHT_TOP,
-                ratio_text(k as i32),
-                FontId::proportional(11.0),
-                color,
-            );
+            let galley =
+                painter.layout_no_wrap(ratio_text(k as i32), FontId::proportional(11.0), color);
+            let rect = Align2::RIGHT_TOP
+                .anchor_size(b + vec2(-4.0, 4.0), galley.size())
+                .expand(2.0);
+            if placed.iter().all(|r| !r.intersects(rect)) {
+                painter.galley(rect.shrink(2.0).min, galley, color);
+                placed.push(rect);
+            }
         }
         k += 1.0;
     }
@@ -1355,7 +1373,14 @@ fn scatter(
     let points = view.points();
     // 比の線は、log どうしをそろえた時だけ（点の下に描く）。
     if aligned && ax.log() && ay.log() {
-        ratio_lines(&painter, &plot.transform);
+        // 点の比（log10 の縦 − 横）の下と上。
+        let ks = (0..points.len())
+            .map(|i| view.value(ay, i) - view.value(ax, i))
+            .filter(|k| k.is_finite())
+            .fold(None, |acc: Option<(f64, f64)>, k| {
+                Some(acc.map_or((k, k), |(lo, hi)| (lo.min(k), hi.max(k))))
+            });
+        ratio_lines(&painter, &plot.transform, ks);
     }
     for &i in &dots.order {
         let [px, py] = dots.at[i];
@@ -1575,12 +1600,12 @@ mod tests {
     #[test]
     fn 散布図の等間隔の軸は_字の間が限りより広いいちばん細かい_1_2_5_の刻みだけに目盛りを置く() {
         let view = view();
-        // 0〜200k を 1000 点で見る（1 点 200）。横（60 点）は 61 × 200 = 12.2k 以上 → 20k、縦（20 点）は 4.2k 以上 → 5k。
+        // 0〜200k を 1000 点で見る（1 点 200）。横（80 点）は 80 × 200 = 16k 以上 → 20k、縦（30 点）は 6k 以上 → 10k。
         let input = || egui_plot::GridInput {
             bounds: (0.0, 200_000.0),
             base_step_size: 200.0 * f64::from(GRID_MIN),
         };
-        for (min, step) in [(LABEL_SPACING[0], 20_000.0), (LABEL_SPACING[1], 5_000.0)] {
+        for (min, step) in [(LABEL_SPACING[0], 20_000.0), (LABEL_SPACING[1], 10_000.0)] {
             let marks = grid(&view, Dim::MaxContext.into(), input(), min);
             let values: Vec<f64> = marks.iter().map(|m| m.value).collect();
             let want: Vec<f64> = (0..=(200_000.0 / step) as i32)
@@ -1658,9 +1683,12 @@ mod tests {
             [-3, -1, 0, 1, 2].map(ratio_text),
             ["× 1/1000", "× 1/10", "1 : 1", "× 10", "× 100"]
         );
+        // 分母は頭の 1 桁に切り上げる（1/435 → 1/500・1/909 → 1/1000）。ちょうどの数は替えない。
         assert_eq!(fraction(1.0 / 500.0), "1/500");
-        assert_eq!(fraction(0.0023), "1/400");
-        assert_eq!(fraction(0.0011), "1/900");
+        assert_eq!(fraction(0.0023), "1/500");
+        assert_eq!(fraction(0.0011), "1/1000");
         assert_eq!(fraction(0.04), "1/30");
+        // 潰れの限り（1/20 より狭い）の 1/23 を「1/20」と書かない。
+        assert_eq!(fraction(1.0 / 23.0), "1/30");
     }
 }
