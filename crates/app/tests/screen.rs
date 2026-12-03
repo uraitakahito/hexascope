@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    Aligns, App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots,
-    Spacings, Start, Status,
+    Aligns, App, Docs, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots,
+    SpaceSlots, Spacings, Start, Status,
 };
 use hexascope_core::{
     Answer, Axis, Dim, Eye, Matrix, ORIGIN, Rect, Spacing, Span, Window, project,
@@ -217,6 +217,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             sheet: "shut",
             as_of: String::new(),
             lang: "ja",
+            docs: "off",
         }
     );
     let harness = harness(app);
@@ -329,6 +330,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             sheet: "shut",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
             lang: "ja",
+            docs: "off",
         }
     );
     assert!(!harness.state().loading());
@@ -932,6 +934,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             sheet: "shut",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
             lang: "ja",
+            docs: "off",
         }
     );
     assert!(
@@ -2862,4 +2865,96 @@ fn 空間で_x_と_y_をそろえると辺の比が幅の比になり_そろえ�
     toggle(&mut harness, "X");
     assert_eq!(harness.state().eye(), eye);
     assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1・Z は伸ばす");
+}
+
+/// 手伝いの種類の解説の見本（docs の `agents.json` を読んで確かめた表）。`main` だけを持つ（`Explore` は持たない）。
+fn docs() -> hexascope_core::AgentDocs {
+    let raw = serde_json::from_value(json!({
+        "version": 1,
+        "page": "https://docs.example/roster/agents/",
+        "agents": [{
+            "name": "main",
+            "url": "https://docs.example/roster/agents/#main",
+            "summary": "席の本体の会話。手伝いでない回。"
+        }]
+    }))
+    .unwrap();
+    hexascope_core::AgentDocs::from_raw("https://docs.example/roster/agents.json", raw).unwrap()
+}
+
+const DOCS_LINK: &str = "docs で読む ↗";
+const DOCS_NONE: &str = "docs に解説なし";
+
+#[test]
+fn 解説は_開いて初めの_1_度と_読み直すの後に読み_読む間も前の表を出したまま() {
+    let mut app = App::new();
+    assert_eq!(app.status().docs, "off");
+    assert!(app.docs_request());
+    assert_eq!(app.status().docs, "loading");
+    // 読んでいる間と、読めた後は、求めない。
+    assert!(!app.docs_request());
+    app.docs_loaded(Docs::Ready(docs()));
+    assert_eq!(app.status().docs, "ready");
+    assert!(!app.docs_request());
+    // 「読み直す」を押すと、もう 1 度読む（読む間も、前に読めた表を出したまま）。
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    let mut harness = harness(app);
+    press(&mut harness, RELOAD);
+    assert!(harness.state_mut().docs_request());
+    assert_eq!(harness.state().status().docs, "ready");
+    // 読めなければ、解説を出さない（前の表も捨てる）。設定が無ければ off。
+    harness.state_mut().docs_loaded(Docs::Failed);
+    assert_eq!(harness.state().status().docs, "failed");
+    harness.state_mut().docs_loaded(Docs::Off);
+    assert_eq!(harness.state().status().docs, "off");
+}
+
+#[test]
+fn 右の盤は_手伝いの種類の下に_docs_の要約と_link_を出し_無い名は解説なしと頁への_link() {
+    // 解説を読めていない時は、今のまま（要約も link も出さない）。
+    let mut harness = space(answer(sample()));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    assert!(!shown(&harness, DOCS_LINK));
+    assert!(!shown(&harness, DOCS_NONE));
+    // 読めた: 点 2 は main なので、要約と、節への link。
+    harness.state_mut().docs_loaded(Docs::Ready(docs()));
+    harness.run();
+    assert!(shown(&harness, "席の本体の会話。手伝いでない回。"));
+    let link = harness.get_by_label(DOCS_LINK);
+    assert_eq!(link.accesskit_node().role(), Role::Link);
+    assert!(!shown(&harness, DOCS_NONE));
+    // Explore の点（行 2。点 0〜3 のどれか）を選ぶと、docs に無い名なので「docs に解説なし」と、頁への link。
+    let explore = (0..4)
+        .find(|&i| {
+            let at = spot(&harness, i);
+            click_at(&mut harness, at);
+            harness.state().status().selected.ends_with("|Explore")
+        })
+        .expect("Explore の点が在る");
+    assert!(explore < 4);
+    assert!(shown(&harness, DOCS_NONE));
+    assert!(shown(&harness, "解説の頁 ↗"));
+    assert!(!shown(&harness, DOCS_LINK));
+}
+
+#[test]
+fn 解説を読んでいる間に読み直すを押しても_新しい読みは始めず_届いてから読み直す() {
+    let mut app = App::new();
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    assert!(app.docs_request());
+    let mut harness = harness(app);
+    // 1 つ目の読みが届く前に「読み直す」を押す: 2 つ目は始めない（答えが前後しない）。
+    press(&mut harness, RELOAD);
+    assert!(!harness.state_mut().docs_request());
+    assert_eq!(harness.state().status().docs, "loading");
+    // 1 つ目が届いた後に、求めておいた読み直しを始める（1 度だけ）。
+    harness.state_mut().docs_loaded(Docs::Ready(docs()));
+    assert!(harness.state_mut().docs_request());
+    assert!(!harness.state_mut().docs_request());
+    // 読み直しの間も、前の表を出したまま。
+    assert_eq!(harness.state().status().docs, "ready");
 }

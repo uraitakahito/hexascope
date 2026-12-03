@@ -6,8 +6,9 @@
 //                            画面を埋め込んだ物でなければならない（先に ci/build-web.sh を流す。tests/seed.setup.ts が /healthz で確かめる）
 //   HEXASCOPE_E2E_CHANNEL   この機械に入っているブラウザを使う時の名（chrome など）。無ければ Playwright の Chromium
 // castlist は一時の DB で起こし、見本の行は tests/seed.setup.ts が castlist の API で置く（ほかの試験より先に 1 度だけ）。
-// hexascope は 2 つ起こす: 上の castlist に向けた物（baseURL）と、だれも待ち受けていない port（127.0.0.1:1）に向けた物
-// （castlist に届かない時の画面を見る。tests/unreachable.spec.ts）。
+// hexascope は 3 つ起こす: 上の castlist に向けた物（baseURL。手伝いの種類の解説の設定は無い）と、だれも待ち受けていない
+// port（127.0.0.1:1）に向けた物（castlist に届かない時の画面を見る。tests/unreachable.spec.ts）と、上の castlist に向け、
+// 解説の JSON の URL（docs の代わりの docs-stub.mjs）を設定した物（tests/docs.spec.ts）。
 import { defineConfig } from '@playwright/test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,6 +81,21 @@ export default defineConfig({
       command: build,
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0', HEXASCOPE_CASTLIST_URL: nowhere },
       wait: listening('hexascope_e2e_down_port'),
+      timeout: 600_000,
+      reuseExistingServer: false,
+    },
+    {
+      // roster の docs の代わり（手伝いの種類の解説の JSON を、GitHub Pages と同じく CORS を許して返す）。
+      command: 'exec node docs-stub.mjs',
+      wait: listening('hexascope_e2e_docs_stub_port'),
+      timeout: 60_000,
+      reuseExistingServer: false,
+    },
+    {
+      // 解説の JSON の URL を設定した hexascope（CSP の connect-src に、その URL だけが足される）。
+      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_AGENT_DOCS_URL="http://127.0.0.1:$HEXASCOPE_E2E_DOCS_STUB_PORT/agents.json" && ${build}`,
+      env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
+      wait: listening('hexascope_e2e_docs_port'),
       timeout: 600_000,
       reuseExistingServer: false,
     },

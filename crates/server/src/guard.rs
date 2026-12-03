@@ -1,4 +1,4 @@
-//! 守りの層。どの道（入口・/healthz・/api/rows・無い道）の前にも、外から順に掛ける（[`crate::app_with`]）:
+//! 守りの層。どの道（入口・/healthz・/api/rows・/api/config・無い道）の前にも、外から順に掛ける（[`crate::app_with`]）:
 //!
 //! 1. [`stamp`]: どの答えにも型の推し量りを止める header などを付ける（断った答えにも付く）。
 //! 2. [`guard`]: `Host`・`Origin`・method で断る。`HEAD` は `GET` と同じに答え、本文を捨てる。
@@ -20,8 +20,8 @@ use axum::middleware::Next;
 use axum::response::Response;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 
+use crate::BODY_LIMIT;
 use crate::errors::{Text, reply};
-use crate::{BODY_LIMIT, CSP};
 
 /// host（hexascope を動かす機械）の中からの、読む要求だけを受ける。
 /// - `Host` が 127.0.0.1・localhost でなければ断る（外の site が名前を付け替えて届ける要求を防ぐ）。
@@ -205,7 +205,8 @@ pub async fn limit(request: Request, next: Next) -> Response {
 }
 
 /// どの答えにも、型の推し量りを止める header と、referrer を送らせない header を付け、画面（HTML）の答えには CSP を付ける。
-pub async fn stamp(request: Request, next: Next) -> Response {
+/// CSP の字は、起きた時に設定から組んだ物（[`crate::csp`]）。
+pub async fn stamp(State(csp): State<Arc<HeaderValue>>, request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
@@ -222,10 +223,7 @@ pub async fn stamp(request: Request, next: Next) -> Response {
         .is_some_and(|v| v.starts_with("text/html"));
     // 道が自分の CSP を付けた答え（`/licenses/` が返す、外から来た HTML。より狭い）は、そのままにする。
     if html && !headers.contains_key(header::CONTENT_SECURITY_POLICY) {
-        headers.insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(CSP),
-        );
+        headers.insert(header::CONTENT_SECURITY_POLICY, (*csp).clone());
     }
     response
 }

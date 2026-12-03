@@ -4,8 +4,14 @@
 //! |---|---|---|
 //! | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
+//! | `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
 //!
 //! 聞く先は `http://<host>:<port>` の形だけを受ける（callboard が castlist の居場所を読む決まりと同じ）。
+//! 解説の JSON の URL は、画面（ブラウザ）が直に読む先で、CSP の `connect-src` にもそのまま書く。だから字を限る:
+//! `https://<host>[:<port>]/<path>`（試験のために `http://127.0.0.1:<port>/<path>`・`http://localhost:<port>/<path>` も）で、
+//! path は英数字と `/`・`-`・`_`・`.`・`~` だけ・`/` で終わらない（CSP の source は、`/` で終わらない path ならその URL だけに当たる）。
+//! `?`・`#`・`;`・`,`・空白・利用者の名は受けない。ブラウザが読む URL と字のまま同じになるよう、host の大文字・書かなくてよい port
+//! （`https` の `:443`・`http` の `:80`）・path の `.`・`..`・空の段（`//`）も受けない（受けると、画面の比べと CSP が黙って合わない）。
 
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -16,6 +22,8 @@ pub struct Settings {
     pub listen: String,
     /// castlist に聞く先（`http://<host>:<port>`。後ろの `/` は無い）。
     pub castlist: String,
+    /// 手伝いの種類の解説の JSON の URL（[`parse_docs_url`] で確かめた字）。無ければ、画面は解説を出さない。
+    pub agent_docs: Option<String>,
 }
 
 impl Settings {
@@ -31,10 +39,60 @@ impl Settings {
         let value = get(name)
             .ok_or_else(|| format!("{name} が無い（聞く先を http://<host>:<port> の形で書く）"))?;
         let castlist = parse_base(&value).map_err(|rule| format!("{name} は {rule}"))?;
+        let name = "HEXASCOPE_AGENT_DOCS_URL";
+        let agent_docs = get(name)
+            .map(|value| parse_docs_url(&value).map_err(|rule| format!("{name} は {rule}")))
+            .transpose()?;
         Ok(Self {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
+            agent_docs,
         })
+    }
+}
+
+/// 解説の JSON の URL を確かめる（字の決まりは、この file の頭）。確かめた字をそのまま返す（CSP に書く字と、画面に渡す字）。
+pub fn parse_docs_url(url: &str) -> Result<String, String> {
+    let rule = || {
+        format!(
+            "https://<host>/<path> の形で、host は小文字、path は英数字と / - _ . ~ だけ・/ で終わらない・. と .. と空の段が無い（{url}）"
+        )
+    };
+    let (rest, loopback_only) = if let Some(rest) = url.strip_prefix("https://") {
+        (rest, false)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        (rest, true)
+    } else {
+        return Err(rule());
+    };
+    let (authority, path) = rest.split_once('/').ok_or_else(rule)?;
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
+    let default_port = if loopback_only { "80" } else { "443" };
+    let port_ok = port.is_none_or(|p| {
+        p != default_port
+            && !p.is_empty()
+            && p.bytes().all(|b| b.is_ascii_digit())
+            && p.parse::<u16>().is_ok_and(|p| p > 0)
+    });
+    // 試験のための http は、この機械の中（loopback）で、port を書いた時だけ。
+    let scheme_ok = !loopback_only || (matches!(host, "127.0.0.1" | "localhost") && port.is_some());
+    let path_ok = !path.is_empty()
+        && !path.ends_with('/')
+        && path.split('/').all(|seg| !matches!(seg, "" | "." | ".."))
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'));
+    if host_ok && port_ok && scheme_ok && path_ok {
+        Ok(url.to_owned())
+    } else {
+        Err(rule())
     }
 }
 
@@ -128,6 +186,66 @@ mod tests {
                 read(&[("HEXASCOPE_CASTLIST_URL", value)]).unwrap_err(),
                 format!("HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
             );
+        }
+    }
+
+    #[test]
+    fn 解説の_json_の_url_は_書かなければ無く_書けば確かめた字() {
+        assert_eq!(read(&[CASTLIST]).unwrap().agent_docs, None);
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_AGENT_DOCS_URL", "")])
+                .unwrap()
+                .agent_docs,
+            None
+        );
+        for value in [
+            "https://uraitakahito.github.io/roster/agents.json",
+            "https://docs.example:8443/a/b-c_d.e~f",
+            "http://127.0.0.1:18899/agents.json",
+            "http://localhost:18899/x/agents.json",
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_AGENT_DOCS_URL", value)])
+                    .unwrap()
+                    .agent_docs
+                    .as_deref(),
+                Some(value)
+            );
+        }
+    }
+
+    #[test]
+    fn 解説の_json_の_url_の形が違えば_名と値を書いて断る() {
+        for value in [
+            "http://uraitakahito.github.io/roster/agents.json",
+            "http://127.0.0.1/agents.json",
+            "https://uraitakahito.github.io",
+            "https://uraitakahito.github.io/",
+            "https://uraitakahito.github.io/roster/",
+            "https://uraitakahito.github.io/roster/agents.json?x=1",
+            "https://uraitakahito.github.io/roster/agents.json#a",
+            "https://uraitakahito.github.io/a;b",
+            "https://uraitakahito.github.io/a,b",
+            "https://uraitakahito.github.io/a b",
+            "https://uraitakahito.github.io/a'b",
+            "https://user@uraitakahito.github.io/agents.json",
+            "https://Uraitakahito.github.io/roster/agents.json",
+            "https://uraitakahito.github.io:443/roster/agents.json",
+            "http://127.0.0.1:80/agents.json",
+            "https://uraitakahito.github.io/a/../agents.json",
+            "https://uraitakahito.github.io/./agents.json",
+            "https://uraitakahito.github.io//agents.json",
+            "https://uraitakahito.github.io:0/agents.json",
+            "https://:443/agents.json",
+            "javascript:alert(1)",
+            "なんでも",
+        ] {
+            let error = read(&[CASTLIST, ("HEXASCOPE_AGENT_DOCS_URL", value)]).unwrap_err();
+            assert!(
+                error.starts_with("HEXASCOPE_AGENT_DOCS_URL は https://<host>/<path> の形"),
+                "{value}: {error}"
+            );
+            assert!(error.ends_with(&format!("（{value}）")), "{value}: {error}");
         }
     }
 }

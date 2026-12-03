@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # image が、空の image の中で起き、/healthz に答え（埋め込んだ画面が build した物で）、外の Host と browser からの書き込みを断り、
-# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、castlist に名で届いて /api/rows が castlist の API を通して動き、
+# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、castlist に名で届いて /api/rows が castlist の API を通して動き、
 # castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
 # 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
 # 使い方: ci/smoke-image.sh <image>
@@ -117,6 +117,11 @@ tr -d '\r' <"$tmp/std-head.txt" | grep -qixF "content-security-policy: $licenses
 for lic in hexascope-server.third-party.txt musl-COPYRIGHT ..%2Fhexascope-server; do
   test "$(code "$url/licenses/$lic")" = 404 || ng "/licenses/$lic が 404 でない"
 done
+
+# 画面に渡す設定（/api/config）: JSON で、手伝いの種類の解説の JSON の URL を返す（ここでは設定しないので null）。
+curl -fsS -D "$tmp/config-head.txt" -o "$tmp/config.json" "$url/api/config"
+tr -d '\r' <"$tmp/config-head.txt" | grep -qix 'content-type: application/json' || ng "/api/config の型が application/json でない"
+jq -e '.agentDocs == null' "$tmp/config.json" >/dev/null || ng "/api/config の agentDocs が null でない: $(cat "$tmp/config.json")"
 grep -qF 'href="licenses/hexascope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
 # 中継の道: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。

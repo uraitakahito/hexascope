@@ -1,8 +1,9 @@
 //! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
-//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、画面が読む、ただ 1 つの API `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）。
-//! data は持たない（控えも cache も無い）。
+//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、画面が読む API 2 つ: `/api/rows`（castlist の使用量の行の中継。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）と
+//! `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
+//! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
 mod guard;
@@ -17,7 +18,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::Path;
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -33,6 +34,31 @@ pub use crate::rows::{
 /// callboard の値に `'wasm-unsafe-eval'` を 1 つ足した物: 画面は WebAssembly で配るので、wasm を組んで動かすことだけを許す。
 /// JavaScript の `eval`（`'unsafe-eval'`）と inline の script・style は許さない。
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+/// 画面の応答に付ける CSP（設定から組む）。手伝いの種類の解説の JSON の URL（[`config::parse_docs_url`] で確かめた字）があれば、
+/// その URL だけを `connect-src` に足す（画面が直に読むため。path が `/` で終わらないので、その URL だけに当たる）。無ければ [`CSP`]。
+pub fn csp(agent_docs: Option<&str>) -> String {
+    match agent_docs {
+        Some(url) => CSP.replace("connect-src 'self'", &format!("connect-src 'self' {url}")),
+        None => CSP.to_owned(),
+    }
+}
+
+/// 画面が設定を読む道。
+pub const CONFIG_PATH: &str = "/api/config";
+
+/// `GET /api/config` の答え: 画面に渡す設定（`{"agentDocs": <解説の JSON の URL か null>}`）。中継も読み込みもしない。
+pub fn config_answer(agent_docs: Option<&str>) -> Response {
+    let body = serde_json::json!({ "agentDocs": agent_docs });
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body.to_string(),
+    )
+        .into_response()
+}
 
 /// 1 つの問い合わせにかけてよい長さ（`/api/rows` のほかの道）。過ぎれば 503 `Unavailable` で返す（castlist・pagetray・callboard と同じ）。
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -83,9 +109,14 @@ pub fn app(settings: &Settings) -> Router {
 pub fn app_with(settings: &Settings, config: Config) -> Router {
     let relay = Arc::new(rows::Relay::new(&settings.castlist, &config));
     let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
+    let agent_docs = settings.agent_docs.clone();
     let mut router = Router::new()
         .route("/healthz", get(healthz))
-        .route(rows::PATH, get(rows::rows));
+        .route(rows::PATH, get(rows::rows))
+        .route(
+            CONFIG_PATH,
+            get(move || async move { config_answer(agent_docs.as_deref()) }),
+        );
     let licenses_dir = Arc::new(config.licenses_dir.clone());
     router =
         router.route(
@@ -108,8 +139,14 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
         .layer(middleware::from_fn(guard::limit))
         .layer(middleware::from_fn_with_state(timeouts, guard::timeout))
         .layer(middleware::from_fn(guard::guard))
-        // 一番外に置く。guard が断った答えにも付く。
-        .layer(middleware::from_fn(guard::stamp))
+        // 一番外に置く。guard が断った答えにも付く。CSP の字は、確かめた設定から起きた時に 1 度組む。
+        .layer(middleware::from_fn_with_state(
+            Arc::new(
+                HeaderValue::from_str(&csp(settings.agent_docs.as_deref()))
+                    .expect("CSP は確かめた字だけで組む"),
+            ),
+            guard::stamp,
+        ))
 }
 
 /// `GET /healthz`: hexascope 自身が生きているか（castlist・pagetray・callboard の `/healthz` と同じ形）。呼ぶ先には依らない。

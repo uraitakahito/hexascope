@@ -11,8 +11,8 @@ use std::sync::Arc;
 use egui::{Color32, FontId, Galley, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
 use hexascope_core::space::LABEL_GAP;
 use hexascope_core::{
-    Axes, Dim, Eye, Kind, Label, Matrix, PALETTE, Rect, View, Window, align, edges, even_step,
-    labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
+    AgentDocs, Axes, Dim, Eye, Kind, Label, Matrix, PALETTE, Rect, View, Window, align, edges,
+    even_step, labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
 };
 
 use crate::app::{fits_within, mute, text_width, tooltip, unit};
@@ -368,8 +368,9 @@ impl Room {
             .unwrap_or_default()
     }
 
-    /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。
-    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View) {
+    /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。手伝いの種類の解説を読めていれば、その値の下に、要約と
+    /// docs の節への link（無い名は「docs に解説なし」と、頁の頭への link）。
+    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View, docs: Option<&AgentDocs>) {
         egui::Panel::right("chosen")
             .exact_size(236.0)
             .show(ui, |ui| {
@@ -397,12 +398,20 @@ impl Room {
                             });
                             ui.allocate_ui(vec2(value_width, 0.0), |ui| {
                                 ui.set_width(value_width);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(i18n::field(view, dim, i)).size(12.0),
-                                    )
-                                    .wrap(),
-                                );
+                                // 手伝いの種類の解説は、値の下に積む（この列は横に並べる行の中なので、縦の枠を作る）。
+                                ui.vertical(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(i18n::field(view, dim, i)).size(12.0),
+                                        )
+                                        .wrap(),
+                                    );
+                                    if dim == Dim::Agent
+                                        && let Some(docs) = docs
+                                    {
+                                        agent_detail(ui, docs, &view.text(Dim::Agent, i));
+                                    }
+                                });
                             });
                         });
                     }
@@ -412,7 +421,14 @@ impl Room {
 
     /// 中央: 空間。上に軸の名と操作の字、下に箱と点。時の窓の外の点（`lens`）は灰で描き、指で選ばない。絞りに合わない点
     /// （`matched` が偽）は描かず、指で選ばない。
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &View, lens: Lens, matched: &[bool]) {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: &View,
+        docs: Option<&AgentDocs>,
+        lens: Lens,
+        matched: &[bool],
+    ) {
         let slots = self.slots;
         let axes = slots.axes();
         // 箱の辺（そろえた軸は 1 単位が同じ長さ。そろえない軸は今の辺）と、等間隔の軸の目盛りの刻み。
@@ -578,7 +594,7 @@ impl Room {
         }
         if let Some((i, (at, r))) = hover.and_then(|i| seen(i).map(|s| (i, s))) {
             painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, FG));
-            tooltip(&painter, frame, at, view, i);
+            tooltip(&painter, frame, at, view, docs, i);
         }
     }
 }
@@ -980,6 +996,33 @@ fn scaffold(
         painter.galley(at, galley, FG);
     }
     marks
+}
+
+/// 右の盤の手伝いの種類の値の下: docs の要約（青・折り返す）と節への link。無い名は「docs に解説なし」と、頁の頭への link
+/// （頁の URL が設定と同じ origin の時だけ）。link は新しい tab で開く。
+fn agent_detail(ui: &mut egui::Ui, docs: &AgentDocs, name: &str) {
+    // docs に無い名の link は、その名の節が在るように読めないよう、頁の頭への字（「解説の頁 ↗」）にする。
+    let (summary, url, color, link) = match docs.get(name) {
+        Some(doc) => (
+            doc.summary.clone(),
+            Some(doc.url.as_str()),
+            ACCENT,
+            t("agent-docs-link"),
+        ),
+        None => (
+            t("agent-docs-none"),
+            docs.page(),
+            MUTE,
+            t("agent-docs-page"),
+        ),
+    };
+    ui.add(egui::Label::new(RichText::new(summary).size(11.5).color(color)).wrap());
+    if let Some(url) = url {
+        ui.add(
+            egui::Hyperlink::from_label_and_url(RichText::new(link).size(11.5), url)
+                .open_in_new_tab(true),
+        );
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! hexascope の芯: `/api/rows`（castlist の使用量の行の中継）の答えの形と、それを組む純な計算と、画面の計算。
 //!
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
+//! - [`agent_docs`]: 手伝いの種類の解説（roster の docs の `agents.json`）を確かめて、名で引く表にする（[`AgentDocs`]）。解説の文は持たない。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
 //! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）と、その単位（[`Unit`]）。
@@ -10,6 +11,7 @@
 //! - [`space`] は、3D の空間の計算。目（[`Eye`]）と、その行列・点を画面に写す（[`project`]）・指に近い点を選ぶ（[`pick`]）・
 //!   点の 3D の位置（[`positions`]）・軸の写し（[`Scale`]）と目盛りの字の間引き（[`labels`]）・そろえた軸の箱の辺（[`edges`]）と、
 //!   刻みを決めた目盛り（[`ticks_by`]）。
+pub mod agent_docs;
 pub mod align;
 pub mod dim;
 pub mod rows;
@@ -18,6 +20,7 @@ pub mod timeline;
 pub mod view;
 pub mod window;
 
+pub use agent_docs::{AgentDoc, AgentDocs};
 pub use dim::{Axis, Dim, Kind, Spacing, Unit};
 pub use rows::{Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{

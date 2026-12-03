@@ -28,12 +28,13 @@ ci/gen.sh --check                                                  # 取った�
 cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
 ```
 
-設定は環境変数 2 つ。形が違えば、訳を出して起きない。
+設定は環境変数 3 つ。形が違えば、訳を出して起きない。
 
 | 名 | 中身 | 既定 |
 |---|---|---|
-| `HEXASCOPE_LISTEN` | 待ち受ける所。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`hexascope <版> listen=… castlist=…`）に出る | `0.0.0.0:8080` |
+| `HEXASCOPE_LISTEN` | 待ち受ける所。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`hexascope <版> listen=… castlist=… agent_docs=…`）に出る | `0.0.0.0:8080` |
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先。`http://<host>:<port>` の形だけ（path・`https://` は受けない） | 無い（要る） |
+| `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`。8804 では `https://uraitakahito.github.io/roster/agents.json`）。`https://<host>[:<port>]/<path>` の形だけ（試験のために `http://127.0.0.1:<port>/<path>`・`http://localhost:<port>/<path>` も）。host は小文字、path は英数字と `/`・`-`・`_`・`.`・`~` だけで、`/` で終わらず、`.`・`..`・空の段（`//`）が無い。書かなくてよい port（`https` の `:443`・`http` の `:80`）も書かない（CSP の `connect-src` にそのまま書き、画面がブラウザの読む URL と字のまま比べるため。`?`・`#`・`;`・`,`・空白・利用者の名は受けない）。画面の `/api/config` が返し、CSP の `connect-src` に足す | 無い（解説を出さない） |
 
 ## 置き場所
 
@@ -42,7 +43,7 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `crates/server/` | server（package `hexascope`・binary `hexascope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 中継の道（`/api/rows`）・`src/upstream.rs` castlist を呼ぶ所・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`hexascope.js`・`hexascope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
-| `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/i18n.rs` 画面の字（訳の file を鍵で引く。下の「画面の字」）・`locales/<言語>.ftl` 訳の file・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
+| `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/i18n.rs` 画面の字（訳の file を鍵で引く。下の「画面の字」）・`locales/<言語>.ftl` 訳の file・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す。開いた時と読み直しの時に、`/api/config` と、そこにある手伝いの種類の解説の JSON（roster の docs）を読んで渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
 | `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/core/src/space.rs` | 3D の空間の計算（芯の内）。目（向き・距離と、引いて回す・輪で寄る量の決まり）と、その行列（CPU の写しと GPU の shader が同じ物を使う）・点を画面の位置と深さに写す・指に近い点を選ぶ・欄の割り当てから点の 3D の位置を作る（カテゴリの欄は、点のまとめの鍵の字から決まる散らし）・軸の写しと目盛り・重なる目盛りの字の間引き・そろえた軸の箱の辺（`edges`。今の箱を越えない）と、刻みを決めた目盛り（`ticks_by`）。画面（`crates/app`）が呼ぶ |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
@@ -120,7 +121,7 @@ HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test
 - **相手の castlist**: 版は `ci/upstream.env` の `CASTLIST_VERSION`。
   - CI（job `e2e`）は、`ci/castlist-binary.sh` が、出した版の image（`ci/upstream.env` の `CASTLIST_IMAGE`）から binary を取り出す。image の中身は arm64 の Linux の binary なので、job は同じ種類の機械（`ubuntu-24.04-arm`）で流す。
   - ほかの機械では、castlist の同じ版の tag を build した binary を渡す。castlist の repo を変えないように、tag を別の folder に取り出して build する: `git -C <castlist の repo> archive v<版> | tar -x -C <空の folder>` の後、その folder で `cargo build --locked --bin castlist-server`（binary は `target/debug/castlist-server`）。
-- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、hexascope を 2 つ。1 つは上の castlist に向け、もう 1 つは、だれも待ち受けていない port に向ける（castlist に届かない時の画面を見る）。試験が終われば、どれも止まる。動いている castlist には触らない。
+- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、roster の docs の代わり（`e2e/docs-stub.mjs`。手伝いの種類の解説の JSON を `Access-Control-Allow-Origin: *` で返す）と、hexascope を 3 つ。1 つは上の castlist に向け（解説の設定は無い）、1 つは、だれも待ち受けていない port に向け（castlist に届かない時の画面を見る）、1 つは上の castlist に向けて、解説の JSON の URL に docs の代わりを設定する（`e2e/tests/docs.spec.ts`）。試験が終われば、どれも止まる。動いている castlist には触らない。
 - **見本の行**（`e2e/tests/seed.setup.ts`。ほかの試験より先に 1 度だけ置く）: 席は 3 つ（`tpm.role`・`tpm.key`・`tpm.subject` の在る `se.1`、`tpm.role`・`tpm.key` の在る `tpm.1`、どれも無い `other.1`）、モデルは 2 つ、行は 8 つ。時刻は「今」から決める: 6 行は 2 時間前の時（UTC）の内（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、画面で 1 点にまとまる）、1 行は 10 日前、1 行は 40 日前。だから画面の数は、直近 7 日が 6 行・5 点、31 日が 7 行・6 点、90 日が 8 行・7 点。
 - **console と CSP**: どの試験も、console の誤り（error）・script の例外・CSP の違反（`securitypolicyviolation`）を集め、1 つも無いことを見る。警告（egui の `Canvas2D … willReadFrequently` や、software で描く時の知らせ）は数えない。castlist に届かない時の試験だけは、ブラウザが書く「502 の答え」の 1 行を許す。
 - **描く道**: 画面は wgpu で描き、WebGPU が使えなければ WebGL2 に替わる。headless の Chromium は WebGPU の adapter を持たない（macOS で流した時は、console に `No available adapters.` と出て、WebGL2 の software の描き手になった）。CI の Linux でも同じ見込みで、この試験が見るのは WebGL2 の道。WebGPU の道は、この試験では見ない。
