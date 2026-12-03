@@ -606,9 +606,7 @@ fn english_issues(width: f32) -> Harness<'static, App> {
     .unwrap();
     app.four_keys_loaded(Ok(answer));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Issues")
-        .click();
+    harness.get_by_role_and_label(Role::Button, "Tasks").click();
     harness.run();
     assert_eq!(harness.state().status().kind, "issues");
     harness
@@ -619,8 +617,8 @@ fn 英語の課題の点の字は_左の盤と上の帯からはみ出さない(
     for width in [1280.0, 900.0] {
         let harness = english_issues(width);
         assert!(has(&harness, "Points"));
-        assert!(has(&harness, "Across: Median lead time (h)"));
-        assert!(has(&harness, "Up: Cost (USD)"));
+        assert!(has(&harness, "X: Median lead time (h)"));
+        assert!(has(&harness, "Y: Cost (USD)"));
         assert!(has(
             &harness,
             "Cost counts only rows with a cost breakdown (castlist 2.3.0 and later)"

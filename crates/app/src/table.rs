@@ -80,7 +80,7 @@ pub(crate) fn filter_row(
 }
 
 /// 行の高さ（画面の点の単位）。
-const ROW_HEIGHT: f32 = 20.0;
+pub(crate) const ROW_HEIGHT: f32 = 20.0;
 
 /// 並べる欄と向き。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,7 +302,7 @@ fn sorted(view: &View, sort: Sort) -> Vec<usize> {
 }
 
 /// 升の字を Painter で描く（部品の木に載せない）。升の幅は字の幅だけ取る（egui_table が、初めの枚に欄の幅を字に合わせる）。
-fn text_cell(ui: &mut egui::Ui, text: String, color: Color32) {
+pub(crate) fn text_cell(ui: &mut egui::Ui, text: String, color: Color32) {
     let galley = ui
         .painter()
         .layout_no_wrap(text, FontId::proportional(12.0), color);

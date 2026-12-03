@@ -358,6 +358,11 @@ impl Start {
                     }
                     continue;
                 }
+                "points" => {
+                    let points = Points::ALL.into_iter().find(|p| p.id() == value);
+                    start.points = points.unwrap_or(start.points);
+                    continue;
+                }
                 "view" => {
                     let screen = Screen::ALL.into_iter().find(|screen| screen.id() == value);
                     start.screen = screen.unwrap_or(start.screen);
@@ -525,7 +530,7 @@ impl Request {
 
     /// 同じ期間の four-keys の読み先（`/api/four-keys?from=…&to=…`）。
     pub fn four_keys_path(&self) -> String {
-        String::new()
+        format!("/api/four-keys?from={}&to={}", self.from, self.to)
     }
 }
 
@@ -562,9 +567,8 @@ impl Failure {
             Failure::Castlist => t("failure-castlist-title"),
             Failure::Connect => t("failure-connect-title"),
             Failure::Busy => t("failure-busy-title"),
-            Failure::Status(_) | Failure::Unreadable | Failure::FourKeys => {
-                t("failure-unreadable-title")
-            }
+            Failure::FourKeys => t("failure-four-keys-title"),
+            Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
         }
     }
 
@@ -578,7 +582,8 @@ impl Failure {
             Failure::Status(status) => {
                 t_args("failure-status", &[("status", status.to_string().into())])
             }
-            Failure::Unreadable | Failure::FourKeys => t("failure-unreadable"),
+            Failure::FourKeys => t("failure-four-keys"),
+            Failure::Unreadable => t("failure-unreadable"),
         }
     }
 }
@@ -639,9 +644,21 @@ pub fn read_config(status: u16, body: &[u8]) -> Result<Config, String> {
         Some(serde_json::Value::Null) => None,
         _ => return Err("/api/config の agentDocs が字でも null でもない".to_owned()),
     };
+    let four_keys = match config.get("fourKeys") {
+        Some(serde_json::Value::Bool(on)) => *on,
+        // 前の版の server（four-keys の欄が無い）。
+        None => false,
+        _ => return Err("/api/config の fourKeys が真偽でない".to_owned()),
+    };
+    let callboard_link = match config.get("callboardLink") {
+        Some(serde_json::Value::String(link)) => Some(link.clone()),
+        Some(serde_json::Value::Null) | None => None,
+        _ => return Err("/api/config の callboardLink が字でも null でもない".to_owned()),
+    };
     Ok(Config {
         agent_docs,
-        ..Config::default()
+        four_keys,
+        callboard_link,
     })
 }
 
@@ -783,14 +800,25 @@ impl Default for IssueSlots {
 
 /// callboard の課題の筋の頁（`<callboardLink>/messages/tasks/<Key>`）。Key の字は、URL の段に置けない字を `%` の形にする。
 pub fn task_link(base: &str, key: &str) -> String {
-    let _ = (base, key);
-    String::new()
+    let mut link = format!("{base}/messages/tasks/");
+    for byte in key.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            link.push(char::from(byte));
+        } else {
+            link.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    link
 }
 
 /// `/api/four-keys` の答え（状態と本文）を、答えか、読めなかった訳にする。200 のほかは、本文を読まない。
 pub fn read_four_keys(status: u16, body: &[u8]) -> Result<FourKeys, Failure> {
-    let _ = (status, body);
-    Err(Failure::Unreadable)
+    match status {
+        200 => serde_json::from_slice(body).map_err(|_| Failure::Unreadable),
+        502 => Err(Failure::FourKeys),
+        503 => Err(Failure::Busy),
+        other => Err(Failure::Status(other)),
+    }
 }
 
 /// four-keys の答えの、読みの状態。hexascope は答えを持たず、開いている間だけ持つ。
@@ -839,24 +867,61 @@ pub struct FourKeysRead {
 impl FourKeysRead {
     /// 行を読み始めた（その期間で four-keys も読む）。
     pub fn asked(&mut self, request: &Request) {
-        let _ = request;
+        self.asked = Some(request.clone());
+        if self.on == Some(true) {
+            self.due = Some(request.clone());
+            if self.answer().is_none() {
+                self.state = FourKeysState::Loading;
+            }
+        }
     }
 
     /// 設定が届いた（`Some(fourKeys)`。設定を読めなければ `None`）。
     pub fn configured(&mut self, four_keys: Option<bool>) {
-        let _ = four_keys;
+        let was = self.on;
+        self.on = Some(four_keys == Some(true));
+        match four_keys {
+            Some(true) => {
+                // 同じ設定がまた届いた（読み直しのたびに設定を読む）なら、何もしない（読むのは、行を読む時）。
+                if was == Some(true) {
+                    return;
+                }
+                self.due = self.asked.clone();
+                self.state = FourKeysState::Loading;
+            }
+            Some(false) => {
+                self.due = None;
+                self.state = FourKeysState::Off;
+            }
+            None => {
+                self.due = None;
+                self.state = FourKeysState::Failed(Failure::Unreadable);
+            }
+        }
     }
 
     /// 今読むべきなら、その問い（返した時から [`FourKeysRead::loaded`] までが読んでいる間）。
     pub fn request(&mut self) -> Option<Request> {
-        None
+        if self.loading {
+            return None;
+        }
+        let request = self.due.take()?;
+        self.loading = true;
+        Some(request)
     }
 
     /// 読みの結果を渡す。答えを当てた（状態が替わった）なら真。設定が偽になった後の答えと、読んでいる間に次の問いが
     /// 求められた時の答えは捨てる（次の読みが替える）。
     pub fn loaded(&mut self, result: Result<FourKeys, Failure>) -> bool {
-        let _ = result;
-        false
+        self.loading = false;
+        if self.on != Some(true) || self.due.is_some() {
+            return false;
+        }
+        self.state = match result {
+            Ok(answer) => FourKeysState::Ready(answer),
+            Err(why) => FourKeysState::Failed(why),
+        };
+        true
     }
 
     /// 読めた答え（読めた時だけ）。

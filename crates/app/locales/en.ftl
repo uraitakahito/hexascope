@@ -42,6 +42,8 @@ failure-castlist = The server cannot ask castlist
 failure-busy = The server is busy or took too long
 failure-status = The server answered { $status }
 failure-unreadable = Cannot read the server's answer
+failure-four-keys-title = Cannot reach four-keys
+failure-four-keys = The server cannot ask four-keys
 retry = Retry
 center-loading = Loading castlist rows…
 center-empty = No usage rows in this period.
@@ -75,6 +77,51 @@ legend-color = Color: { $dim }
 legend-size = Size: { $dim }
 legend-more = { $count } more
 legend-range = { $low } – { $high }
+
+## 点の種類と、課題の点（左の盤・散布図・表・右の盤）
+
+side-points = Points
+points-usage = Usage
+points-issues = Tasks
+issues-off = four-keys is not configured
+issues-loading = Loading four-keys
+issues-failed = Cannot read four-keys ({ $text })
+issues-space = Task points are in Scatter and Table only (not in Space)
+issues-empty = No task in this period has both changes and cost.
+issues-cut = Too many changes: the answer was cut (task change counts and lead times use the changes read)
+issues-unlinked = Not linked: cost { $cost-no-key } (seats without a key) · { $cost-no-changes } (tasks without changes) · changes { $changes-no-cost } (tasks without cost) · { $changes-no-key } (changes without a key)
+issues-cost-note = Cost counts only rows with a cost breakdown (castlist 2.3.0 and later)
+issues-no-lead = { $count ->
+        [one] 1 task without a lead time is
+       *[other] { $count } tasks without a lead time are
+    } not plotted (see the table)
+issues-count = { $count ->
+        [one] 1 task
+       *[other] { $count } tasks
+    }
+issue-field-changes = Changes
+issue-field-lead-time = Median lead time (h)
+issue-field-cost = Cost (USD)
+issue-field-repos = Repos touched
+issue-col-key = Key
+issue-col-repos = Repos
+issue-hours = { $hours } h
+issue-hover =
+    { $key }
+    { $changes ->
+        [one] 1 change
+       *[other] { $changes } changes
+    } · { $repos ->
+        [one] 1 repo
+       *[other] { $repos } repos
+    }
+    Median lead time { $lead }
+    Cost { $cost }
+issue-chosen = Selected task
+issue-changes = Changes ({ $count })
+issue-change = { $repo } #{ $number } · { $lead } · { $deployed }
+issue-not-deployed = not deployed yet
+issue-link = Open the task thread in callboard ↗
 
 ## 欄の名と、名の無い印
 
