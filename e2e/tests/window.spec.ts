@@ -1,7 +1,7 @@
 // 時の帯（docs/src/ui.md の「時の帯」）。canvas の中の帯は DOM から引けないので、入口の URL の `#window`・`#play` で開き、
 // 再生を止めるのは Space の鍵で見る。
 import { expect, test, type Page } from '@playwright/test';
-import { OUTSIDE_SEEN, SAMPLE, SPACE_BG, body, collectProblems, colorGap, openReady, probeColor } from './helpers';
+import { OUTSIDE_SEEN, SAMPLE, SPACE_BG, body, collectProblems, colorGap, openReady, probeColor, probeColors } from './helpers';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -40,13 +40,21 @@ test('#window で開くと、窓の外の点は灰で描き、窓の内の点は
   await expect(body(page)).toHaveAttribute('data-inside', String(SAMPLE.month.points - 1));
   // 灰の点も描く（数える）。
   await expect(body(page)).toHaveAttribute('data-drawn', String(SAMPLE.month.points));
-  // 窓の外の点の中心の画素は灰（地の色ではない。GPU が窓を見なければ、欄の色のまま）。
+  // 窓の外の点の中心の周り（3×3 の画素）に、灰の画素が在る（地の色ではない。GPU が窓を見なければ、どれも欄の色のまま）。
+  // 灰の点は透けるので、点の下に床の格子の線が通ると（見本の行を置いた時刻で、点の散らしが替わる）、中心の 1 画素は線の
+  // 色が混ざる。灰に近い画素を 1 つ選んで見る。
+  let outside: [number, number, number] = [0, 0, 0];
   await expect
-    .poll(async () => colorGap(await probeColor(page, 'data-probe-outside'), OUTSIDE_SEEN), {
-      message: '窓の外の点の画素と、地に描いた灰の差',
-    })
+    .poll(
+      async () => {
+        const colors = await probeColors(page, 'data-probe-outside', 1);
+        outside = colors.reduce((a, b) => (colorGap(b, OUTSIDE_SEEN) < colorGap(a, OUTSIDE_SEEN) ? b : a));
+        return colorGap(outside, OUTSIDE_SEEN);
+      },
+      { message: '窓の外の点の周りの画素と、地に描いた灰の差（いちばん小さい物）' },
+    )
     .toBeLessThan(12);
-  expect(colorGap(await probeColor(page, 'data-probe-outside'), SPACE_BG), '窓の外の点の画素と、地の色の差').toBeGreaterThan(30);
+  expect(colorGap(outside, SPACE_BG), '窓の外の点の画素と、地の色の差').toBeGreaterThan(30);
   // 窓の内の点の中心の画素は、灰でも地の色でもない。
   const inside = await probeColor(page);
   expect(colorGap(inside, OUTSIDE_SEEN), '窓の内の点の画素と、地に描いた灰の差').toBeGreaterThan(40);

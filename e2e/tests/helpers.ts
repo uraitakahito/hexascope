@@ -89,6 +89,13 @@ export function raw(url: string, headers: Record<string, string> = {}): Promise<
  * 絵の比べはしない: 「1 色で塗りつぶした絵ではない」ことを見るためだけに使う。
  */
 export function pngColors(png: Buffer): { width: number; height: number; colors: number } {
+  const { width, height, pixels } = pngPixels(png);
+  const colors = new Set(pixels.map(([r, g, b]) => (r << 16) | (g << 8) | b));
+  return { width, height, colors: colors.size };
+}
+
+/** PNG（Playwright の写し。8 bit の RGB か RGBA・interlace なし）の大きさと、画素の色（RGB。左上から行ごと）。 */
+function pngPixels(png: Buffer): { width: number; height: number; pixels: [number, number, number][] } {
   expect(png.subarray(1, 4).toString('latin1'), 'PNG の頭').toBe('PNG');
   let width = 0;
   let height = 0;
@@ -111,7 +118,7 @@ export function pngColors(png: Buffer): { width: number; height: number; colors:
   }
   const packed = inflateSync(Buffer.concat(data));
   const stride = width * channels;
-  const colors = new Set<number>();
+  const pixels: [number, number, number][] = [];
   let above = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {
     const filter = packed[y * (stride + 1)];
@@ -132,10 +139,10 @@ export function pngColors(png: Buffer): { width: number; height: number; colors:
       }
       row[i] = (row[i] + predicted) & 0xff;
     }
-    for (let x = 0; x < stride; x += channels) colors.add((row[x] << 16) | (row[x + 1] << 8) | row[x + 2]);
+    for (let x = 0; x < stride; x += channels) pixels.push([row[x], row[x + 1], row[x + 2]]);
     above = row;
   }
-  return { width, height, colors: colors.size };
+  return { width, height, pixels };
 }
 
 /** 空間の地の色（crates/app/src/theme.rs の BG）。 */
@@ -156,30 +163,22 @@ export const OUTSIDE_SEEN: [number, number, number] = [62, 66, 75];
  * 点が本当に描かれたか（GPU の描きが何も出さなくても、ほかの印は替わらない）を、その画素が地の色でないことで見る。
  */
 export async function probeColor(page: Page, marker = 'data-probe'): Promise<[number, number, number]> {
+  return (await probeColors(page, marker, 0))[0];
+}
+
+/**
+ * probeColor の印の所を中心に、上下左右に `reach` 画素ずつ広げた四角の、写しの画素の色（左上から行ごと）。
+ * 窓の外の灰の点は透けて（OUTSIDE_SEEN）、点の下の格子の線も透けて見える。点のカテゴリの散らしは見本の行を置いた
+ * 時刻（10 分の枠）で決まるので、点の中心の 1 画素に格子の線が掛かるかは、試験を流した時刻で替わる。その時は、周りの
+ * 画素で点の色を見る。
+ */
+export async function probeColors(page: Page, marker: string, reach: number): Promise<[number, number, number][]> {
   const probe = await body(page).getAttribute(marker);
   expect(probe, `${marker} が在る`).toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
   const [x, y] = probe!.split(',').map(Number);
-  const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
-  return pngPixel(png);
-}
-
-/** 1 画素の PNG の色（RGB）。 */
-function pngPixel(png: Buffer): [number, number, number] {
-  let channels = 0;
-  const data: Buffer[] = [];
-  for (let at = 8; at < png.length; ) {
-    const length = png.readUInt32BE(at);
-    const type = png.subarray(at + 4, at + 8).toString('latin1');
-    const chunk = png.subarray(at + 8, at + 8 + length);
-    if (type === 'IHDR') channels = { 2: 3, 6: 4 }[chunk[9]] ?? 0;
-    if (type === 'IDAT') data.push(chunk);
-    at += 12 + length;
-  }
-  expect(channels, 'PNG の色の型').toBeGreaterThan(0);
-  // 1 画素だけなので、行の filter（頭の 1 byte）は「なし」か「左・上・平均・Paeth」でも、前の画素が無く 0 を足すだけ
-  // （平均は 0、Paeth も 0）。
-  const row = inflateSync(Buffer.concat(data));
-  return [row[1], row[2], row[3]];
+  const side = 2 * reach + 1;
+  const clip = { x: Math.round(x) - reach, y: Math.round(y) - reach, width: side, height: side };
+  return pngPixels(await page.screenshot({ clip })).pixels;
 }
 
 /** 2 つの色の、成分ごとの差のいちばん大きい物。 */
