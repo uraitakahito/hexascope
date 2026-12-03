@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # image が、空の image の中で起き、/healthz に答え（埋め込んだ画面が build した物で）、外の Host と browser からの書き込みを断り、
-# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、castlist に名で届いて /api/rows が castlist の API を通して動き、
+# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、
+# four-keys に聞く先を設定しない時に /api/four-keys が 404（NotFound）で、castlist に名で届いて /api/rows が castlist の API を通して動き、
 # castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
 # 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
 # 使い方: ci/smoke-image.sh <image>

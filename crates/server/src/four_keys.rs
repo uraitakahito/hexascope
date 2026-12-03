@@ -7,6 +7,7 @@
 //! - 引数の読み方は `/api/rows` と同じ（UTC のミリ秒にそろえる。期間は 366 日まで）。`from >= to` なら呼ばずに空の答え。
 //! - `ListChanges`・`GetMetrics`（既定）・`GetMetrics`（`recordedOnly=true`）の 3 つを、同じ `from`・`to` で並べて読む。
 //!   期間は窓に分けない（中央値と段は足せないので、1 度で聞く）。どれか 1 つでも聞けなければ 502（何も返さない）。
+//!   1 つが落ちれば、残りの答えは待たずに落とす（[`tokio::try_join!`]。席をすぐ空ける）。
 //! - `/api/rows` の読む順（castlist の `Queue`）は使わない。別に、同時に読める問いを [`FOUR_KEYS_RUNNING`] に限り、
 //!   順を待てるのは [`FOUR_KEYS_WAIT`] まで（過ぎれば 503）。1 回の問いは [`FOUR_KEYS_TIMEOUT`] で切る（送り直さない）。
 //!   待つ長さと問いの長さを足しても、道の時間切れ（[`crate::REQUEST_TIMEOUT`] の 5 秒）より短い。
@@ -157,12 +158,12 @@ async fn read(
     answer: &mut FourKeys,
 ) -> Result<(), Failed> {
     let (from, to) = (smithy(from), smithy(to));
-    let (changes, metrics, recorded) = tokio::join!(
+    // 最初の誤りで残りの問いを落とす（遅い答えを待たずに 502 にし、席を空ける）。
+    let (changes, metrics, recorded) = tokio::try_join!(
         api.changes(from, to),
         api.metrics(from, to, false),
         api.metrics(from, to, true),
-    );
-    let (changes, metrics, recorded) = (changes?, metrics?, recorded?);
+    )?;
 
     answer.truncated = changes.changes.len() > max_changes;
     if answer.truncated {
