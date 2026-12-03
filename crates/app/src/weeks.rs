@@ -22,6 +22,10 @@ pub(crate) const HEIGHT: f32 = 26.0;
 /// 字の大きさ。
 const SIZE: f32 = 12.0;
 
+/// 行の右の端に空ける幅（入口の HTML が canvas の右下の隅に重ねる「licenses」の link（`web-src/app.css` の `#licenses`）の
+/// 下に、いちばん新しい週の字を置かない）。
+const CORNER: f32 = 48.0;
+
 /// 週 1 つの字の切れ（字と、推し量りを含む数か）。つなぐと週の字になる。
 pub(crate) fn pieces(total: &WeekTotal, recorded: bool) -> Vec<(String, bool)> {
     let numbers = if recorded {
@@ -123,6 +127,7 @@ pub(crate) fn show(ui: &mut egui::Ui, weeks: &[WeekTotal], recorded: bool) {
                     ui.add(Label::new(job(total, recorded)).wrap_mode(TextWrapMode::Extend))
                         .on_hover_text(hover);
                 }
+                ui.add_space(CORNER);
             });
         });
 }
