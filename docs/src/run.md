@@ -39,24 +39,48 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8804:8080` と書くと LAN に開く。
 
-## 止める・起こし直す・版を上げる
+## 止める・起こし直す
 
 ```sh
 container stop hexascope
 container start hexascope
 ```
 
-版を上げる時は、止めて消し、新しい版で「起こす」の `container run` を打つ。data を持たないので、写しも移行も無い。戻す時は、前の版で同じことをする。
+- host の機械を起こし直すと止まったままになる。`container system start` の後に `container start hexascope` を打ち、「確かめる」をする。castlist より先に起こしてもよい（castlist が答えなくても起き、画面は「castlist に届きません」と出す。castlist が起きた後に「読み直す」（初めて開いた画面なら「もう 1 度」）を押すか、10 分おきの読み直しを待てば、行が出る）。
+
+## 版を上げる
+
+新しい版は、GitHub の [release](https://github.com/uraitakahito/hexascope/releases) に出る（README にも「v<版> を出した」と書く）。data を持たないので、写しも移行も要らない。止めてから起こすまでの間は、画面が開けない。
+
+1. 今の版を見る: `curl -s http://127.0.0.1:8804/healthz` の `version`。
+2. [CHANGELOG.md](https://github.com/uraitakahito/hexascope/blob/main/CHANGELOG.md) の、今の版より後から上げる版までの節を読む。各節の「動かし方」の行に、その版に上げる時に替える物（image・設定（環境変数）・container の名・口）を書いてある（節の頭の 1 文にも、castlist の要る版と、前と同じ物を書いてある）。替える物があれば、6 の命令をそれに合わせる。
+3. castlist が、上げる版の要る版より古ければ、先に castlist を上げる（古い castlist に向けると、hexascope は起きるが `/api/rows` が 502 になる）。
+4. image を取り、digest を見る:
+
+   ```sh
+   container image pull ghcr.io/uraitakahito/hexascope:v<version>
+   container image inspect ghcr.io/uraitakahito/hexascope:v<version> | grep -o '"digest" *: *"sha256:[0-9a-f]*"'   # release の digest がこの中にあるか
+   ```
+
+   release の digest は、`container image inspect` の `variants` の中の `digest` に出る（`container image list` に出る digest は、Apple Container が付ける別の値）。無ければ、起こさない。
+5. 止めて消す:
+
+   ```sh
+   container stop hexascope
+   container delete hexascope
+   ```
+
+6. 新しい版で、「起こす」の `container run` を打つ（版のほかは同じ）。
+7. 「確かめる」の 1〜6 をする。2 の `version` が上げた版なら、上がっている。
+8. 開いたままのブラウザの画面を読み込み直す（画面の file は `ETag` で確かめるので、読み込み直せば新しい版になる）。
+
+0.4.0 以前（前の名 usagescope）から上げる時は、5 を前の名で打ち（`container stop usagescope`・`container delete usagescope`）、6 は今の「起こす」のとおり、名 `hexascope` と設定 `HEXASCOPE_CASTLIST_URL` で起こす（0.5.0 で、image・設定・container の名を替えた。host の口は同じ。CHANGELOG の 0.5.0）。
+
+## 戻す
+
+前の版で、「版を上げる」の 4〜8 をする（data を持たないので、戻す物は無い）。6 の「新しい版」と 7 の「上げた版」は、戻す先の版と読む。
 
 0.5.0 から 0.4.0 以前へ戻す時は、前の名で起こす: image は `ghcr.io/uraitakahito/usagescope:v<version>`（package を消した後は、手元の image の倉にある物。`container image ls` で見る）、設定は `USAGESCOPE_CASTLIST_URL`、container の名は `usagescope`（守りは repo の `.claude/roles/config.jsonc` の `infra.usagescope`。消した後なら先に戻す）。roster の版の file も前の名の `.usagescope-version` に戻す。
-
-```sh
-container stop hexascope
-container delete hexascope
-```
-
-- host の機械を起こし直すと止まったままになる。`container system start` の後に `container start hexascope` を打ち、「確かめる」をする。castlist より先に起こしてもよい（castlist が答えなくても起き、画面は「castlist に届きません」と出す。castlist が起きた後に「読み直す」（初めて開いた画面なら「もう 1 度」）を押すか、10 分おきの読み直しを待てば、行が出る）。
-- 開いたままのブラウザの画面は、版を上げた後に読み込み直す（画面の file は `ETag` で確かめるので、読み込み直せば新しい版になる）。
 
 ## 確かめる
 

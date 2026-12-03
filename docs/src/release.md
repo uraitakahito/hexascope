@@ -9,12 +9,12 @@ image は public で、だれでも取って中を見られる。**出すのは 
 5. release の中身の一覧が「`hexascope-server` と `licenses`（file 6 つ。下の「image に入る物」）だけ」であることを見る（この時、image はもう public。違っていたら、すぐ下の「機微な物が出てしまった時」をする）。
 6. 同じ tag の push で、docs の workflow（`.github/workflows/docs.yml`）が本を GitHub Pages（https://uraitakahito.github.io/hexascope/）に出す。出たのを見る。
 7. roster で、`.hexascope-version` を新しい版にする PR を出す（DevOps Engineer 担当が、この版で起こす。roster の docs の「開発」）。
-8. DevOps Engineer 担当に、[動かす](run.md) の「止める・起こし直す・版を上げる」を頼む（roster では `roster ask devops`）。castlist の版も上げる release なら、先に castlist を上げてから hexascope を上げる（新しい操作を呼ぶ hexascope を、古い castlist に向けると、`/api/rows` が 502 になる）。
+8. DevOps Engineer 担当に、[動かす](run.md) の「版を上げる」を頼む（roster では `roster ask devops`）。castlist の版も上げる release なら、先に castlist を上げてから hexascope を上げる（新しい操作を呼ぶ hexascope を、古い castlist に向けると、`/api/rows` が 502 になる）。
 
 - 出した tag は打ち直さない（digest が変わり、書き留めた値と合わなくなる）。直す時は、次の版を出す。
 - **rc**: tag に `-rc.` の付く物（`v<版>-rc.<n>`。`Cargo.toml` の版も `CHANGELOG.md` の節も `<版>-rc.<n>`）は、GitHub の pre-release にする。作り方と確かめは、ほかの tag と同じ。
 - image は `Containerfile` で作る（build の段で、画面を WebAssembly にし（`ci/build-web.sh`）、それを埋め込んだ server の crate `crates/server`（package `hexascope`）の binary `hexascope-server` を作って、`/hexascope-server` に置く）。確かめは `ci/smoke-image.sh <image>`。
-- **戻す時**: 前の版の image で起こし直すだけ（data を持たないので、戻す物は無い）。roster の `.hexascope-version` を先に戻す（新しい版のままだと、次に起こし直す時に、また新しい版で起こしてしまう）。0.4.0 以前（前の名 usagescope の版）へ戻す時は、[動かす](run.md) の「止める・起こし直す・版を上げる」の、前の名で起こす手順による。
+- **戻す時**: 前の版の image で起こし直すだけ（data を持たないので、戻す物は無い）。roster の `.hexascope-version` を先に戻す（新しい版のままだと、次に起こし直す時に、また新しい版で起こしてしまう）。0.4.0 以前（前の名 usagescope の版）へ戻す時は、[動かす](run.md) の「戻す」の、前の名で起こす手順による。
 - **機微な物が出てしまった時**: GitHub の package の画面で、その版を消す。秘密なら、すぐ替える（消しても、pull した人の手元には残る前提で動く）。直して次の版を出し、`ci/` の決まりに、同じ物を止める形を足す。
 - **置いた時から public**: この repo は public で、image に repo を指す label を付けて置くので、package は初めの release から、だれでも pull できる見込み（castlist・pagetray・callboard はそうだった）。人が見られるのは、tag を打つ前だけ。だから、3 の確かめを push の前に置いてあり、決まりを緩める PR（`ci/` の file・`.dockerignore`・`Containerfile`）は、よく見てから merge する。
 
