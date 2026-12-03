@@ -1,5 +1,5 @@
 # hexascope の画面（egui）。WebAssembly にして、server（crates/server）が配る。
-# 画面の計算（行のまとめ・欄・写し）は芯（crates/core）に在り、ここは描く所と、`/api/rows` を読む薄い層だけ。
+# 画面の計算（行のまとめ・欄・写し）は芯（crates/core）に在り、ここは描く所と、`/api/rows`・`/api/config`・手伝いの種類の解説の JSON を読む薄い層だけ。
 # native でも build・test できる（試験は egui_kittest で、部品を名で引いて見る）。ブラウザに出すのは wasm の時だけ。
 [package]
 name = "hexascope-app"

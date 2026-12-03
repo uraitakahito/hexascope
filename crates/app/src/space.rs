@@ -1001,18 +1001,26 @@ fn scaffold(
 /// 右の盤の手伝いの種類の値の下: docs の要約（青・折り返す）と節への link。無い名は「docs に解説なし」と、頁の頭への link
 /// （頁の URL が設定と同じ origin の時だけ）。link は新しい tab で開く。
 fn agent_detail(ui: &mut egui::Ui, docs: &AgentDocs, name: &str) {
-    let (summary, url, color) = match docs.get(name) {
-        Some(doc) => (doc.summary.clone(), Some(doc.url.as_str()), ACCENT),
-        None => (t("agent-docs-none"), docs.page(), MUTE),
+    // docs に無い名の link は、その名の節が在るように読めないよう、頁の頭への字（「解説の頁 ↗」）にする。
+    let (summary, url, color, link) = match docs.get(name) {
+        Some(doc) => (
+            doc.summary.clone(),
+            Some(doc.url.as_str()),
+            ACCENT,
+            t("agent-docs-link"),
+        ),
+        None => (
+            t("agent-docs-none"),
+            docs.page(),
+            MUTE,
+            t("agent-docs-page"),
+        ),
     };
     ui.add(egui::Label::new(RichText::new(summary).size(11.5).color(color)).wrap());
     if let Some(url) = url {
         ui.add(
-            egui::Hyperlink::from_label_and_url(
-                RichText::new(t("agent-docs-link")).size(11.5),
-                url,
-            )
-            .open_in_new_tab(true),
+            egui::Hyperlink::from_label_and_url(RichText::new(link).size(11.5), url)
+                .open_in_new_tab(true),
         );
     }
 }

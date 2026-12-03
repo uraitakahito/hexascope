@@ -2936,5 +2936,25 @@ fn 右の盤は_手伝いの種類の下に_docs_の要約と_link_を出し_無
         .expect("Explore の点が在る");
     assert!(explore < 4);
     assert!(shown(&harness, DOCS_NONE));
-    assert!(shown(&harness, DOCS_LINK));
+    assert!(shown(&harness, "解説の頁 ↗"));
+    assert!(!shown(&harness, DOCS_LINK));
+}
+
+#[test]
+fn 解説を読んでいる間に読み直すを押しても_新しい読みは始めず_届いてから読み直す() {
+    let mut app = App::new();
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(sample()));
+    assert!(app.docs_request());
+    let mut harness = harness(app);
+    // 1 つ目の読みが届く前に「読み直す」を押す: 2 つ目は始めない（答えが前後しない）。
+    press(&mut harness, RELOAD);
+    assert!(!harness.state_mut().docs_request());
+    assert_eq!(harness.state().status().docs, "loading");
+    // 1 つ目が届いた後に、求めておいた読み直しを始める（1 度だけ）。
+    harness.state_mut().docs_loaded(Docs::Ready(docs()));
+    assert!(harness.state_mut().docs_request());
+    assert!(!harness.state_mut().docs_request());
+    // 読み直しの間も、前の表を出したまま。
+    assert_eq!(harness.state().status().docs, "ready");
 }

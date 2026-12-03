@@ -10,7 +10,8 @@
 //! 解説の JSON の URL は、画面（ブラウザ）が直に読む先で、CSP の `connect-src` にもそのまま書く。だから字を限る:
 //! `https://<host>[:<port>]/<path>`（試験のために `http://127.0.0.1:<port>/<path>`・`http://localhost:<port>/<path>` も）で、
 //! path は英数字と `/`・`-`・`_`・`.`・`~` だけ・`/` で終わらない（CSP の source は、`/` で終わらない path ならその URL だけに当たる）。
-//! `?`・`#`・`;`・`,`・空白・利用者の名は受けない。
+//! `?`・`#`・`;`・`,`・空白・利用者の名は受けない。ブラウザが読む URL と字のまま同じになるよう、host の大文字・書かなくてよい port
+//! （`https` の `:443`・`http` の `:80`）・path の `.`・`..`・空の段（`//`）も受けない（受けると、画面の比べと CSP が黙って合わない）。
 
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -54,7 +55,7 @@ impl Settings {
 pub fn parse_docs_url(url: &str) -> Result<String, String> {
     let rule = || {
         format!(
-            "https://<host>/<path> の形で、path は英数字と / - _ . ~ だけ・/ で終わらない（{url}）"
+            "https://<host>/<path> の形で、host は小文字、path は英数字と / - _ . ~ だけ・/ で終わらない・. と .. と空の段が無い（{url}）"
         )
     };
     let (rest, loopback_only) = if let Some(rest) = url.strip_prefix("https://") {
@@ -72,9 +73,11 @@ pub fn parse_docs_url(url: &str) -> Result<String, String> {
     let host_ok = !host.is_empty()
         && host
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
+    let default_port = if loopback_only { "80" } else { "443" };
     let port_ok = port.is_none_or(|p| {
-        !p.is_empty()
+        p != default_port
+            && !p.is_empty()
             && p.bytes().all(|b| b.is_ascii_digit())
             && p.parse::<u16>().is_ok_and(|p| p > 0)
     });
@@ -82,6 +85,7 @@ pub fn parse_docs_url(url: &str) -> Result<String, String> {
     let scheme_ok = !loopback_only || (matches!(host, "127.0.0.1" | "localhost") && port.is_some());
     let path_ok = !path.is_empty()
         && !path.ends_with('/')
+        && path.split('/').all(|seg| !matches!(seg, "" | "." | ".."))
         && path
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'));
@@ -225,6 +229,12 @@ mod tests {
             "https://uraitakahito.github.io/a b",
             "https://uraitakahito.github.io/a'b",
             "https://user@uraitakahito.github.io/agents.json",
+            "https://Uraitakahito.github.io/roster/agents.json",
+            "https://uraitakahito.github.io:443/roster/agents.json",
+            "http://127.0.0.1:80/agents.json",
+            "https://uraitakahito.github.io/a/../agents.json",
+            "https://uraitakahito.github.io/./agents.json",
+            "https://uraitakahito.github.io//agents.json",
             "https://uraitakahito.github.io:0/agents.json",
             "https://:443/agents.json",
             "javascript:alert(1)",

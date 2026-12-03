@@ -135,8 +135,11 @@ pub struct App {
     docs: Docs,
     /// 解説を読み始めたか（開いて初めの 1 度）。
     docs_asked: bool,
-    /// 解説の読み直しを求められた（「読み直す」・「もう 1 度」）。
+    /// 解説の読み直しを求められた（「読み直す」・「もう 1 度」）。読んでいる間に求められたら、届いてから読む。
     docs_wanted: bool,
+    /// 解説を読んでいる間（[`App::docs_request`] が真を返してから、[`App::docs_loaded`] を渡されるまで）。この間は新しい
+    /// 読みを始めない（答えが前後して、古い答えが新しい答えを上書きしないため）。
+    docs_loading: bool,
 }
 
 impl App {
@@ -242,12 +245,14 @@ impl App {
 
     /// 解説（手伝いの種類の docs）を今読み始めるべきなら真（開いて初めの 1 度と、「読み直す」・「もう 1 度」の後）。
     /// 真を返した時から、[`App::docs_loaded`] を渡されるまでが読んでいる間（前に読めた表は、その間も出したまま）。
+    /// 読んでいる間は偽（読み直しの求めは残し、届いた後に読む）。
     pub fn docs_request(&mut self) -> bool {
-        if self.docs_asked && !self.docs_wanted {
+        if self.docs_loading || (self.docs_asked && !self.docs_wanted) {
             return false;
         }
         self.docs_asked = true;
         self.docs_wanted = false;
+        self.docs_loading = true;
         if self.docs.table().is_none() {
             self.docs = Docs::Loading;
         }
@@ -257,6 +262,7 @@ impl App {
     /// 解説の読みの結果を渡す（設定が無ければ [`Docs::Off`]、読めなければ [`Docs::Failed`]。読み直しで読めなかった時は、
     /// 前に読めた表を捨てる（docs が消した・替えた物を出し続けない））。
     pub fn docs_loaded(&mut self, docs: Docs) {
+        self.docs_loading = false;
         self.docs = docs;
     }
 
@@ -1708,35 +1714,19 @@ pub(crate) fn tooltip(
     docs: Option<&AgentDocs>,
     i: usize,
 ) {
-    let field = |dim: Dim| i18n::field(view, dim, i).into();
-    let text = t_args(
-        "point-hover",
-        &[
-            ("time", field(Dim::Time)),
-            ("model", field(Dim::Model)),
-            ("agent", field(Dim::Agent)),
-            ("actor", field(Dim::Actor)),
-            ("role", field(Dim::Role)),
-            ("key", field(Dim::Key)),
-            ("cost", field(Dim::Cost)),
-            ("turns", field(Dim::Turns)),
-            ("cost-per-response", field(Dim::CostPerResponse)),
-            ("input", field(Dim::InputTokens)),
-            ("output", field(Dim::OutputTokens)),
-            ("cache-read", field(Dim::CacheReadTokens)),
-            ("cache-write", field(Dim::CacheWriteTokens)),
-            ("cost-cache-read", field(Dim::CacheReadCost)),
-            ("cost-cache-write", field(Dim::CacheWriteCost)),
-            ("cost-output", field(Dim::OutputCost)),
-            ("cost-input", field(Dim::InputCost)),
-            ("context", field(Dim::MaxContext)),
-        ],
-    );
+    let text = hover_text(view, i);
+    let margin = vec2(8.0, 6.0);
+    // 要約の行だけが長くなりうる（docs は 60 字まで、core は 200 字まで許す）。ほかの行の幅で折り返し、それが枚より
+    // 広ければ、枚の幅で折り返す（吹き出しが枚の外に出ない）。
+    let plain = painter
+        .layout_no_wrap(text.clone(), FontId::proportional(12.0), FG)
+        .size()
+        .x;
     let galley = painter.layout_job(hover_job(
         &text,
         docs.map(|d| d.get(&view.text(Dim::Agent, i))),
+        hover_wrap(plain, frame.width() - margin.x * 2.0 - 8.0),
     ));
-    let margin = vec2(8.0, 6.0);
     let size = galley.size() + margin * 2.0;
     let anchor = if at.x + 18.0 + size.x > frame.right() {
         Align2::RIGHT_BOTTOM.anchor_size(at + vec2(-18.0, -16.0), size)
@@ -1758,6 +1748,43 @@ pub(crate) fn tooltip(
     painter.galley(rect.min + margin, galley, FG);
 }
 
+/// 吹き出しの折り返しの幅の下限（要約が、短い行に合わせて細く折れすぎない）。
+const HOVER_WRAP_MIN: f32 = 240.0;
+
+/// 吹き出しの折り返しの幅: ほかの行のいちばん長い幅（`plain`。[`HOVER_WRAP_MIN`] より狭ければ、それ）。枚の内の幅（`room`）より
+/// 広ければ、枚の内の幅（それも下限より狭くはしない）。
+fn hover_wrap(plain: f32, room: f32) -> f32 {
+    plain.max(HOVER_WRAP_MIN).min(room.max(HOVER_WRAP_MIN))
+}
+
+/// 点の吹き出しの字（`point-hover` の訳に、点 `i` の欄の字を差し込んだ物）。
+fn hover_text(view: &View, i: usize) -> String {
+    let field = |dim: Dim| i18n::field(view, dim, i).into();
+    t_args(
+        "point-hover",
+        &[
+            ("time", field(Dim::Time)),
+            ("model", field(Dim::Model)),
+            ("agent", field(Dim::Agent)),
+            ("actor", field(Dim::Actor)),
+            ("role", field(Dim::Role)),
+            ("key", field(Dim::Key)),
+            ("cost", field(Dim::Cost)),
+            ("turns", field(Dim::Turns)),
+            ("cost-per-response", field(Dim::CostPerResponse)),
+            ("input", field(Dim::InputTokens)),
+            ("output", field(Dim::OutputTokens)),
+            ("cache-read", field(Dim::CacheReadTokens)),
+            ("cache-write", field(Dim::CacheWriteTokens)),
+            ("cost-cache-read", field(Dim::CacheReadCost)),
+            ("cost-cache-write", field(Dim::CacheWriteCost)),
+            ("cost-output", field(Dim::OutputCost)),
+            ("cost-input", field(Dim::InputCost)),
+            ("context", field(Dim::MaxContext)),
+        ],
+    )
+}
+
 /// 凡例の hover の 1 行: 手伝いの種類 `name` の docs の要約か、「docs に解説なし」。
 fn agent_doc_line(docs: &AgentDocs, name: &str) -> String {
     docs.get(name)
@@ -1766,11 +1793,16 @@ fn agent_doc_line(docs: &AgentDocs, name: &str) -> String {
 
 /// 点の吹き出しの字の組み: `point-hover` の字に、解説の行を足す。解説の行は、2 行目（「モデル ・ 手伝いの種類」。
 /// `point-hover` の訳の並び。ja.ftl・en.ftl とも同じ）の下に、`└ <要約>`（青）か `└ docs に解説なし`（薄字）で入れる。
-/// `doc` が `None` なら解説を読めていない（設定が無い・読めない）ので、足さない。
-fn hover_job(text: &str, doc: Option<Option<&hexascope_core::AgentDoc>>) -> egui::text::LayoutJob {
+/// `doc` が `None` なら解説を読めていない（設定が無い・読めない）ので、足さない。字は `wrap` の幅で折り返す（[`hover_wrap`]）。
+fn hover_job(
+    text: &str,
+    doc: Option<Option<&hexascope_core::AgentDoc>>,
+    wrap: f32,
+) -> egui::text::LayoutJob {
     let font = FontId::proportional(12.0);
     let format = |color: Color32| egui::TextFormat::simple(font.clone(), color);
     let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap;
     for (n, line) in text.split('\n').enumerate() {
         if n > 0 {
             job.append("\n", 0.0, format(FG));
@@ -2003,7 +2035,7 @@ mod tests {
                 .color
         };
         // 解説が在る名: 2 行目の下に「└ 要約」（青）。
-        let job = hover_job(text, Some(Some(&doc)));
+        let job = hover_job(text, Some(Some(&doc)), 1000.0);
         assert_eq!(
             lines(&job),
             [
@@ -2017,10 +2049,60 @@ mod tests {
         assert_eq!(color_of(&job, "└ 席"), ACCENT);
         assert_eq!(color_of(&job, "金額"), FG);
         // docs に無い名: 「└ docs に解説なし」（薄字）。
-        let job = hover_job(text, Some(None));
+        let job = hover_job(text, Some(None), 1000.0);
         assert_eq!(lines(&job)[2], "└ docs に解説なし");
         assert_eq!(color_of(&job, "└ docs"), MUTE);
         // 読めていない（設定が無い・読めない）: 今のまま。
-        assert_eq!(hover_job(text, None).text, text);
+        assert_eq!(hover_job(text, None, 1000.0).text, text);
+    }
+
+    #[test]
+    fn 吹き出しの解説の行は_本物の訳の_2_行目_手伝いの種類の行_の下に入る() {
+        for lang in [Lang::Ja, Lang::En] {
+            crate::i18n::set(lang);
+            let text = hover_text(&view(), 0);
+            let lines: Vec<&str> = text.split('\n').collect();
+            // 見本の点の手伝いの種類は main。訳の 2 行目が「モデル ・ 手伝いの種類」の行。
+            assert!(lines[1].ends_with("main"), "{lang:?}: {text}");
+            assert!(
+                lines.iter().skip(2).all(|l| !l.contains("main")),
+                "{lang:?}: {text}"
+            );
+        }
+        crate::i18n::set(Lang::Ja);
+    }
+
+    #[test]
+    fn 吹き出しの折り返しの幅は_ほかの行の幅か下限で_枚の内に収める() {
+        assert_eq!(hover_wrap(300.0, 1000.0), 300.0);
+        assert_eq!(hover_wrap(100.0, 1000.0), HOVER_WRAP_MIN);
+        assert_eq!(hover_wrap(300.0, 260.0), 260.0);
+        // 枚が下限より狭くても、下限より細くは折らない（字が 1 字ずつに崩れない）。
+        assert_eq!(hover_wrap(300.0, 100.0), HOVER_WRAP_MIN);
+    }
+
+    #[test]
+    fn 長い要約は_折り返しの幅で折り返し_吹き出しの幅を広げない() {
+        crate::i18n::set(Lang::Ja);
+        let ctx = egui::Context::default();
+        // font を支度する 1 枚を回す（出た絵の差分は使わないので、片付けてから捨てる）。
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        let doc = hexascope_core::AgentDoc {
+            url: "https://docs.example/a/#main".to_owned(),
+            summary: "A long summary ".repeat(12),
+        };
+        let wrap = 260.0;
+        let galley = ctx.fonts_mut(|f| {
+            f.layout_job(hover_job(
+                "time\nmodel ・ main\nactor",
+                Some(Some(&doc)),
+                wrap,
+            ))
+        });
+        assert!(galley.size().x <= wrap + 0.5, "{:?}", galley.size());
+        // 要約の行が折り返して、行が増えた（3 行 + 要約の 2 行以上）。
+        assert!(galley.rows.len() >= 5, "{}", galley.rows.len());
     }
 }
