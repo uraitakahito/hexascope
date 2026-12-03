@@ -1,4 +1,4 @@
-//! 守りの層。どの道（入口・/healthz・/api/rows・/api/config・無い道）の前にも、外から順に掛ける（[`crate::app_with`]）:
+//! 守りの層。どの道（入口・/healthz・/api/rows・/api/four-keys・/api/config・/licenses/・無い道）の前にも、外から順に掛ける（[`crate::app_with`]）:
 //!
 //! 1. [`stamp`]: どの答えにも型の推し量りを止める header などを付ける（断った答えにも付く）。
 //! 2. [`guard`]: `Host`・`Origin`・method で断る。`HEAD` は `GET` と同じに答え、本文を捨てる。

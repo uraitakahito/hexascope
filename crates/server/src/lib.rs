@@ -159,7 +159,8 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
     }
     router
         .with_state(relay)
-        // 一番内に置く: 道の答え（画面の file と `/api/rows`）だけを、`Accept-Encoding: gzip` の問いに gzip で返す。
+        // 一番内に置く: 道の答え（画面の file・`/api/rows`・`/api/four-keys`・`/api/config` など）だけを、
+        // `Accept-Encoding: gzip` の問いに gzip で返す。
         // 守りの層が断る答えは縮めない。`HEAD` の本文を捨てる層（guard）より内なので、`HEAD` の header は `GET` と同じ。
         .layer(CompressionLayer::new())
         .layer(middleware::from_fn(guard::limit))

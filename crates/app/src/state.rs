@@ -1389,7 +1389,7 @@ mod tests {
             Ok(Some("https://d.example/agents.json".to_owned()))
         );
         assert_eq!(read_config(200, br#"{"agentDocs":null}"#), Ok(None));
-        // 0.16 から足した欄（four-keys の有無・callboard の link の頭）は、ここでは読み飛ばす。
+        // 後から足した欄（four-keys の有無・callboard の link の頭）は、ここでは読み飛ばす。
         assert_eq!(
             read_config(
                 200,

@@ -168,7 +168,7 @@ async fn 三つの問いに同じ_from_to_を_utc_のミリ秒で渡し_host_は
         let query = s.query();
         assert_eq!(query["from"], "2026-11-23T00:00:00Z", "{}", s.uri);
         assert_eq!(query["to"], "2026-12-07T00:00:00.123Z", "{}", s.uri);
-        // 8 つの repo をみな読む（repo を付けない）。推し量りの障害を復元時間に混ぜる印も付けない。
+        // repo を付けない（four-keys は、どの repo もみな返す）。推し量りの障害を復元時間に混ぜる印も付けない。
         assert!(!query.contains_key("repo"), "{}", s.uri);
         assert!(!query.contains_key("withInferred"), "{}", s.uri);
         assert_eq!(s.header("host"), Some("127.0.0.1"), "{}", s.uri);
@@ -218,6 +218,47 @@ async fn 三つのどれかに聞けなければ_502_で_変更も数も返さ�
         let (_, code) = refused(&headers, &body, "BadGateway");
         assert_eq!(code, "errors.fourKeys.upstream");
     }
+}
+
+#[tokio::test]
+async fn 記した物だけの_get_metrics_だけが落ちても_502() {
+    let fake = start(board().broken_recorded()).await;
+    let (status, headers, body) = send(&fake.four_keys_app(), get(&path(FROM, TO))).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    let (_, code) = refused(&headers, &body, "BadGateway");
+    assert_eq!(code, "errors.fourKeys.upstream");
+    // try_join! は、落ちた問いを見た時に残りを落とすので、残りの 2 つが偽の server に届いたかは時による（数えない）。
+    // 落ちたのが、記した物だけの問いであることを見る。
+    let seen = fake.seen();
+    assert!(
+        seen.iter()
+            .any(|s| s.uri.starts_with("/api/metrics") && s.uri.contains("recordedOnly=true")),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn 一つがすぐ落ちれば_遅い残りを待たずに_502() {
+    for broken in ["/api/changes", "/api/metrics"] {
+        let fake = start(board().slow(Duration::from_secs(2)).broken(broken)).await;
+        let started = Instant::now();
+        let (status, headers, body) = send(&fake.four_keys_app(), get(&path(FROM, TO))).await;
+        let took = started.elapsed();
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{broken}: {body}");
+        let (_, code) = refused(&headers, &body, "BadGateway");
+        assert_eq!(code, "errors.fourKeys.upstream");
+        assert!(
+            took < Duration::from_millis(1000),
+            "{broken}: 落ちた答えで返り、遅い答え（2 秒）を待たない: {took:?}"
+        );
+    }
+    // 記した物だけの GetMetrics がすぐ落ちる時も同じ。
+    let fake = start(board().slow(Duration::from_secs(2)).broken_recorded()).await;
+    let started = Instant::now();
+    let (status, _, body) = send(&fake.four_keys_app(), get(&path(FROM, TO))).await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(took < Duration::from_millis(1000), "{took:?}");
 }
 
 #[tokio::test]
@@ -393,21 +434,32 @@ async fn 同時に読むのは_2_つまで_3_つ目は待てる長さを過ぎ�
 
 #[tokio::test]
 async fn 待っている間に前の問いが済めば_読める() {
-    let fake = start(board().slow(Duration::from_millis(300))).await;
+    let (routes, gauge) = routes(board().slow(Duration::from_millis(300)));
+    let fake = Fake::start(routes).await;
     let app = fake.four_keys_app_with(Config {
         four_keys_wait: Duration::from_secs(2),
         ..Config::default()
     });
+    let started = Instant::now();
     let mut tasks = Vec::new();
     for _ in 0..3 {
         let app = app.clone();
         tasks.push(tokio::spawn(async move {
-            send(&app, get(&path(FROM, TO))).await
+            let (status, _, body) = send(&app, get(&path(FROM, TO))).await;
+            (status, body, started.elapsed())
         }));
     }
+    let mut took = Vec::new();
     for task in tasks {
-        let (status, _, body) = task.await.unwrap();
+        let (status, body, elapsed) = task.await.unwrap();
         assert_eq!(status, StatusCode::OK, "{body}");
+        took.push(elapsed);
     }
     assert_eq!(fake.seen().len(), 9);
+    assert_eq!(gauge.most(), 6, "席は 2 つ（2 つの問いが 3 つずつ）");
+    took.sort();
+    assert!(
+        took[2] >= Duration::from_millis(600),
+        "3 つ目は前の問い（300 ms）が済むのを待ってから読む: {took:?}"
+    );
 }

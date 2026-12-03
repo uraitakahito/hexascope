@@ -91,7 +91,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 
 ```json
 {
-  "from": "2026-11-23T00:00:00Z", "to": "2026-12-07T00:00:00Z", "asOf": "2026-12-04T06:00:00.123Z", "truncated": false,
+  "from": "2026-11-23T00:00:00Z", "to": "2026-12-07T00:00:00Z", "asOf": "2026-12-04T06:00:00.123456789Z", "truncated": false,
   "changes": [
     {"repo": "uraitakahito/hexascope", "number": 54, "issueKey": "t-fz5e", "leadTimeHours": 4.5,
      "mergedAt": "2026-11-24T01:00:00Z", "deployedAt": "2026-11-24T03:30:00Z"}
@@ -105,18 +105,18 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 ```
 
 - `changes` は `ListChanges` の順（merge した順）。`issueKey`・`leadTimeHours`・`deployedAt` は、four-keys に無ければ `null`。
-- `weeks` は既定の `GetMetrics` の repo ごと・ISO の週（UTC）ごとの数で、`recordedDeployments`・`recordedFailedDeployments` は `recordedOnly=true` の答えの同じ repo・週の値（無ければ 0）。推し量ったデプロイの数は、`deployments − recordedDeployments`。
-- `asOf` は hexascope が four-keys を読み終えた時刻。four-keys の答えは、数がいつの取り込みまでの物かを持たないので、数の新しさではない（数の新しさは callboard で見る）。
+- `weeks` は既定の `GetMetrics` の repo ごと・ISO の週（UTC）ごとの数で、`recordedDeployments`・`recordedFailedDeployments` は `recordedOnly=true` の答えの同じ repo・週の値（無ければ 0）。推し量ったデプロイの数は、おおむね `deployments − recordedDeployments`（`--deploy container` の repo は同じ版の起こし直しを数えないので、ずれうる。four-keys の「[数え方](https://uraitakahito.github.io/four-keys/metrics.html)」。画面の計算は、repo ごとに引いて負なら 0。[画面](ui.md) の「課題の点と週の数（計算）」）。
+- `asOf` は hexascope が four-keys を読み終えた時刻（UTC。秒の下は 9 桁まで）。four-keys の答えは、数がいつの取り込みまでの物かを持たないので、数の新しさではない（数の新しさは callboard で見る）。
 - 聞く先（`HEXASCOPE_FOUR_KEYS_URL`）が無ければ 404 `NotFound`（`code` は `errors.fourKeys.notConfigured`）。
 - 引数の読み方と誤り（400 `ValidationException`）は `/api/rows` と同じ（UTC のミリ秒にそろえる・366 日まで）。期間は窓に分けない（中央値は足せないので 1 度で聞く）。`from >= to` なら、four-keys を呼ばずに空の答え。
-- 3 つのどれかに聞けなければ（つながらない・答えない・2xx でない・読めない答え）502 `BadGateway`。何も返さない。
+- 3 つのどれかに聞けなければ（つながらない・答えない・2xx でない・読めない答え）502 `BadGateway`。何も返さない。1 つが落ちれば、残りの答えは待たない。
 
 | 上限 | 数 | 当たった時 |
 |---|---|---|
 | four-keys への 1 回の問い | 4 秒（送り直さない） | 502 `BadGateway` |
 | 同時に four-keys を読む問い | 2 つ（`/api/rows` の並びとは別） | 後の問いは待つ |
 | 読む順を待つ長さ | 0.5 秒 | 503 `Unavailable` |
-| 答えの変更の数 | 20,000（`ListChanges` は頁送りも件数の上限も無い） | 前から 20,000 までを、`truncated: true` を付けて 200 で返す（週の数は切らない） |
+| 答えの変更の数 | 20,000（`ListChanges` は頁送りも件数の上限も無い） | 4 秒の内に読めた時、前から 20,000 までを、`truncated: true` を付けて 200 で返す（週の数は切らない）。上限が抑えるのは答えの大きさだけで、読む時間は抑えない（読みきれなければ 502） |
 | 1 つの問い合わせ | 5 秒（ほかの道と同じ。待つ 0.5 秒と問いの 4 秒は、この内に収まる） | 503 `Unavailable` |
 
 答えは `application/json` で、`Cache-Control: no-store` を付ける。
