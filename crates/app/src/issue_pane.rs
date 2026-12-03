@@ -88,23 +88,34 @@ pub(crate) fn hover_text(issue: &Issue) -> String {
 }
 
 /// 左の盤: 課題の欄の割り当て（X 軸・Y 軸・大きさ）と、切れた印（four-keys の答えの変更が上限で切れた時。`truncated`）・
-/// 図に出さない課題の数・結べなかった物・額の注。
-pub(crate) fn side(ui: &mut egui::Ui, slots: &mut IssueSlots, issues: &Issues, truncated: bool) {
-    field_slot(ui, "x", &t("slot-x"), &mut slots.x);
-    field_slot(ui, "y", &t("slot-y"), &mut slots.y);
-    field_slot(ui, "size", &t("slot-size"), &mut slots.size);
+/// 図に出さない課題の数・結べなかった物・額の注。図の枚が見えていなければ（`slots` が無い）、割り当てと図に出さない
+/// 課題の数だけを省く（切れた印と注は、表の数にも掛かる）。
+pub(crate) fn side(
+    ui: &mut egui::Ui,
+    slots: Option<&mut IssueSlots>,
+    issues: &Issues,
+    truncated: bool,
+) {
+    let slots = slots.map(|slots| {
+        field_slot(ui, "x", &t("slot-x"), &mut slots.x);
+        field_slot(ui, "y", &t("slot-y"), &mut slots.y);
+        field_slot(ui, "size", &t("slot-size"), &mut slots.size);
+        *slots
+    });
     ui.separator();
     if truncated {
         ui.label(RichText::new(t("issues-cut")).color(NOTICE_FG).size(11.5));
     }
     // 軸の欄の値が無い課題（リードタイムの無い課題）は、図に出さない。
-    let hidden = issues
-        .points
-        .iter()
-        .filter(|p| slots.x.coord(p).is_none() || slots.y.coord(p).is_none())
-        .count();
-    if hidden > 0 {
-        ui.label(mute(&t_args("issues-no-lead", &[("count", hidden.into())])));
+    if let Some(slots) = slots {
+        let hidden = issues
+            .points
+            .iter()
+            .filter(|p| slots.x.coord(p).is_none() || slots.y.coord(p).is_none())
+            .count();
+        if hidden > 0 {
+            ui.label(mute(&t_args("issues-no-lead", &[("count", hidden.into())])));
+        }
     }
     let u = issues.unlinked;
     let (no_key, no_changes) = (

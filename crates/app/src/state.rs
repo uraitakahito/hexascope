@@ -876,28 +876,34 @@ impl FourKeysRead {
         }
     }
 
-    /// 設定が届いた（`Some(fourKeys)`。設定を読めなければ `None`）。
-    pub fn configured(&mut self, four_keys: Option<bool>) {
+    /// 設定が届いた（`Some(fourKeys)`。設定を読めなければ `None`）。状態か答えが替わったなら真。
+    ///
+    /// 設定の読み直し（「読み直す」のたび）が読めなければ、前に分かった設定と答えを残す（一時の 503 で、課題の点を
+    /// 選べなくしない）。初めて読む設定が読めなければ、読めない訳を持つ。
+    pub fn configured(&mut self, four_keys: Option<bool>) -> bool {
         let was = self.on;
-        self.on = Some(four_keys == Some(true));
+        let before = self.state.clone();
         match four_keys {
+            // 同じ設定がまた届いた（読み直しのたびに設定を読む）なら、何もしない（読むのは、行を読む時）。
+            Some(true) if was == Some(true) => {}
             Some(true) => {
-                // 同じ設定がまた届いた（読み直しのたびに設定を読む）なら、何もしない（読むのは、行を読む時）。
-                if was == Some(true) {
-                    return;
-                }
+                self.on = Some(true);
                 self.due = self.asked.clone();
                 self.state = FourKeysState::Loading;
             }
             Some(false) => {
+                self.on = Some(false);
                 self.due = None;
                 self.state = FourKeysState::Off;
             }
+            None if was.is_some() => {}
             None => {
+                self.on = Some(false);
                 self.due = None;
                 self.state = FourKeysState::Failed(Failure::Unreadable);
             }
         }
+        self.state != before
     }
 
     /// 今読むべきなら、その問い（返した時から [`FourKeysRead::loaded`] までが読んでいる間）。

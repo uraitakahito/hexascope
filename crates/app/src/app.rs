@@ -284,11 +284,16 @@ impl App {
         self.docs = docs;
     }
 
-    /// `/api/config` の答えを渡す（読めなければ `None`）。four-keys の設定が真なら、行と同じ期間で four-keys を読む。
+    /// `/api/config` の答えを渡す（読めなければ `None`。前に分かった設定を残す）。four-keys の設定が真なら、行と同じ
+    /// 期間で four-keys を読む。課題の点は、four-keys の状態か答えが替わった時だけ組み直す（読み直しのたびに設定が
+    /// 届いても、課題の散布図の範囲を戻さない）。
     pub fn configured(&mut self, config: Option<Config>) {
-        self.callboard = config.as_ref().and_then(|c| c.callboard_link.clone());
-        self.four_keys.configured(config.map(|c| c.four_keys));
-        self.reissue();
+        if let Some(config) = &config {
+            self.callboard = config.callboard_link.clone();
+        }
+        if self.four_keys.configured(config.map(|c| c.four_keys)) {
+            self.reissue();
+        }
     }
 
     /// four-keys を今読むべきなら、その問い（[`Request::four_keys_path`] を読む）。返した時から
@@ -304,12 +309,18 @@ impl App {
         }
     }
 
-    /// 行か four-keys の答えが替わった: 課題の点を組み直す（どちらかが無ければ無い）。選んだ課題は Key で引き直す。
+    /// 行か four-keys の答えが替わった: 課題の点を組み直す（どちらかが無いか、2 つの答えの期間（from・to）が違えば
+    /// 無い。期間を替えた後は、両方が新しい期間で届くまで読んでいる扱い）。選んだ課題は Key で引き直す。
     fn reissue(&mut self) {
         let (Some(loaded), Some(four_keys)) = (&self.loaded, self.four_keys.answer()) else {
             self.issues = None;
             return;
         };
+        // 期間は同じ問いの from・to の字を両方に使うので、字で比べる。
+        if (&loaded.answer.from, &loaded.answer.to) != (&four_keys.from, &four_keys.to) {
+            self.issues = None;
+            return;
+        }
         let issues = issues(&loaded.answer, four_keys);
         self.issue_pane.answered(&issues);
         self.issues = Some(issues);
@@ -812,18 +823,23 @@ impl App {
             ui.label(mute(&t("side-fields-hint")));
             // 図の枚がどれも見えていなければ（表の tab だけを開いた時）、割り当ては出さない。
             let visible = self.layout.visible();
-            if !visible.contains(&Pane::Scatter) && !visible.contains(&Pane::Space) {
+            let plot = visible.contains(&Pane::Scatter) || visible.contains(&Pane::Space);
+            if !plot {
                 ui.add_space(8.0);
                 ui.label(RichText::new(t("side-no-plot")).strong());
                 ui.label(mute(&t("side-no-plot-hint")));
-                return;
             }
             if let Some(issues) = &self.issues
                 && self.points == Points::Issues
             {
-                // four-keys の答えの変更が上限で切れたら、その印（課題の変更の数とリードタイムが少なく出る）。
+                // four-keys の答えの変更が上限で切れたら、その印（課題の変更の数とリードタイムが少なく出る）。切れた印と
+                // 注は、表だけの時も出す（表の数にも掛かる）。
                 let truncated = self.four_keys.answer().is_some_and(|a| a.truncated);
-                issue_pane::side(ui, &mut self.issue_slots, issues, truncated);
+                let slots = plot.then_some(&mut self.issue_slots);
+                issue_pane::side(ui, slots, issues, truncated);
+                return;
+            }
+            if !plot {
                 return;
             }
             let screen = self.screen;
@@ -913,7 +929,9 @@ impl App {
         });
         let why = match &self.four_keys.state {
             FourKeysState::Off => Some(t("issues-off")),
+            // 答えは在るが、課題の点を組めない（行と four-keys の答えの期間がまだ揃わない）間も、読んでいる。
             FourKeysState::Loading => Some(t("issues-loading")),
+            FourKeysState::Ready(_) if !ready => Some(t("issues-loading")),
             FourKeysState::Failed(why) => {
                 Some(t_args("issues-failed", &[("text", why.text().into())]))
             }
