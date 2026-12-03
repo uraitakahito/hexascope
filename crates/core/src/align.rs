@@ -1,0 +1,407 @@
+//! そろえる軸: 同じ単位で同じ刻み方の数の軸どうしを、1 単位（log なら 1 桁）が同じ長さになるように描く選び。
+//!
+//! 図の軸（散布図は X・Y の 2 本、空間は X・Y・Z の 3 本）を、並びの順の配列で受ける。軸の番号は、その配列の位置。
+//! 画面（egui）を持たない純な計算で、どの入力でも panic しない。描き方（散布図の縦横比・空間の辺）は、散布図は画面が、
+//! 空間は [`crate::space::edges`] が決める。
+//!
+//! そろえられる軸は、単位（[`Dim::unit`]）と刻み方（[`Spacing`]）がどちらも同じ数の軸が 2 本以上ある組の軸だけ。
+//! 軸は 3 本までなので、そういう組は図に 1 つしか無い（2 組できるには 4 本要る）。
+use crate::dim::{Axis, Spacing, Unit};
+use crate::view::View;
+
+/// 潰れるとみなす幅の比。組の中で、ある軸の座標の幅が、いちばん広い軸の幅のこれより狭い時、そろえると、その軸は
+/// 図の上で 1/20 より短くなる。既定では、その軸をそろえない（[`defaults`]）。
+pub const SQUASH: f64 = 1.0 / 20.0;
+
+/// 軸の単位と刻み方の組（数の欄でなければ無い）。
+fn class(axis: Axis) -> Option<(Unit, Spacing)> {
+    axis.dim.unit().map(|unit| (unit, axis.spacing))
+}
+
+/// 軸ごとに、そろえられるか（単位と刻み方が同じ軸が、ほかに 1 本以上ある）。
+pub fn eligible(axes: &[Axis]) -> Vec<bool> {
+    axes.iter()
+        .enumerate()
+        .map(|(k, &a)| {
+            class(a).is_some_and(|c| {
+                axes.iter()
+                    .enumerate()
+                    .any(|(j, &b)| j != k && class(b) == Some(c))
+            })
+        })
+        .collect()
+}
+
+/// そろえられない訳（そろえられる軸なら無い）。チェックを灰にした時に、指を乗せると出す。
+pub fn why_not(axes: &[Axis], k: usize) -> Option<&'static str> {
+    let axis = *axes.get(k)?;
+    if eligible(axes).get(k).copied().unwrap_or(false) {
+        return None;
+    }
+    if axis.dim.unit().is_none() {
+        return Some("数の欄でない");
+    }
+    // 同じ単位の軸は在るが、刻み方が違う。
+    let same_unit = axes
+        .iter()
+        .enumerate()
+        .any(|(j, b)| j != k && b.dim.unit() == axis.dim.unit());
+    Some(if same_unit {
+        "刻み方が違う"
+    } else {
+        "単位が違う"
+    })
+}
+
+/// 軸の座標の幅（[`View::range`] の上 − 下。等間隔は値の幅、log は桁の数）。数でない・幅の無い時は 0。
+pub fn width(view: &View, axis: Axis) -> f64 {
+    let (lo, hi) = view.range(axis);
+    let w = hi - lo;
+    if w.is_finite() && w > 0.0 { w } else { 0.0 }
+}
+
+/// 印の付いた軸の幅のうち、いちばん広い物（印が無ければ 0）。
+fn widest(view: &View, axes: &[Axis], marks: &[bool]) -> f64 {
+    axes.iter()
+        .zip(marks)
+        .filter(|(_, m)| **m)
+        .map(|(a, _)| width(view, *a))
+        .fold(0.0, f64::max)
+}
+
+/// 軸 `k` が、印の付いた軸の中で潰れるか（幅の比が [`SQUASH`] より小さい）。
+fn squashed(view: &View, axes: &[Axis], marks: &[bool], k: usize) -> bool {
+    let top = widest(view, axes, marks);
+    top > 0.0 && width(view, axes[k]) / top < SQUASH
+}
+
+/// 2 本以上残らなければ、どれも外す（そろえるには 2 本要る）。
+fn at_least_two(mut marks: Vec<bool>) -> Vec<bool> {
+    if marks.iter().filter(|m| **m).count() < 2 {
+        marks.iter_mut().for_each(|m| *m = false);
+    }
+    marks
+}
+
+/// 人がまだチェックに触っていない時のチェック: そろえられる軸をみなチェックし、潰れる軸は外す。外した後に 2 本残らなければ、
+/// どれもチェックしない。
+pub fn defaults(view: &View, axes: &[Axis]) -> Vec<bool> {
+    let can = eligible(axes);
+    let marks = (0..axes.len())
+        .map(|k| can[k] && !squashed(view, axes, &can, k))
+        .collect();
+    at_least_two(marks)
+}
+
+/// 効いている軸: チェックしてあって、そろえられる軸。2 本に満たなければ、どれも効かない。
+pub fn effective(axes: &[Axis], checks: &[bool]) -> Vec<bool> {
+    let can = eligible(axes);
+    at_least_two(
+        (0..axes.len())
+            .map(|k| can[k] && checks.get(k).copied().unwrap_or(false))
+            .collect(),
+    )
+}
+
+/// そろえの状態（チェックの下の 1 行の種類）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Note {
+    /// そろえている（効いている軸が 2 本以上）。
+    Aligned,
+    /// そろえられるが、そろえていない。
+    Free,
+    /// そろえていないのは、そろえると軸 `axis` が潰れるため（`ratio` はその軸の幅 ÷ いちばん広い軸の幅）。
+    Squashed { axis: usize, ratio: f64 },
+    /// そろえられる軸が無い（単位と刻み方が同じ数の軸が 2 本無い）。
+    Unavailable,
+}
+
+impl Note {
+    /// id（`data-align-note` に書く）。
+    pub fn id(self) -> &'static str {
+        match self {
+            Note::Aligned => "aligned",
+            Note::Free => "free",
+            Note::Squashed { .. } => "squashed",
+            Note::Unavailable => "none",
+        }
+    }
+}
+
+/// 効いている軸 `on`（[`effective`]）の時の状態。
+pub fn note(view: &View, axes: &[Axis], on: &[bool]) -> Note {
+    let can = eligible(axes);
+    if !can.iter().any(|c| *c) {
+        return Note::Unavailable;
+    }
+    if on.iter().filter(|m| **m).count() >= 2 {
+        return Note::Aligned;
+    }
+    // 「潰れるので伸ばしている」のは、既定で潰れる軸を外すと 2 本残らない時（既定がどれもそろえない時）だけ。人が
+    // チェックを外した時・ほかの軸でまだそろえられる時は、そろえていないだけ。
+    if defaults(view, axes).iter().any(|m| *m) {
+        return Note::Free;
+    }
+    let top = widest(view, axes, &can);
+    let narrowest = (0..axes.len())
+        .filter(|&k| can[k] && squashed(view, axes, &can, k))
+        .map(|k| (k, width(view, axes[k]) / top))
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    match narrowest {
+        Some((axis, ratio)) => Note::Squashed { axis, ratio },
+        None => Note::Free,
+    }
+}
+
+/// `min` 以上で、いちばん小さい 1・2・5 に 10 の冪を掛けた数（目盛りの刻み）。`min` が 0 より大きい数でなければ 1。
+pub fn step_at_least(min: f64) -> f64 {
+    if !(min.is_finite() && min > 0.0) {
+        return 1.0;
+    }
+    let power = 10f64.powf(min.log10().floor());
+    for f in [1.0, 2.0, 5.0, 10.0] {
+        // 割り算の丸めの余裕（2.0000000001 を 2 と読む）。
+        if f * power >= min * (1.0 - 1e-9) {
+            return f * power;
+        }
+    }
+    10.0 * power
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dim::Dim;
+    use crate::rows::Answer;
+
+    const LOG: Spacing = Spacing::Log;
+    const LIN: Spacing = Spacing::Linear;
+
+    fn ax(dim: Dim, spacing: Spacing) -> Axis {
+        Axis::new(dim, spacing)
+    }
+
+    /// 入力・出力・cache 読み・文脈の長さ・金額・回の数を、点ごとに渡して答えを組む（席は点ごとに違う名）。
+    /// 値は (入力, 出力, cache 読み, 文脈の長さ, 金額（マイクロ USD）, 回の数)。
+    fn view(points: &[(i64, i64, i64, i64, i64, i64)]) -> View {
+        let mut a = Answer::default();
+        a.models.push("m".to_owned());
+        a.roles.push("se".to_owned());
+        a.keys.push("t-1".to_owned());
+        a.agents.push("main".to_owned());
+        for (k, &(input, output, read, context, cost, turns)) in points.iter().enumerate() {
+            a.actors.push(format!("a.{k}"));
+            a.rows.t.push("2026-11-22T10:05:00Z".to_owned());
+            a.rows.actor.push(u32::try_from(k).unwrap());
+            a.rows.model.push(0);
+            a.rows.role.push(0);
+            a.rows.key.push(0);
+            a.rows.agent.push(0);
+            a.rows.cost_micro_usd.push(cost);
+            a.rows.input_tokens.push(input);
+            a.rows.output_tokens.push(output);
+            a.rows.cache_read_tokens.push(read);
+            a.rows.cache_write_tokens.push(0);
+            a.rows.turns.push(turns);
+            a.rows.max_context.push(context);
+        }
+        View::new(&a)
+    }
+
+    /// 入力 0〜640・出力 0〜340k（等間隔だと横が 1/500 に潰れる組）・cache 読み 1k〜1M・文脈の長さ 10k〜100k。
+    fn sample() -> View {
+        view(&[
+            (2, 100, 1_000, 10_000, 1_000, 1),
+            (640, 340_000, 1_000_000, 100_000, 2_000_000, 300),
+        ])
+    }
+
+    #[test]
+    fn そろえられるのは_単位と刻み方が同じ数の軸だけ() {
+        let t = |d| ax(d, LOG);
+        // 2 本: トークンどうし（log）・トークンと USD・時刻とトークン・刻み方が違うトークンどうし。
+        assert_eq!(
+            eligible(&[t(Dim::InputTokens), t(Dim::OutputTokens)]),
+            [true, true]
+        );
+        assert_eq!(
+            eligible(&[t(Dim::InputTokens), t(Dim::Cost)]),
+            [false, false]
+        );
+        assert_eq!(
+            eligible(&[ax(Dim::Time, LIN), t(Dim::OutputTokens)]),
+            [false, false]
+        );
+        assert_eq!(
+            eligible(&[ax(Dim::InputTokens, LIN), t(Dim::OutputTokens)]),
+            [false, false]
+        );
+        // 同じ欄どうしも、そろえられる。
+        assert_eq!(eligible(&[t(Dim::Cost), t(Dim::Cost)]), [true, true]);
+        // 3 本: 3 本とも・2 本だけ（Z が USD）・無い（カテゴリ）。
+        assert_eq!(
+            eligible(&[
+                ax(Dim::CacheWriteTokens, LIN),
+                ax(Dim::MaxContext, LIN),
+                ax(Dim::OutputTokens, LIN)
+            ]),
+            [true, true, true]
+        );
+        assert_eq!(
+            eligible(&[t(Dim::InputTokens), t(Dim::OutputTokens), t(Dim::Cost)]),
+            [true, true, false]
+        );
+        assert_eq!(
+            eligible(&[
+                ax(Dim::Model, LIN),
+                ax(Dim::Role, LIN),
+                t(Dim::OutputTokens)
+            ]),
+            [false, false, false]
+        );
+        // 時刻とカテゴリの欄は、刻み方の値に因らず単位が無い。
+        assert_eq!(
+            eligible(&[ax(Dim::Time, LOG), ax(Dim::Time, LOG)]),
+            [false, false]
+        );
+    }
+
+    #[test]
+    fn そろえられない訳() {
+        let axes = [
+            ax(Dim::InputTokens, LIN),
+            ax(Dim::OutputTokens, LOG),
+            ax(Dim::Model, LIN),
+        ];
+        assert_eq!(why_not(&axes, 0), Some("刻み方が違う"));
+        assert_eq!(why_not(&axes, 2), Some("数の欄でない"));
+        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::Cost, LOG)];
+        assert_eq!(why_not(&axes, 0), Some("単位が違う"));
+        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
+        assert_eq!(why_not(&axes, 0), None);
+        assert_eq!(why_not(&axes, 5), None, "無い軸は訳も無い");
+    }
+
+    #[test]
+    fn 既定は_そろえられる軸をみなチェックし_潰れる軸は外す() {
+        let v = sample();
+        // log どうし: 入力 2〜640（2.5 桁）と出力 100〜340k（3.5 桁）は潰れない。
+        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
+        assert_eq!(defaults(&v, &axes), [true, true]);
+        // 等間隔どうし: 入力 638 と出力 339,900 は 1/500 ほどで潰れる。外すと 1 本なので、どれもチェックしない。
+        let axes = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LIN)];
+        assert_eq!(defaults(&v, &axes), [false, false]);
+        // 3 本: 入力は潰れて外れ、出力と cache 読み（等間隔の 999k）は残る。
+        let axes = [
+            ax(Dim::InputTokens, LIN),
+            ax(Dim::OutputTokens, LIN),
+            ax(Dim::CacheReadTokens, LIN),
+        ];
+        assert_eq!(defaults(&v, &axes), [false, true, true]);
+        // そろえられない組は、どれもチェックしない。
+        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::Cost, LOG)];
+        assert_eq!(defaults(&v, &axes), [false, false]);
+    }
+
+    #[test]
+    fn log_どうしの潰れは_値でなく桁の数で比べる() {
+        // cache 読み 1k〜1M（3 桁）と文脈の長さ 10k〜100k（1 桁）: 値の幅の比は 90k ÷ 999k ≒ 1/11 だが、log で
+        // そろえるのは 1 桁の長さなので、桁の数の比（1/3）で比べ、潰れない。文脈の長さが 10k〜11k なら、桁の数は
+        // 0.04 桁 ÷ 3 桁 ≒ 1/72 で潰れる。
+        let v = sample();
+        let axes = [ax(Dim::CacheReadTokens, LOG), ax(Dim::MaxContext, LOG)];
+        assert_eq!(defaults(&v, &axes), [true, true], "3 桁と 1 桁は潰れない");
+        let narrow = view(&[(1, 1, 1_000, 10_000, 1, 1), (1, 1, 1_000_000, 11_000, 1, 1)]);
+        assert_eq!(defaults(&narrow, &axes), [false, false]);
+        assert!(matches!(
+            note(&narrow, &axes, &[false, false]),
+            Note::Squashed { axis: 1, ratio } if ratio < SQUASH
+        ));
+    }
+
+    #[test]
+    fn 効くのは_チェックしてあって_そろえられる軸が_2_本以上の時だけ() {
+        let axes = [
+            ax(Dim::InputTokens, LOG),
+            ax(Dim::OutputTokens, LOG),
+            ax(Dim::Cost, LOG),
+        ];
+        assert_eq!(effective(&axes, &[true, true, false]), [true, true, false]);
+        // そろえられない軸のチェックは効かない（印は人の物として残してよい）。
+        assert_eq!(effective(&axes, &[true, true, true]), [true, true, false]);
+        // 1 本だけでは、そろえない。
+        assert_eq!(
+            effective(&axes, &[true, false, true]),
+            [false, false, false]
+        );
+        // 刻み方を片方だけ替えると、組から外れて効かなくなる（印は残っている）。
+        let changed = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LOG)];
+        assert_eq!(effective(&changed, &[true, true]), [false, false]);
+        // チェックの配列が短くても、panic しない。
+        assert_eq!(effective(&axes, &[true]), [false, false, false]);
+    }
+
+    #[test]
+    fn 状態の種類() {
+        let v = sample();
+        let log = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
+        assert_eq!(note(&v, &log, &[true, true]), Note::Aligned);
+        assert_eq!(note(&v, &log, &[false, false]), Note::Free);
+        let lin = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LIN)];
+        match note(&v, &lin, &[false, false]) {
+            Note::Squashed { axis, ratio } => {
+                assert_eq!(axis, 0);
+                assert!((ratio - 638.0 / 339_900.0).abs() < 1e-9, "{ratio}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // 人が潰れる組をそろえた時は、そろえている。
+        assert_eq!(note(&v, &lin, &[true, true]), Note::Aligned);
+        // 3 本で、既定は出力と cache 読みをそろえる。人がみな外しても、潰れるせいではないので「そろえていない」。
+        let three = [
+            ax(Dim::InputTokens, LIN),
+            ax(Dim::OutputTokens, LIN),
+            ax(Dim::CacheReadTokens, LIN),
+        ];
+        assert_eq!(note(&v, &three, &[false, false, false]), Note::Free);
+        let none = [ax(Dim::Time, LIN), ax(Dim::Cost, LOG)];
+        assert_eq!(note(&v, &none, &[false, false]), Note::Unavailable);
+        assert_eq!(
+            [
+                Note::Aligned,
+                Note::Free,
+                Note::Squashed {
+                    axis: 0,
+                    ratio: 0.1
+                },
+                Note::Unavailable
+            ]
+            .map(Note::id),
+            ["aligned", "free", "squashed", "none"]
+        );
+    }
+
+    #[test]
+    fn 点が無い時と幅の無い時も_panic_しない() {
+        let empty = view(&[]);
+        let axes = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LIN)];
+        assert_eq!(defaults(&empty, &axes), [true, true], "幅は 0〜1 で同じ");
+        let one = view(&[(5, 5, 5, 5, 5, 5)]);
+        assert_eq!(defaults(&one, &axes), [true, true], "幅は 1 で同じ");
+        assert_eq!(eligible(&[]), Vec::<bool>::new());
+        assert_eq!(note(&one, &[], &[]), Note::Unavailable);
+    }
+
+    #[test]
+    fn 刻みは_1_2_5_のいちばん小さい物() {
+        assert_eq!(step_at_least(1.0), 1.0);
+        assert_eq!(step_at_least(1.1), 2.0);
+        assert_eq!(step_at_least(3.0), 5.0);
+        assert_eq!(step_at_least(6.0), 10.0);
+        assert_eq!(step_at_least(0.03), 0.05);
+        assert_eq!(step_at_least(120_000.0), 200_000.0);
+        assert_eq!(step_at_least(2.0000000001), 2.0);
+        assert_eq!(step_at_least(0.0), 1.0);
+        assert_eq!(step_at_least(f64::NAN), 1.0);
+    }
+}
