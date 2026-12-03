@@ -5,10 +5,13 @@
 //! - [`issue_key`]: 席の課題の名（名の表 `keys` の値。`tpm.subject`、無ければ `tpm.key`）を、課題の Key にする
 //!   （`.` の前で切る。`CAPTURE-509.staff` → `CAPTURE-509`）。切るのはこの計算の中だけで、`/api/rows` の名の表は変えない。
 //! - [`weeks`]: repo ごと・ISO の週（UTC）ごとの数を、週ごとに足す（[`WeekTotal`]）。
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::four_keys::FourKeys;
-use crate::rows::Answer;
+use time::format_description::well_known::Rfc3339;
+use time::{Date, Duration, Month, OffsetDateTime, UtcOffset};
+
+use crate::four_keys::{Change, FourKeys};
+use crate::rows::{Answer, NO_NAME};
 
 /// 課題の点 1 つ（課題の Key 1 つ）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -103,33 +106,188 @@ pub struct Numbers {
 
 /// 席の課題の名を、課題の Key にする（`.` の前で切る）。「（無し）」・空なら無い。
 pub fn issue_key(name: &str) -> Option<&str> {
-    let _ = name;
-    None
+    if name == NO_NAME {
+        return None;
+    }
+    name.split('.').next().filter(|key| !key.is_empty())
 }
 
 /// 中央の値（偶数なら真ん中の 2 つの平均）。無ければ無い。
 pub fn median(values: impl IntoIterator<Item = f64>) -> Option<f64> {
-    let _ = values.into_iter();
-    None
+    let mut values: Vec<f64> = values.into_iter().collect();
+    values.sort_by(f64::total_cmp);
+    let n = values.len();
+    match n {
+        0 => None,
+        _ if n % 2 == 1 => Some(values[n / 2]),
+        _ => Some((values[n / 2 - 1] + values[n / 2]) / 2.0),
+    }
 }
 
 /// 課題の点（課題の Key で、行の額と変更を結ぶ）。
 pub fn issues(rows: &Answer, four_keys: &FourKeys) -> Issues {
-    let _ = (rows, four_keys, BTreeMap::<(), ()>::new());
-    Issues::default()
+    let mut unlinked = Unlinked::default();
+
+    // 課題の Key → 額。
+    let mut costs: BTreeMap<&str, i64> = BTreeMap::new();
+    let columns = &rows.rows;
+    for (key, cost) in columns.key.iter().zip(&columns.cost_micro_usd) {
+        let name = usize::try_from(*key).ok().and_then(|k| rows.keys.get(k));
+        match name.and_then(|name| issue_key(name)) {
+            Some(key) => {
+                let sum = costs.entry(key).or_default();
+                *sum = sum.saturating_add(*cost);
+            }
+            None => {
+                unlinked.cost_without_key_micro_usd =
+                    unlinked.cost_without_key_micro_usd.saturating_add(*cost);
+            }
+        }
+    }
+
+    // 課題の Key → 変更（答えの順）。
+    let mut changes: BTreeMap<&str, Vec<&Change>> = BTreeMap::new();
+    for change in &four_keys.changes {
+        match change.issue_key.as_deref().filter(|key| !key.is_empty()) {
+            Some(key) => changes.entry(key).or_default().push(change),
+            None => unlinked.changes_without_key = unlinked.changes_without_key.saturating_add(1),
+        }
+    }
+
+    let mut points = Vec::new();
+    for (key, items) in &changes {
+        let count = u32::try_from(items.len()).unwrap_or(u32::MAX);
+        let Some(cost) = costs.get(key) else {
+            unlinked.changes_without_cost = unlinked.changes_without_cost.saturating_add(count);
+            continue;
+        };
+        let repos: BTreeSet<&str> = items.iter().map(|c| c.repo.as_str()).collect();
+        points.push(Issue {
+            key: (*key).to_owned(),
+            changes: count,
+            lead_time_hours: median(items.iter().filter_map(|c| c.lead_time_hours)),
+            cost_micro_usd: *cost,
+            repos: repos.into_iter().map(str::to_owned).collect(),
+            items: items
+                .iter()
+                .map(|c| IssueChange {
+                    repo: c.repo.clone(),
+                    number: c.number,
+                    lead_time_hours: c.lead_time_hours,
+                    deployed_at: c.deployed_at.clone(),
+                })
+                .collect(),
+        });
+    }
+    unlinked.cost_without_changes_micro_usd = costs
+        .iter()
+        .filter(|(key, _)| !changes.contains_key(*key))
+        .fold(0_i64, |sum, (_, cost)| sum.saturating_add(*cost));
+
+    Issues { points, unlinked }
 }
 
 /// 週ごとに、repo を足した数（月曜の順）。
 pub fn weeks(four_keys: &FourKeys) -> Vec<WeekTotal> {
-    let _ = four_keys;
-    Vec::new()
+    let from = OffsetDateTime::parse(&four_keys.from, &Rfc3339).ok();
+    let to = OffsetDateTime::parse(&four_keys.to, &Rfc3339).ok();
+
+    // 月曜（`2026-11-30`。字の順が日の順）→ 週。
+    let mut totals: BTreeMap<&str, WeekTotal> = BTreeMap::new();
+    for week in &four_keys.weeks {
+        let total = totals
+            .entry(week.monday.as_str())
+            .or_insert_with(|| WeekTotal {
+                week: week.week.clone(),
+                monday: week.monday.clone(),
+                partial: partial(&week.monday, from, to),
+                ..WeekTotal::default()
+            });
+        let (deployments, recorded) = (
+            i64::from(week.deployments),
+            i64::from(week.recorded_deployments),
+        );
+        let all = &mut total.all;
+        all.deployments += deployments;
+        all.inferred_deployments += (deployments - recorded).max(0);
+        all.failed_deployments += i64::from(week.failed_deployments);
+        all.inferred_failed_deployments += i64::from(week.inferred_failed_deployments);
+        let only = &mut total.recorded;
+        only.deployments += recorded;
+        only.failed_deployments += i64::from(week.recorded_failed_deployments);
+    }
+
+    // 月曜 → その週にデプロイした変更のリードタイム。
+    let mut leads: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    for change in &four_keys.changes {
+        let (Some(deployed_at), Some(lead)) = (&change.deployed_at, change.lead_time_hours) else {
+            continue;
+        };
+        if let Some(monday) = monday_of(deployed_at) {
+            leads.entry(monday).or_default().push(lead);
+        }
+    }
+
+    totals
+        .into_values()
+        .map(|mut total| {
+            let lead = leads
+                .get(&total.monday)
+                .and_then(|leads| median(leads.iter().copied()));
+            for numbers in [&mut total.all, &mut total.recorded] {
+                numbers.change_failure_rate = rate(numbers.failed_deployments, numbers.deployments);
+                // 変更（`ListChanges`）は記した物だけの読みを持たないので、どちらも同じ中央。
+                numbers.lead_time_hours = lead;
+            }
+            total
+        })
+        .collect()
+}
+
+/// 障害 ÷ デプロイ。デプロイが 0 なら無い。
+fn rate(failed: i64, deployments: i64) -> Option<f64> {
+    (deployments > 0).then(|| failed as f64 / deployments as f64)
+}
+
+/// 時刻（RFC 3339）の、UTC の ISO の週の月曜（`2026-11-30`）。読めなければ無い。
+fn monday_of(t: &str) -> Option<String> {
+    let date = OffsetDateTime::parse(t, &Rfc3339)
+        .ok()?
+        .to_offset(UtcOffset::UTC)
+        .date();
+    let monday = date.checked_sub(Duration::days(i64::from(
+        date.weekday().number_days_from_monday(),
+    )))?;
+    Some(format!(
+        "{:04}-{:02}-{:02}",
+        monday.year(),
+        u8::from(monday.month()),
+        monday.day()
+    ))
+}
+
+/// 月曜（`2026-11-30`）の週が、期間 `[from, to)` に収まりきらないか。月曜・期間が読めなければ、収まるとは言えないので途中。
+fn partial(monday: &str, from: Option<OffsetDateTime>, to: Option<OffsetDateTime>) -> bool {
+    let (Some(start), Some(from), Some(to)) = (date(monday), from, to) else {
+        return true;
+    };
+    let start = start.midnight().assume_utc();
+    start < from || start + Duration::weeks(1) > to
+}
+
+/// `YYYY-MM-DD` の日。
+fn date(text: &str) -> Option<Date> {
+    let mut parts = text.splitn(3, '-');
+    let year = parts.next()?.parse().ok()?;
+    let month = Month::try_from(parts.next()?.parse::<u8>().ok()?).ok()?;
+    let day = parts.next()?.parse().ok()?;
+    Date::from_calendar_date(year, month, day).ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::NO_NAME;
-    use crate::four_keys::{Change, Week};
+    use crate::four_keys::Week;
     use crate::rows::Columns;
 
     /// 名の表 `keys` と、行ごとの（`keys` の番号, 額）から、`/api/rows` の答えを作る。

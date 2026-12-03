@@ -285,6 +285,32 @@ http://127.0.0.1:<port>/#view=space&lang=en
 - **確かめ**: 読んだ答えは `crates/core/src/agent_docs.rs` が確かめる（`version` が 1・URL と頁は設定の URL と同じ origin の物だけ・要約は 1 行にして 200 字で切る・本文は 256 KiB まで・形の合わない行は捨てる）。docs から来た字は、部品の字として出すだけ（HTML として解かない）。
 - **英語の画面**: docs は日本語だけなので、要約は日本語のまま出す。link の字に「(Japanese)」と添える。
 
+## 課題の点と週の数（計算）
+
+画面はまだ出さない（課題の点と週の数の行は後の段で足す）。画面が使う計算は `crates/core/src/issues.rs` に在り、`/api/rows`（[概要](index.md) の「`/api/rows`」）と `/api/four-keys`（同じく「`/api/four-keys`」）の 2 つの答えから組む。hexascope は何も覚えない。
+
+**課題の点**（`issues`）: 点 1 つが課題の Key 1 つ。
+
+- 席の課題の Key は、`/api/rows` の名の表 `keys` の値（`tpm.subject`、無ければ `tpm.key`）を、この計算の中だけで `.` の前で切った物（`CAPTURE-509.staff` → `CAPTURE-509`、`t-9gxu.swe.1` → `t-9gxu`）。`/api/rows` の答えと表の「課題」の欄は切らない（callboard の使用量の画面と同じ名のまま）。「（無し）」の席は結ばない。
+- 変更の Key は four-keys の `issueKey`（切らない）。Key の字は大文字と小文字を分ける。
+- 変更と額の両方がある課題だけを点にする。欄: Key・変更の数・リードタイムの中央（`leadTimeHours` の有る変更の中央。偶数なら真ん中の 2 つの平均。無ければ無い）・額（その Key の行の額の和。100 万分の 1 ドル）・触った repo（字の順の一覧と数）・変更の一覧（repo・番号・リードタイム・デプロイした時刻。merge した順）。
+- 額は、`/api/rows` の行（額の内訳の有る行。castlist 2.3.0 から）だけを足す。内訳の無い前の行は読まない（Product Manager の答え。t-9gxu）。
+- 結べなかった物を数える: 額のうち Key の無い席の分・額のうち変更の無い課題の分・変更のうち額の無い課題の数・変更のうち Key の無い物の数。
+
+**週の数**（`weeks`）: `/api/four-keys` の `weeks` を、ISO の週（UTC）ごとに、どの repo も足す（月曜の順）。復元時間は出さない（中央は repo をまたいで足せない）。
+
+| 欄 | 推し量りを含む（既定） | 記した物だけ |
+|---|---|---|
+| デプロイ | `deployments` の和 | `recordedDeployments` の和 |
+| 推し量りのデプロイ | repo ごとに `deployments − recordedDeployments`（負なら 0）の和。おおむねの数（`--deploy container` の repo では同じ版の起こし直しを数えないので、差は推し量りの数とずれうる。four-keys の「[数え方](https://uraitakahito.github.io/four-keys/metrics.html)」） | 0 |
+| 障害が結ばれたデプロイ | `failedDeployments` の和 | `recordedFailedDeployments` の和 |
+| 推し量りの障害 | `inferredFailedDeployments` の和 | 0 |
+| 変更障害率 | 障害 ÷ デプロイで出し直す（デプロイが 0 なら無い） | 同じ |
+| リードタイム | その週にデプロイした変更（`deployedAt` がその ISO の週。UTC）の `leadTimeHours` の中央 | 同じ値（`ListChanges` は記した物だけの読みを持たない） |
+
+- **途中の週**: 週の月曜 0 時（UTC）が答えの `from` より前か、次の月曜 0 時が `to` より後なら、その週に「途中」の印を付ける。four-keys は `[from, to)` の中だけを数えるので、端の週は小さく出る（「今から 7 日」・日本時間の 0 時で聞くと、初めと終わりの週が途中になる）。
+- 変更は merge の時で窓に入る（`ListChanges`）ので、`from` より前に merge して窓の中にデプロイした変更は、週のリードタイムに入らない。
+
 ## 効かない物
 
 画面は canvas 1 枚に描く。だから、ブラウザのページ内の検索（Ctrl-F・⌘F）と、読み上げ（screen reader）は効かない。字の大きさは、ブラウザの拡大（Ctrl と +・⌘ と +）で変えられる。日本語の字は、font を埋め込まず、ブラウザに描かせている（ブラウザを動かす機械の font で出る）。
