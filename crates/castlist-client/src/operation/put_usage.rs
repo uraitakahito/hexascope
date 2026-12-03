@@ -421,6 +421,11 @@ mod put_usage_test {
             .set_web_search_requests(::std::option::Option::Some(2))
             .set_web_fetch_requests(::std::option::Option::Some(5))
             .set_cost_micro_usd(::std::option::Option::Some(250000))
+            .set_input_cost_micro_usd(::std::option::Option::Some(150))
+            .set_output_cost_micro_usd(::std::option::Option::Some(30000))
+            .set_cache_read_cost_micro_usd(::std::option::Option::Some(45000))
+            .set_cache_write5m_cost_micro_usd(::std::option::Option::Some(0))
+            .set_cache_write1h_cost_micro_usd(::std::option::Option::Some(174850))
             .set_max_context(::std::option::Option::Some(61000))
             .set_buckets(::std::option::Option::Some(vec![
                 crate::types::UsageBucket::builder()
@@ -450,7 +455,7 @@ mod put_usage_test {
         ));
         let body = http_request.body().bytes().expect("body should be strict");
         ::aws_smithy_protocol_test::assert_ok(
-        ::aws_smithy_protocol_test::validate_body(body, "{\"issuer\":\"tpm\",\"by\":\"claude.session:s-1\",\"model\":\"claude-opus-5-5\",\"agent\":\"Explore\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"maxContext\":61000,\"buckets\":[{\"bucket\":1,\"turns\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\"}", ::aws_smithy_protocol_test::MediaType::from("application/json"))
+        ::aws_smithy_protocol_test::validate_body(body, "{\"issuer\":\"tpm\",\"by\":\"claude.session:s-1\",\"model\":\"claude-opus-5-5\",\"agent\":\"Explore\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"inputCostMicroUsd\":150,\"outputCostMicroUsd\":30000,\"cacheReadCostMicroUsd\":45000,\"cacheWrite5mCostMicroUsd\":0,\"cacheWrite1hCostMicroUsd\":174850,\"maxContext\":61000,\"buckets\":[{\"bucket\":1,\"turns\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\"}", ::aws_smithy_protocol_test::MediaType::from("application/json"))
         );
         let uri: ::http_1x::Uri = http_request.uri().parse().expect("invalid URI sent");
         ::pretty_assertions::assert_eq!(http_request.method(), "PUT", "method was incorrect");
@@ -485,6 +490,11 @@ mod put_usage_test {
             .set_web_search_requests(::std::option::Option::Some(2))
             .set_web_fetch_requests(::std::option::Option::Some(5))
             .set_cost_micro_usd(::std::option::Option::Some(250000))
+            .set_input_cost_micro_usd(::std::option::Option::Some(150))
+            .set_output_cost_micro_usd(::std::option::Option::Some(30000))
+            .set_cache_read_cost_micro_usd(::std::option::Option::Some(45000))
+            .set_cache_write5m_cost_micro_usd(::std::option::Option::Some(0))
+            .set_cache_write1h_cost_micro_usd(::std::option::Option::Some(174850))
             .set_max_context(::std::option::Option::Some(61000))
             .set_buckets(::std::option::Option::Some(vec![
                 crate::types::UsageBucket::builder()
@@ -513,7 +523,7 @@ mod put_usage_test {
         let mut http_response = ::aws_smithy_runtime_api::http::Response::try_from(::http_1x::response::Builder::new()
         .header("Content-Type", "application/json")
         .status(201)
-                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"u-1\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"model\":\"claude-opus-5-5\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"maxContext\":61000,\"buckets\":[{\"bucket\":1,\"turns\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\",\"receivedAt\":\"2026-11-24T11:00:01Z\",\"clockSkew\":false}"))
+                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"u-1\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"model\":\"claude-opus-5-5\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"inputCostMicroUsd\":150,\"outputCostMicroUsd\":30000,\"cacheReadCostMicroUsd\":45000,\"cacheWrite5mCostMicroUsd\":0,\"cacheWrite1hCostMicroUsd\":174850,\"maxContext\":61000,\"buckets\":[{\"bucket\":1,\"turns\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\",\"receivedAt\":\"2026-11-24T11:00:01Z\",\"clockSkew\":false}"))
                     .unwrap()
                     ).unwrap();
         use ::aws_smithy_runtime_api::client::runtime_plugin::RuntimePlugin;
@@ -625,6 +635,31 @@ mod put_usage_test {
             parsed.cost_micro_usd,
             expected_output.cost_micro_usd,
             "Unexpected value for `cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.input_cost_micro_usd,
+            expected_output.input_cost_micro_usd,
+            "Unexpected value for `input_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.output_cost_micro_usd,
+            expected_output.output_cost_micro_usd,
+            "Unexpected value for `output_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.cache_read_cost_micro_usd,
+            expected_output.cache_read_cost_micro_usd,
+            "Unexpected value for `cache_read_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.cache_write5m_cost_micro_usd,
+            expected_output.cache_write5m_cost_micro_usd,
+            "Unexpected value for `cache_write5m_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.cache_write1h_cost_micro_usd,
+            expected_output.cache_write1h_cost_micro_usd,
+            "Unexpected value for `cache_write1h_cost_micro_usd`"
         );
         ::pretty_assertions::assert_eq!(
             parsed.max_context,
@@ -821,6 +856,31 @@ mod put_usage_test {
             parsed.cost_micro_usd,
             expected_output.cost_micro_usd,
             "Unexpected value for `cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.input_cost_micro_usd,
+            expected_output.input_cost_micro_usd,
+            "Unexpected value for `input_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.output_cost_micro_usd,
+            expected_output.output_cost_micro_usd,
+            "Unexpected value for `output_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.cache_read_cost_micro_usd,
+            expected_output.cache_read_cost_micro_usd,
+            "Unexpected value for `cache_read_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.cache_write5m_cost_micro_usd,
+            expected_output.cache_write5m_cost_micro_usd,
+            "Unexpected value for `cache_write5m_cost_micro_usd`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.cache_write1h_cost_micro_usd,
+            expected_output.cache_write1h_cost_micro_usd,
+            "Unexpected value for `cache_write1h_cost_micro_usd`"
         );
         ::pretty_assertions::assert_eq!(
             parsed.max_context,

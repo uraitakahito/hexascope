@@ -32,7 +32,7 @@ pub enum Dim {
     Cost,
     /// 1 回あたりの金額（USD。点の金額 ÷ 点の回の数。回の数が 0 の点は値が無い）。
     CostPerResponse,
-    /// 金額の内訳（USD）: cache 読み・cache 書き・出力・入力。値段の表で金額を按分した額（[`crate::price`]）。
+    /// 金額の内訳（USD）: cache 読み・cache 書き・出力・入力。castlist の行の内訳（roster が送った物）の写し（[`crate::Costs`]）。
     CacheReadCost,
     CacheWriteCost,
     OutputCost,

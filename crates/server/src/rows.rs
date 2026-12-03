@@ -5,6 +5,7 @@
 //!
 //! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
 //!   頁を受けたら、その場で列に移し、元の行は持たない。
+//! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さず、数だけを答えに書く（`withoutCosts`）。
 //! - castlist を読むのは 1 度に 1 つ（[`Queue`]）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
 //!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
@@ -18,7 +19,8 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use hexascope_core::{Actor, Builder, Cut, Meta, Row, windows};
+use castlist_client::types::Usage;
+use hexascope_core::{Actor, Builder, Costs, Cut, Meta, Row, windows};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
@@ -303,7 +305,6 @@ async fn read(
                     model: &row.model,
                     agent: row.agent.as_deref(),
                     t: text(&row.to_at)?,
-                    speed: &row.speed,
                     cost_micro_usd: row.cost_micro_usd,
                     input_tokens: row.input_tokens,
                     output_tokens: row.output_tokens,
@@ -312,6 +313,7 @@ async fn read(
                     cache_write_1h_tokens: row.cache_write1h_tokens,
                     turns: row.turns,
                     max_context: row.max_context,
+                    costs: costs(row),
                 });
             }
             builder.page(rows, &actors);
@@ -323,6 +325,17 @@ async fn read(
         }
     }
     Ok(())
+}
+
+/// 行の額の内訳。5 つみな在る時だけ在る（castlist は、5 つみな付けるか、みな付けないかで受ける。2.3.0 より前に送った行には無い）。
+fn costs(row: &Usage) -> Option<Costs> {
+    Some(Costs {
+        input: row.input_cost_micro_usd?,
+        output: row.output_cost_micro_usd?,
+        cache_read: row.cache_read_cost_micro_usd?,
+        cache_write_5m: row.cache_write5m_cost_micro_usd?,
+        cache_write_1h: row.cache_write1h_cost_micro_usd?,
+    })
 }
 
 #[cfg(test)]

@@ -7,8 +7,6 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::price::{self, Status};
-
 /// 役割と課題を読むラベルの鍵。課題は `tpm.subject` を先に見て、無ければ `tpm.key`。
 const ROLE: &str = "tpm.role";
 const SUBJECT: &str = "tpm.subject";
@@ -67,11 +65,8 @@ pub struct Answer {
     pub roles: Vec<String>,
     pub keys: Vec<String>,
     pub agents: Vec<String>,
-    /// 値段の表（[`crate::price::PRICES`]）に無い model の名（行に初めて出た順）。その行の額の内訳は 4 つとも 0。
-    pub unpriced_models: Vec<String>,
-    /// 値段の表の額が、記録の額に丸めの内で合わなかった model の名（行に初めて出た順。表が古い見込み。
-    /// [`crate::price::Status::Mispriced`]）。その行の内訳は、表の割合で按分したまま。
-    pub mispriced_models: Vec<String>,
+    /// 額の内訳が無いので、足さなかった行の数（castlist 2.3.0 より前に送った行）。
+    pub without_costs: u32,
     pub rows: Columns,
 }
 
@@ -94,9 +89,8 @@ pub struct Columns {
     pub cache_read_tokens: Vec<i64>,
     /// cache に書いたトークン（5 分の物と 1 時間の物の和）。
     pub cache_write_tokens: Vec<i64>,
-    /// 額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。値段の表で按分した物で、4 つの和は
-    /// `cost_micro_usd`（[`crate::price`]）。和が合わないのは、値段の表に無い model の行（[`Answer::unpriced_models`]）と、
-    /// 割り振れない行（トークンが無いのに額が在る・額が負・大きすぎる。[`Answer::mispriced_models`] に入る）で、どちらも 4 つとも 0。
+    /// 額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。castlist の行の内訳の写し（[`Costs`]）。
+    /// cache 書きは、5 分の物と 1 時間の物の和。
     pub cache_read_cost_micro_usd: Vec<i64>,
     pub cache_write_cost_micro_usd: Vec<i64>,
     pub output_cost_micro_usd: Vec<i64>,
@@ -126,8 +120,6 @@ pub struct Row<'a> {
     pub agent: Option<&'a str>,
     /// 区間の終わりの時刻（`toAt`。RFC 3339）。
     pub t: String,
-    /// 速さの種類（castlist の行の `speed`。`standard`・`fast`）。値段の表の見張りだけに使う。
-    pub speed: &'a str,
     pub cost_micro_usd: i64,
     pub input_tokens: i64,
     pub output_tokens: i64,
@@ -136,6 +128,18 @@ pub struct Row<'a> {
     pub cache_write_1h_tokens: i64,
     pub turns: i64,
     pub max_context: i64,
+    /// 額の内訳。castlist 2.3.0 より前に送った行には無い（無い行は [`Builder::page`] が足さない）。
+    pub costs: Option<Costs>,
+}
+
+/// castlist の行の額の内訳（100 万分の 1 ドル）。roster が回ごとに値段の表で出して送った物で、5 つの和は行の額。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Costs {
+    pub input: i64,
+    pub output: i64,
+    pub cache_read: i64,
+    pub cache_write_5m: i64,
+    pub cache_write_1h: i64,
 }
 
 /// 頁に付いてきたアクター（役割と課題を、ラベルから引く）。
@@ -206,8 +210,7 @@ pub struct Builder {
     roles: Table,
     keys: Table,
     agents: Table,
-    unpriced: Vec<String>,
-    mispriced: Vec<String>,
+    without_costs: u32,
     rows: Columns,
 }
 
@@ -228,6 +231,7 @@ impl Builder {
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
     /// アクターは頁をまたいで持たない（席の番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
     /// 席の名も役割も課題も [`NO_NAME`]。ラベルの無い行は、役割も課題も [`NO_NAME`]。
+    /// 額の内訳の無い行は足さず、数だけを数える（[`Answer::without_costs`]）。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
         // この頁のアクター → （席の名, 役割, 課題）。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
         let seats: HashMap<&str, (&str, &str, &str)> = actors
@@ -244,21 +248,14 @@ impl Builder {
             })
             .collect();
         for row in rows {
+            let Some(costs) = row.costs else {
+                self.without_costs = self.without_costs.saturating_add(1);
+                continue;
+            };
             let (name, role, key) = seats
                 .get(row.actor_id)
                 .copied()
                 .unwrap_or((NO_NAME, NO_NAME, NO_NAME));
-            let split = price::split(&row);
-            let flagged = match split.status {
-                Status::Priced => None,
-                Status::Unpriced => Some(&mut self.unpriced),
-                Status::Mispriced => Some(&mut self.mispriced),
-            };
-            if let Some(names) = flagged
-                && !names.iter().any(|n| n == row.model)
-            {
-                names.push(row.model.to_owned());
-            }
             let seat = self.actors.number(row.actor_id, name);
             let (role, key) = (self.roles.number(role), self.keys.number(key));
             let columns = &mut self.rows;
@@ -278,11 +275,12 @@ impl Builder {
                 row.cache_write_5m_tokens
                     .saturating_add(row.cache_write_1h_tokens),
             );
-            let [read, write, output, input] = split.parts;
-            columns.cache_read_cost_micro_usd.push(read);
-            columns.cache_write_cost_micro_usd.push(write);
-            columns.output_cost_micro_usd.push(output);
-            columns.input_cost_micro_usd.push(input);
+            columns.cache_read_cost_micro_usd.push(costs.cache_read);
+            columns
+                .cache_write_cost_micro_usd
+                .push(costs.cache_write_5m.saturating_add(costs.cache_write_1h));
+            columns.output_cost_micro_usd.push(costs.output);
+            columns.input_cost_micro_usd.push(costs.input);
             columns.turns.push(row.turns);
             columns.max_context.push(row.max_context);
         }
@@ -303,8 +301,7 @@ impl Builder {
             roles: self.roles.names,
             keys: self.keys.names,
             agents: self.agents.names,
-            unpriced_models: self.unpriced,
-            mispriced_models: self.mispriced,
+            without_costs: self.without_costs,
             rows: self.rows,
         }
     }
@@ -327,7 +324,6 @@ mod tests {
             model,
             agent,
             t: t.to_owned(),
-            speed: "standard",
             cost_micro_usd: 1,
             input_tokens: 2,
             output_tokens: 3,
@@ -336,6 +332,7 @@ mod tests {
             cache_write_1h_tokens: 6,
             turns: 7,
             max_context: 8,
+            costs: Some(Costs::default()),
         }
     }
 
@@ -377,7 +374,7 @@ mod tests {
                 "asOf": null, "from": "2026-11-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
                 "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
-                "unpricedModels": [], "mispricedModels": [],
+                "withoutCosts": 0,
                 "rows": {
                     "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
@@ -480,42 +477,44 @@ mod tests {
     }
 
     #[test]
-    fn 額の内訳を按分して列に足し_表に無い_model_と表の合わない_model_の名を_1_度ずつ積む() {
+    fn 額の内訳は行の物を写し_cache_書きは_2_つの和_内訳の無い行は足さずに数える() {
         let mut builder = Builder::new();
-        let priced = |model, cost| Row {
-            cache_read_tokens: 1_000_000,
-            output_tokens: 10_000,
-            input_tokens: 0,
-            cache_write_5m_tokens: 0,
-            cache_write_1h_tokens: 100_000,
-            cost_micro_usd: cost,
+        let with = |model, costs| Row {
+            costs,
             ..row("a", model, None, "2026-12-01T00:00:00Z")
+        };
+        let costs = Costs {
+            input: 1,
+            output: 20,
+            cache_read: 300,
+            cache_write_5m: 4_000,
+            cache_write_1h: 50_000,
         };
         builder.page(
             [
-                // Opus 5.5 の表どおり: 読み $0.2・書き 1 時間 $0.8・出力 $0.2。
-                priced("claude-opus-5-5", 1_200_000),
-                // 表に無い model（2 度出ても名は 1 つ）。
-                priced("claude-new-6", 999),
-                priced("claude-new-6", 1),
-                // 表より高い額（表が古い見込み）。和は記録の額のまま。
-                priced("claude-opus-5-5-x", 2_400_001),
+                with("m1", Some(costs)),
+                // 2.3.0 より前に送った行（内訳が無い）。名の表にも入らない。
+                with("m-old", None),
+                with("m1", None),
+                with("m2", Some(Costs::default())),
             ],
             &[],
         );
+        assert_eq!(builder.len(), 2);
         let answer = builder.finish(Meta::default());
+        assert_eq!(answer.without_costs, 2);
+        assert_eq!(answer.models, ["m1", "m2"]);
         let rows = &answer.rows;
-        assert_eq!(rows.cache_read_cost_micro_usd, [200_000, 0, 0, 400_000]);
-        assert_eq!(rows.cache_write_cost_micro_usd, [800_000, 0, 0, 1_600_001]);
-        assert_eq!(rows.output_cost_micro_usd, [200_000, 0, 0, 400_000]);
-        assert_eq!(rows.input_cost_micro_usd, [0; 4]);
-        assert_eq!(answer.unpriced_models, ["claude-new-6"]);
-        assert_eq!(answer.mispriced_models, ["claude-opus-5-5-x"]);
+        assert_eq!(rows.model, [0, 1]);
+        assert_eq!(rows.cache_read_cost_micro_usd, [300, 0]);
+        assert_eq!(rows.cache_write_cost_micro_usd, [54_000, 0]);
+        assert_eq!(rows.output_cost_micro_usd, [20, 0]);
+        assert_eq!(rows.input_cost_micro_usd, [1, 0]);
         let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(json["unpricedModels"], serde_json::json!(["claude-new-6"]));
+        assert_eq!(json["withoutCosts"], 2);
         assert_eq!(
             json["rows"]["cacheWriteCostMicroUsd"],
-            serde_json::json!([800_000, 0, 0, 1_600_001])
+            serde_json::json!([54_000, 0])
         );
     }
 

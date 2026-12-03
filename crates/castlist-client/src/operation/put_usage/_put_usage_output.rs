@@ -38,6 +38,16 @@ pub struct PutUsageOutput {
     pub web_fetch_requests: i64,
     /// 額（100 万分の 1 ドル）。
     pub cost_micro_usd: i64,
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つは、送られた行にだけ在り、在れば和が `costMicroUsd` と合う。
+    pub input_cost_micro_usd: ::std::option::Option<i64>,
+    /// `outputTokens` の額。
+    pub output_cost_micro_usd: ::std::option::Option<i64>,
+    /// `cacheReadTokens` の額。
+    pub cache_read_cost_micro_usd: ::std::option::Option<i64>,
+    /// `cacheWrite5mTokens` の額。
+    pub cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
+    /// `cacheWrite1hTokens` の額。
+    pub cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
     /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
     pub max_context: i64,
     /// 文脈の長さの段ごとの数（`bucket` の順）。
@@ -125,6 +135,26 @@ impl PutUsageOutput {
     pub fn cost_micro_usd(&self) -> i64 {
         self.cost_micro_usd
     }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つは、送られた行にだけ在り、在れば和が `costMicroUsd` と合う。
+    pub fn input_cost_micro_usd(&self) -> ::std::option::Option<i64> {
+        self.input_cost_micro_usd
+    }
+    /// `outputTokens` の額。
+    pub fn output_cost_micro_usd(&self) -> ::std::option::Option<i64> {
+        self.output_cost_micro_usd
+    }
+    /// `cacheReadTokens` の額。
+    pub fn cache_read_cost_micro_usd(&self) -> ::std::option::Option<i64> {
+        self.cache_read_cost_micro_usd
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn cache_write5m_cost_micro_usd(&self) -> ::std::option::Option<i64> {
+        self.cache_write5m_cost_micro_usd
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn cache_write1h_cost_micro_usd(&self) -> ::std::option::Option<i64> {
+        self.cache_write1h_cost_micro_usd
+    }
     /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
     pub fn max_context(&self) -> i64 {
         self.max_context
@@ -181,6 +211,11 @@ pub struct PutUsageOutputBuilder {
     pub(crate) web_search_requests: ::std::option::Option<i64>,
     pub(crate) web_fetch_requests: ::std::option::Option<i64>,
     pub(crate) cost_micro_usd: ::std::option::Option<i64>,
+    pub(crate) input_cost_micro_usd: ::std::option::Option<i64>,
+    pub(crate) output_cost_micro_usd: ::std::option::Option<i64>,
+    pub(crate) cache_read_cost_micro_usd: ::std::option::Option<i64>,
+    pub(crate) cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
+    pub(crate) cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
     pub(crate) max_context: ::std::option::Option<i64>,
     pub(crate) buckets: ::std::option::Option<::std::vec::Vec<crate::types::UsageBucket>>,
     pub(crate) sent_at: ::std::option::Option<::aws_smithy_types::DateTime>,
@@ -446,6 +481,76 @@ impl PutUsageOutputBuilder {
     pub fn get_cost_micro_usd(&self) -> &::std::option::Option<i64> {
         &self.cost_micro_usd
     }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つは、送られた行にだけ在り、在れば和が `costMicroUsd` と合う。
+    pub fn input_cost_micro_usd(mut self, input: i64) -> Self {
+        self.input_cost_micro_usd = ::std::option::Option::Some(input);
+        self
+    }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つは、送られた行にだけ在り、在れば和が `costMicroUsd` と合う。
+    pub fn set_input_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.input_cost_micro_usd = input;
+        self
+    }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つは、送られた行にだけ在り、在れば和が `costMicroUsd` と合う。
+    pub fn get_input_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        &self.input_cost_micro_usd
+    }
+    /// `outputTokens` の額。
+    pub fn output_cost_micro_usd(mut self, input: i64) -> Self {
+        self.output_cost_micro_usd = ::std::option::Option::Some(input);
+        self
+    }
+    /// `outputTokens` の額。
+    pub fn set_output_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.output_cost_micro_usd = input;
+        self
+    }
+    /// `outputTokens` の額。
+    pub fn get_output_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        &self.output_cost_micro_usd
+    }
+    /// `cacheReadTokens` の額。
+    pub fn cache_read_cost_micro_usd(mut self, input: i64) -> Self {
+        self.cache_read_cost_micro_usd = ::std::option::Option::Some(input);
+        self
+    }
+    /// `cacheReadTokens` の額。
+    pub fn set_cache_read_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.cache_read_cost_micro_usd = input;
+        self
+    }
+    /// `cacheReadTokens` の額。
+    pub fn get_cache_read_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        &self.cache_read_cost_micro_usd
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn cache_write5m_cost_micro_usd(mut self, input: i64) -> Self {
+        self.cache_write5m_cost_micro_usd = ::std::option::Option::Some(input);
+        self
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn set_cache_write5m_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.cache_write5m_cost_micro_usd = input;
+        self
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn get_cache_write5m_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        &self.cache_write5m_cost_micro_usd
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn cache_write1h_cost_micro_usd(mut self, input: i64) -> Self {
+        self.cache_write1h_cost_micro_usd = ::std::option::Option::Some(input);
+        self
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn set_cache_write1h_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.cache_write1h_cost_micro_usd = input;
+        self
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn get_cache_write1h_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        &self.cache_write1h_cost_micro_usd
+    }
     /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
     /// This field is required.
     pub fn max_context(mut self, input: i64) -> Self {
@@ -665,6 +770,16 @@ impl PutUsageOutputBuilder {
                     .ok_or_else(||
                         ::aws_smithy_types::error::operation::BuildError::missing_field("cost_micro_usd", "cost_micro_usd was not specified but it is required when building PutUsageOutput")
                     )?
+                ,
+                input_cost_micro_usd: self.input_cost_micro_usd
+                ,
+                output_cost_micro_usd: self.output_cost_micro_usd
+                ,
+                cache_read_cost_micro_usd: self.cache_read_cost_micro_usd
+                ,
+                cache_write5m_cost_micro_usd: self.cache_write5m_cost_micro_usd
+                ,
+                cache_write1h_cost_micro_usd: self.cache_write1h_cost_micro_usd
                 ,
                 max_context: self.max_context
                     .ok_or_else(||

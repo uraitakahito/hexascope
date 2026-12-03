@@ -33,8 +33,10 @@ period-year = 1y
 notice-failure = { $title } ({ $text }). Showing rows read at { $time }.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the castlist time limit. Shorten the period or reload later.
-notice-unpriced = Models missing from the price table: { $models } (their cost breakdown is 0).
-notice-mispriced = Price table may be out of date for: { $models } (the cost breakdown may be off).
+notice-without-costs = { $rows ->
+        [one] 1 earlier row without a cost breakdown (sent before castlist 2.3.0) is not shown.
+       *[other] { $rows } earlier rows without a cost breakdown (sent before castlist 2.3.0) are not shown.
+    }
 failure-castlist-title = Cannot reach castlist
 failure-connect-title = Cannot connect to the server
 failure-busy-title = Cannot read now

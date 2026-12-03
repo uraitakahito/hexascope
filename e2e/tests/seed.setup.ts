@@ -48,6 +48,8 @@ function seat(prefix: string, session: string, labels: Record<string, string>): 
  */
 function usage(session: string, model: string, agent: string | undefined, ago: number, minute: number, costMicroUsd: number): Record<string, unknown> {
   const at = new Date(Math.floor((START - ago) / HOUR) * HOUR + minute * 60_000).toISOString();
+  const cacheRead = Math.floor(costMicroUsd / 4);
+  const cacheWrite = Math.floor(costMicroUsd / 2);
   return {
     issuer: 'tpm',
     by: `claude.session:${session}`,
@@ -66,6 +68,12 @@ function usage(session: string, model: string, agent: string | undefined, ago: n
     webSearchRequests: 0,
     webFetchRequests: 0,
     costMicroUsd,
+    // 額の内訳（castlist 2.3.0 から。和は costMicroUsd）。無い行は、hexascope が図と表に出さない。
+    inputCostMicroUsd: 0,
+    outputCostMicroUsd: costMicroUsd - cacheRead - cacheWrite,
+    cacheReadCostMicroUsd: cacheRead,
+    cacheWrite5mCostMicroUsd: 0,
+    cacheWrite1hCostMicroUsd: cacheWrite,
     maxContext: 30_000,
     buckets: [{ bucket: 1, turns: 1, costMicroUsd }],
     sentAt: now(),

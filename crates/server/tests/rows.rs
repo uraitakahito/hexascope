@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::routing::get as route;
 use common::castlist::{
     BARE, Ledger, SE, TPM, as_of, error, row_at, token, usage_actor, usage_routes, usage_row,
+    without_costs,
 };
 use common::{Fake, Stalled, get, json, nowhere, refused, send, settings, with_host};
 use hexascope::Config;
@@ -186,7 +187,7 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
                 "asOf": null, "from": from, "to": to,
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
                 "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
-                "unpricedModels": [], "mispricedModels": [],
+                "withoutCosts": 0,
                 "rows": {
                     "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
@@ -634,7 +635,8 @@ async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答え
 }
 
 #[tokio::test]
-async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_数の列を移す() {
+async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_数の列を移し_内訳の無い行は数えるだけ()
+ {
     let ledger = Ledger::new(vec![
         usage_row(
             "u-1",
@@ -644,17 +646,38 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
             json!({
                 "turns": 3, "inputTokens": 30, "outputTokens": 1200, "cacheReadTokens": 90000,
                 "cacheWrite5mTokens": 700, "cacheWrite1hTokens": 4000, "costMicroUsd": 250000, "maxContext": 61000,
+                "inputCostMicroUsd": 150, "outputCostMicroUsd": 30000, "cacheReadCostMicroUsd": 45000,
+                "cacheWrite5mCostMicroUsd": 2100, "cacheWrite1hCostMicroUsd": 172750,
             }),
         ),
+        // castlist 2.3.0 より前に送った行（額の内訳が無い）。答えに入らず、名の表にも出ない。
+        without_costs(usage_row(
+            "u-old-1",
+            TPM,
+            Some("Plan"),
+            "2026-11-22T22:19:00Z",
+            json!({"model": "claude-old-4", "costMicroUsd": 999}),
+        )),
         usage_row(
             "u-2",
             SE,
             Some("Explore"),
             "2026-11-22T22:20:00Z",
-            json!({"model": "claude-haiku-5", "cacheWrite5mTokens": 5, "cacheWrite1hTokens": 0}),
+            json!({
+                "model": "claude-haiku-5", "cacheWrite5mTokens": 5, "cacheWrite1hTokens": 0, "costMicroUsd": 7,
+                "inputCostMicroUsd": 1, "outputCostMicroUsd": 2, "cacheReadCostMicroUsd": 0,
+                "cacheWrite5mCostMicroUsd": 4, "cacheWrite1hCostMicroUsd": 0,
+            }),
         ),
         usage_row("u-3", TPM, None, "2026-11-22T22:30:00Z", json!({})),
         usage_row("u-4", BARE, None, "2026-11-22T22:40:00Z", json!({})),
+        without_costs(usage_row(
+            "u-old-2",
+            SE,
+            None,
+            "2026-11-22T22:45:00Z",
+            json!({}),
+        )),
         usage_row(
             "u-5",
             TPM,
@@ -693,11 +716,8 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
             "keys": ["t-new", "t-key", "（無し）"],
             // agent の欄の無い行は "main"。
             "agents": ["main", "Explore", "general-purpose"],
-            // claude-haiku-5 は値段の表に無い（表に在るのは claude-haiku-5-5）。
-            "unpricedModels": ["claude-haiku-5"],
-            // u-1 の額は値段の表と合わない（表の額 $0.07762 に対して $0.25）。u-3〜u-5 の額 0 は、roster が値段を
-            // 知らなかった回なので見張らない。
-            "mispricedModels": ["claude-opus-5-5"],
+            // 額の内訳の無い行（u-old-1・u-old-2）の数。
+            "withoutCosts": 2,
             "rows": {
                 "t": [
                     "2026-11-22T22:18:20.906Z", "2026-11-22T22:20:00Z", "2026-11-22T22:30:00Z",
@@ -708,18 +728,17 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
                 "role": [0, 0, 1, 2, 1],
                 "key": [0, 0, 1, 2, 1],
                 "agent": [0, 1, 0, 0, 2],
-                "costMicroUsd": [250000, 0, 0, 0, 0],
+                "costMicroUsd": [250000, 7, 0, 0, 0],
                 "inputTokens": [30, 10, 10, 10, 10],
                 "outputTokens": [1200, 20, 20, 20, 20],
                 "cacheReadTokens": [90000, 30, 30, 30, 30],
                 // 5 分の物と 1 時間の物の和。
                 "cacheWriteTokens": [4700, 5, 40, 40, 40],
-                // 額の内訳: 値段の表の割合で記録の額を按分した物（u-1 の 4 つの和は 250000）。
-                // 額が 0 の行と、表に無い model の行（u-2）は 0。
-                "cacheReadCostMicroUsd": [57975, 0, 0, 0, 0],
-                "cacheWriteCostMicroUsd": [114339, 0, 0, 0, 0],
-                "outputCostMicroUsd": [77300, 0, 0, 0, 0],
-                "inputCostMicroUsd": [386, 0, 0, 0, 0],
+                // 額の内訳: castlist の行の物を写す。cache 書きは 5 分の物と 1 時間の物の和。
+                "cacheReadCostMicroUsd": [45000, 0, 0, 0, 0],
+                "cacheWriteCostMicroUsd": [174850, 4, 0, 0, 0],
+                "outputCostMicroUsd": [30000, 2, 0, 0, 0],
+                "inputCostMicroUsd": [150, 1, 0, 0, 0],
                 "turns": [3, 1, 1, 1, 1],
                 "maxContext": [61000, 0, 0, 0, 0],
             },

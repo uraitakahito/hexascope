@@ -8,7 +8,7 @@
 //! ```
 //!
 //! 偽の castlist は、この試験の process の中に立てる（測る binary とは別の process なので、偽の castlist の memory は数に入らない）。
-//! 行は、本物に近い大きさ（1 行およそ 800 byte の JSON。段（`buckets`）を 3 つ持つ）。
+//! 行は、本物に近い大きさ（1 行およそ 950 byte の JSON。段（`buckets`）を 3 つと、額の内訳の 5 つを持つ）。
 // 試験の道具は同期で書く（塞ぐ所は、塞いでよい糸に出す）。
 #![allow(clippy::disallowed_methods)]
 mod common;
@@ -58,6 +58,9 @@ fn row(n: usize) -> Value {
         "inputTokens": 1234 + n, "outputTokens": 45678 + n, "cacheReadTokens": 9_876_543 + n,
         "cacheWrite5mTokens": 123_456 + n, "cacheWrite1hTokens": 654_321 + n,
         "webSearchRequests": 2, "webFetchRequests": 5, "costMicroUsd": 12_345_678 + n, "maxContext": 187_654 + n,
+        // 額の内訳（castlist 2.3.0 から。和は costMicroUsd。無い行は答えに入らない）。
+        "inputCostMicroUsd": 1_000, "outputCostMicroUsd": 2_000_000, "cacheReadCostMicroUsd": 3_000_000,
+        "cacheWrite5mCostMicroUsd": 1_344_678 + n, "cacheWrite1hCostMicroUsd": 6_000_000,
         "buckets": [
             {"bucket": 1, "turns": 4, "costMicroUsd": 2_345_678},
             {"bucket": 4, "turns": 5, "costMicroUsd": 4_000_000},
@@ -156,8 +159,8 @@ async fn 上限ちょうどの行を_1_度読んだ時の_memory_の山() {
     let castlist = fake.url();
     let row_bytes = row(12_345).to_string().len();
     assert!(
-        (760..=840).contains(&row_bytes),
-        "1 行はおよそ 800 byte: {row_bytes}"
+        (910..=990).contains(&row_bytes),
+        "1 行はおよそ 950 byte: {row_bytes}"
     );
 
     let (pid, before, took, body) = tokio::task::spawn_blocking(move || {

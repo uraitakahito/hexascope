@@ -22,7 +22,7 @@ impl crate::operation::put_usage::builders::PutUsageInputBuilder {
 }
 /// Fluent builder constructing a request to `PutUsage`.
 ///
-/// アクターのトークンの使用量を 1 行足す（2.1.0 から）。同じ id で同じ本文なら 200（足さない）、同じ id で本文が違えば 409（前の行はそのまま）。 同じ id かは、`by` を引くより先に見る。 - 1 行は、アクター 1 人の、時計の 1 時間（UTC の時）の内の、同じ種類（`model`・`agent`・`speed`・`serviceTier`）の回のまとめ。 同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（送り手が、増えた分を新しい id の行で送る）。 PutSetting の「最新と同じなら足さない」は無い（同じかは、id と本文だけで決める）。 - 読む側は、数（`turns`・トークンの数・web の検索と取得の回数・`costMicroUsd`・`buckets` の段ごとの数）を足し、`maxContext` は大きい方を取る。 - `fromAt`・`toAt` は区間の始めの回と終わりの回の時刻。`fromAt` は `toAt` より後でなく、2 つは同じ UTC の時（年月日と時が同じ）の内（違えば 400）。 ミリ秒まで残す（それより下は切る）。 - `buckets` は、文脈の長さの段ごとの数。同じ `bucket` は 1 度だけで、`turns` の和は行の `turns` と、`costMicroUsd` の和は行の `costMicroUsd` と合う（違えば 400）。並びは問わない（答えは `bucket` の順）。 - 知らない model の名は、初めて来た時に一覧に足す。
+/// アクターのトークンの使用量を 1 行足す（2.1.0 から）。同じ id で同じ本文なら 200（足さない）、同じ id で本文が違えば 409（前の行はそのまま）。 同じ id かは、`by` を引くより先に見る。 - 1 行は、アクター 1 人の、時計の 1 時間（UTC の時）の内の、同じ種類（`model`・`agent`・`speed`・`serviceTier`）の回のまとめ。 同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（送り手が、増えた分を新しい id の行で送る）。 PutSetting の「最新と同じなら足さない」は無い（同じかは、id と本文だけで決める）。 - 読む側は、数（`turns`・トークンの数・web の検索と取得の回数・`costMicroUsd`・`buckets` の段ごとの数）を足し、`maxContext` は大きい方を取る。 - `fromAt`・`toAt` は区間の始めの回と終わりの回の時刻。`fromAt` は `toAt` より後でなく、2 つは同じ UTC の時（年月日と時が同じ）の内（違えば 400）。 ミリ秒まで残す（それより下は切る）。 - `buckets` は、文脈の長さの段ごとの数。同じ `bucket` は 1 度だけで、`turns` の和は行の `turns` と、`costMicroUsd` の和は行の `costMicroUsd` と合う（違えば 400）。並びは問わない（答えは `bucket` の順）。 - 額の内訳（`inputCostMicroUsd`・`outputCostMicroUsd`・`cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・ `cacheWrite1hCostMicroUsd`）は、5 つみな付けるか、みな付けない（一部だけなら 400）。付ければ、和は行の `costMicroUsd` と合う（違えば 400）。付けない行は、答えにも欄ごと無い。読む側は、在る行の内訳だけを足す。 - 知らない model の名は、初めて来た時に一覧に足す。
 #[derive(::std::clone::Clone, ::std::fmt::Debug)]
 pub struct PutUsageFluentBuilder {
     handle: ::std::sync::Arc<crate::client::Handle>,
@@ -368,6 +368,76 @@ impl PutUsageFluentBuilder {
     /// 額（100 万分の 1 ドル）。
     pub fn get_cost_micro_usd(&self) -> &::std::option::Option<i64> {
         self.inner.get_cost_micro_usd()
+    }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・ `cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）は、みな付けるか、みな付けない。
+    pub fn input_cost_micro_usd(mut self, input: i64) -> Self {
+        self.inner = self.inner.input_cost_micro_usd(input);
+        self
+    }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・ `cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）は、みな付けるか、みな付けない。
+    pub fn set_input_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.inner = self.inner.set_input_cost_micro_usd(input);
+        self
+    }
+    /// `inputTokens` の額（100 万分の 1 ドル）。額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・ `cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）は、みな付けるか、みな付けない。
+    pub fn get_input_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        self.inner.get_input_cost_micro_usd()
+    }
+    /// `outputTokens` の額。
+    pub fn output_cost_micro_usd(mut self, input: i64) -> Self {
+        self.inner = self.inner.output_cost_micro_usd(input);
+        self
+    }
+    /// `outputTokens` の額。
+    pub fn set_output_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.inner = self.inner.set_output_cost_micro_usd(input);
+        self
+    }
+    /// `outputTokens` の額。
+    pub fn get_output_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        self.inner.get_output_cost_micro_usd()
+    }
+    /// `cacheReadTokens` の額。
+    pub fn cache_read_cost_micro_usd(mut self, input: i64) -> Self {
+        self.inner = self.inner.cache_read_cost_micro_usd(input);
+        self
+    }
+    /// `cacheReadTokens` の額。
+    pub fn set_cache_read_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.inner = self.inner.set_cache_read_cost_micro_usd(input);
+        self
+    }
+    /// `cacheReadTokens` の額。
+    pub fn get_cache_read_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        self.inner.get_cache_read_cost_micro_usd()
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn cache_write5m_cost_micro_usd(mut self, input: i64) -> Self {
+        self.inner = self.inner.cache_write5m_cost_micro_usd(input);
+        self
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn set_cache_write5m_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.inner = self.inner.set_cache_write5m_cost_micro_usd(input);
+        self
+    }
+    /// `cacheWrite5mTokens` の額。
+    pub fn get_cache_write5m_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        self.inner.get_cache_write5m_cost_micro_usd()
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn cache_write1h_cost_micro_usd(mut self, input: i64) -> Self {
+        self.inner = self.inner.cache_write1h_cost_micro_usd(input);
+        self
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn set_cache_write1h_cost_micro_usd(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.inner = self.inner.set_cache_write1h_cost_micro_usd(input);
+        self
+    }
+    /// `cacheWrite1hTokens` の額。
+    pub fn get_cache_write1h_cost_micro_usd(&self) -> &::std::option::Option<i64> {
+        self.inner.get_cache_write1h_cost_micro_usd()
     }
     /// 区間の内でいちばん長い文脈（トークン）。
     pub fn max_context(mut self, input: i64) -> Self {

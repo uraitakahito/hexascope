@@ -34,7 +34,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 ```
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
-- **castlist は 2.1.0 から**（2.1.0 で足した `ListUsage` を使う）。それより古い castlist に向けると、hexascope は起きるが、`/api/rows` が 502 になり、画面は「castlist に届きません」と出す。
+- **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/rows` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、図と表に何も出さず、帯で行の数を知らせる（[概要](index.md) の「額の内訳」）。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8804:8080` と書くと LAN に開く。

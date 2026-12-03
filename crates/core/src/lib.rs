@@ -3,7 +3,6 @@
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
-//! - [`price`] は、値段の表（roster の値段の表の写し）と、行の額を 4 つの内訳に按分する計算（[`price::split`]）・表と記録の額の見張り。
 //! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）と、その単位（[`Unit`]）。
 //! - [`align`] は、同じ単位・同じ刻み方の軸を、1 単位が同じ長さになるようにそろえる選び（[`align::eligible`] など）。
 //! - [`view`] は、画面の計算。行をまとめて点にし（[`merge`]）、点を図の上の座標・目盛りの字・色・大きさに写す（[`View`]）。
@@ -13,7 +12,6 @@
 //!   刻みを決めた目盛り（[`ticks_by`]）。
 pub mod align;
 pub mod dim;
-pub mod price;
 pub mod rows;
 pub mod space;
 pub mod timeline;
@@ -21,7 +19,7 @@ pub mod view;
 pub mod window;
 
 pub use dim::{Axis, Dim, Kind, Spacing, Unit};
-pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
+pub use rows::{Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{
     Axes, EDGE_MIN, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, edges, even_step, labels,
     origin, pick, pick_by, positions, positions_in, project, scales, scales_in, spread, ticks,
