@@ -113,27 +113,100 @@ fn sources() -> Vec<PathBuf> {
     out
 }
 
+/// file の終わりの試験（`#[cfg(test)]` の後に `mod tests` が続く所）より前。`#[cfg(test)]` を、終わりの `mod tests`
+/// のほかの所に置いていれば、その所を `bad` に入れる（そこから後の本番のコードを、黙って見落とさないため）。
+fn before_tests(name: &str, text: &str, bad: &mut Vec<String>) -> String {
+    const MARK: &str = "#[cfg(test)]";
+    let mut from = 0;
+    while let Some(found) = text[from..].find(MARK) {
+        let at = from + found;
+        if text[at + MARK.len()..]
+            .trim_start()
+            .starts_with("mod tests")
+        {
+            return text[..at].to_owned();
+        }
+        let line = text[..at].matches('\n').count() + 1;
+        bad.push(format!(
+            "{name}:{line}: #[cfg(test)] が mod tests の前でない"
+        ));
+        from = at + MARK.len();
+    }
+    text.to_owned()
+}
+
+/// 注釈（字の外の `//` から行の終わりまで）を空白にした字（位置と行は保つ）。字（`"…"`・`r#"…"#`）と、1 字の字
+/// （`'"'` など）の中の `//` は注釈でない。
+fn without_comments(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        if c == '/' && next == Some('/') {
+            while i < chars.len() && chars[i] != '\n' {
+                out.push(' ');
+                i += 1;
+            }
+            continue;
+        }
+        if c == 'r' && next == Some('#') && chars.get(i + 2) == Some(&'"') {
+            // r#"…"#（中は何も数えない）。
+            out.extend(&chars[i..i + 3]);
+            i += 3;
+            while i < chars.len() && !(chars[i] == '"' && chars.get(i + 1) == Some(&'#')) {
+                out.push(chars[i]);
+                i += 1;
+            }
+            // 閉じの "#。
+            out.extend(chars.get(i..(i + 2).min(chars.len())).unwrap_or_default());
+            i += 2;
+            continue;
+        }
+        if c == '"' {
+            out.push(c);
+            i += 1;
+            while i < chars.len() && chars[i] != '"' {
+                if chars[i] == '\\' {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                if i < chars.len() {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+            }
+            if i < chars.len() {
+                out.push('"');
+                i += 1;
+            }
+            continue;
+        }
+        if c == '\'' {
+            // 1 字の字（'x'・'\x'）。lifetime（'a）は、そのまま進む。
+            let len = if next == Some('\\') { 4 } else { 3 };
+            if chars.get(i + len - 1) == Some(&'\'') {
+                out.extend(&chars[i..i + len]);
+                i += len;
+                continue;
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 /// コードから、`t(`・`t_args(` の呼び出しを拾う。初めの引数が字でない呼び出しは `bad` に入れる。
-/// 行の注釈（`//` の後）と、関数を定める所（`fn t(`）と、file の中の試験（`#[cfg(test)]` から後）は見ない。
-/// 呼び出しが行をまたいでもよい。
+/// 注釈と、関数を定める所（`fn t(`）と、file の終わりの試験（[`before_tests`]）は見ない。呼び出しが行をまたいでもよい。
 fn calls() -> (Vec<Call>, Vec<String>) {
     let mut calls = Vec::new();
     let mut bad = Vec::new();
     for path in sources() {
         let name = path.strip_prefix(root()).unwrap().display().to_string();
         let text = fs::read_to_string(&path).expect("src の file を読む");
-        let text = text.split("#[cfg(test)]").next().unwrap_or_default();
-        // 注釈を空白にする（位置は保つ。注釈の中の `t(` を拾わない）。
-        let code: String = text
-            .lines()
-            .map(|line| match line.find("//") {
-                Some(at) if !line[..at].contains('"') => {
-                    format!("{}{}", &line[..at], " ".repeat(line.len() - at))
-                }
-                _ => line.to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let code = without_comments(&before_tests(&name, &text, &mut bad));
         let bytes = code.as_bytes();
         for (name_len, with_args) in [(2, false), (7, true)] {
             let pattern = if with_args { "t_args(" } else { "t(" };
@@ -215,7 +288,7 @@ fn 鍵はいつも字で書く() {
     assert!(calls.len() > 50, "呼び出しを拾えている（{}）", calls.len());
     assert!(
         bad.is_empty(),
-        "t(・t_args( の初めの引数が字でない（鍵は字で書く）: {bad:?}"
+        "t(・t_args( の初めの引数が字でない（鍵は字で書く）か、試験の印の置き場が違う: {bad:?}"
     );
 }
 
@@ -255,6 +328,17 @@ fn 渡す変数と訳の字の変数が同じ() {
             );
         }
     }
+}
+
+#[test]
+fn 注釈の消し方は_字の中の斜線を残す() {
+    let code = without_comments(
+        "a(\"http://x\"); // t(\"old\")\nlet c = '\"'; // t(k)\nr#\"// 字\"#; b // c",
+    );
+    assert_eq!(
+        code.lines().map(str::trim_end).collect::<Vec<_>>(),
+        ["a(\"http://x\");", "let c = '\"';", "r#\"// 字\"#; b"]
+    );
 }
 
 #[test]

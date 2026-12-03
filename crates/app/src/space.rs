@@ -375,7 +375,7 @@ impl Room {
                     .show(ui, |ui| {
                         for dim in FIELDS {
                             ui.label(mute(&i18n::dim(dim)));
-                            ui.label(RichText::new(i18n::name(&view.text(dim, i))).size(12.0));
+                            ui.label(RichText::new(i18n::field(view, dim, i)).size(12.0));
                             ui.end_row();
                         }
                     });

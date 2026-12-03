@@ -1484,7 +1484,7 @@ struct Scattered {
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
 pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
-    let field = |dim: Dim| i18n::name(&view.text(dim, i)).into();
+    let field = |dim: Dim| i18n::field(view, dim, i).into();
     let text = t_args(
         "point-hover",
         &[

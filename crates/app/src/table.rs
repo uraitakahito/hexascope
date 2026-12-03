@@ -392,7 +392,7 @@ impl TableDelegate for Cells<'_> {
         ) else {
             return;
         };
-        text_cell(ui, self.view.text(dim, i), FG);
+        text_cell(ui, i18n::field(self.view, dim, i), FG);
     }
 
     fn default_row_height(&self) -> f32 {

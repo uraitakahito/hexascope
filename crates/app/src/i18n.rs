@@ -8,13 +8,16 @@
 //!   形を芯が決める値（`12k`・`$0.106`・時刻）は、芯の書き方で字にしてから渡す（言語で形を変えない）。
 //! - 引けない鍵と、組み立ての誤り（差し込みの変数の抜けなど）は、試験と手元（`debug_assertions`）では panic する。
 //!   本番では鍵の字をそのまま出す（ブラウザの console に 1 度だけ書く）。
-//! - 束は、糸ごとに 1 度だけ作る（画面は 1 本の糸で描く。試験は試験ごとの糸）。
+//! - 束は、糸ごとに 1 度だけ作る（画面は 1 本の糸で描く。試験は試験ごとの糸）。束を App に持たせて描く関数へ参照で
+//!   渡す形にしないのは、描く関数（表・時の帯・空間など）に引数を足さずに済み、Fluent の束の型（Send・Sync でない）にも
+//!   縛られないため。その代わり、引いた字を画面の状態に持ち越さない（描くたびに引く。持ち越すと、言語を替えても古い字が
+//!   残る）。
 use std::cell::RefCell;
 use std::collections::HashSet;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use hexascope_core::align::Unaligned;
-use hexascope_core::{Dim, NO_NAME, Spacing};
+use hexascope_core::{Dim, NO_NAME, Spacing, View};
 
 /// 日本語の訳の file。
 pub const JA: &str = include_str!("../locales/ja.ftl");
@@ -123,6 +126,12 @@ pub fn unaligned(why: Unaligned) -> String {
     }
 }
 
+/// 点 `i` の欄 `dim` を画面に出す字（表のセル・選んだ点・吹き出し）。点の欄の字を出す所は、みなこれを通す
+/// （名の無い印を、その言語の字にする。[`name`]）。並べ替えや選んだ点の鍵のように、値として使う所は通さない。
+pub fn field(view: &View, dim: Dim, i: usize) -> String {
+    name(&view.text(dim, i))
+}
+
 /// 名（カテゴリの欄の値）を画面に出す字。名の無い印（[`NO_NAME`]。答えの値）だけを、その言語の字にする。
 pub fn name(name: &str) -> String {
     if name == NO_NAME {
@@ -178,13 +187,16 @@ mod tests {
         );
     }
 
+    // 2 つの should_panic は、試験と手元（debug_assertions）の時だけ。release では panic せず、鍵の字を返す。
     #[test]
+    #[cfg_attr(not(debug_assertions), ignore)]
     #[should_panic(expected = "訳の字を引けない（no-such-key）")]
     fn 引けない鍵は試験で落ちる() {
         t("no-such-key");
     }
 
     #[test]
+    #[cfg_attr(not(debug_assertions), ignore)]
     #[should_panic(expected = "訳の字を引けない（table-count）")]
     fn 変数の抜けは試験で落ちる() {
         t("table-count");

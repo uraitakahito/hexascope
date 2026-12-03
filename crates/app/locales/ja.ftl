@@ -1,4 +1,4 @@
-# hexascope の画面の字（日本語）。鍵の名は `<所>-<名>`（英小文字と -）。書き方は Fluent（https://projectfluent.org/）。
+# hexascope の画面の字（日本語）。鍵の名は `<所>-<名>`（英小文字・数字・-）。書き方は Fluent（https://projectfluent.org/）。
 # コードは鍵を字で書いて引く（crates/app/src/i18n.rs）。鍵を足す・消すときは、コードと、ほかの言語の file も一緒に直す
 # （crates/app/tests/locales.rs が、コードの鍵と file の鍵を比べる）。
 # 差し込む値: 数え上げ（$rows・$points・$count）は数で渡る。ほか（時刻・金額・欄の名）は字で渡る。
