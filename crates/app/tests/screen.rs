@@ -31,7 +31,7 @@ fn sample() -> Value {
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "tpm"],
         "keys": ["t-1", "t-2"],
-        "agents": ["main", "Explore"], "unpricedModels": [], "mispricedModels": [],
+        "agents": ["main", "Explore"], "withoutCosts": 0,
         "rows": {
             "t": [
                 "2026-11-27T10:01:00Z", "2026-11-27T10:07:00Z", "2026-11-27T11:00:00Z",
@@ -2337,21 +2337,20 @@ fn 金額の内訳どうしは_url_で選んでそろえられ_軸の名は組_1
 }
 
 #[test]
-fn 値段の表に無い_model_と_表が古いかもしれない_model_は_帯で知らせる() {
+fn 額の内訳の無い前の行は_帯で数を知らせ_無ければ出さない() {
     let mut json = sample();
-    json["unpricedModels"] = json!(["claude-new-6"]);
-    json["mispricedModels"] = json!(["m1", "m2"]);
+    json["withoutCosts"] = json!(3);
     let harness = loaded(answer(json));
     assert!(shown(
         &harness,
-        "値段の表に無い model: claude-new-6（その行の金額の内訳は 0）。"
-    ));
-    assert!(shown(
-        &harness,
-        "値段の表が古いかもしれない model: m1, m2（金額の内訳の割合がずれうる）。"
+        "金額の内訳の無い前の行 3 行（castlist 2.3.0 より前に送った行）は、図と表に出していません。"
     ));
     let harness = loaded(answer(sample()));
-    assert!(harness.query_by_label_contains("値段の表").is_none());
+    assert!(
+        harness
+            .query_by_label_contains("金額の内訳の無い")
+            .is_none()
+    );
 }
 
 #[test]

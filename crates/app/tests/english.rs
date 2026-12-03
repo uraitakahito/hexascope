@@ -33,7 +33,7 @@ fn sample() -> Value {
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "（無し）"],
         "keys": ["t-1", "（無し）"],
-        "agents": ["main", "Explore"], "unpricedModels": [], "mispricedModels": [],
+        "agents": ["main", "Explore"], "withoutCosts": 0,
         "rows": {
             "t": [
                 "2026-11-27T10:01:00Z", "2026-11-27T10:07:00Z", "2026-11-27T11:00:00Z",

@@ -211,6 +211,15 @@ pub(crate) fn de_put_usage(
                             )?,
                         );
                     }
+                    "cacheReadCostMicroUsd" => {
+                        builder = builder.set_cache_read_cost_micro_usd(
+                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                tokens.next(),
+                            )?
+                            .map(i64::try_from)
+                            .transpose()?,
+                        );
+                    }
                     "cacheReadTokens" => {
                         builder = builder.set_cache_read_tokens(
                             ::aws_smithy_json::deserialize::token::expect_number_or_null(
@@ -220,8 +229,26 @@ pub(crate) fn de_put_usage(
                             .transpose()?,
                         );
                     }
+                    "cacheWrite1hCostMicroUsd" => {
+                        builder = builder.set_cache_write1h_cost_micro_usd(
+                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                tokens.next(),
+                            )?
+                            .map(i64::try_from)
+                            .transpose()?,
+                        );
+                    }
                     "cacheWrite1hTokens" => {
                         builder = builder.set_cache_write1h_tokens(
+                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                tokens.next(),
+                            )?
+                            .map(i64::try_from)
+                            .transpose()?,
+                        );
+                    }
+                    "cacheWrite5mCostMicroUsd" => {
+                        builder = builder.set_cache_write5m_cost_micro_usd(
                             ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                 tokens.next(),
                             )?
@@ -271,6 +298,15 @@ pub(crate) fn de_put_usage(
                             .transpose()?,
                         );
                     }
+                    "inputCostMicroUsd" => {
+                        builder = builder.set_input_cost_micro_usd(
+                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                tokens.next(),
+                            )?
+                            .map(i64::try_from)
+                            .transpose()?,
+                        );
+                    }
                     "inputTokens" => {
                         builder = builder.set_input_tokens(
                             ::aws_smithy_json::deserialize::token::expect_number_or_null(
@@ -295,6 +331,15 @@ pub(crate) fn de_put_usage(
                                 tokens.next(),
                             )?
                             .map(|s| s.to_unescaped().map(|u| u.into_owned()))
+                            .transpose()?,
+                        );
+                    }
+                    "outputCostMicroUsd" => {
+                        builder = builder.set_output_cost_micro_usd(
+                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                tokens.next(),
+                            )?
+                            .map(i64::try_from)
                             .transpose()?,
                         );
                     }

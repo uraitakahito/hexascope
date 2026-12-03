@@ -21,12 +21,15 @@ pub const TPM: &str = "019a0000-0000-7000-8000-000000000002";
 pub const BARE: &str = "019a0000-0000-7000-8000-000000000009";
 
 /// 数の 1 行（Usage）。`agent` が在れば手伝い（subagent）の回。`to_at` は区間の終わりの時刻。`counts` は、既定の値に重ねる欄。
+/// 額の内訳の 5 つ（castlist 2.3.0 から）は、既定で 0 で在る（無い行は [`without_costs`] で作る）。
 pub fn usage_row(id: &str, actor: &str, agent: Option<&str>, to_at: &str, counts: Value) -> Value {
     let mut row = json!({
         "id": id, "actorId": actor, "model": "claude-opus-5-5", "speed": "standard", "serviceTier": "standard",
         "fromAt": to_at, "toAt": to_at, "turns": 1,
         "inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 30, "cacheWrite5mTokens": 0, "cacheWrite1hTokens": 40,
         "webSearchRequests": 0, "webFetchRequests": 0, "costMicroUsd": 0, "maxContext": 0,
+        "inputCostMicroUsd": 0, "outputCostMicroUsd": 0, "cacheReadCostMicroUsd": 0,
+        "cacheWrite5mCostMicroUsd": 0, "cacheWrite1hCostMicroUsd": 0,
         "buckets": [{"bucket": 0, "turns": 1, "costMicroUsd": 0}],
         "sentAt": to_at, "receivedAt": to_at, "clockSkew": false,
     });
@@ -35,6 +38,21 @@ pub fn usage_row(id: &str, actor: &str, agent: Option<&str>, to_at: &str, counts
     }
     for (name, value) in counts.as_object().expect("counts は JSON の object") {
         row[name] = value.clone();
+    }
+    row
+}
+
+/// 額の内訳の 5 つを除いた行（castlist 2.3.0 より前に送った行）。
+pub fn without_costs(mut row: Value) -> Value {
+    let fields = row.as_object_mut().expect("行は JSON の object");
+    for name in [
+        "inputCostMicroUsd",
+        "outputCostMicroUsd",
+        "cacheReadCostMicroUsd",
+        "cacheWrite5mCostMicroUsd",
+        "cacheWrite1hCostMicroUsd",
+    ] {
+        fields.remove(name);
     }
     row
 }

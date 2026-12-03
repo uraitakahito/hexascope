@@ -177,6 +177,51 @@ where
                                     .transpose()?,
                                 );
                             }
+                            "inputCostMicroUsd" => {
+                                builder = builder.set_input_cost_micro_usd(
+                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(i64::try_from)
+                                    .transpose()?,
+                                );
+                            }
+                            "outputCostMicroUsd" => {
+                                builder = builder.set_output_cost_micro_usd(
+                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(i64::try_from)
+                                    .transpose()?,
+                                );
+                            }
+                            "cacheReadCostMicroUsd" => {
+                                builder = builder.set_cache_read_cost_micro_usd(
+                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(i64::try_from)
+                                    .transpose()?,
+                                );
+                            }
+                            "cacheWrite5mCostMicroUsd" => {
+                                builder = builder.set_cache_write5m_cost_micro_usd(
+                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(i64::try_from)
+                                    .transpose()?,
+                                );
+                            }
+                            "cacheWrite1hCostMicroUsd" => {
+                                builder = builder.set_cache_write1h_cost_micro_usd(
+                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(i64::try_from)
+                                    .transpose()?,
+                                );
+                            }
                             "maxContext" => {
                                 builder = builder.set_max_context(
                                     ::aws_smithy_json::deserialize::token::expect_number_or_null(

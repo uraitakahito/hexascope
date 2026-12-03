@@ -38,9 +38,8 @@ struct Loaded {
     rows: usize,
     /// 途中までなら、その訳。
     cut: Option<Cut>,
-    /// 値段の表に無い model と、表の額が記録の額に合わない model の名（知らせの帯に出す）。
-    unpriced: Vec<String>,
-    mispriced: Vec<String>,
+    /// 額の内訳が無いので、図と表に出していない行の数（知らせの帯に出す）。
+    without_costs: u32,
     /// castlist が答えた時刻（RFC 3339）。
     as_of: Option<String>,
     /// 答えの期間（読めなければ無く、時の帯も出さない）。
@@ -199,8 +198,7 @@ impl App {
             view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
-            unpriced: answer.unpriced_models,
-            mispriced: answer.mispriced_models,
+            without_costs: answer.without_costs,
             as_of: answer.as_of,
             span,
         });
@@ -645,7 +643,7 @@ impl App {
         }
     }
 
-    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）・値段の表に無い model・値段の表が古いかもしれない model。
+    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）・額の内訳の無い前の行。
     fn notices(&self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
             return;
@@ -666,14 +664,12 @@ impl App {
             Some(Cut::Time) => lines.push(t("notice-cut-time")),
             None => {}
         }
-        // 金額の内訳を按分できなかった・按分の割合がずれうる model（値段の表。本の「額の内訳」）。
-        if !loaded.unpriced.is_empty() {
-            let models = loaded.unpriced.join(", ");
-            lines.push(t_args("notice-unpriced", &[("models", models.into())]));
-        }
-        if !loaded.mispriced.is_empty() {
-            let models = loaded.mispriced.join(", ");
-            lines.push(t_args("notice-mispriced", &[("models", models.into())]));
+        // 額の内訳の無い前の行（castlist 2.3.0 より前に送った行。本の「額の内訳」）。
+        if loaded.without_costs > 0 {
+            lines.push(t_args(
+                "notice-without-costs",
+                &[("rows", loaded.without_costs.into())],
+            ));
         }
         if lines.is_empty() {
             return;
@@ -1720,7 +1716,7 @@ mod tests {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
-            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "unpricedModels": [], "mispricedModels": [],
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "withoutCosts": 0,
             "rows": {
                 "t": ["2026-11-01T00:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                 "costMicroUsd": [1000], "inputTokens": [0], "outputTokens": [10], "cacheReadTokens": [0],

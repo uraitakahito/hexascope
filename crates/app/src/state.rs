@@ -1163,7 +1163,7 @@ mod tests {
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
             "actors": ["other.1", actor], "models": ["other", model], "roles": ["se"], "keys": ["t-1"],
-            "agents": ["other", agent], "unpricedModels": [], "mispricedModels": [],
+            "agents": ["other", agent], "withoutCosts": 0,
             "rows": {
                 "t": ["2026-11-01T00:00:00Z", t], "actor": [0, 1], "model": [0, 1], "role": [0, 0],
                 "key": [0, 0], "agent": [0, 1], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
@@ -1238,7 +1238,7 @@ mod tests {
         let body = br#"{
             "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": true, "truncatedBy": "pages", "windows": 1, "castlistCalls": 2,
-            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "unpricedModels": [], "mispricedModels": [],
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "withoutCosts": 0,
             "rows": {
                 "t": ["2026-11-27T10:01:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                 "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],

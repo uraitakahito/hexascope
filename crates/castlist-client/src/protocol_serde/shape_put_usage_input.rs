@@ -21,91 +21,121 @@ pub fn ser_put_usage_input_input(
     if let Some(var_6) = &input.by {
         object.key("by").string(var_6.as_str());
     }
-    if let Some(var_7) = &input.cache_read_tokens {
-        object.key("cacheReadTokens").number(
+    if let Some(var_7) = &input.cache_read_cost_micro_usd {
+        object.key("cacheReadCostMicroUsd").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_7).into()),
         );
     }
-    if let Some(var_8) = &input.cache_write1h_tokens {
-        object.key("cacheWrite1hTokens").number(
+    if let Some(var_8) = &input.cache_read_tokens {
+        object.key("cacheReadTokens").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_8).into()),
         );
     }
-    if let Some(var_9) = &input.cache_write5m_tokens {
-        object.key("cacheWrite5mTokens").number(
+    if let Some(var_9) = &input.cache_write1h_cost_micro_usd {
+        object.key("cacheWrite1hCostMicroUsd").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_9).into()),
         );
     }
-    if let Some(var_10) = &input.cost_micro_usd {
-        object.key("costMicroUsd").number(
+    if let Some(var_10) = &input.cache_write1h_tokens {
+        object.key("cacheWrite1hTokens").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_10).into()),
         );
     }
-    if let Some(var_11) = &input.from_at {
-        object
-            .key("fromAt")
-            .date_time(var_11, ::aws_smithy_types::date_time::Format::DateTime)?;
+    if let Some(var_11) = &input.cache_write5m_cost_micro_usd {
+        object.key("cacheWrite5mCostMicroUsd").number(
+            #[allow(clippy::useless_conversion)]
+            ::aws_smithy_types::Number::NegInt((*var_11).into()),
+        );
     }
-    if let Some(var_12) = &input.input_tokens {
-        object.key("inputTokens").number(
+    if let Some(var_12) = &input.cache_write5m_tokens {
+        object.key("cacheWrite5mTokens").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_12).into()),
         );
     }
-    if let Some(var_13) = &input.issuer {
-        object.key("issuer").string(var_13.as_str());
-    }
-    if let Some(var_14) = &input.max_context {
-        object.key("maxContext").number(
+    if let Some(var_13) = &input.cost_micro_usd {
+        object.key("costMicroUsd").number(
             #[allow(clippy::useless_conversion)]
-            ::aws_smithy_types::Number::NegInt((*var_14).into()),
+            ::aws_smithy_types::Number::NegInt((*var_13).into()),
         );
     }
-    if let Some(var_15) = &input.model {
-        object.key("model").string(var_15.as_str());
+    if let Some(var_14) = &input.from_at {
+        object
+            .key("fromAt")
+            .date_time(var_14, ::aws_smithy_types::date_time::Format::DateTime)?;
     }
-    if let Some(var_16) = &input.output_tokens {
-        object.key("outputTokens").number(
+    if let Some(var_15) = &input.input_cost_micro_usd {
+        object.key("inputCostMicroUsd").number(
+            #[allow(clippy::useless_conversion)]
+            ::aws_smithy_types::Number::NegInt((*var_15).into()),
+        );
+    }
+    if let Some(var_16) = &input.input_tokens {
+        object.key("inputTokens").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_16).into()),
         );
     }
-    if let Some(var_17) = &input.sent_at {
-        object
-            .key("sentAt")
-            .date_time(var_17, ::aws_smithy_types::date_time::Format::DateTime)?;
+    if let Some(var_17) = &input.issuer {
+        object.key("issuer").string(var_17.as_str());
     }
-    if let Some(var_18) = &input.service_tier {
-        object.key("serviceTier").string(var_18.as_str());
+    if let Some(var_18) = &input.max_context {
+        object.key("maxContext").number(
+            #[allow(clippy::useless_conversion)]
+            ::aws_smithy_types::Number::NegInt((*var_18).into()),
+        );
     }
-    if let Some(var_19) = &input.speed {
-        object.key("speed").string(var_19.as_str());
+    if let Some(var_19) = &input.model {
+        object.key("model").string(var_19.as_str());
     }
-    if let Some(var_20) = &input.to_at {
-        object
-            .key("toAt")
-            .date_time(var_20, ::aws_smithy_types::date_time::Format::DateTime)?;
+    if let Some(var_20) = &input.output_cost_micro_usd {
+        object.key("outputCostMicroUsd").number(
+            #[allow(clippy::useless_conversion)]
+            ::aws_smithy_types::Number::NegInt((*var_20).into()),
+        );
     }
-    if let Some(var_21) = &input.turns {
-        object.key("turns").number(
+    if let Some(var_21) = &input.output_tokens {
+        object.key("outputTokens").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((*var_21).into()),
         );
     }
-    if let Some(var_22) = &input.web_fetch_requests {
-        object.key("webFetchRequests").number(
+    if let Some(var_22) = &input.sent_at {
+        object
+            .key("sentAt")
+            .date_time(var_22, ::aws_smithy_types::date_time::Format::DateTime)?;
+    }
+    if let Some(var_23) = &input.service_tier {
+        object.key("serviceTier").string(var_23.as_str());
+    }
+    if let Some(var_24) = &input.speed {
+        object.key("speed").string(var_24.as_str());
+    }
+    if let Some(var_25) = &input.to_at {
+        object
+            .key("toAt")
+            .date_time(var_25, ::aws_smithy_types::date_time::Format::DateTime)?;
+    }
+    if let Some(var_26) = &input.turns {
+        object.key("turns").number(
             #[allow(clippy::useless_conversion)]
-            ::aws_smithy_types::Number::NegInt((*var_22).into()),
+            ::aws_smithy_types::Number::NegInt((*var_26).into()),
         );
     }
-    if let Some(var_23) = &input.web_search_requests {
+    if let Some(var_27) = &input.web_fetch_requests {
+        object.key("webFetchRequests").number(
+            #[allow(clippy::useless_conversion)]
+            ::aws_smithy_types::Number::NegInt((*var_27).into()),
+        );
+    }
+    if let Some(var_28) = &input.web_search_requests {
         object.key("webSearchRequests").number(
             #[allow(clippy::useless_conversion)]
-            ::aws_smithy_types::Number::NegInt((*var_23).into()),
+            ::aws_smithy_types::Number::NegInt((*var_28).into()),
         );
     }
     Ok(())
