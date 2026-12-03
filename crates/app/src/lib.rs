@@ -28,10 +28,11 @@ pub mod theme;
 mod web;
 
 pub use app::App;
+pub use i18n::Lang;
 pub use space::{Dots, EDGE, FILL, Renderer, Scene};
 pub use state::{
     Aligned, Aligns, Chosen, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots,
-    Spacings, Start, Status, letters, read, scale_id,
+    Spacings, Start, Status, hash_with_lang, letters, read, scale_id,
 };
 
 // 試験（tests/）が使う。

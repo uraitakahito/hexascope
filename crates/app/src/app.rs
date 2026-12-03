@@ -16,7 +16,7 @@ use hexascope_core::{
     Window, bars, ramp,
 };
 
-use crate::i18n::{self, t, t_args};
+use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
@@ -78,6 +78,8 @@ impl Dots {
 /// 画面。
 #[derive(Debug, Default)]
 pub struct App {
+    /// 画面の言語（上の帯の右の切り替え。描く前に [`i18n::set`] で置く）。
+    lang: Lang,
     period: Period,
     /// 最後に触った図（左の盤が替える割り当ての図）。
     screen: Screen,
@@ -145,6 +147,17 @@ impl App {
             filter: start.filter,
             ..Self::default()
         }
+    }
+
+    /// 画面の言語を決める（wasm の入口が、`boot.js` の決めた `<html lang>` を渡す。渡さなければ日本語）。
+    pub fn with_lang(mut self, lang: Lang) -> Self {
+        self.lang = lang;
+        self
+    }
+
+    /// 今の画面の言語。
+    pub fn lang(&self) -> Lang {
+        self.lang
     }
 
     /// 空間の点の描き手を渡す（wasm の入口が GPU の描き手を渡す）。渡さなければ、点も egui の Painter で描く（native の試験）。
@@ -450,11 +463,14 @@ impl App {
                 "shut"
             },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
+            lang: self.lang.id(),
         }
     }
 
     /// 画面を描く。
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        // この枚の字は、この画面の言語で引く。
+        i18n::set(self.lang);
         // 鍵（Space・Esc）は、部品より先に見る（Esc は、窓が在れば窓を外し、空間の選びには渡さない）。
         // 鍵を画面が取れるか（どの部品にも focus が無く、popup が開いていない）。部品を描く前に見る（開いた選びは、Esc で
         // 同じ枚の内に閉じるので、後で見ると開いていなかったことになる）。
@@ -533,18 +549,49 @@ impl App {
                     self.wanted = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(loaded) = &self.loaded {
-                        ui.label(mute(&t_args(
-                            "top-read-at",
-                            &[
-                                ("time", clock(loaded.as_of.as_deref()).into()),
-                                ("rows", loaded.rows.into()),
-                                ("points", loaded.view.len().into()),
-                            ],
-                        )));
+                    // 言語の切り替え（右の端。右から左へ置くので、English・日本語の順に置く）。押すと、この枚の残りの字から
+                    // その言語で引く（読み直さない。割り当て・選んだ点・目・時の窓は保つ）。
+                    for lang in Lang::ALL.into_iter().rev() {
+                        if ui
+                            .selectable_label(self.lang == lang, lang.name())
+                            .clicked()
+                        {
+                            self.lang = lang;
+                            i18n::set(lang);
+                        }
                     }
+                    ui.separator();
+                    // 読んでいる印は、数より先に置く（狭い窓でも、読み直している間の印を数に譲らない）。
                     if self.loading {
-                        ui.label(RichText::new(t("top-loading")).color(ACCENT).size(11.5));
+                        let text = RichText::new(t("top-loading")).color(ACCENT).size(11.5);
+                        if fits(ui, &text) {
+                            ui.label(text);
+                        }
+                    }
+                    // 読めた時刻と数は、左の部品（「読み直す」まで）との間に入りきる字だけを出す（狭い窓では、時刻を
+                    // 落として数だけ、それも入らなければ出さない。左の部品に重ねない）。
+                    if let Some(loaded) = &self.loaded {
+                        let (rows, points) = (loaded.rows, loaded.view.len());
+                        let time = clock(loaded.as_of.as_deref());
+                        let texts = [
+                            t_args(
+                                "top-read-at",
+                                &[
+                                    ("time", time.into()),
+                                    ("rows", rows.into()),
+                                    ("points", points.into()),
+                                ],
+                            ),
+                            t_args(
+                                "top-counts",
+                                &[("rows", rows.into()), ("points", points.into())],
+                            ),
+                        ];
+                        if let Some(text) =
+                            texts.into_iter().map(|t| mute(&t)).find(|t| fits(ui, t))
+                        {
+                            ui.label(text);
+                        }
                     }
                 });
             });
@@ -871,6 +918,17 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
 /// 画面が鍵（Space・Esc）を取れるか: どの部品にも focus が無く、popup（選びなど）が開いていない。
 pub(crate) fn keys_free(ui: &egui::Ui) -> bool {
     ui.memory(|m| m.focused().is_none()) && !egui::Popup::is_any_open(ui.ctx())
+}
+
+/// 字 `text` が、今の行の残りの幅に 1 行で入りきるか（前後の間も見込む）。入りきらない字を出さない所で使う。
+pub(crate) fn fits(ui: &egui::Ui, text: &RichText) -> bool {
+    let galley = egui::WidgetText::from(text.clone()).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    galley.size().x + ui.spacing().item_spacing.x * 2.0 <= ui.available_width()
 }
 
 /// 控えめな字。

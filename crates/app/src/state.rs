@@ -639,11 +639,63 @@ pub struct Status {
     pub sheet: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
     pub as_of: String,
+    /// 画面の言語の id（`ja`・`en`）。
+    pub lang: &'static str,
+}
+
+/// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
+/// 符号の形（`%` の形）もそのまま保つ（空の組 `&&` は消す。読み方は同じ）。`lang=` が無ければ終わりに足し、2 つ以上
+/// 在れば 1 つにする（名だけで `=` の無い `lang` も消す）。
+pub fn hash_with_lang(hash: &str, lang: crate::i18n::Lang) -> String {
+    let mut pairs: Vec<&str> = hash
+        .strip_prefix('#')
+        .unwrap_or(hash)
+        .split('&')
+        .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some("lang"))
+        .collect();
+    let lang = format!("lang={}", lang.id());
+    pairs.push(&lang);
+    format!("#{}", pairs.join("&"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn 言語を替えると_url_の_lang_だけを書き替える() {
+        assert_eq!(hash_with_lang("", Lang::En), "#lang=en");
+        assert_eq!(hash_with_lang("#", Lang::En), "#lang=en");
+        assert_eq!(hash_with_lang("#lang=ja", Lang::En), "#lang=en");
+        // ほかの引数は、並びも % の形もそのまま。
+        assert_eq!(
+            hash_with_lang(
+                "#view=space&filter=%E7%84%A1%E3%81%97&lang=ja&x=model",
+                Lang::En
+            ),
+            "#view=space&filter=%E7%84%A1%E3%81%97&x=model&lang=en"
+        );
+        // % の形にしていない字も、そのまま。
+        assert_eq!(
+            hash_with_lang("#filter=無し", Lang::Ja),
+            "#filter=無し&lang=ja"
+        );
+        // 2 つ以上在れば 1 つに。名だけ（= の無い）の lang も消す。
+        assert_eq!(
+            hash_with_lang("#lang=xx&days=7&lang", Lang::Ja),
+            "#days=7&lang=ja"
+        );
+        // 名が lang で始まるだけの引数は残す。
+        assert_eq!(
+            hash_with_lang("#language=1", Lang::Ja),
+            "#language=1&lang=ja"
+        );
+        // 書き替えた字を読んでも、ほかの引数は同じに読める。
+        let hash = hash_with_lang("#days=7&view=space&x=model", Lang::En);
+        let start = Start::parse(&hash);
+        assert_eq!((start.period, start.screen), (Period::Week, Screen::Space));
+    }
 
     /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
     const NOW: i64 = 1_795_869_296_789;
