@@ -32,7 +32,7 @@ impl std::fmt::Display for Text {
 }
 
 /// 鍵の日本語の字（守りの層の鍵は、callboard の同じ鍵の字と同じ。`errors.method` と、中継の道の鍵
-/// （`errors.rows.…`・`errors.upstream`）は hexascope の物）。
+/// （`errors.rows.…`・`errors.upstream`・`errors.fourKeys.…`）は hexascope の物）。
 fn ja(key: &'static str) -> &'static str {
     match key {
         "errors.host" => "Host は 127.0.0.1 か localhost だけを受ける",
@@ -50,11 +50,19 @@ fn ja(key: &'static str) -> &'static str {
             "castlist を読む順が、期限までに回ってこなかった。少し待ってから送り直す"
         }
         "errors.upstream" => "castlist に聞けない",
+        "errors.fourKeys.notConfigured" => {
+            "four-keys に聞く先が設定されていない（HEXASCOPE_FOUR_KEYS_URL）"
+        }
+        "errors.fourKeys.missing" => "from と to がどちらも要る（RFC 3339 の時刻）",
+        "errors.fourKeys.time" => "from と to は RFC 3339 の時刻（2026-11-28T00:00:00Z の形）",
+        "errors.fourKeys.tooLong" => "期間は {{n}} 日まで",
+        "errors.fourKeys.busy" => "four-keys を読む問いが込んでいる。少し待ってから送り直す",
+        "errors.fourKeys.upstream" => "four-keys に聞けない",
         _ => key,
     }
 }
 
-/// 守りの層と、中継の道（`/api/rows`）が返す誤りの答え。castlist・pagetray・callboard の誤りと同じ restJson1 の形にする:
+/// 守りの層と、中継の道（`/api/rows`・`/api/four-keys`）が返す誤りの答え。castlist・pagetray・callboard の誤りと同じ restJson1 の形にする:
 /// header `X-Amzn-Errortype` に型の名（`kind`）、本文は JSON の `{"message":…,"code":…,"values":{…}}`。
 /// `message` は日本語の字、`code` はその字の鍵、`values` は差し込む値。
 pub fn reply(status: StatusCode, kind: &'static str, message: &Text) -> Response {

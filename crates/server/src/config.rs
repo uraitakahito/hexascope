@@ -5,8 +5,12 @@
 //! | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //! | `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
+//! | `HEXASCOPE_FOUR_KEYS_URL` | four-keys に聞く先（`/api/four-keys` の中継） | 無い（`/api/four-keys` は 404） |
+//! | `HEXASCOPE_CALLBOARD_LINK_URL` | 画面が出す callboard への link の頭 | `http://127.0.0.1:8803` |
 //!
-//! 聞く先は `http://<host>:<port>` の形だけを受ける（callboard が castlist の居場所を読む決まりと同じ）。
+//! 聞く先（castlist・four-keys）は `http://<host>:<port>` の形だけを受ける（callboard が castlist の居場所を読む決まりと同じ）。
+//! callboard の link の頭は、画面（ブラウザ）に渡す字なので、もう少し狭く: `http://<host>:<port>` で、host は小文字の英数字と
+//! `.`・`-` だけ・path は無い（後ろの `/` は落とす）。
 //! 解説の JSON の URL は、画面（ブラウザ）が直に読む先で、CSP の `connect-src` にもそのまま書く。だから字を限る:
 //! `https://<host>[:<port>]/<path>`（試験のために `http://127.0.0.1:<port>/<path>`・`http://localhost:<port>/<path>` も）で、
 //! path は英数字と `/`・`-`・`_`・`.`・`~` だけ・`/` で終わらない（CSP の source は、`/` で終わらない path ならその URL だけに当たる）。
@@ -16,6 +20,9 @@
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 
+/// callboard への link の頭の既定（host の callboard）。
+pub const DEFAULT_CALLBOARD_LINK: &str = "http://127.0.0.1:8803";
+
 /// 読んだ設定。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -24,6 +31,10 @@ pub struct Settings {
     pub castlist: String,
     /// 手伝いの種類の解説の JSON の URL（[`parse_docs_url`] で確かめた字）。無ければ、画面は解説を出さない。
     pub agent_docs: Option<String>,
+    /// four-keys に聞く先（`http://<host>:<port>`。後ろの `/` は無い）。無ければ `/api/four-keys` は 404。
+    pub four_keys: Option<String>,
+    /// 画面が出す callboard への link の頭（[`parse_link`] で確かめた字。後ろの `/` は無い）。
+    pub callboard_link: String,
 }
 
 impl Settings {
@@ -47,6 +58,8 @@ impl Settings {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
             agent_docs,
+            four_keys: None,
+            callboard_link: DEFAULT_CALLBOARD_LINK.to_owned(),
         })
     }
 }
@@ -94,6 +107,11 @@ pub fn parse_docs_url(url: &str) -> Result<String, String> {
     } else {
         Err(rule())
     }
+}
+
+/// callboard への link の頭を確かめる（字の決まりは、この file の頭）。後ろの `/` を落とした字を返す。
+pub fn parse_link(url: &str) -> Result<String, String> {
+    Ok(url.to_owned())
 }
 
 /// `http://<host>:<port>`（後ろの `/` は無くてよい）を、後ろの `/` の無い形にそろえる。path・利用者の名・`https://` は受けない。
@@ -246,6 +264,103 @@ mod tests {
                 "{value}: {error}"
             );
             assert!(error.ends_with(&format!("（{value}）")), "{value}: {error}");
+        }
+    }
+
+    #[test]
+    fn four_keys_に聞く先は_書かなければ無く_書けば後ろの_スラッシュを落とす() {
+        let settings = read(&[CASTLIST]).unwrap();
+        assert_eq!(settings.four_keys, None);
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_FOUR_KEYS_URL", "")])
+                .unwrap()
+                .four_keys,
+            None
+        );
+        for (value, want) in [
+            ("http://four-keys.box:8080/", "http://four-keys.box:8080"),
+            ("http://127.0.0.1:8807", "http://127.0.0.1:8807"),
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_FOUR_KEYS_URL", value)])
+                    .unwrap()
+                    .four_keys
+                    .as_deref(),
+                Some(want)
+            );
+        }
+    }
+
+    #[test]
+    fn four_keys_に聞く先の形が違えば_名と値を書いて断る() {
+        for value in [
+            "https://four-keys.box:8080",
+            "http://four-keys.box",
+            "http://four-keys.box:8080/api",
+            "http://user@four-keys.box:8080",
+            "http://four-keys.box:0",
+            "four-keys.box:8080",
+            "なんでも",
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_FOUR_KEYS_URL", value)]).unwrap_err(),
+                format!("HEXASCOPE_FOUR_KEYS_URL は http://<host>:<port> の形（{value}）")
+            );
+        }
+    }
+
+    #[test]
+    fn callboard_の_link_は_既定が_8803_で_書けば後ろの_スラッシュを落とす() {
+        assert_eq!(DEFAULT_CALLBOARD_LINK, "http://127.0.0.1:8803");
+        assert_eq!(
+            read(&[CASTLIST]).unwrap().callboard_link,
+            "http://127.0.0.1:8803"
+        );
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_CALLBOARD_LINK_URL", "")])
+                .unwrap()
+                .callboard_link,
+            "http://127.0.0.1:8803"
+        );
+        for (value, want) in [
+            ("http://callboard.box:8080/", "http://callboard.box:8080"),
+            ("http://localhost:18803", "http://localhost:18803"),
+            ("http://a-b.c9:1", "http://a-b.c9:1"),
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_CALLBOARD_LINK_URL", value)])
+                    .unwrap()
+                    .callboard_link,
+                want
+            );
+        }
+    }
+
+    #[test]
+    fn callboard_の_link_の形が違えば_名と値を書いて断る() {
+        for value in [
+            "https://callboard.box:8080",
+            "http://Callboard.box:8080",
+            "http://callboard.box",
+            "http://callboard.box:8080/messages",
+            "http://callboard.box:8080//",
+            "http://callboard.box:8080?x=1",
+            "http://callboard.box:8080#a",
+            "http://user@callboard.box:8080",
+            "http://call_board.box:8080",
+            "http://callboard.box:0",
+            "http://callboard.box:99999",
+            "http://:8080",
+            "javascript:alert(1)",
+            "なんでも",
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_CALLBOARD_LINK_URL", value)]).unwrap_err(),
+                format!(
+                    "HEXASCOPE_CALLBOARD_LINK_URL は http://<host>:<port> の形で、host は小文字の英数字と . - だけ・path は無い（{value}）"
+                ),
+                "{value}"
+            );
         }
     }
 }
