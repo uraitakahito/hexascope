@@ -1,6 +1,7 @@
 //! 画面の割り（egui_tiles）。中央を 3 枚に割る: 散布図・空間・表。
 //!
-//! 初めの割り: 上（高さの 3 分の 2）に、散布図と空間の tab の箱。下（3 分の 1）に、表。どの枚も tab を持つ
+//! 表を出した時の割り: 上（高さの 3 分の 2）に、散布図と空間の tab の箱。下（3 分の 1）に、表。初めは、表をしまって始める
+//! （散布図と空間の tab の箱が、中央をみな使う）。どの枚も tab を持つ
 //! （tab を引いて、横に並べる・上下に並べる・別の箱へ移す。境の線を引いて、広さを替える。egui_tiles の操作のまま）。
 //! 割りは覚えない（開き直すと初めの割り。読み直しと答えの替わりでは保つ）。URL にも書かない。
 //!
@@ -101,6 +102,7 @@ impl Layout {
         let mut layout = Self {
             tree: Tree::new(egui::Id::unique("panes"), root, tiles),
         };
+        layout.activate(Pane::of(screen));
         layout.shut_sheet(screen);
         layout
     }
@@ -118,13 +120,21 @@ impl Layout {
         self.activate(Pane::Table);
     }
 
-    /// 表をしまい（表の枚を隠す）、`screen` の図の tab を開く（表を図の tab の箱へ移してあった時に、箱がその図を開くように。
-    /// 開かなければ、egui_tiles は箱の初めの見えている tab を開く）。
+    /// 表をしまう（表の枚を隠す）。表と同じ tab の箱に `screen` の図の枚が在れば、その箱はその図の tab を開く（表を図の
+    /// tab の箱へ移してあった時。開かなければ、egui_tiles は箱の初めの見えている tab を開く）。ほかの箱の開いた tab は替えない。
     pub(crate) fn shut_sheet(&mut self, screen: Screen) {
-        if let Some(id) = self.sheet() {
-            self.tree.set_visible(id, false);
+        let Some(id) = self.sheet() else {
+            return;
+        };
+        self.tree.set_visible(id, false);
+        let figure = self.tree.tiles.find_pane(&Pane::of(screen));
+        if let Some(figure) = figure
+            && let Some(parent) = self.tree.tiles.parent_of(id)
+            && let Some(Tile::Container(Container::Tabs(tabs))) = self.tree.tiles.get_mut(parent)
+            && tabs.children.contains(&figure)
+        {
+            tabs.set_active(figure);
         }
-        self.activate(Pane::of(screen));
     }
 
     /// 表の枚の tile。
@@ -185,5 +195,15 @@ mod tests {
         layout.shut_sheet(Screen::Scatter);
         assert!(!layout.sheet_open());
         assert_eq!(layout.text(), "scatter");
+    }
+
+    #[test]
+    fn 表が自分の箱に在る時は_しまっても図の箱の開いた_tab_を替えない() {
+        let mut layout = Layout::default();
+        layout.show_sheet();
+        // 図の箱は空間を開き、最後に触った図は散布図のまま（tab を引いている間に、指の下の tab が開いた時など）。
+        layout.activate(Pane::Space);
+        layout.shut_sheet(Screen::Scatter);
+        assert_eq!(layout.visible(), vec![Pane::Space]);
     }
 }

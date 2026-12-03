@@ -1971,6 +1971,24 @@ fn 表を図の_tab_の箱へ移してからしまうと_表だけが隠れ_箱�
 }
 
 #[test]
+fn しまったまま図で選んでも表は出さず_出すとその行まで巻く() {
+    let mut harness = loaded(answer(sample()));
+    let start = harness.state().table_scrolls();
+    let at = scatter_spot(&harness, 3);
+    click_at(&mut harness, at);
+    let chosen = (
+        harness.state().status().selected,
+        harness.state().status().sheet,
+        harness.state().table_scrolls() - start,
+    );
+    open_sheet(&mut harness);
+    assert_eq!(
+        (chosen, harness.state().table_scrolls() - start),
+        ((KEY_3.to_owned(), "shut", 0), 1)
+    );
+}
+
+#[test]
 fn 読んでいる間と_行が無い時は_しまった帯を出さない() {
     let mut app = App::new();
     assert!(app.poll(NOW).is_some());
