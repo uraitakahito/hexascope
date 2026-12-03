@@ -1,4 +1,4 @@
-//! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は 14（[`Dim::ALL`] の順）。
+//! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は 18（[`Dim::ALL`] の順）。
 //!
 //! - 初めの並びは金額の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
 //! - 行を押すと、その点を選ぶ（空間と右の盤と同じ選び）。図で点を選ぶと、表はその行まで巻いて、行を明るくする。
@@ -278,8 +278,19 @@ fn sorted(view: &View, sort: Sort) -> Vec<usize> {
                 Dim::OutputTokens => p.output_tokens,
                 Dim::CacheReadTokens => p.cache_read_tokens,
                 Dim::CacheWriteTokens => p.cache_write_tokens,
+                Dim::CacheReadCost => p.cache_read_cost_micro_usd,
+                Dim::CacheWriteCost => p.cache_write_cost_micro_usd,
+                Dim::OutputCost => p.output_cost_micro_usd,
+                Dim::InputCost => p.input_cost_micro_usd,
                 Dim::Turns => p.turns,
-                _ => p.max_context,
+                Dim::MaxContext => p.max_context,
+                // 名の欄と 1 回あたりの金額は、上で並べた（欄を足した時に、腕の書き忘れを compile が止めるよう、名指して書く）。
+                Dim::Model
+                | Dim::Role
+                | Dim::Key
+                | Dim::Actor
+                | Dim::Agent
+                | Dim::CostPerResponse => 0,
             }
         };
         order.sort_by(|a, b| {

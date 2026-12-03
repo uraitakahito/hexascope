@@ -32,6 +32,11 @@ pub enum Dim {
     Cost,
     /// 1 回あたりの金額（USD。点の金額 ÷ 点の回の数。回の数が 0 の点は値が無い）。
     CostPerResponse,
+    /// 金額の内訳（USD）: cache 読み・cache 書き・出力・入力。値段の表で金額を按分した額（[`crate::price`]）。
+    CacheReadCost,
+    CacheWriteCost,
+    OutputCost,
+    InputCost,
     InputTokens,
     OutputTokens,
     CacheReadTokens,
@@ -44,7 +49,7 @@ pub enum Dim {
 
 impl Dim {
     /// どの欄も（画面の選びに出す順。欄を書いた順と同じで、`欄 as usize` が、ここでの位置）。
-    pub const ALL: [Dim; 14] = [
+    pub const ALL: [Dim; 18] = [
         Dim::Time,
         Dim::Model,
         Dim::Role,
@@ -53,6 +58,10 @@ impl Dim {
         Dim::Agent,
         Dim::Cost,
         Dim::CostPerResponse,
+        Dim::CacheReadCost,
+        Dim::CacheWriteCost,
+        Dim::OutputCost,
+        Dim::InputCost,
         Dim::InputTokens,
         Dim::OutputTokens,
         Dim::CacheReadTokens,
@@ -72,6 +81,10 @@ impl Dim {
             Dim::Agent => "agent",
             Dim::Cost => "cost",
             Dim::CostPerResponse => "costPerResponse",
+            Dim::CacheReadCost => "cacheReadCost",
+            Dim::CacheWriteCost => "cacheWriteCost",
+            Dim::OutputCost => "outputCost",
+            Dim::InputCost => "inputCost",
             Dim::InputTokens => "inputTokens",
             Dim::OutputTokens => "outputTokens",
             Dim::CacheReadTokens => "cacheReadTokens",
@@ -88,6 +101,10 @@ impl Dim {
             Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => Kind::Category,
             Dim::Cost
             | Dim::CostPerResponse
+            | Dim::CacheReadCost
+            | Dim::CacheWriteCost
+            | Dim::OutputCost
+            | Dim::InputCost
             | Dim::InputTokens
             | Dim::OutputTokens
             | Dim::CacheReadTokens
@@ -99,15 +116,19 @@ impl Dim {
 
     /// 金額の欄か（目盛りと点の字に `$` を付ける。log の軸の下の端も、数の欄と分ける）。
     pub fn money(self) -> bool {
-        matches!(self, Dim::Cost | Dim::CostPerResponse)
+        self.unit() == Some(Unit::Usd)
     }
 
-    /// 既定で log の軸にするか（裾の長い数: 金額・1 回あたりの金額・トークン・回の数）。文脈の長さは、裾が長くないので、そのまま。
+    /// 既定で log の軸にするか（裾の長い数: 金額・1 回あたりの金額・金額の内訳・トークン・回の数）。文脈の長さは、裾が長くないので、そのまま。
     pub fn log(self) -> bool {
         matches!(
             self,
             Dim::Cost
                 | Dim::CostPerResponse
+                | Dim::CacheReadCost
+                | Dim::CacheWriteCost
+                | Dim::OutputCost
+                | Dim::InputCost
                 | Dim::InputTokens
                 | Dim::OutputTokens
                 | Dim::CacheReadTokens
@@ -125,7 +146,12 @@ impl Dim {
             | Dim::CacheReadTokens
             | Dim::CacheWriteTokens
             | Dim::MaxContext => Some(Unit::Tokens),
-            Dim::Cost | Dim::CostPerResponse => Some(Unit::Usd),
+            Dim::Cost
+            | Dim::CostPerResponse
+            | Dim::CacheReadCost
+            | Dim::CacheWriteCost
+            | Dim::OutputCost
+            | Dim::InputCost => Some(Unit::Usd),
             Dim::Turns => Some(Unit::Turns),
             Dim::Time | Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => None,
         }
@@ -244,6 +270,10 @@ mod tests {
             (Dim::Agent, "agent", Kind::Category, false),
             (Dim::Cost, "cost", Kind::Number, true),
             (Dim::CostPerResponse, "costPerResponse", Kind::Number, true),
+            (Dim::CacheReadCost, "cacheReadCost", Kind::Number, true),
+            (Dim::CacheWriteCost, "cacheWriteCost", Kind::Number, true),
+            (Dim::OutputCost, "outputCost", Kind::Number, true),
+            (Dim::InputCost, "inputCost", Kind::Number, true),
             (Dim::InputTokens, "inputTokens", Kind::Number, true),
             (Dim::OutputTokens, "outputTokens", Kind::Number, true),
             (Dim::CacheReadTokens, "cacheReadTokens", Kind::Number, true),
@@ -263,10 +293,18 @@ mod tests {
             assert_eq!(dim as usize, n, "{dim:?}");
         }
         for (dim, id, kind, log) in table {
-            // 金額の欄（`$` を付ける）は、金額と 1 回あたりの金額だけ。
+            // 金額の欄（`$` を付ける）は、金額・1 回あたりの金額・金額の内訳の 4 つ。
             assert_eq!(
                 dim.money(),
-                matches!(dim, Dim::Cost | Dim::CostPerResponse),
+                matches!(
+                    dim,
+                    Dim::Cost
+                        | Dim::CostPerResponse
+                        | Dim::CacheReadCost
+                        | Dim::CacheWriteCost
+                        | Dim::OutputCost
+                        | Dim::InputCost
+                ),
                 "{dim:?}"
             );
             assert_eq!(dim.id(), id, "{dim:?}");

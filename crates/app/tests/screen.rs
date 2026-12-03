@@ -46,7 +46,12 @@ fn sample() -> Value {
             "inputTokens": [30, 10, 500, 60, 20],
             "outputTokens": [1200, 300, 800, 4000, 900],
             "cacheReadTokens": [90_000, 10_000, 2000, 150_000, 30_000],
-            "cacheWriteTokens": [4000, 0, 100, 9000, 0], "cacheReadCostMicroUsd": [0, 0, 0, 0, 0], "cacheWriteCostMicroUsd": [0, 0, 0, 0, 0], "outputCostMicroUsd": [0, 0, 0, 0, 0], "inputCostMicroUsd": [0, 0, 0, 0, 0],
+            "cacheWriteTokens": [4000, 0, 100, 9000, 0],
+            // 金額の内訳（4 つの和は金額）。書きの額の順（点 3・2・0・1）は、金額の順（点 2・0・3・1）と違う。
+            "cacheReadCostMicroUsd": [1_000_000, 200_000, 5000, 2_000_000, 200_000],
+            "cacheWriteCostMicroUsd": [100_000, 50_000, 30_000, 200_000, 600_000],
+            "outputCostMicroUsd": [99_900, 49_900, 4900, 299_900, 99_900],
+            "inputCostMicroUsd": [100, 100, 100, 100, 100],
             "turns": [3, 1, 2, 6, 2],
             "maxContext": [61_000, 62_000, 9000, 120_000, 80_000],
         },
@@ -126,6 +131,9 @@ fn axis_node<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Nod
 fn choose(harness: &mut Harness<'_, App>, slot: &str, item: &str) {
     assert!(combo(harness, slot), "欄の選び「{slot}」が在る");
     harness.get_by_role_and_label(Role::ComboBox, slot).click();
+    harness.run();
+    // 欄の一覧は、見える枠に収まらなければ巻く（試験の窓では下の欄が枠の外に出る）。人と同じく、巻いてから押す。
+    harness.get_by_label(item).scroll_to_me();
     harness.run();
     harness.get_by_label(item).click();
     harness.run();
@@ -2285,6 +2293,54 @@ fn 一回あたりの金額で並べると_割った値の順になる() {
             vec![KEY_1, KEY_0, KEY_2, KEY_3]
         )
     );
+}
+
+#[test]
+fn 金額の内訳で並べると_その額の順になる() {
+    // 書きの額: 点 0 $0.15・点 1 $0.03・点 2 $0.20・点 3 $0.60。文脈の長さの順（点 2・3・1・0）でも、金額の順でもない。
+    let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
+    press(&mut harness, "並べる: cache 書きの金額 (USD)");
+    let first = table_rows(&harness);
+    press(&mut harness, "並べる: cache 書きの金額 (USD)");
+    let second = table_rows(&harness);
+    assert_eq!(
+        (first, second),
+        (
+            vec![KEY_3, KEY_2, KEY_0, KEY_1],
+            vec![KEY_1, KEY_0, KEY_2, KEY_3]
+        )
+    );
+}
+
+#[test]
+fn 金額の内訳どうしは_url_で選んでそろえられ_軸の名は組_1_の名() {
+    let harness = started("#x=cacheReadCost&y=cacheWriteCost");
+    assert_eq!(
+        (harness.state().status().x, harness.state().status().y),
+        ("cacheReadCost", "cacheWriteCost")
+    );
+    assert!(shown(&harness, "横: cache 読みの金額 (USD)"));
+    assert!(shown(&harness, "縦: cache 書きの金額 (USD)"));
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+}
+
+#[test]
+fn 値段の表に無い_model_と_表が古いかもしれない_model_は_帯で知らせる() {
+    let mut json = sample();
+    json["unpricedModels"] = json!(["claude-new-6"]);
+    json["mispricedModels"] = json!(["m1", "m2"]);
+    let harness = loaded(answer(json));
+    assert!(shown(
+        &harness,
+        "値段の表に無い model: claude-new-6（その行の金額の内訳は 0）。"
+    ));
+    assert!(shown(
+        &harness,
+        "値段の表が古いかもしれない model: m1, m2（金額の内訳の割合がずれうる）。"
+    ));
+    let harness = loaded(answer(sample()));
+    assert!(harness.query_by_label_contains("値段の表").is_none());
 }
 
 #[test]

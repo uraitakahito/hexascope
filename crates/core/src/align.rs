@@ -213,6 +213,10 @@ mod tests {
             a.rows.output_tokens.push(output);
             a.rows.cache_read_tokens.push(read);
             a.rows.cache_write_tokens.push(0);
+            a.rows.cache_read_cost_micro_usd.push(0);
+            a.rows.cache_write_cost_micro_usd.push(0);
+            a.rows.output_cost_micro_usd.push(0);
+            a.rows.input_cost_micro_usd.push(0);
             a.rows.turns.push(turns);
             a.rows.max_context.push(context);
         }
@@ -249,6 +253,19 @@ mod tests {
         );
         // 同じ欄どうしも、そろえられる。
         assert_eq!(eligible(&[t(Dim::Cost), t(Dim::Cost)]), [true, true]);
+        // 金額の内訳は USD: 内訳どうし・金額とはそろえられ、同じ物のトークンとはそろえられない。
+        assert_eq!(
+            eligible(&[ax(Dim::CacheReadCost, LIN), ax(Dim::CacheWriteCost, LIN)]),
+            [true, true]
+        );
+        assert_eq!(
+            eligible(&[t(Dim::OutputCost), t(Dim::InputCost), t(Dim::Cost)]),
+            [true, true, true]
+        );
+        assert_eq!(
+            eligible(&[t(Dim::CacheReadCost), t(Dim::CacheReadTokens)]),
+            [false, false]
+        );
         // 3 本: 3 本とも・2 本だけ（Z が USD）・無い（カテゴリ）。
         assert_eq!(
             eligible(&[

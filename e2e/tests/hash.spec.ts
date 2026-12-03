@@ -95,6 +95,16 @@ test('#align でそろえる軸が替わり、同じ単位の log どうしは�
   expect(problems).toEqual([]);
 });
 
+test('#x・#y で金額の内訳の欄（cache 読みの金額・cache 書きの金額）を選べる', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#x=cacheReadCost&y=cacheWriteCost');
+  await expectSlots(page, 'cacheReadCost', 'cacheWriteCost', 'model', 'outputTokens');
+  await page.goto('about:blank');
+  await openReady(page, '/#view=space&x=outputCost&y=inputCost&z=cost');
+  await expect(body(page)).toHaveAttribute('data-z', 'cost');
+  expect(problems).toEqual([]);
+});
+
 test('知らない名と値は読み飛ばし、そこは既定のまま', async ({ page }) => {
   const problems = collectProblems(page);
   // days=8 は選べない期間、y=nope は知らない欄、zoom は知らない名。読める x と size だけが替わる。

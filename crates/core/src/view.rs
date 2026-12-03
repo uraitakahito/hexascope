@@ -22,6 +22,29 @@ pub const PER_RESPONSE_FLOOR: f64 = 0.0001;
 /// log の軸で、これより小さい数（トークン・回の数。0 と負も）を寄せる下の端。
 pub const COUNT_FLOOR: f64 = 1.0;
 
+/// log の軸で、これより小さい金額の内訳（USD。0 と負も）を寄せる下の端。額の最小の単位（100 万分の 1 ドル）。
+/// 入力の金額は 1 点で $0.0001 を下回ることが多い（31 日の行の中央が $0.00014）ので、金額の下の端より 3 桁下げる。
+pub const MICRO_USD_FLOOR: f64 = 0.000_001;
+
+/// log の軸で、欄の値を寄せる下の端。欄を足した時に腕の書き忘れを compile が止めるよう、どの欄も名指して書く。
+pub fn floor(dim: Dim) -> f64 {
+    match dim {
+        Dim::Cost => COST_FLOOR,
+        Dim::CostPerResponse => PER_RESPONSE_FLOOR,
+        Dim::CacheReadCost | Dim::CacheWriteCost | Dim::OutputCost | Dim::InputCost => {
+            MICRO_USD_FLOOR
+        }
+        Dim::InputTokens
+        | Dim::OutputTokens
+        | Dim::CacheReadTokens
+        | Dim::CacheWriteTokens
+        | Dim::Turns
+        | Dim::MaxContext => COUNT_FLOOR,
+        // 時刻とカテゴリの欄は log の軸にならない（[`Axis::log`]）。
+        Dim::Time | Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => COUNT_FLOOR,
+    }
+}
+
 /// 点の半径の、下と上の限り（画面の点の単位）。
 pub const RADIUS_MIN: f32 = 2.5;
 pub const RADIUS_MAX: f32 = 15.5;
@@ -64,6 +87,11 @@ pub struct Point {
     pub output_tokens: i64,
     pub cache_read_tokens: i64,
     pub cache_write_tokens: i64,
+    /// 金額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。
+    pub cache_read_cost_micro_usd: i64,
+    pub cache_write_cost_micro_usd: i64,
+    pub output_cost_micro_usd: i64,
+    pub input_cost_micro_usd: i64,
     pub turns: i64,
     pub max_context: i64,
 }
@@ -84,6 +112,10 @@ fn point(answer: &Answer, i: usize) -> Option<Point> {
         output_tokens: *rows.output_tokens.get(i)?,
         cache_read_tokens: *rows.cache_read_tokens.get(i)?,
         cache_write_tokens: *rows.cache_write_tokens.get(i)?,
+        cache_read_cost_micro_usd: *rows.cache_read_cost_micro_usd.get(i)?,
+        cache_write_cost_micro_usd: *rows.cache_write_cost_micro_usd.get(i)?,
+        output_cost_micro_usd: *rows.output_cost_micro_usd.get(i)?,
+        input_cost_micro_usd: *rows.input_cost_micro_usd.get(i)?,
         turns: *rows.turns.get(i)?,
         max_context: *rows.max_context.get(i)?,
     })
@@ -120,6 +152,18 @@ pub fn merge(answer: &Answer) -> Vec<Point> {
         p.output_tokens = p.output_tokens.saturating_add(row.output_tokens);
         p.cache_read_tokens = p.cache_read_tokens.saturating_add(row.cache_read_tokens);
         p.cache_write_tokens = p.cache_write_tokens.saturating_add(row.cache_write_tokens);
+        p.cache_read_cost_micro_usd = p
+            .cache_read_cost_micro_usd
+            .saturating_add(row.cache_read_cost_micro_usd);
+        p.cache_write_cost_micro_usd = p
+            .cache_write_cost_micro_usd
+            .saturating_add(row.cache_write_cost_micro_usd);
+        p.output_cost_micro_usd = p
+            .output_cost_micro_usd
+            .saturating_add(row.output_cost_micro_usd);
+        p.input_cost_micro_usd = p
+            .input_cost_micro_usd
+            .saturating_add(row.input_cost_micro_usd);
         p.turns = p.turns.saturating_add(row.turns);
         p.max_context = p.max_context.max(row.max_context);
     }
@@ -540,18 +584,23 @@ impl View {
             // castlist の行の回の数は 1 以上で、点は行の和なので 0 にはならない。0 なら 0（log の軸では下の端に寄せる）。
             Dim::CostPerResponse if p.turns > 0 => p.cost_micro_usd as f64 / 1e6 / p.turns as f64,
             Dim::CostPerResponse => 0.0,
+            Dim::CacheReadCost => p.cache_read_cost_micro_usd as f64 / 1e6,
+            Dim::CacheWriteCost => p.cache_write_cost_micro_usd as f64 / 1e6,
+            Dim::OutputCost => p.output_cost_micro_usd as f64 / 1e6,
+            Dim::InputCost => p.input_cost_micro_usd as f64 / 1e6,
             Dim::InputTokens => p.input_tokens as f64,
             Dim::OutputTokens => p.output_tokens as f64,
             Dim::CacheReadTokens => p.cache_read_tokens as f64,
             Dim::CacheWriteTokens => p.cache_write_tokens as f64,
             Dim::Turns => p.turns as f64,
             Dim::MaxContext => p.max_context as f64,
-            _ => 0.0,
+            // 数でない欄（欄を足した時に、数の欄の腕の書き忘れを compile が止めるよう、名指して書く）。
+            Dim::Time | Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => 0.0,
         }
     }
 
     /// 点 `i` の、図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、刻み方が log の数（[`Axis::log`]）は log10
-    /// （[`COST_FLOOR`]・[`COUNT_FLOOR`] より小さい値は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない）。無い点は 0。
+    /// （欄の下の端（[`floor`]）より小さい値は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない）。無い点は 0。
     /// 欄だけを渡すと、欄の既定の刻み方（[`Dim::spacing`]）。
     pub fn value(&self, axis: impl Into<Axis>, i: usize) -> f64 {
         let axis = axis.into();
@@ -567,12 +616,7 @@ impl View {
         }
         let x = self.number(dim, i);
         if axis.log() {
-            let floor = match dim {
-                Dim::Cost => COST_FLOOR,
-                Dim::CostPerResponse => PER_RESPONSE_FLOOR,
-                _ => COUNT_FLOOR,
-            };
-            x.max(floor).log10()
+            x.max(floor(dim)).log10()
         } else {
             x
         }
@@ -743,7 +787,7 @@ impl View {
     }
 
     /// 点 `i` の、欄の中身の字（点に指を乗せた時に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）、
-    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、1 回あたりの金額は `$0.106`（0.001 ドルより小さければ 4 桁まで。
+    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、金額の内訳は金額と同じで、0.0001 ドルより小さければ 6 桁まで、1 回あたりの金額は `$0.106`（0.001 ドルより小さければ 4 桁まで。
     /// 回の数が 0 なら `—`）、数は 3 桁ごとに `,` を入れた字。無い点は空。
     pub fn text(&self, dim: Dim, i: usize) -> String {
         let Some(p) = self.points.get(i) else {
@@ -766,6 +810,17 @@ impl View {
                     format!("${usd:.2}")
                 } else {
                     format!("${usd:.4}")
+                }
+            }
+            // 金額の内訳は、入力の額のように 1 点で $0.0001 を下回る物が多いので、そこまで下がれば 6 桁（1 µ$）まで。
+            Dim::CacheReadCost | Dim::CacheWriteCost | Dim::OutputCost | Dim::InputCost => {
+                let usd = self.number(dim, i);
+                if usd == 0.0 || usd.abs() >= 0.01 {
+                    format!("${usd:.2}")
+                } else if usd.abs() >= 0.0001 {
+                    format!("${usd:.4}")
+                } else {
+                    format!("${usd:.6}")
                 }
             }
             // 1 回あたりは小数 3 桁（callboard の「1 回あたり」と同じ桁。0.001 ドルより小さければ 4 桁）。回の数が 0 なら「—」。
@@ -847,6 +902,8 @@ mod tests {
         output: i64,
         cache_read: i64,
         cache_write: i64,
+        /// 金額の内訳（cache 読み・cache 書き・出力・入力。µ$）。
+        parts: [i64; 4],
         turns: i64,
         context: i64,
     }
@@ -864,6 +921,7 @@ mod tests {
         output: 0,
         cache_read: 0,
         cache_write: 0,
+        parts: [0; 4],
         turns: 1,
         context: 0,
     };
@@ -891,6 +949,11 @@ mod tests {
             a.rows.output_tokens.push(r.output);
             a.rows.cache_read_tokens.push(r.cache_read);
             a.rows.cache_write_tokens.push(r.cache_write);
+            let [read, write, output, input] = r.parts;
+            a.rows.cache_read_cost_micro_usd.push(read);
+            a.rows.cache_write_cost_micro_usd.push(write);
+            a.rows.output_cost_micro_usd.push(output);
+            a.rows.input_cost_micro_usd.push(input);
             a.rows.turns.push(r.turns);
             a.rows.max_context.push(r.context);
         }
@@ -916,6 +979,7 @@ mod tests {
             output: 2,
             cache_read: 3,
             cache_write: 4,
+            parts: [40, 30, 20, 10],
             turns: 1,
             context: 500,
             ..BASE
@@ -982,6 +1046,11 @@ mod tests {
                 output_tokens: 6,
                 cache_read_tokens: 9,
                 cache_write_tokens: 12,
+                // 金額の内訳も足す（0・1・6 の 3 行）。
+                cache_read_cost_micro_usd: 120,
+                cache_write_cost_micro_usd: 90,
+                output_cost_micro_usd: 60,
+                input_cost_micro_usd: 30,
                 turns: 4,
                 max_context: 900,
             }
@@ -1466,6 +1535,36 @@ mod tests {
     }
 
     #[test]
+    fn 金額の内訳の_log_の座標は_百万分の_1_ドルまで寄せずに置く() {
+        let view = View::new(&answer(&[
+            R {
+                parts: [500_000, 1, 0, 2],
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T10:15:00Z",
+                parts: [0, 0, 0, 0],
+                ..BASE
+            },
+        ]));
+        // $0.5 は log10(0.5)。$1 の端（数の欄の下の端）に寄せない。
+        close(view.value(Dim::CacheReadCost, 0), 0.5f64.log10());
+        // 1 µ$ はそのまま、0 は下の端（1 µ$）に寄せる。
+        close(view.value(Dim::CacheWriteCost, 0), -6.0);
+        close(view.value(Dim::OutputCost, 0), -6.0);
+        close(view.value(Dim::InputCost, 0), (0.000_002f64).log10());
+        close(view.value(Dim::InputCost, 1), -6.0);
+        // 等間隔の軸は、ドルのまま。
+        close(
+            view.value(Axis::new(Dim::CacheReadCost, Spacing::Linear), 0),
+            0.5,
+        );
+        assert_eq!(floor(Dim::CacheReadCost), MICRO_USD_FLOOR);
+        assert_eq!(floor(Dim::Cost), COST_FLOOR);
+        assert_eq!(floor(Dim::CacheReadTokens), COUNT_FLOOR);
+    }
+
+    #[test]
     fn 点の中身の字と_凡例の両端の字() {
         let a = answer(&[
             R {
@@ -1480,6 +1579,7 @@ mod tests {
                 output: 999,
                 cache_read: 0,
                 cache_write: 1000,
+                parts: [5, 500, 10_000_000, 2_339_495],
                 turns: 3,
                 context: 61_000,
             },
@@ -1508,6 +1608,12 @@ mod tests {
         // 1 セントより小さい額は、4 桁まで。0 は $0.00。
         assert_eq!(view.text(Dim::Cost, 1), "$0.0012");
         assert_eq!(view.text(Dim::Cost, 2), "$0.00");
+        // 金額の内訳: 1 セント以上は 2 桁、0.0001 ドル以上は 4 桁、その下は 6 桁（1 µ$）。0 は $0.00。
+        assert_eq!(view.text(Dim::CacheReadCost, 0), "$0.000005");
+        assert_eq!(view.text(Dim::CacheWriteCost, 0), "$0.0005");
+        assert_eq!(view.text(Dim::OutputCost, 0), "$10.00");
+        assert_eq!(view.text(Dim::InputCost, 0), "$2.34");
+        assert_eq!(view.text(Dim::InputCost, 1), "$0.00");
         assert_eq!(view.text(Dim::InputTokens, 0), "1,234,567");
         assert_eq!(view.text(Dim::InputTokens, 1), "-1,234");
         assert_eq!(view.text(Dim::OutputTokens, 0), "999");
