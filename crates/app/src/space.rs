@@ -403,11 +403,19 @@ impl Room {
                 };
                 ui.label(RichText::new(text).color(axis_color(k)));
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(mute(
-                    "引いて回す ・ 輪で寄る ・ 2 度押すと戻す ・ 押すと選ぶ",
-                ));
-            });
+            // 操作の字は、名と「1 マス」の値の後に入りきる時だけ出す（名が長い時に重ならない。行の高さは替えない）。
+            let hint = mute("引いて回す ・ 輪で寄る ・ 2 度押すと戻す ・ 押すと選ぶ");
+            let galley = egui::WidgetText::from(hint.clone()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            );
+            if galley.size().x + ui.spacing().item_spacing.x * 2.0 <= ui.available_width() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(hint);
+                });
+            }
         });
         let frame = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(frame, Sense::click_and_drag());
