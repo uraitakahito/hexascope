@@ -887,28 +887,34 @@ impl FourKeysRead {
         }
     }
 
-    /// 設定が届いた（`Some(fourKeys)`。設定を読めなければ `None`）。
-    pub fn configured(&mut self, four_keys: Option<bool>) {
+    /// 設定が届いた（`Some(fourKeys)`。設定を読めなければ `None`）。状態か答えが替わったなら真。
+    ///
+    /// 設定の読み直し（「読み直す」のたび）が読めなければ、前に分かった設定と答えを残す（一時の 503 で、課題の点を
+    /// 選べなくしない）。初めて読む設定が読めなければ、読めない訳を持つ。
+    pub fn configured(&mut self, four_keys: Option<bool>) -> bool {
         let was = self.on;
-        self.on = Some(four_keys == Some(true));
+        let before = self.state.clone();
         match four_keys {
+            // 同じ設定がまた届いた（読み直しのたびに設定を読む）なら、何もしない（読むのは、行を読む時）。
+            Some(true) if was == Some(true) => {}
             Some(true) => {
-                // 同じ設定がまた届いた（読み直しのたびに設定を読む）なら、何もしない（読むのは、行を読む時）。
-                if was == Some(true) {
-                    return;
-                }
+                self.on = Some(true);
                 self.due = self.asked.clone();
                 self.state = FourKeysState::Loading;
             }
             Some(false) => {
+                self.on = Some(false);
                 self.due = None;
                 self.state = FourKeysState::Off;
             }
+            None if was.is_some() => {}
             None => {
+                self.on = Some(false);
                 self.due = None;
                 self.state = FourKeysState::Failed(Failure::Unreadable);
             }
         }
+        self.state != before
     }
 
     /// 今読むべきなら、その問い（返した時から [`FourKeysRead::loaded`] までが読んでいる間）。
@@ -1896,10 +1902,36 @@ mod tests {
         assert_eq!(read.state.id(), "off");
         read.asked(&week);
         assert_eq!(read.request(), None);
-        // 設定を読めない: 訳を持つ。
+        // 設定を読めない: 前に分かった設定（偽）のまま。
+        read.configured(None);
+        assert_eq!(read.state.id(), "off");
+        assert_eq!(read.request(), None);
+    }
+
+    #[test]
+    fn four_keys_の設定を読み直せなければ_前の設定と答えを残し_初めてなら読めない訳() {
+        let first = Request::back(NOW, 31);
+        let week = Request::back(NOW, 7);
+        // 初めて読む設定が読めない: 訳を持ち、読まない。
+        let mut read = FourKeysRead::default();
+        read.asked(&first);
         read.configured(None);
         assert_eq!(read.state, FourKeysState::Failed(Failure::Unreadable));
         assert_eq!(read.request(), None);
+        // 後から設定が真で届けば、読む。
+        read.configured(Some(true));
+        assert_eq!(read.request(), Some(first.clone()));
+        assert!(read.loaded(Ok(four_keys_answer())));
+        // 読み直しで設定だけが読めない（一時の 503 など）: 真の設定と読めた答えを残す。
+        read.configured(None);
+        assert_eq!(read.state.id(), "ready");
+        assert_eq!(read.answer(), Some(&four_keys_answer()));
+        read.asked(&week);
+        assert_eq!(
+            read.request(),
+            Some(week),
+            "設定は真のまま、行と同じ期間で読む"
+        );
     }
 
     #[test]
