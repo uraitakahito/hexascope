@@ -2,7 +2,8 @@
 //!
 //! - 初めの並びは金額の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
 //! - 行を押すと、その点を選ぶ（空間と右の盤と同じ選び）。図で点を選ぶと、表はその行まで巻いて、行を明るくする。
-//! - 上に、絞りの字の欄（[`hexascope_core::View::matcher`]）。
+//! - 上に、「しまう」の button と、絞りの字の欄（[`hexascope_core::View::matcher`]）と、点の数。表をしまっている間は、同じ 1 行を
+//!   中央の下のしまった帯に出す（button は「表を出す」。[`filter_row`]）。
 //!
 //! 4.9 万点でも重くしない: 並べ替えは、答えか並べる欄が替わった時だけ（全部の点を並べて持つ）。窓か絞りが替わった時は、その
 //! 並びから行を拾い直すだけ。描くのは見えている行だけ（egui_table）。
@@ -16,6 +17,50 @@ use crate::theme::{ACCENT, FG, MUTE};
 /// 絞りの字の欄の名と、何も書いていない時の字。
 pub(crate) const FILTER_LABEL: &str = "絞り";
 pub(crate) const FILTER_HINT: &str = "モデル・役割・課題・席・手伝いの種類の名で絞る";
+
+/// 表をしまう button（表の枚の頭）と、出す button（しまった帯）の字。表は下に在るので、しまうは ▼、出すは ▲。
+pub(crate) const SHUT: &str = "▼ しまう";
+pub(crate) const OPEN: &str = "▲ 表を出す";
+
+/// しまった帯の高さ（画面の点の単位）。
+pub(crate) const BAR_HEIGHT: f32 = 32.0;
+
+/// [`filter_row`] で押した物。
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Pressed {
+    /// 頭の button を押した。
+    pub(crate) pressed: bool,
+    /// 絞りの字を替えた。
+    pub(crate) edited: bool,
+}
+
+/// 絞りの 1 行: 頭に `button` の字の button、絞りの字の欄、終わりに点の数（`count`）。表の枚の頭と、しまった帯が使う（2 つは
+/// 同時には出ない）。
+pub(crate) fn filter_row(
+    ui: &mut egui::Ui,
+    button: &str,
+    filter: &mut String,
+    count: usize,
+) -> Pressed {
+    ui.horizontal(|ui| {
+        let pressed = ui.button(button).clicked();
+        let label = ui.label(RichText::new(FILTER_LABEL).strong());
+        let edited = ui
+            .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(format!("{count} 点")).color(MUTE).size(11.5));
+                ui.add(
+                    egui::TextEdit::singleline(filter)
+                        .hint_text(FILTER_HINT)
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(label.id)
+                .changed()
+            })
+            .inner;
+        Pressed { pressed, edited }
+    })
+    .inner
+}
 
 /// 行の高さ（画面の点の単位）。
 const ROW_HEIGHT: f32 = 20.0;
@@ -116,31 +161,17 @@ impl Sheet {
         };
     }
 
-    /// 表の枚を描く: 上に絞りの字の欄、その下に表。返す真偽は、絞りの字を替えたか。`chosen` は選んだ点（行を押すと替える）。
+    /// 表の枚を描く: 上に絞りの 1 行（「しまう」・絞りの字の欄・点の数）、その下に表。返すのは、「しまう」を押したかと、絞りの
+    /// 字を替えたか。`chosen` は選んだ点（行を押すと替える）。
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
         view: &View,
         filter: &mut String,
         chosen: &mut Option<(Chosen, usize)>,
-    ) -> bool {
-        let edited = ui
-            .horizontal(|ui| {
-                let label = ui.label(RichText::new(FILTER_LABEL).strong());
-                ui.add(
-                    egui::TextEdit::singleline(filter)
-                        .hint_text(FILTER_HINT)
-                        .desired_width(f32::INFINITY),
-                )
-                .labelled_by(label.id)
-                .changed()
-            })
-            .inner;
-        ui.label(
-            RichText::new(format!("{} 点", self.rows.len()))
-                .color(MUTE)
-                .size(11.5),
-        );
+    ) -> Pressed {
+        let shown = filter_row(ui, SHUT, filter, self.rows.len());
+        let edited = shown.edited;
         let now = chosen.as_ref().map(|(_, i)| *i);
         let key = chosen.as_ref().map(|(key, _)| key);
         let mut table = Table::new()
@@ -184,7 +215,7 @@ impl Sheet {
         if header.is_some() || row.is_some() || edited {
             ui.ctx().request_repaint();
         }
-        edited
+        shown
     }
 }
 
