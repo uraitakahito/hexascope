@@ -3593,6 +3593,119 @@ fn 期間を替えた直後_新しい行と古い_four_keys_の答えでは点�
     assert_eq!((status.kind, status.issues), ("issues", 2));
 }
 
+// review-15 の指摘 2〜5。
+
+#[test]
+fn 期間を替えて行だけ先に届いた時は_週の行を出さず_four_keys_が届けば出す() {
+    let mut harness = with_four_keys(four_keys_weeks());
+    assert_eq!(harness.state().status().weeks, 5);
+    press(&mut harness, "7 日");
+    let request = harness.state_mut().poll(NOW).expect("7 日で読む");
+    harness.state_mut().loaded(answer(week(sample())));
+    harness.run();
+    // 7 日の時の帯の下に、31 日の週を出さない。
+    assert!(!shown(&harness, W47));
+    assert_eq!(harness.state().weeks_row(), None);
+    let status = harness.state().status();
+    assert_eq!((status.weeks, status.inferred), (0, 0));
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness
+        .state_mut()
+        .four_keys_loaded(Ok(fk(week(four_keys_weeks()))));
+    harness.run();
+    assert!(shown(&harness, W47));
+    assert!(harness.state().weeks_row().is_some());
+    let status = harness.state().status();
+    assert_eq!((status.weeks, status.inferred), (5, 2));
+}
+
+/// 行と four-keys の答えを、同じ期間（`from`〜`to`）で読めた画面（four-keys は `four_keys_json` の期間を替えた物）。
+fn with_span(from: &str, to: &str, four_keys_json: Value) -> Harness<'static, App> {
+    let span = |mut json: Value| {
+        json["from"] = json!(from);
+        json["to"] = json!(to);
+        json
+    };
+    let mut app = App::new();
+    let _ = app.poll(NOW).expect("初めの読み");
+    app.loaded(answer(span(sample())));
+    app.configured(Some(config(true)));
+    assert!(app.four_keys_request().is_some());
+    app.four_keys_loaded(Ok(fk(span(four_keys_json))));
+    harness(app)
+}
+
+#[test]
+fn 行の答えに期間が無ければ_週の行も記した物だけのチェックも出さない() {
+    // from と to が同じ（期間の長さが 0）: 時の帯も週の行も描けない。
+    let at = "2026-11-28T12:34:56Z";
+    let harness = with_span(at, at, four_keys_weeks());
+    assert_eq!(harness.state().strip(), None);
+    assert_eq!(harness.state().weeks_row(), None);
+    assert_eq!(harness.state().status().weeks, 0);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::CheckBox, RECORDED)
+            .is_none(),
+        "効く所の無いチェックは出さない"
+    );
+}
+
+/// 週の数の 1 行（repo `o/a`。lead は無い）。
+fn week_row(week: &str, monday: &str, deployments: i32) -> Value {
+    json!({
+        "repo": "o/a", "week": week, "monday": monday,
+        "deployments": deployments, "failedDeployments": 0, "inferredFailedDeployments": 0,
+        "recordedDeployments": deployments, "recordedFailedDeployments": 0,
+    })
+}
+
+#[test]
+fn 一年の期間で同じ週の番号が重なれば_週の名に年を付け_重ならなければ付けない() {
+    let mut json = four_keys();
+    json["changes"] = json!([]);
+    json["weeks"] = json!([
+        week_row("2025-W48", "2025-11-24", 1),
+        week_row("2026-W01", "2025-12-29", 0),
+        week_row("2026-W48", "2026-11-23", 2),
+    ]);
+    let harness = with_span("2025-11-28T12:34:56Z", "2026-11-28T12:34:56Z", json);
+    for text in [
+        "2025-W48（途中） デプロイ 1・変更障害率 0%・リードタイム —",
+        "2026-W01 デプロイ 0・変更障害率 —・リードタイム —",
+        "2026-W48（途中） デプロイ 2・変更障害率 0%・リードタイム —",
+    ] {
+        assert!(shown(&harness, text), "{text}");
+    }
+    // 年をまたいでも、番号が重ならなければ今のまま。
+    let mut json = four_keys();
+    json["changes"] = json!([]);
+    json["weeks"] = json!([
+        week_row("2025-W52", "2025-12-22", 1),
+        week_row("2026-W01", "2025-12-29", 2),
+    ]);
+    let harness = with_span("2025-12-24T12:34:56Z", "2026-01-02T12:34:56Z", json);
+    for text in [
+        "W52（途中） デプロイ 1・変更障害率 0%・リードタイム —",
+        "W01（途中） デプロイ 2・変更障害率 0%・リードタイム —",
+    ] {
+        assert!(shown(&harness, text), "{text}");
+    }
+}
+
+#[test]
+fn 課題の散布図を描かない枚では_課題の初めの点の位置を書かない() {
+    let mut harness = issues_shown(four_keys());
+    assert_ne!(harness.state().status().issue_probe, "");
+    open_sheet(&mut harness);
+    // 表の tab だけを開く（課題の散布図は描かない）。
+    let to = harness.get_by_label(SPACE_TAB).rect().right_center() + vec2(60.0, 0.0);
+    drag_tab(&mut harness, TABLE_TAB, to);
+    assert_eq!(harness.state().status().panes, "table");
+    assert_eq!(harness.state().status().issue_probe, "");
+    assert_eq!(harness.state().issue_spot("t-1"), None);
+}
+
 #[test]
 fn 同じ設定がまた届いても_課題の散布図の動かした所は戻らない() {
     let mut harness = issues_shown(four_keys());
