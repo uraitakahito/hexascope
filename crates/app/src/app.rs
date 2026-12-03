@@ -22,7 +22,7 @@ use crate::state::{
     Status, scale_id,
 };
 use crate::strip::{self, Strip};
-use crate::table::Sheet;
+use crate::table::{self, Sheet};
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE, OUTSIDE_FADE};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
@@ -414,6 +414,11 @@ impl App {
             listed: self.sheet.rows.len(),
             filter: self.filter.clone(),
             panes: self.layout.text(),
+            sheet: if self.layout.sheet_open() {
+                "open"
+            } else {
+                "shut"
+            },
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
         }
     }
@@ -454,6 +459,7 @@ impl App {
                 )
                 .show(ui, |ui| self.strip.show(ui, span, &loaded.bars));
         }
+        self.sheet_bar(ui);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(10.0))
             .show(ui, |ui| self.center(ui));
@@ -611,6 +617,45 @@ impl App {
     }
 
     /// 中央: 散布図か空間。まだ読めていない時・届かない時・行が無い時は、どちらの画面でも、その旨の字。
+    /// 表の行を拾い直し（答え・窓・絞り・並びが替わった時だけ。行が 0 の答えでも拾い直し、data-listed を 0 にする）、表を
+    /// しまっている間は、中央の下に、しまった帯（「表を出す」・絞りの欄・点の数）を出す。帯を出すのは、割りを描く時（読めて
+    /// いて、この期間に行が在る時）だけ。時の帯の後・中央の前に描くので、時の帯の上に出る。
+    fn sheet_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(loaded) = &self.loaded else {
+            return;
+        };
+        self.sheet.refresh(
+            &loaded.view,
+            self.generation,
+            self.strip.window,
+            self.filtered,
+            &self.matched,
+        );
+        if loaded.view.is_empty() || self.layout.sheet_open() {
+            return;
+        }
+        let pressed = egui::Panel::bottom("sheet")
+            .exact_size(table::BAR_HEIGHT)
+            .frame(
+                egui::Frame::new()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(10, 4)),
+            )
+            .show(ui, |ui| {
+                table::filter_row(ui, table::OPEN, &mut self.filter, self.sheet.rows.len())
+            })
+            .inner;
+        if pressed.edited {
+            self.refilter();
+        }
+        if pressed.pressed {
+            self.layout.show_sheet();
+        }
+        if pressed.edited || pressed.pressed {
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn center(&mut self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
             match self.failure {
@@ -626,14 +671,6 @@ impl App {
             return;
         };
         let window = self.strip.window;
-        // 表の行（答え・窓・絞り・並びが替わった時だけ拾い直す）。行が 0 の答えでも拾い直す（data-listed を 0 にする）。
-        self.sheet.refresh(
-            &loaded.view,
-            self.generation,
-            window,
-            self.filtered,
-            &self.matched,
-        );
         if loaded.view.is_empty() {
             ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
             return;
@@ -659,12 +696,18 @@ impl App {
             filter: &mut self.filter,
             edited: false,
             touched: None,
+            shut: false,
         };
         self.layout.tree.ui(&mut panes, ui);
         // 最後に触った図: この枚で、中を押した図か、tab を押した（引き始めた）図。
-        let edited = panes.edited;
+        let (edited, shut) = (panes.edited, panes.shut);
         if let Some(screen) = panes.touched {
             self.screen = screen;
+        }
+        // 表の枚で「しまう」を押した（枚を描いている間は木を借りているので、描いた後に当てる）。
+        if shut {
+            self.layout.shut_sheet(self.screen);
+            ui.ctx().request_repaint();
         }
         if edited {
             self.refilter();
@@ -692,6 +735,8 @@ struct Panes<'a> {
     edited: bool,
     /// この枚で、中を押した図。
     touched: Option<Screen>,
+    /// この枚で、表の「しまう」を押した。
+    shut: bool,
 }
 
 impl egui_tiles::Behavior<Pane> for Panes<'_> {
@@ -733,9 +778,11 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                 }
                 Pane::Space => self.room.show(ui, self.view, self.lens, self.matched),
                 Pane::Table => {
-                    self.edited |=
-                        self.sheet
-                            .show(ui, self.view, self.filter, &mut self.room.chosen);
+                    let shown = self
+                        .sheet
+                        .show(ui, self.view, self.filter, &mut self.room.chosen);
+                    self.edited |= shown.edited;
+                    self.shut |= shown.pressed;
                 }
             });
         egui_tiles::UiResponse::None

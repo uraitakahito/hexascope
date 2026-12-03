@@ -180,7 +180,8 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             listed: 0,
             filter: String::new(),
             truncated: "false",
-            panes: "scatter,table".to_owned(),
+            panes: "scatter".to_owned(),
+            sheet: "shut",
             as_of: String::new(),
         }
     );
@@ -287,7 +288,8 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             listed: 4,
             filter: String::new(),
             truncated: "false",
-            panes: "scatter,table".to_owned(),
+            panes: "scatter".to_owned(),
+            sheet: "shut",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
     );
@@ -869,7 +871,8 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             listed: 4,
             filter: String::new(),
             truncated: "false",
-            panes: "space,table".to_owned(),
+            panes: "space".to_owned(),
+            sheet: "shut",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
         }
     );
@@ -1811,24 +1814,177 @@ fn 狭い窓は_中を引くと動く() {
 const SCATTER_TAB: &str = "散布図（2D）";
 const SPACE_TAB: &str = "空間（3D）";
 const TABLE_TAB: &str = "表";
-/// 表の枚の上の、絞りの字の欄の名。
+/// 絞りの字の欄の名（表の枚の上と、しまった帯）。
 const FILTER: &str = "絞り";
+/// 表を出す（しまった帯）・しまう（表の枚の上）の button の字。
+const OPEN: &str = "▲ 表を出す";
+const SHUT: &str = "▼ しまう";
+
+/// しまってある表を出す。
+fn open_sheet(harness: &mut Harness<'_, App>) {
+    press(harness, OPEN);
+}
 
 #[test]
-fn 初めの割りは_上に散布図と空間の_tab_下に表() {
+fn 初めの割りは_上に散布図と空間の_tab_表はしまって下に帯() {
     let harness = loaded(answer(sample()));
     let status = harness.state().status();
     assert_eq!(
         (
             status.panes,
+            status.sheet,
             status.view,
-            [SCATTER_TAB, SPACE_TAB, TABLE_TAB, FILTER].map(|label| shown(&harness, label)),
+            [SCATTER_TAB, SPACE_TAB, FILTER, OPEN].map(|label| shown(&harness, label)),
+            [TABLE_TAB, SHUT].map(|label| shown(&harness, label)),
         ),
-        ("scatter,table".to_owned(), "scatter", [true; 4])
+        (
+            "scatter".to_owned(),
+            "shut",
+            "scatter",
+            [true; 4],
+            [false; 2]
+        )
     );
     // 開いている tab の枚だけを描く: 散布図の軸の名は在り、空間の軸の名は無い。
     assert!(shown(&harness, "横: 時刻"));
     assert!(!shown(&harness, "X: モデル"));
+}
+
+#[test]
+fn 表を出すと表の枚と_しまうが出て_しまうと帯に戻る() {
+    let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
+    let status = harness.state().status();
+    let opened = (
+        status.panes,
+        status.sheet,
+        [TABLE_TAB, SHUT, FILTER].map(|label| shown(&harness, label)),
+        shown(&harness, OPEN),
+    );
+    press(&mut harness, SHUT);
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            opened,
+            (
+                status.panes,
+                status.sheet,
+                shown(&harness, OPEN),
+                shown(&harness, TABLE_TAB)
+            )
+        ),
+        (
+            ("scatter,table".to_owned(), "open", [true; 3], false),
+            ("scatter".to_owned(), "shut", true, false)
+        )
+    );
+}
+
+#[test]
+fn しまうと散布図の枚は帯の上まで伸び_出すと上_3_分の_2_に戻る() {
+    let mut harness = loaded(answer(sample()));
+    // 散布図の枚の下は、横の軸の名の下（枚の余白の分だけ上）。
+    let shut = harness.get_by_label("横: 時刻").rect().bottom();
+    let bar = harness.get_by_label(OPEN).rect().top();
+    open_sheet(&mut harness);
+    let open = harness.get_by_label("横: 時刻").rect().bottom();
+    let table = harness.get_by_label(TABLE_TAB).rect().top();
+    assert!(
+        (0.0..=40.0).contains(&(bar - shut)),
+        "しまうと、軸の名の下（{shut}）は帯の上（{bar}）に接する"
+    );
+    assert!(
+        (0.0..=40.0).contains(&(table - open)),
+        "出すと、軸の名の下（{open}）は表の tab の上（{table}）に接する"
+    );
+    assert!(
+        shut - open > 150.0,
+        "しまうと散布図が表の分だけ伸びる（{open} → {shut}）"
+    );
+}
+
+#[test]
+fn 境を引いて広さを替えてから_しまって出すと_替えた広さに戻る() {
+    let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
+    let before = harness.get_by_label(TABLE_TAB).rect().top();
+    // 上の箱と表の箱の境（表の tab の少し上）を、上へ 100 引く。
+    drag(&mut harness, pos2(700.0, before - 3.0), vec2(0.0, -100.0));
+    let moved = harness.get_by_label(TABLE_TAB).rect().top();
+    press(&mut harness, SHUT);
+    open_sheet(&mut harness);
+    let back = harness.get_by_label(TABLE_TAB).rect().top();
+    assert!(
+        before - moved > 50.0,
+        "境を引くと表が広がる（{before} → {moved}）"
+    );
+    assert!(
+        (back - moved).abs() < 1.0,
+        "出すと替えた広さ（{moved}）に戻る（{back}）"
+    );
+}
+
+#[test]
+fn しまった帯の絞りでも_図と点の数が減る() {
+    let mut harness = space(answer(sample()));
+    let before = shown(&harness, "4 点");
+    type_filter(&mut harness, "haiku");
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            before,
+            status.sheet,
+            status.filter,
+            status.listed,
+            status.inside,
+            status.drawn,
+            shown(&harness, "1 点")
+        ),
+        (true, "shut", "haiku".to_owned(), 1, 1, 1, true)
+    );
+    // 出すと、表の枚の絞りの欄に同じ字が在り、行も絞ってある。
+    open_sheet(&mut harness);
+    assert_eq!(
+        (harness.state().status().filter, table_rows(&harness)),
+        ("haiku".to_owned(), vec![KEY_1])
+    );
+}
+
+#[test]
+fn 表を図の_tab_の箱へ移してからしまうと_表だけが隠れ_箱は図の_tab_を開く() {
+    let mut harness = space(answer(sample()));
+    open_sheet(&mut harness);
+    let to = harness.get_by_label(SPACE_TAB).rect().right_center() + vec2(60.0, 0.0);
+    drag_tab(&mut harness, TABLE_TAB, to);
+    let moved = harness.state().status().panes;
+    press(&mut harness, SHUT);
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            moved,
+            status.panes,
+            status.sheet,
+            shown(&harness, SPACE_TAB)
+        ),
+        ("table".to_owned(), "space".to_owned(), "shut", true)
+    );
+}
+
+#[test]
+fn 読んでいる間と_行が無い時は_しまった帯を出さない() {
+    let mut app = App::new();
+    assert!(app.poll(NOW).is_some());
+    let reading = harness(app);
+    let empty = loaded(empty());
+    assert_eq!(
+        [
+            shown(&reading, READING),
+            shown(&reading, OPEN),
+            shown(&empty, NO_ROWS),
+            shown(&empty, OPEN),
+        ],
+        [true, false, true, false]
+    );
 }
 
 #[test]
@@ -1838,13 +1994,13 @@ fn 上の帯の空間は_空間の_tab_を開き_最後に触った図にする(
     let status = harness.state().status();
     assert_eq!(
         (status.panes, status.view, shown(&harness, "X: モデル")),
-        ("space,table".to_owned(), "space", true)
+        ("space".to_owned(), "space", true)
     );
     // #view=space で開くと、初めから空間の tab。
     let mut app = App::starting(Start::parse("#view=space"));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
-    assert_eq!(app.status().panes, "space,table");
+    assert_eq!(app.status().panes, "space");
 }
 
 #[test]
@@ -1861,7 +2017,7 @@ fn tab_を開くと最後に触った図になり_左の盤はその図の割り
     assert_eq!(
         (opened, space, scatter, harness.state().screen()),
         (
-            (Screen::Space, "space,table".to_owned()),
+            (Screen::Space, "space".to_owned()),
             Dim::Actor,
             Dim::Time,
             Screen::Scatter
@@ -1916,7 +2072,7 @@ fn 左右に並べると両方の図が見え_中を押した図が最後に触�
     assert_eq!(
         (dropped, space, scatter),
         (
-            ("scatter,space,table".to_owned(), Screen::Space),
+            ("scatter,space".to_owned(), Screen::Space),
             (Screen::Space, KEY_2.to_owned()),
             Screen::Scatter
         )
@@ -1936,10 +2092,7 @@ fn 引いて離した_tab_の図が最後に触った図になり_見えてい�
     let clicked = harness.state().screen();
     assert_eq!(
         (dropped, clicked),
-        (
-            ("scatter,space,table".to_owned(), Screen::Scatter),
-            Screen::Space
-        )
+        (("scatter,space".to_owned(), Screen::Scatter), Screen::Space)
     );
 }
 
@@ -1995,6 +2148,7 @@ fn 選びが開いている時の_esc_は_空間の選びも外さない() {
 #[test]
 fn 図が見えていない時は_左の盤がその旨を出し_空間の印は空() {
     let mut harness = space(answer(sample()));
+    open_sheet(&mut harness);
     // 表の tab を、上の tab の箱の帯（空間の tab の右）へ引いて、その箱の tab にする（図はどれも見えない）。
     let to = harness.get_by_label(SPACE_TAB).rect().right_center() + vec2(60.0, 0.0);
     drag_tab(&mut harness, TABLE_TAB, to);
@@ -2042,13 +2196,15 @@ fn type_filter(harness: &mut Harness<'_, App>, text: &str) {
 
 #[test]
 fn 表は窓の内の点を_初めは金額の大きい順に出す() {
-    let harness = loaded(answer(sample()));
+    let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
     assert_eq!(
         (table_rows(&harness), harness.state().status().listed),
         (vec![KEY_2, KEY_0, KEY_3, KEY_1], 4)
     );
     // 窓の内の点だけ（2026-11-28 の点 2・3）。
-    let harness = started(&format!("#window={NOV_28}"));
+    let mut harness = started(&format!("#window={NOV_28}"));
+    open_sheet(&mut harness);
     assert_eq!(
         (table_rows(&harness), harness.state().status().listed),
         (vec![KEY_2, KEY_3], 2)
@@ -2060,6 +2216,7 @@ fn 一回あたりの金額で並べると_割った値の順になる() {
     // 点 0: $1.50 ÷ 4 回 = $0.375・点 1: $0.04 ÷ 2 回 = $0.02・点 2: $2.50 ÷ 6 回 ≒ $0.417・点 3: $0.90 ÷ 2 回 = $0.45。
     // 金額の順（2・0・3・1）とは違う。
     let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
     press(&mut harness, "並べる: 1 回あたりの金額 (USD)");
     let first = table_rows(&harness);
     press(&mut harness, "並べる: 1 回あたりの金額 (USD)");
@@ -2076,6 +2233,7 @@ fn 一回あたりの金額で並べると_割った値の順になる() {
 #[test]
 fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() {
     let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
     press(&mut harness, "並べる: 時刻");
     let newest = table_rows(&harness);
     press(&mut harness, "並べる: 時刻");
@@ -2098,6 +2256,7 @@ fn 行を押すと_その点を選び_右の盤に出す() {
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
+    open_sheet(&mut harness);
     harness.get_by_label(KEY_2).click();
     harness.run();
     assert_eq!(
@@ -2135,6 +2294,7 @@ fn 絞りの字を打つと_合わない点は図と表から消え_指も当た
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
+    open_sheet(&mut harness);
     let hidden = spot(&harness, 2);
     type_filter(&mut harness, "haiku");
     harness.hover_at(hidden);
@@ -2155,7 +2315,8 @@ fn 絞りの字を打つと_合わない点は図と表から消え_指も当た
 
 #[test]
 fn 入口の_filter_は絞りの字の欄に入る() {
-    let harness = started("#filter=tpm");
+    let mut harness = started("#filter=tpm");
+    open_sheet(&mut harness);
     let status = harness.state().status();
     assert_eq!(
         (status.filter, status.listed, table_rows(&harness)),
@@ -2186,8 +2347,9 @@ fn scatter_spot(harness: &Harness<'_, App>, i: usize) -> Pos2 {
 }
 
 #[test]
-fn 初めの割りで行を押すと_右の盤に中身を出し_散布図に枠を描く() {
+fn 表を出して行を押すと_右の盤に中身を出し_散布図に枠を描く() {
     let mut harness = loaded(answer(sample()));
+    open_sheet(&mut harness);
     let before = (shown(&harness, CHOSEN), harness.state().scatter_ring());
     harness.get_by_label(KEY_2).click();
     harness.run();
@@ -2252,6 +2414,7 @@ fn 行を押しても表は巻かず_図で選ぶと巻き_読み直しで同じ
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
+    open_sheet(&mut harness);
     let start = harness.state().table_scrolls();
     // 表の行を押す: その行は指の下に在るので、巻かない。
     harness.get_by_label(KEY_0).click();

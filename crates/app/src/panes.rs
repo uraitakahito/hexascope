@@ -4,7 +4,10 @@
 //! （tab を引いて、横に並べる・上下に並べる・別の箱へ移す。境の線を引いて、広さを替える。egui_tiles の操作のまま）。
 //! 割りは覚えない（開き直すと初めの割り。読み直しと答えの替わりでは保つ）。URL にも書かない。
 //!
-//! 見えている枚: tab の箱の中で開いている枚（どの枚も、いつも tab の箱の中に在る）。
+//! 表は、しまえる（表の枚を隠す。egui_tiles の隠した印のまま持ち、出ているかは木から読む）。しまうと、残りの枚が空いた所を
+//! 分ける。出すと、しまう前の割合に戻る（egui_tiles は隠した枚の割合も持つ）。初めは、しまって始める。
+//!
+//! 見えている枚: tab の箱の中で開いている枚（どの枚も、いつも tab の箱の中に在る）。しまった表は見えていない。
 use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, Tiles, Tree};
 
 use crate::state::Screen;
@@ -82,7 +85,7 @@ impl Default for Layout {
 }
 
 impl Layout {
-    /// 初めの割り。`screen` の tab を開いておく。
+    /// 初めの割り。`screen` の tab を開いておき、表はしまっておく。
     pub(crate) fn new(screen: Screen) -> Self {
         let mut tiles = Tiles::default();
         let scatter = tiles.insert_pane(Pane::Scatter);
@@ -98,8 +101,35 @@ impl Layout {
         let mut layout = Self {
             tree: Tree::new(egui::Id::unique("panes"), root, tiles),
         };
-        layout.activate(Pane::of(screen));
+        layout.shut_sheet(screen);
         layout
+    }
+
+    /// 表が出ているか（表の枚が隠れていないか）。
+    pub(crate) fn sheet_open(&self) -> bool {
+        self.sheet().is_some_and(|id| self.tree.is_visible(id))
+    }
+
+    /// 表を出し、その tab を開く。
+    pub(crate) fn show_sheet(&mut self) {
+        if let Some(id) = self.sheet() {
+            self.tree.set_visible(id, true);
+        }
+        self.activate(Pane::Table);
+    }
+
+    /// 表をしまい（表の枚を隠す）、`screen` の図の tab を開く（表を図の tab の箱へ移してあった時に、箱がその図を開くように。
+    /// 開かなければ、egui_tiles は箱の初めの見えている tab を開く）。
+    pub(crate) fn shut_sheet(&mut self, screen: Screen) {
+        if let Some(id) = self.sheet() {
+            self.tree.set_visible(id, false);
+        }
+        self.activate(Pane::of(screen));
+    }
+
+    /// 表の枚の tile。
+    fn sheet(&self) -> Option<egui_tiles::TileId> {
+        self.tree.tiles.find_pane(&Pane::Table)
     }
 
     /// 枚 `pane` の tab を開く（その枚が在る tab の箱で）。
@@ -137,11 +167,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 初めの割りは_散布図と表_空間で始めれば空間と表() {
-        assert_eq!(Layout::new(Screen::Scatter).text(), "scatter,table");
-        assert_eq!(Layout::new(Screen::Space).text(), "space,table");
+    fn 初めの割りは_散布図だけで表はしまってある_空間で始めれば空間だけ() {
+        assert_eq!(Layout::new(Screen::Scatter).text(), "scatter");
+        assert_eq!(Layout::new(Screen::Space).text(), "space");
         let mut layout = Layout::default();
+        assert!(!layout.sheet_open());
         layout.activate(Pane::Space);
-        assert_eq!(layout.visible(), vec![Pane::Space, Pane::Table]);
+        assert_eq!(layout.visible(), vec![Pane::Space]);
+    }
+
+    #[test]
+    fn 表を出すと見え_しまうとまた隠れる() {
+        let mut layout = Layout::default();
+        layout.show_sheet();
+        assert!(layout.sheet_open());
+        assert_eq!(layout.text(), "scatter,table");
+        layout.shut_sheet(Screen::Scatter);
+        assert!(!layout.sheet_open());
+        assert_eq!(layout.text(), "scatter");
     }
 }

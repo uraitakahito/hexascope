@@ -512,6 +512,8 @@ pub struct Status {
     pub truncated: &'static str,
     /// 見えている枚（`scatter`・`space`・`table` の順で、見えている物を `,` でつなぐ）。
     pub panes: String,
+    /// 表が出ているか（`open`）、しまってあるか（`shut`）。
+    pub sheet: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
     pub as_of: String,
 }
