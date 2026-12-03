@@ -12,8 +12,8 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
-    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, View,
-    Window, bars, ramp,
+    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, Unit,
+    View, Window, bars, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
@@ -130,6 +130,8 @@ pub struct App {
     matcher: Option<Matcher>,
     /// 表の枚。
     sheet: Sheet,
+    /// 上の帯の、名（hexascope）の後ろから「読み直す」までの幅（前の枚で量った物。狭い窓で名を落とすかを決める）。
+    top_rest: f32,
 }
 
 impl App {
@@ -520,8 +522,17 @@ impl App {
     fn top(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").exact_size(40.0).show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(RichText::new("hexascope").strong().size(15.0));
-                ui.separator();
+                // 名は、窓が狭くて、名を置くと言語の切り替え（今の言語でない名だけの形）が入らない時は落とす（画面の部品と
+                // 言語の切り替えを先に残す）。名の後ろの幅は前の枚で量った物（名を落としても替わらないので、1 枚で落ち着く）。
+                let name = RichText::new("hexascope").strong().size(15.0);
+                let others: Vec<Lang> = Lang::ALL.into_iter().filter(|l| *l != self.lang).collect();
+                let spacing = ui.spacing().item_spacing.x;
+                let named = text_width(ui, &name) + spacing + SEPARATOR + spacing;
+                if named + self.top_rest + switch_width(ui, &others) <= ui.available_width() {
+                    ui.label(name);
+                    ui.separator();
+                }
+                let rest = ui.cursor().min.x;
                 for screen in Screen::ALL {
                     if ui
                         .selectable_label(self.screen == screen, screen.label())
@@ -553,18 +564,23 @@ impl App {
                 {
                     self.wanted = true;
                 }
+                self.top_rest = ui.cursor().min.x - rest;
+                // 言語の切り替え: 右の端に、言語の名をみな並べる。入らなければ、今の言語でない名だけ（押すとその言語）。
+                // それも入らなければ、右に寄せず「読み直す」の後ろに並べる（左の部品に重ねない。窓の外へ出る分は切れる）。
+                let room = ui.available_width();
+                let langs = if switch_width(ui, &Lang::ALL) <= room {
+                    Lang::ALL.to_vec()
+                } else {
+                    others
+                };
+                if switch_width(ui, &langs) > room {
+                    ui.separator();
+                    self.languages(ui, langs.iter().copied());
+                    return;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // 言語の切り替え（右の端。右から左へ置くので、English・日本語の順に置く）。押すと、この枚の残りの字から
-                    // その言語で引く（読み直さない。割り当て・選んだ点・目・時の窓は保つ）。
-                    for lang in Lang::ALL.into_iter().rev() {
-                        if ui
-                            .selectable_label(self.lang == lang, lang.name())
-                            .clicked()
-                        {
-                            self.lang = lang;
-                            i18n::set(lang);
-                        }
-                    }
+                    // 右から左へ置くので、English・日本語の順に置く。
+                    self.languages(ui, langs.iter().rev().copied());
                     ui.separator();
                     // 読んでいる印は、数より先に置く（狭い窓でも、読み直している間の印を数に譲らない）。
                     if self.loading {
@@ -601,6 +617,20 @@ impl App {
                 });
             });
         });
+    }
+
+    /// 言語の切り替えの名を、`langs` の順に置く。押すと、この枚の残りの字からその言語で引く（読み直さない。割り当て・
+    /// 選んだ点・目・時の窓は保つ）。
+    fn languages(&mut self, ui: &mut egui::Ui, langs: impl Iterator<Item = Lang>) {
+        for lang in langs {
+            if ui
+                .selectable_label(self.lang == lang, lang.name())
+                .clicked()
+            {
+                self.lang = lang;
+                i18n::set(lang);
+            }
+        }
     }
 
     /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）・値段の表に無い model・値段の表が古いかもしれない model。
@@ -936,14 +966,45 @@ pub(crate) fn keys_free(ui: &egui::Ui) -> bool {
 
 /// 字 `text` が、今の行の残りの幅に 1 行で入りきるか（前後の間も見込む）。入りきらない字を出さない所で使う。
 pub(crate) fn fits(ui: &egui::Ui, text: &RichText) -> bool {
-    let galley = egui::WidgetText::from(text.clone()).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Body,
-    );
-    galley.size().x + ui.spacing().item_spacing.x * 2.0 <= ui.available_width()
+    fits_within(ui, text, ui.available_width())
 }
+
+/// 字 `text` が、幅 `room` に 1 行で入りきるか（前後の間も見込む）。折り返す行（`horizontal_wrapped`）では
+/// `available_width` が行の残りでなく行の幅を返すので、残りを自分で量って渡す。
+pub(crate) fn fits_within(ui: &egui::Ui, text: &RichText, room: f32) -> bool {
+    text_width(ui, text) + ui.spacing().item_spacing.x * 2.0 <= room
+}
+
+/// 字を折らずに組んだ時の幅。
+fn text_width(ui: &egui::Ui, text: &RichText) -> f32 {
+    egui::WidgetText::from(text.clone())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x
+}
+
+/// 上の帯の言語の切り替え（区切りと、`langs` の名の選び）の幅。部品の間に `item_spacing` を足し、[`fits`] と同じく
+/// 終わりに 1 つ余らせる。
+fn switch_width(ui: &egui::Ui, langs: &[Lang]) -> f32 {
+    let spacing = ui.spacing();
+    let names: f32 = langs
+        .iter()
+        .map(|l| {
+            text_width(ui, &RichText::new(l.name()))
+                + spacing.button_padding.x * 2.0
+                + spacing.item_spacing.x
+        })
+        .sum();
+    names + SEPARATOR + spacing.item_spacing.x * 2.0
+}
+
+/// 区切りの線の幅（線の両側の空きを含む。egui の `Separator` の既定）。
+const SEPARATOR: f32 = 6.0;
 
 /// 控えめな字。
 pub(crate) fn mute(text: &str) -> RichText {
@@ -1069,6 +1130,7 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
                 .filter(|&k| now.on[k])
                 .map(|k| widths[k])
                 .fold(0.0, f64::max);
+            let mut squashed_tokens = false;
             for k in (0..axes.len()).filter(|&k| now.on[k]) {
                 let ratio = widths[k] / top;
                 if top > 0.0 && ratio < align::SQUASH {
@@ -1079,7 +1141,14 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
                             ("ratio", fraction(ratio).into()),
                         ],
                     ));
+                    squashed_tokens |= axes[k].dim.unit() == Some(Unit::Tokens);
                 }
+            }
+            // トークンの軸が潰れた時は、長さのほかに、金額への効きの見え方も変わることを書く（そろうのはトークンの量で、
+            // 1 トークンの値段は欄で違う。cache の書きは読みよりずっと高いのに、潰れた書きの軸の上では点がほとんど動かない）。
+            if squashed_tokens {
+                text.push('\n');
+                text.push_str(&t("align-squashed-price"));
             }
             text
         }

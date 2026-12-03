@@ -69,6 +69,7 @@ align-why-spacing = Different scale
 align-why-unit = Different unit
 align-stretched = { " · " }{ $axis } stretched
 align-squashed = { " · " }{ $axis } squashed to { $ratio }
+align-squashed-price = Gaps along a squashed axis look small. Token prices differ by field (cache writes cost more than reads), so its effect on cost may not be small. Uncheck it to see
 align-free = All axes stretched (not aligned)
 align-squash-free = Aligning would squash { $axis } to { $ratio }, so stretched
 align-none = Nothing to align (needs 2 same-unit axes)
