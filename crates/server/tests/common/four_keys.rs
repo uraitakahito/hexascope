@@ -128,6 +128,23 @@ pub struct Gauge {
     most: AtomicUsize,
 }
 
+/// 捌いている間だけ、数えた問いを 1 つ持つ。落ちても（`try_join!` が handler ごと落としても）減らす。
+struct Running(Arc<Gauge>);
+
+impl Running {
+    fn enter(gauge: Arc<Gauge>) -> Self {
+        let running = gauge.running.fetch_add(1, Ordering::SeqCst) + 1;
+        gauge.most.fetch_max(running, Ordering::SeqCst);
+        Self(gauge)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl Gauge {
     /// 同時に捌いていた問いの、いちばん多かった数。
     pub fn most(&self) -> usize {
@@ -146,15 +163,12 @@ pub fn routes(board: Board) -> (Router, Arc<Gauge>) {
             let board = board.clone();
             let gauge = gauge.clone();
             async move {
-                let running = gauge.running.fetch_add(1, Ordering::SeqCst) + 1;
-                gauge.most.fetch_max(running, Ordering::SeqCst);
+                let _running = Running::enter(gauge);
                 // 断る問いは待たない（すぐ落ちる上流）。
                 if !board.delay.is_zero() && !board.fails(path, &query) {
                     tokio::time::sleep(board.delay).await;
                 }
-                let response = reply(&board, path, &query);
-                gauge.running.fetch_sub(1, Ordering::SeqCst);
-                response
+                reply(&board, path, &query)
             }
         })
     };

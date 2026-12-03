@@ -227,7 +227,14 @@ async fn 記した物だけの_get_metrics_だけが落ちても_502() {
     assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
     let (_, code) = refused(&headers, &body, "BadGateway");
     assert_eq!(code, "errors.fourKeys.upstream");
-    assert_eq!(fake.seen().len(), 3, "3 つとも聞いた");
+    // try_join! は、落ちた問いを見た時に残りを落とすので、残りの 2 つが偽の server に届いたかは時による（数えない）。
+    // 落ちたのが、記した物だけの問いであることを見る。
+    let seen = fake.seen();
+    assert!(
+        seen.iter()
+            .any(|s| s.uri.starts_with("/api/metrics") && s.uri.contains("recordedOnly=true")),
+        "{seen:?}"
+    );
 }
 
 #[tokio::test]
