@@ -38,8 +38,6 @@ struct Loaded {
     rows: usize,
     /// 途中までなら、その訳。
     cut: Option<Cut>,
-    /// 額の内訳が無いので、図と表に出していない行の数（知らせの帯に出す）。
-    without_costs: u32,
     /// castlist が答えた時刻（RFC 3339）。
     as_of: Option<String>,
     /// 答えの期間（読めなければ無く、時の帯も出さない）。
@@ -207,7 +205,6 @@ impl App {
             view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
-            without_costs: answer.without_costs,
             as_of: answer.as_of,
             span,
         });
@@ -677,7 +674,7 @@ impl App {
         }
     }
 
-    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）・額の内訳の無い前の行。
+    /// 知らせの帯: 途中まで・届かない（前に読めた行を出している時）。
     fn notices(&self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
             return;
@@ -697,13 +694,6 @@ impl App {
             Some(Cut::Pages) => lines.push(t("notice-cut-pages")),
             Some(Cut::Time) => lines.push(t("notice-cut-time")),
             None => {}
-        }
-        // 額の内訳の無い前の行（castlist 2.3.0 より前に送った行。本の「額の内訳」）。
-        if loaded.without_costs > 0 {
-            lines.push(t_args(
-                "notice-without-costs",
-                &[("rows", loaded.without_costs.into())],
-            ));
         }
         if lines.is_empty() {
             return;
