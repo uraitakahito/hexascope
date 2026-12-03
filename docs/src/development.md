@@ -43,7 +43,7 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`hexascope.js`・`hexascope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
 | `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
-| `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
+| `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/core/src/space.rs` | 3D の空間の計算（芯の内）。目（向き・距離と、引いて回す・輪で寄る量の決まり）と、その行列（CPU の写しと GPU の shader が同じ物を使う）・点を画面の位置と深さに写す・指に近い点を選ぶ・欄の割り当てから点の 3D の位置を作る（カテゴリの欄は、点のまとめの鍵の字から決まる散らし）・軸の写しと目盛り・重なる目盛りの字の間引き。画面（`crates/app`）が呼ぶ |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |

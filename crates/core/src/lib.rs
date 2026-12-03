@@ -3,11 +3,13 @@
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
-//! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）。
+//! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）と、その単位（[`Unit`]）。
+//! - [`align`] は、同じ単位・同じ刻み方の軸を、1 単位が同じ長さになるようにそろえる選び（[`align::eligible`] など）。
 //! - [`view`] は、画面の計算。行をまとめて点にし（[`merge`]）、点を図の上の座標・目盛りの字・色・大きさに写す（[`View`]）。
 //! - [`timeline`] は、時の帯の計算。期間を棒に分けて額を足す（[`bars`]）・時の窓（[`Window`]）の内外と操作・再生の 1 歩（[`step`]）。
 //! - [`space`] は、3D の空間の計算。目（[`Eye`]）と、その行列・点を画面に写す（[`project`]）・指に近い点を選ぶ（[`pick`]）・
 //!   点の 3D の位置（[`positions`]）・軸の写し（[`Scale`]）と目盛りの字の間引き（[`labels`]）。
+pub mod align;
 pub mod dim;
 pub mod rows;
 pub mod space;
@@ -15,11 +17,12 @@ pub mod timeline;
 pub mod view;
 pub mod window;
 
-pub use dim::{Axis, Dim, Kind, Spacing};
+pub use dim::{Axis, Dim, Kind, Spacing, Unit};
 pub use rows::{Actor, Answer, Builder, Columns, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{
-    Axes, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, labels, pick, pick_by, positions,
-    project, scales, spread, ticks,
+    Axes, EDGE_MIN, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, edges, even_step, labels,
+    origin, pick, pick_by, positions, positions_in, project, scales, scales_in, spread, ticks,
+    ticks_by,
 };
 pub use timeline::{
     BAR_HOURS, BARS_MAX, Bars, Edge, PLAY_MS, PLAY_WIDTH_MS, Span, WINDOW_MIN_MS, Window, bar_ms,

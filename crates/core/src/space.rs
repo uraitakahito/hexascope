@@ -346,15 +346,52 @@ impl Scale {
 
 /// 3 つの軸の写し（[`View::range`] の幅を、箱の幅 [`EXTENT`] に合わせる）。
 pub fn scales(view: &View, axes: Axes) -> [Scale; 3] {
+    scales_in(view, axes, EXTENT)
+}
+
+/// 3 つの軸の写し（[`View::range`] の幅を、箱の半分の幅 `edges`（[`edges`] が決める）に合わせる）。
+pub fn scales_in(view: &View, axes: Axes, edges: [f32; 3]) -> [Scale; 3] {
     let axes = axes.axes();
     [0, 1, 2].map(|k| {
         let (lo, hi) = view.range(axes[k]);
         Scale {
             lo,
             hi,
-            extent: EXTENT[k],
+            extent: edges[k],
         }
     })
+}
+
+/// 箱の半分の幅の、短い方の限り。人が潰れる軸をそろえた時も、図の上で 1〜2 点の厚みを残す（回しても読めなくならない）。
+pub const EDGE_MIN: f32 = 0.02;
+
+/// 箱の半分の幅（x・y・z）。そろえた軸（`on` が真の軸。[`crate::align::effective`] の答え）は、1 単位（log は 1 桁）が
+/// 同じ長さになるよう、1 つの倍率 × 座標の幅にする。倍率は、そろえた軸の「今の辺（[`EXTENT`]）÷ 座標の幅」のいちばん
+/// 小さい物なので、どの辺も [`EXTENT`] を越えない（目の限り [`DISTANCE_MIN`]・[`FOCAL`] は、今の箱で選んだ値のため）。
+/// そろえた軸が 2 本に満たない・幅が量れない時は、[`EXTENT`] のまま。辺は [`EDGE_MIN`] より短くしない。
+pub fn edges(view: &View, axes: Axes, on: [bool; 3]) -> [f32; 3] {
+    let axes = axes.axes();
+    let widths = [0, 1, 2].map(|k| crate::align::width(view, axes[k]));
+    let chosen: Vec<usize> = (0..3).filter(|&k| on[k] && widths[k] > 0.0).collect();
+    if chosen.len() < 2 {
+        return EXTENT;
+    }
+    let factor = chosen
+        .iter()
+        .map(|&k| f64::from(EXTENT[k]) / widths[k])
+        .fold(f64::INFINITY, f64::min);
+    [0, 1, 2].map(|k| {
+        if chosen.contains(&k) {
+            ((factor * widths[k]) as f32).clamp(EDGE_MIN, EXTENT[k])
+        } else {
+            EXTENT[k]
+        }
+    })
+}
+
+/// 箱の半分の幅 `edges` の時の原点（[`ORIGIN`] と同じ角）。
+pub fn origin(edges: [f32; 3]) -> [f32; 3] {
+    edges.map(|e| -e)
 }
 
 /// 字の並びの、版で替わらない hash（FNV-1a 64）。std の `Hash` は版や process で替わりうるので使わない。
@@ -413,7 +450,12 @@ pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
 /// 点ごとの 3D の位置（箱の内）。数の欄は [`View::value`] の座標（log の欄は log）を幅に合わせ、
 /// カテゴリの欄は、番号の位置の周りに [`spread`] だけ散らす。
 pub fn positions(view: &View, axes: Axes) -> Vec<[f32; 3]> {
-    let s = scales(view, axes);
+    positions_in(view, axes, EXTENT)
+}
+
+/// [`positions`] の、箱の半分の幅が `edges` の時。
+pub fn positions_in(view: &View, axes: Axes, edges: [f32; 3]) -> Vec<[f32; 3]> {
+    let s = scales_in(view, axes, edges);
     let axes = axes.axes();
     (0..view.len())
         .map(|i| {
@@ -453,7 +495,13 @@ const EVEN_MAX: f64 = 10.0;
 /// - 等間隔の数: [`even_marks`]（1・2・5 の刻みの、切りのよい所）。
 /// - 上が答えない幅（狭い時刻・狭い log・幅の無い数）: 幅を 4 つに割った 5 つの所。
 pub fn ticks(view: &View, axis: impl Into<Axis>, scale: Scale) -> Vec<Tick> {
-    let mut out = raw_ticks(view, axis.into(), scale);
+    ticks_by(view, axis, scale, None)
+}
+
+/// [`ticks`] の、等間隔の数の欄の刻みを `step` に決めた時（そろえた軸どうしで刻みを 1 つにする。[`even_step`]）。
+/// `step` が無い・0 より大きい数でない時と、等間隔の数でない欄は、[`ticks`] と同じ。
+pub fn ticks_by(view: &View, axis: impl Into<Axis>, scale: Scale, step: Option<f64>) -> Vec<Tick> {
+    let mut out = raw_ticks(view, axis.into(), scale, step);
     // 続く目盛りが同じ字なら、後の字を空にする（線は残す。点が 1 つで幅の狭い時刻の軸など）。
     for i in (1..out.len()).rev() {
         if !out[i].text.is_empty()
@@ -470,7 +518,7 @@ pub fn ticks(view: &View, axis: impl Into<Axis>, scale: Scale) -> Vec<Tick> {
 }
 
 /// [`ticks`] の、字の重なりを外す前の目盛り。
-fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
+fn raw_ticks(view: &View, axis: Axis, scale: Scale, step: Option<f64>) -> Vec<Tick> {
     let dim = axis.dim;
     let (lo, hi) = (scale.lo, scale.hi);
     // 目盛り 1 つ（`step` は等間隔の数の刻み。字の細かさを決める。ほかは NaN）。
@@ -508,9 +556,14 @@ fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
     if dim.kind() == Kind::Time && hi - lo < 3600.0 {
         return vec![tick(lo + (hi - lo) / 2.0, 1.0, f64::NAN)];
     }
+    let chosen = step.filter(|s| s.is_finite() && *s > 0.0);
     if dim.kind() == Kind::Number
         && !axis.log()
-        && let Some(values) = even_marks(lo, hi)
+        && let Some(values) = match chosen {
+            // 決めた刻みで置けない（細かすぎる・2 本に満たない）時は、決めない時と同じ。
+            Some(step) => marks_at(lo, hi, step).or_else(|| even_marks(lo, hi)),
+            None => even_marks(lo, hi),
+        }
     {
         let step = values[1] - values[0];
         return values.into_iter().map(|v| tick(v, 1.0, step)).collect();
@@ -525,13 +578,24 @@ fn raw_ticks(view: &View, axis: Axis, scale: Scale) -> Vec<Tick> {
 /// 細かさ。2.5 の刻みは 12.5 が「12」になるので使わない）で、幅の内の目盛りが [`EVEN_MAX`] 本以下になるいちばん細かい物。
 /// 幅の端ちょうどの目盛りは、割り算の丸めで落とさない。幅が無い・逆さ・数でない時と、目盛りが 2 本に満たない時は `None`。
 fn even_marks(lo: f64, hi: f64) -> Option<Vec<f64>> {
+    marks_at(lo, hi, even_step(lo, hi)?)
+}
+
+/// 割り算の丸めの余裕（刻みの単位。0.7 / 0.1 = 6.999… を 7 と読む）。
+const SLACK: f64 = 1e-9;
+
+/// 幅の内の、刻み `step` の倍数の番号（初めと終わり）。
+fn step_range(lo: f64, hi: f64, step: f64) -> (f64, f64) {
+    ((lo / step - SLACK).ceil(), (hi / step + SLACK).floor())
+}
+
+/// 等間隔の数の目盛りの刻み（[`even_marks`] が使う物）: 1・2・5 に 10 の冪を掛けた数で、幅の内の目盛りが
+/// [`EVEN_MAX`] 本以下になるいちばん細かい物。幅が無い・逆さ・数でない時は `None`。そろえた軸どうしは、
+/// いちばん広い軸のこの刻みを、どの軸にも使う（[`ticks_by`]）。
+pub fn even_step(lo: f64, hi: f64) -> Option<f64> {
     if !(lo.is_finite() && hi.is_finite() && lo < hi) {
         return None;
     }
-    // 割り算の丸めの余裕（刻みの単位。0.7 / 0.1 = 6.999… を 7 と読む）。
-    const SLACK: f64 = 1e-9;
-    // 幅の内の、刻み `step` の倍数の番号（初めと終わり）。
-    let range = |step: f64| ((lo / step - SLACK).ceil(), (hi / step + SLACK).floor());
     // いちばん細かい候補は、幅を EVEN_MAX で割った値の 10 の冪。そこから粗い方へ見る。
     let mut power = 10f64.powf(((hi - lo) / EVEN_MAX).log10().floor());
     if !(power.is_finite() && power > 0.0) {
@@ -541,20 +605,32 @@ fn even_marks(lo: f64, hi: f64) -> Option<Vec<f64>> {
     for _ in 0..3 {
         for f in [1.0, 2.0, 5.0] {
             let step = f * power;
-            let (first, last) = range(step);
-            if last - first + 1.0 > EVEN_MAX {
-                continue;
+            let (first, last) = step_range(lo, hi, step);
+            if last - first + 1.0 <= EVEN_MAX {
+                return Some(step);
             }
-            // 0 から EVEN_MAX までの、整数の数。
-            let n = (last - first).max(-1.0) + 1.0;
-            let values: Vec<f64> = (0..n as usize)
-                .map(|j| ((first + j as f64) * step).clamp(lo, hi))
-                .collect();
-            return (values.len() >= 2).then_some(values);
         }
         power *= 10.0;
     }
     None
+}
+
+/// 幅の内の、刻み `step` の倍数の所（小さい順。幅の端ちょうどの目盛りは、割り算の丸めで落とさない）。目盛りが 2 本に
+/// 満たない時と、本数が多すぎる時（刻みが幅に比べて細かすぎる。1000 本を越える）は `None`。
+fn marks_at(lo: f64, hi: f64, step: f64) -> Option<Vec<f64>> {
+    if !(lo.is_finite() && hi.is_finite() && lo < hi && step.is_finite() && step > 0.0) {
+        return None;
+    }
+    let (first, last) = step_range(lo, hi, step);
+    // 0 からの、整数の数。
+    let n = (last - first).max(-1.0) + 1.0;
+    if !(n.is_finite() && n <= 1000.0) {
+        return None;
+    }
+    let values: Vec<f64> = (0..n as usize)
+        .map(|j| ((first + j as f64) * step).clamp(lo, hi))
+        .collect();
+    (values.len() >= 2).then_some(values)
 }
 
 /// 目盛りの字 1 つの、画面の上の置き所（画面が量って渡す）。
@@ -1625,5 +1701,147 @@ mod tests {
         ];
         assert_eq!(labels(&items, WIDE), [3, 6]);
         assert!(labels(&[], WIDE).is_empty());
+    }
+    /// 出力（log の既定）・文脈の長さ（等間隔の既定）・金額の 3 本を、等間隔か log に揃えた割り当て。
+    fn tokens(spacing: Spacing) -> Axes {
+        Axes {
+            x: Axis::new(Dim::OutputTokens, spacing),
+            y: Axis::new(Dim::MaxContext, spacing),
+            z: Axis::new(Dim::Cost, spacing),
+        }
+    }
+
+    #[test]
+    fn そろえた辺は_1_単位を同じ長さにし_今の辺を越えない() {
+        // 出力 10〜100（幅 90）・文脈の長さ 0〜900（幅 900）・金額 0.001〜0.012。
+        let view = View::new(&answer(&many(10)));
+        let axes = tokens(Spacing::Linear);
+        let w = |k: usize| crate::align::width(&view, axes.axes()[k]);
+        let e = edges(&view, axes, [true, true, false]);
+        // 文脈の長さ（広い方）が今の辺 1、出力は幅の比で 0.1。
+        assert!(near(e[1], 1.0, 1e-6), "{e:?}");
+        assert!(near(e[0], (w(0) / w(1)) as f32, 1e-6), "{e:?}");
+        assert!(
+            near(e[2], EXTENT[2], 1e-6),
+            "そろえない Z は今のまま: {e:?}"
+        );
+        // 1 単位の長さが同じ。
+        assert!(near(e[0] / w(0) as f32, e[1] / w(1) as f32, 1e-9), "{e:?}");
+        // Z とそろえる時: Z の今の辺は 0.7 なので、Z が広くても 0.7 を越えない（倍率はいちばん小さい物）。
+        let tall = Axes {
+            x: Axis::new(Dim::OutputTokens, Spacing::Linear),
+            y: Axis::new(Dim::Cost, Spacing::Linear),
+            z: Axis::new(Dim::MaxContext, Spacing::Linear),
+        };
+        let e = edges(&view, tall, [true, false, true]);
+        assert!(near(e[2], EXTENT[2], 1e-6), "{e:?}");
+        for k in 0..3 {
+            assert!(e[k] <= EXTENT[k] + 1e-6 && e[k] >= EDGE_MIN, "{e:?}");
+        }
+    }
+
+    #[test]
+    fn 辺は_どの割り当てでも今の箱の内_短い方は限りまで() {
+        let view = View::new(&answer(&many(12)));
+        for spacing in Spacing::ALL {
+            for on in [
+                [true, true, true],
+                [true, true, false],
+                [false, true, true],
+                [true, false, true],
+            ] {
+                let e = edges(&view, tokens(spacing), on);
+                for k in 0..3 {
+                    assert!(
+                        e[k] <= EXTENT[k] + 1e-6 && e[k] >= EDGE_MIN - 1e-6,
+                        "{spacing:?} {on:?} {e:?}"
+                    );
+                }
+            }
+        }
+        // 2 本に満たない・点が無い時は今の箱。
+        assert_eq!(
+            edges(&view, tokens(Spacing::Linear), [true, false, false]),
+            EXTENT
+        );
+        // 点が無い時は、どの軸も幅 1（0〜1）なので、3 本とも Z の今の辺の長さ。
+        let empty = View::new(&answer(&[]));
+        assert_eq!(
+            edges(&empty, tokens(Spacing::Linear), [true, true, true]),
+            [EXTENT[2]; 3]
+        );
+        // 幅が 1000 倍違えば、狭い軸は限りの長さ。
+        let squash = View::new(&answer(&[
+            R {
+                output: 1,
+                context: 1,
+                ..BASE
+            },
+            R {
+                actor: "se.2",
+                output: 2,
+                context: 1_000_000,
+                ..BASE
+            },
+        ]));
+        let e = edges(&squash, tokens(Spacing::Linear), [true, true, false]);
+        assert!(near(e[0], EDGE_MIN, 1e-6), "{e:?}");
+        assert_eq!(origin(e), [-e[0], -e[1], -e[2]]);
+        assert_eq!(origin(EXTENT), ORIGIN);
+    }
+
+    #[test]
+    fn 今の辺を渡せば_今と同じ写しと位置() {
+        let view = View::new(&answer(&many(9)));
+        for spacing in Spacing::ALL {
+            let axes = tokens(spacing);
+            assert_eq!(scales_in(&view, axes, EXTENT), scales(&view, axes));
+            assert_eq!(positions_in(&view, axes, EXTENT), positions(&view, axes));
+            // そろえた辺の内に、点がみな入る。
+            let e = edges(&view, axes, [true, true, true]);
+            for p in positions_in(&view, axes, e) {
+                for k in 0..3 {
+                    assert!(p[k].abs() <= e[k] + 1e-6, "{p:?} {e:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn 刻みを決めた目盛りと_決めない目盛り() {
+        let view = View::new(&answer(&many(10)));
+        let axis = Axis::new(Dim::MaxContext, Spacing::Linear);
+        let scale = scales(&view, tokens(Spacing::Linear))[1];
+        // 決めない時は今の目盛り（0〜900 は 100 ごと）。
+        let free: Vec<f64> = ticks(&view, axis, scale).iter().map(|t| t.value).collect();
+        assert_eq!(even_step(scale.lo, scale.hi), Some(100.0));
+        assert_eq!(free.first(), Some(&0.0));
+        assert!(near((free[1] - free[0]) as f32, 100.0, 1e-6), "{free:?}");
+        assert_eq!(
+            ticks_by(&view, axis, scale, None),
+            ticks(&view, axis, scale)
+        );
+        // 200 に決めると 200 ごと、字もその細かさ。
+        let fixed = ticks_by(&view, axis, scale, Some(200.0));
+        let values: Vec<f64> = fixed.iter().map(|t| t.value).collect();
+        assert_eq!(values, [0.0, 200.0, 400.0, 600.0, 800.0]);
+        // 0 や NaN は決めない時と同じ。log の欄は刻みに因らない。
+        assert_eq!(
+            ticks_by(&view, axis, scale, Some(0.0)),
+            ticks(&view, axis, scale)
+        );
+        assert_eq!(
+            ticks_by(&view, axis, scale, Some(f64::NAN)),
+            ticks(&view, axis, scale)
+        );
+        let log = Axis::new(Dim::OutputTokens, Spacing::Log);
+        let ls = scales(&view, tokens(Spacing::Log))[0];
+        assert_eq!(ticks_by(&view, log, ls, Some(200.0)), ticks(&view, log, ls));
+        // 細かすぎる刻みは、決めない時と同じに戻る（目盛りを 1000 本より多く作らない）。
+        assert_eq!(
+            ticks_by(&view, axis, scale, Some(0.001)),
+            ticks(&view, axis, scale)
+        );
+        assert_eq!(even_step(1.0, 1.0), None);
     }
 }

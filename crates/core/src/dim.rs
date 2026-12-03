@@ -135,6 +135,21 @@ impl Dim {
         )
     }
 
+    /// 単位（数の欄だけ）。同じ単位の軸どうしは、そろえて 1 単位を同じ長さにできる（[`crate::align`]）。
+    /// 時刻とカテゴリの欄は単位を持たない。
+    pub fn unit(self) -> Option<Unit> {
+        match self {
+            Dim::InputTokens
+            | Dim::OutputTokens
+            | Dim::CacheReadTokens
+            | Dim::CacheWriteTokens
+            | Dim::MaxContext => Some(Unit::Tokens),
+            Dim::Cost | Dim::CostPerResponse => Some(Unit::Usd),
+            Dim::Turns => Some(Unit::Turns),
+            Dim::Time | Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => None,
+        }
+    }
+
     /// 既定の刻み方（[`Dim::log`] の欄は log、ほかは等間隔）。見る人は、数の欄の軸で替えられる（[`Axis`]）。
     pub fn spacing(self) -> Spacing {
         if self.log() {
@@ -143,6 +158,17 @@ impl Dim {
             Spacing::Linear
         }
     }
+}
+
+/// 数の欄の単位。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Unit {
+    /// トークン（入力・出力・cache 読み・cache 書き・文脈の長さ）。
+    Tokens,
+    /// USD（金額・1 回あたりの金額）。
+    Usd,
+    /// 回（回の数）。
+    Turns,
 }
 
 /// 軸の刻み方（数の欄で、見る人が軸ごとに選ぶ）。
@@ -208,6 +234,30 @@ impl From<Dim> for Axis {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 数の欄だけが単位を持ち_トークン_ドル_回に分かれる() {
+        let tokens = [
+            Dim::InputTokens,
+            Dim::OutputTokens,
+            Dim::CacheReadTokens,
+            Dim::CacheWriteTokens,
+            Dim::MaxContext,
+        ];
+        for dim in Dim::ALL {
+            let want = if tokens.contains(&dim) {
+                Some(Unit::Tokens)
+            } else if dim.money() {
+                Some(Unit::Usd)
+            } else if dim == Dim::Turns {
+                Some(Unit::Turns)
+            } else {
+                None
+            };
+            assert_eq!(dim.unit(), want, "{dim:?}");
+            assert_eq!(dim.unit().is_some(), dim.kind() == Kind::Number, "{dim:?}");
+        }
+    }
 
     #[test]
     fn 欄ごとの_id_名_種類_log_の軸() {
