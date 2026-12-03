@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use hexascope_app::{App, Lang, Start, i18n};
 use hexascope_core::Answer;
+use hexascope_core::Dim;
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -432,4 +433,102 @@ fn 絞りの欄の薄字は_欄の幅に収まる() {
             field.width() - MARGIN
         );
     }
+}
+
+#[test]
+fn 欄の一覧は_時刻と名_金額_量の_3_列に並べ_巻かない() {
+    // 1 列に 18 の欄を並べると、ブラウザでは一覧の高さに収まらずに巻いた。3 列なら 6 行。
+    let mut harness = english("", sample(), 1280.0);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "X axis")
+        .click();
+    harness.run();
+    harness.run();
+    let combo = harness
+        .get_by_role_and_label(Role::ComboBox, "X axis")
+        .rect();
+    let items: Vec<(String, egui::Rect)> = harness
+        .query_all_by(|node| node.role() == Role::Button)
+        .map(|node| {
+            let name = node
+                .accesskit_node()
+                .label()
+                .or_else(|| node.accesskit_node().value())
+                .unwrap_or_default();
+            (name, node.rect())
+        })
+        .filter(|(_, rect)| rect.min.y > combo.max.y)
+        .filter(|(name, _)| {
+            i18n::set(Lang::En);
+            Dim::ALL.iter().any(|d| i18n::dim(*d) == *name)
+        })
+        .collect();
+    assert_eq!(items.len(), Dim::ALL.len(), "{items:?}");
+    let column = |name: &str| {
+        let x = items.iter().find(|(n, _)| n == name).unwrap().1.min.x;
+        let mut xs: Vec<f32> = items.iter().map(|(_, r)| r.min.x).collect();
+        xs.sort_by(f32::total_cmp);
+        xs.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+        xs.iter().position(|c| (c - x).abs() < 1.0).unwrap()
+    };
+    assert_eq!(
+        (
+            column("Time"),
+            column("Agent type"),
+            column("Cost (USD)"),
+            column("Input cost (USD)")
+        ),
+        (0, 0, 1, 1)
+    );
+    assert_eq!((column("Input tokens"), column("Context length")), (2, 2));
+    // いちばん下の欄も、一覧の初めの欄から 6 行のうち（巻かずに見える）。
+    let top = items.iter().map(|(_, r)| r.min.y).fold(f32::MAX, f32::min);
+    let bottom = items.iter().map(|(_, r)| r.max.y).fold(0.0, f32::max);
+    let row = items[0].1.height();
+    assert!(
+        bottom - top < row * 6.0 + 5.0 * 6.0 + 1.0,
+        "{top}〜{bottom}"
+    );
+    apart(&items, "欄の一覧");
+}
+
+#[test]
+fn 右の盤の名と値は_盤の幅に収まる() {
+    // 長い名（Cache write cost (USD)）と長い値（software-engineer）が並ぶと、2 列が盤の幅を越えて窓の端で切れた。
+    let width = 1280.0;
+    // 試験の font は本番より字が狭いので、長い値は見本より長い役割の名で作る。
+    let mut json = sample();
+    json["roles"][0] = json!("software-engineer-on-a-long-task");
+    let mut harness = english("#view=space", json, width);
+    let at = harness.state().spot(0).expect("点 0 が空間に写る");
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run();
+    assert!(!harness.state().status().selected.is_empty(), "点を選んだ");
+    let panel: Vec<(String, egui::Rect)> = harness
+        .query_all_by(|node| node.role() == Role::Label)
+        .map(|node| {
+            let name = node
+                .accesskit_node()
+                .label()
+                .or_else(|| node.accesskit_node().value())
+                .unwrap_or_default();
+            (name, node.rect())
+        })
+        .filter(|(_, rect)| rect.min.x >= width - SIDE && rect.min.y > TOP)
+        .collect();
+    assert!(panel.iter().any(|(n, _)| n == "Cache write cost (USD)"));
+    assert!(
+        panel
+            .iter()
+            .any(|(n, _)| n == "software-engineer-on-a-long-task")
+    );
+    for (name, rect) in &panel {
+        assert!(
+            rect.max.x <= width - 4.0,
+            "右の盤の「{name}」が盤の端を越える（{rect:?}）"
+        );
+    }
+    apart(&panel, "右の盤");
 }

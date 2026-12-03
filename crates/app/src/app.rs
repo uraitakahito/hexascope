@@ -12,8 +12,8 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
-    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, View,
-    Window, bars, ramp,
+    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, Unit,
+    View, Window, bars, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
@@ -988,7 +988,7 @@ pub(crate) fn fits_within(ui: &egui::Ui, text: &RichText, room: f32) -> bool {
 }
 
 /// 字を折らずに組んだ時の幅。
-fn text_width(ui: &egui::Ui, text: &RichText) -> f32 {
+pub(crate) fn text_width(ui: &egui::Ui, text: &RichText) -> f32 {
     egui::WidgetText::from(text.clone())
         .into_galley(
             ui,
@@ -1035,21 +1035,39 @@ fn clock(as_of: Option<&str>) -> String {
 }
 
 /// 欄の選び 1 つ（名の字と、その名を持つ選び）。開いた所は、画面ごとに覚える（覚える鍵は `id`。言語に依らない）。
+///
+/// 一覧は、欄を単位で 3 つの列に分けて並べる（時刻と名・金額・量）。1 列に 18 の欄を並べると、ブラウザでは 1 行が 31 点
+/// ほどあり、一覧の高さ（窓の下の端まで）に収まらずに巻いた。列に分けると 6 行ほどで、どの窓でも巻かない。
 fn slot(ui: &mut egui::Ui, screen: Screen, id: &str, name: &str, dim: &mut Dim) {
     let label = ui.label(RichText::new(name).strong().size(12.5));
     egui::ComboBox::from_id_salt((screen.id(), id))
         .width(200.0)
-        // どの欄も、巻かずに見える高さ。
         .height(440.0)
         .selected_text(i18n::dim(*dim))
         .show_ui(ui, |ui| {
-            for choice in Dim::ALL {
-                ui.selectable_value(dim, choice, i18n::dim(choice));
-            }
+            ui.horizontal_top(|ui| {
+                for (k, group) in DIM_GROUPS.iter().enumerate() {
+                    if k > 0 {
+                        ui.separator();
+                    }
+                    ui.vertical(|ui| {
+                        for choice in Dim::ALL.into_iter().filter(|d| group(d.unit())) {
+                            ui.selectable_value(dim, choice, i18n::dim(choice));
+                        }
+                    });
+                }
+            });
         })
         .response
         .labelled_by(label.id);
 }
+
+/// 欄の一覧の列（欄の単位で分ける）: 時刻と名（単位無し）・金額（USD）・量（トークンと回）。どの欄も、どれか 1 つに入る。
+const DIM_GROUPS: [fn(Option<Unit>) -> bool; 3] = [
+    |u| u.is_none(),
+    |u| u == Some(Unit::Usd),
+    |u| matches!(u, Some(Unit::Tokens | Unit::Turns)),
+];
 
 /// 軸の欄の選びと、その下の刻み方の button（「log」「等間隔」。数の欄の時だけ）。欄を選び替えたら、刻み方は欄の既定に戻す。
 fn axis_slot(
@@ -1677,8 +1695,11 @@ pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &Vie
     } else {
         Align2::LEFT_BOTTOM.anchor_size(at + vec2(18.0, -16.0), size)
     };
-    // 上にはみ出す時は、下へずらす。
-    let rect = anchor.translate(vec2(0.0, (frame.top() + 4.0 - anchor.top()).max(0.0)));
+    // 上にはみ出す時は、下へずらす。左へ返して左にはみ出す時（枚より広い吹き出し。日本語は字が広い）は、右へずらす。
+    let rect = anchor.translate(vec2(
+        (frame.left() + 4.0 - anchor.left()).max(0.0),
+        (frame.top() + 4.0 - anchor.top()).max(0.0),
+    ));
     painter.rect(
         rect,
         5.0,
