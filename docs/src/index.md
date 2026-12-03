@@ -61,7 +61,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 額の内訳（cache 読み・cache 書き・出力・入力）は、castlist の行の物を写す。castlist は 2.3.0 から、行に額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・`cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）を持つ。内訳は roster が送る物で、roster が回ごとに、自分の値段の表で計算する。5 つの和は、行の額（`costMicroUsd`）に合う。hexascope は値段の表を持たず、計算もしない。
 
 - `cacheWriteCostMicroUsd` は、5 分の物と 1 時間の物の和。ほかの 3 つは、そのまま写す。
-- **内訳の無い行（castlist 2.3.0 より前に送った行）は、`rows` に入れない。** 名の表にも入らない。数だけを `withoutCosts` に入れる（画面は帯で知らせる。[画面](ui.md) の「帯」）。
+- **内訳の無い行（castlist 2.3.0 より前に送った行）は、`rows` に入れない。** 名の表にも入らない。数だけを `withoutCosts` に入れる（画面は、この数を出さない）。
 - castlist 2.3.0 より古い castlist に向けると、行はどれも内訳を持たないので、`rows` は空で、行の数はみな `withoutCosts` に入る。
 
 ### 上限

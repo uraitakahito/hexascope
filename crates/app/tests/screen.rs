@@ -2340,15 +2340,10 @@ fn 金額の内訳どうしは_url_で選んでそろえられ_軸の名は組_1
 }
 
 #[test]
-fn 額の内訳の無い前の行は_帯で数を知らせ_無ければ出さない() {
+fn 額の内訳の無い前の行は_図にも表にも出さず_帯でも知らせない() {
     let mut json = sample();
     json["withoutCosts"] = json!(3);
     let harness = loaded(answer(json));
-    assert!(shown(
-        &harness,
-        "金額の内訳の無い前の行 3 行（castlist 2.3.0 より前に送った行）は、図と表に出していません。"
-    ));
-    let harness = loaded(answer(sample()));
     assert!(
         harness
             .query_by_label_contains("金額の内訳の無い")
