@@ -686,9 +686,11 @@ fn 英語の課題の右の盤の字と_callboard_への_link_は_盤の幅に�
 }
 
 /// 英語の画面で、four-keys の 14 週の数を読んだ画面（`width` × 800。点は使用量のまま）。W47 の o/a は、デプロイ 3
-/// （記した物 1）・推し量りの障害 1。
+/// （記した物 1）・推し量りの障害 1。行の答えも、four-keys の答えと同じ 90 日の期間（期間が違えば週の行を出さない）。
 fn english_weeks(width: f32) -> Harness<'static, App> {
-    let mut harness = english("#days=90", sample(), width);
+    let mut rows = sample();
+    rows["from"] = json!("2026-08-30T12:34:56Z");
+    let mut harness = english("#days=90", rows, width);
     let app = harness.state_mut();
     app.configured(Some(hexascope_app::Config {
         agent_docs: None,

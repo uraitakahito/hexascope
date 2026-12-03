@@ -2,12 +2,16 @@
 //! `W48 デプロイ 164（推 12）・変更障害率 5%（推し量り 9）・リードタイム 0.5 時間`。
 //!
 //! - 端の週（答えの期間に収まりきらない週。[`WeekTotal::partial`]）は、週の名の後に「（途中）」。
+//! - 週の名は年を落とす（`W48`）。期間が ISO の年をまたぎ、同じ週の番号が 2 つ在る時（1 年の期間の初めと終わり）だけ、
+//!   どの週にも年を付ける（`2025-W48`。[`dated`]）。
 //! - 推し量りを含む数（デプロイ・変更障害率）は黄（[`INFERRED`]）で、字でも「推」「推し量り」と書く。記した物だけ
 //!   （`recorded`）の時は [`WeekTotal::recorded`] で描くので、推し量りの印も字も無い。
 //! - 額は出さない（時の帯の棒が額）。復元時間も出さない（中央は repo をまたいで足せない）。
 //! - 週が多くて行に入らない時は、行の内で横に送る（初めは右の端。いちばん新しい週が見える）。週の数は限らない
 //!   （1 年でも 53 週）。字は折り返さない（行の高さ [`HEIGHT`] は 1 行の分）。
 use egui::text::{LayoutJob, TextFormat};
+use std::collections::HashSet;
+
 use egui::{FontId, Label, ScrollArea, TextWrapMode};
 use hexascope_core::WeekTotal;
 
@@ -26,18 +30,30 @@ const SIZE: f32 = 12.0;
 /// 下に、いちばん新しい週の字を置かない）。
 const CORNER: f32 = 48.0;
 
-/// 週 1 つの字の切れ（字と、推し量りを含む数か）。つなぐと週の字になる。
-pub(crate) fn pieces(total: &WeekTotal, recorded: bool) -> Vec<(String, bool)> {
+/// 週の名に年を付けるか（同じ週の番号が 2 つの ISO の年に在る時。週は月曜ごとに 1 つなので、番号が重なれば年が違う）。
+pub(crate) fn dated(weeks: &[WeekTotal]) -> bool {
+    let mut numbers = HashSet::new();
+    !weeks.iter().all(|w| numbers.insert(number(&w.week)))
+}
+
+/// 週の番号（`2026-W48` → `W48`）。
+fn number(week: &str) -> &str {
+    week.rsplit_once('-').map_or(week, |(_, w)| w)
+}
+
+/// 週 1 つの字の切れ（字と、推し量りを含む数か）。つなぐと週の字になる。`dated` なら週の名に年を付ける（[`dated`]）。
+pub(crate) fn pieces(total: &WeekTotal, recorded: bool, dated: bool) -> Vec<(String, bool)> {
     let numbers = if recorded {
         &total.recorded
     } else {
         &total.all
     };
-    // `2026-W48` → `W48`（年は、吹き出しの字に書く）。
-    let name = total
-        .week
-        .rsplit_once('-')
-        .map_or(total.week.as_str(), |(_, w)| w);
+    // `2026-W48` → `W48`（年は、吹き出しの字に書く。番号が重なる時だけ `2026-W48` のまま）。
+    let name = if dated {
+        total.week.as_str()
+    } else {
+        number(&total.week)
+    };
     let head = if total.partial {
         format!("{name}{} ", t("weeks-partial"))
     } else {
@@ -84,9 +100,9 @@ pub(crate) fn inferred(weeks: &[WeekTotal], recorded: bool) -> i64 {
 }
 
 /// 週 1 つの字（推し量りを含む数は黄）。
-fn job(total: &WeekTotal, recorded: bool) -> LayoutJob {
+fn job(total: &WeekTotal, recorded: bool, dated: bool) -> LayoutJob {
     let mut job = LayoutJob::default();
-    for (text, inferred) in pieces(total, recorded) {
+    for (text, inferred) in pieces(total, recorded, dated) {
         let color = if inferred { INFERRED } else { FG };
         job.append(
             &text,
@@ -103,6 +119,7 @@ pub(crate) fn show(ui: &mut egui::Ui, weeks: &[WeekTotal], recorded: bool) {
         ui.label(mute(&t("weeks-empty")));
         return;
     }
+    let dated = dated(weeks);
     ScrollArea::horizontal()
         .id_salt("weeks")
         .stick_to_right(true)
@@ -124,7 +141,7 @@ pub(crate) fn show(ui: &mut egui::Ui, weeks: &[WeekTotal], recorded: bool) {
                             &[("week", week.into()), ("monday", monday.into())],
                         )
                     };
-                    ui.add(Label::new(job(total, recorded)).wrap_mode(TextWrapMode::Extend))
+                    ui.add(Label::new(job(total, recorded, dated)).wrap_mode(TextWrapMode::Extend))
                         .on_hover_text(hover);
                 }
                 ui.add_space(CORNER);
@@ -169,7 +186,7 @@ mod tests {
     #[test]
     fn 週の字は_推し量りを含む数だけに印が付き_記した物だけでは印も推し量りの字も無い() {
         i18n::set(Lang::Ja);
-        let all = pieces(&total(), false);
+        let all = pieces(&total(), false, false);
         assert_eq!(
             joined(&all),
             "W47 デプロイ 5（推 2）・変更障害率 20%（推し量り 1）・リードタイム 0.5 時間"
@@ -183,7 +200,7 @@ mod tests {
             marked,
             ["デプロイ 5（推 2）", "変更障害率 20%（推し量り 1）"]
         );
-        let only = pieces(&total(), true);
+        let only = pieces(&total(), true, false);
         assert_eq!(
             joined(&only),
             "W47 デプロイ 3・変更障害率 0%・リードタイム 0.5 時間"
@@ -198,17 +215,34 @@ mod tests {
         week.partial = true;
         week.all = Numbers::default();
         assert_eq!(
-            joined(&pieces(&week, false)),
+            joined(&pieces(&week, false, false)),
             "W47（途中） デプロイ 0・変更障害率 —・リードタイム —"
         );
         i18n::set(Lang::En);
         assert_eq!(
-            joined(&pieces(&total(), false)),
+            joined(&pieces(&total(), false, false)),
             "W47 deploys 5 (inferred 2) · change failure rate 20% (inferred 1) · lead time 0.5 h"
         );
         assert_eq!(
-            joined(&pieces(&week, false)),
+            joined(&pieces(&week, false, false)),
             "W47 (partial) deploys 0 · change failure rate — · lead time —"
+        );
+        i18n::set(Lang::Ja);
+    }
+
+    #[test]
+    fn 同じ週の番号が_2_つの年に在る時だけ_週の名に年を付ける_英語も同じ() {
+        let at = |week: &str| WeekTotal {
+            week: week.to_owned(),
+            ..total()
+        };
+        assert!(dated(&[at("2025-W48"), at("2026-W01"), at("2026-W48")]));
+        assert!(!dated(&[at("2025-W52"), at("2026-W01")]));
+        assert!(!dated(&[at("2026-W47")]));
+        i18n::set(Lang::En);
+        assert_eq!(
+            joined(&pieces(&at("2025-W48"), true, true)),
+            "2025-W48 deploys 3 · change failure rate 0% · lead time 0.5 h"
         );
         i18n::set(Lang::Ja);
     }

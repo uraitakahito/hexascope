@@ -3613,7 +3613,11 @@ fn 期間を替えて行だけ先に届いた時は_週の行を出さず_four_k
         .state_mut()
         .four_keys_loaded(Ok(fk(week(four_keys_weeks()))));
     harness.run();
-    assert!(shown(&harness, W47));
+    // 7 日の期間では、W47 は期間の初めの途中の週。
+    assert!(shown(
+        &harness,
+        "W47（途中） デプロイ 5（推 2）・変更障害率 20%（推し量り 1）・リードタイム —"
+    ));
     assert!(harness.state().weeks_row().is_some());
     let status = harness.state().status();
     assert_eq!((status.weeks, status.inferred), (5, 2));
