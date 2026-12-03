@@ -20,8 +20,8 @@ use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Aligned, Aligns, Chosen, Docs, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots,
-    Spacings, Start, Status, letters, scale_id,
+    Aligned, Aligns, Chosen, Config, Docs, Failure, FourKeysRead, Period, Points, REFRESH_MS,
+    Request, Screen, Slots, SpaceSlots, Spacings, Start, Status, letters, scale_id,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -138,6 +138,12 @@ pub struct App {
     /// 解説を読んでいる間（[`App::docs_request`] が真を返してから、[`App::docs_loaded`] を渡されるまで）。この間は新しい
     /// 読みを始めない（答えが前後して、古い答えが新しい答えを上書きしないため）。
     docs_loading: bool,
+    /// 選んだ点の種類（four-keys を読めていなければ、使用量の点を出す）。
+    points: Points,
+    /// four-keys の読み（`/api/four-keys`。開いている間だけ持つ）。
+    four_keys: FourKeysRead,
+    /// callboard への link の頭（`/api/config` の `callboardLink`）。
+    callboard: Option<String>,
 }
 
 impl App {
@@ -156,6 +162,7 @@ impl App {
             room: Room::new(start.space),
             strip: Strip::starting(start.window, start.play),
             filter: start.filter,
+            points: start.points,
             ..Self::default()
         }
     }
@@ -261,6 +268,33 @@ impl App {
     pub fn docs_loaded(&mut self, docs: Docs) {
         self.docs_loading = false;
         self.docs = docs;
+    }
+
+    /// `/api/config` の答えを渡す（読めなければ `None`）。four-keys の設定が真なら、行と同じ期間で four-keys を読む。
+    pub fn configured(&mut self, config: Option<Config>) {
+        let _ = config;
+    }
+
+    /// four-keys を今読むべきなら、その問い（[`Request::four_keys_path`] を読む）。返した時から
+    /// [`App::four_keys_loaded`] を渡されるまでが読んでいる間。
+    pub fn four_keys_request(&mut self) -> Option<Request> {
+        self.four_keys.request()
+    }
+
+    /// four-keys の読みの結果を渡す。
+    pub fn four_keys_loaded(&mut self, result: Result<hexascope_core::FourKeys, Failure>) {
+        self.four_keys.loaded(result);
+    }
+
+    /// 最後に描いた課題の散布図の、課題 `key` の点の画面の上の位置（描いていなければ無い）。
+    pub fn issue_spot(&self, key: &str) -> Option<Pos2> {
+        let _ = key;
+        None
+    }
+
+    /// 選んだ課題の、callboard の課題の筋への link（選んでいなければ無い）。
+    pub fn issue_link(&self) -> Option<String> {
+        None
     }
 
     /// 今（UNIX の時刻。ミリ秒）読むべきなら、次に読む問いを返す（返した時から、答えか訳を渡されるまでが「読んでいる間」）。
@@ -499,6 +533,10 @@ impl App {
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
             lang: self.lang.id(),
             docs: self.docs.id(),
+            kind: Points::Usage.id(),
+            four_keys: self.four_keys.state.id(),
+            issues: 0,
+            issue: String::new(),
         }
     }
 

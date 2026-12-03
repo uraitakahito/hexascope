@@ -198,7 +198,7 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
         let config = response
             .map_err(|e| e.to_string())
             .and_then(|r| read_config(r.status, &r.bytes));
-        let url = match config {
+        let url = match config.map(|c| c.agent_docs) {
             Ok(Some(url)) => url,
             Ok(None) => return put(Docs::Off, &ctx),
             Err(error) => {
