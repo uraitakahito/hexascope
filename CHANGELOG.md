@@ -2,6 +2,17 @@
 
 版ごとに、画面と、呼ぶ先（castlist）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.15.0
+
+「手伝いの種類」の値（`main`・`general-purpose`・`Explore`・`fork` など）の意味を、点の吹き出しと右の盤に出す版（t-fz5e）と、内訳の無い前の行の数の帯を消した版（t-p39f）。hexascope はデータを持たない（Product Manager の決まり）ので、解説の文は roster の docs の頁「手伝いの種類」が持ち、画面がその `agents.json` を開いている間だけ読む。欄・`/api/rows`・URL の引数・呼ぶ先の castlist の要る版（2.3.0 から）・口（8080）は 0.14.0 と同じ。
+
+- **手伝いの種類の解説**（#51）: 点の吹き出し（散布図・空間）の「モデル ・ 手伝いの種類」の下に要約 1 行、右の盤に要約と「docs で読む ↗」（その種類の節を新しい tab で開く）、色の凡例（手伝いの種類の時）の名の hover に要約。docs に無い名は「docs に解説なし」と「解説の頁 ↗」。英語の画面では、要約は docs の日本語のまま、link の字に「(Japanese)」。読めない時・設定が無い時は、今までどおり名だけ。
+- **設定が 1 つ増えた**: `HEXASCOPE_AGENT_DOCS_URL`（任意。8804 では `https://uraitakahito.github.io/roster/agents.json`）。`https` の URL で、host は小文字、path の字を限る。書かなければ解説を出さないだけ。
+- **口が 1 つ増えた**: `GET /api/config`（`{"agentDocs": <URL か null>}`）。画面が設定を読む。`data-` の欄に `data-docs`（`off`・`loading`・`ready`・`failed`）。
+- **CSP**: 設定が在る時だけ、`connect-src` にその URL 1 つを足す（画面が GitHub Pages から直に読む）。ほかは 0.14.0 と同じ。
+- **帯を消した**（#52。t-p39f。Product Manager の言葉「…という表示は不要です。削除してください。」）: 0.14.0 で足した「金額の内訳の無い前の行 N 行（castlist 2.3.0 より前に送った行）は、図と表に出していません。」を出さない。前の行を読まない振る舞いは 0.14.0 のまま。数は `/api/rows` の `withoutCosts` に残す（画面は使わない）。
+- **動かし方**: image の版を替え、起こす行に `-e HEXASCOPE_AGENT_DOCS_URL=https://uraitakahito.github.io/roster/agents.json` を足して起こし直す（本の「動かす」の「起こす」・「版を上げる」）。data が無いので、写しも移行も要らない。
+
 ## 0.14.0
 
 金額の内訳を、hexascope が値段の表で按分する形から、castlist 2.3.0 が持つ内訳を写すだけの形に替える版（t-p39f。Product Manager の決まり「hexascope はデータを持たない」）。欄（cache 読みの金額 (USD) など 4 つ）・URL の引数・`data-` の欄は 0.13.1 と同じ。設定（環境変数）・口（8080）も同じ。
