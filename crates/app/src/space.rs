@@ -685,17 +685,30 @@ fn beyond(at: Pos2, u: egui::Vec2, size: egui::Vec2, gap: f32) -> Pos2 {
     at + u * (gap + half)
 }
 
-/// 字の枠を、`others` のどれにも重ならない所まで、向き `u` へ [`NAME_STEP`] ずつずらす（ずらすのは [`NAME_TRIES`] 回まで。
-/// それでも重なれば、最後の所）。
-fn clear(rect: egui::Rect, u: egui::Vec2, others: &[egui::Rect]) -> egui::Rect {
-    let mut rect = rect;
-    for _ in 0..NAME_TRIES {
-        if !others.iter().any(|o| o.intersects(rect)) {
-            break;
+/// 軸の名の枠を置く: 描く枠 `area` の内（[`within`]）で、`others` のどれにも重ならない所。重なれば、向き `u` へ
+/// [`NAME_STEP`] ずつずらす（[`NAME_TRIES`] 回まで。ずらすたびに枠の内へ寄せ直す）。枠の端に阻まれて `u` へずらせない時
+/// （狭い枚で、2 本の矢の先がどちらも同じ端の外に写る時）は、そこから `u` に直交する向きへ、両側を交互にずらす。それでも
+/// 重なれば、`u` へずらした最後の所。
+fn place(rect: egui::Rect, u: egui::Vec2, others: &[egui::Rect], area: Rect) -> egui::Rect {
+    let free = |r: &egui::Rect| !others.iter().any(|o| o.intersects(*r));
+    let mut last = within(rect, area);
+    for i in 0..=NAME_TRIES {
+        let at = within(rect.translate(u * NAME_STEP * i as f32), area);
+        if free(&at) {
+            return at;
         }
-        rect = rect.translate(u * NAME_STEP);
+        last = at;
     }
-    rect
+    let across = vec2(-u.y, u.x);
+    for i in 1..=NAME_TRIES {
+        for side in [1.0, -1.0] {
+            let at = within(last.translate(across * side * NAME_STEP * i as f32), area);
+            if free(&at) {
+                return at;
+            }
+        }
+    }
+    last
 }
 
 /// 字の枠を、描く枠 `area` の内（端から [`NAME_MARGIN`] 離す）へ、はみ出した分だけ寄せる（はみ出さなければ動かさない）。
@@ -848,9 +861,9 @@ fn scaffold(
                 beyond(end, u, galley.size(), NAME_GAP),
                 galley.size(),
             );
-            // 先に置いた軸の名に重なれば、矢の向きへずらす（2 本の矢の先が画面の上で寄る向き）。その後、枠の外へ
-            // はみ出す分を内へ寄せる（狭い枚で、長い名が枠の端で切れない）。
-            let rect = within(clear(rect, u, &taken), area);
+            // 枠の外へはみ出す分を内へ寄せ（狭い枚で、長い名が枠の端で切れない）、先に置いた軸の名に重なれば、矢の向きへ
+            // ずらす（2 本の矢の先が画面の上で寄る向き。枠の端に阻まれれば、横へ）。
+            let rect = place(rect, u, &taken, area);
             taken.push(rect.expand(LABEL_GAP));
             marks.texts.push((rect.min, galley));
         }
@@ -863,7 +876,18 @@ fn scaffold(
             galley.size(),
             ORIGIN_RADIUS + ORIGIN_GAP,
         );
-        let rect = within(egui::Rect::from_center_size(at, galley.size()), area);
+        // 原点が枠の内に写る時だけ、字を枠の内へ寄せる（外なら丸は枠で切られて見えないので、字も前どおり枠で切らせる。
+        // 端に字だけが残ると、そこに原点が在ると読める）。
+        let rect = egui::Rect::from_center_size(at, galley.size());
+        let shown = egui::Rect::from_min_max(
+            pos2(area.min[0], area.min[1]),
+            pos2(area.max[0], area.max[1]),
+        );
+        let rect = if shown.contains(origin) {
+            within(rect, area)
+        } else {
+            rect
+        };
         taken.push(rect.expand(LABEL_GAP));
         marks.texts.push((rect.min, galley));
     }
@@ -1132,18 +1156,46 @@ mod tests {
 
     #[test]
     fn 軸の名は_先に置いた名に重なれば矢の向きへずらし_重ならなければ動かさない() {
+        let big = Rect::new([-10_000.0, -10_000.0], [10_000.0, 10_000.0]);
         let rect = egui::Rect::from_center_size(pos2(100.0, 100.0), vec2(40.0, 10.0));
         let u = vec2(1.0, 0.0);
-        assert_eq!(clear(rect, u, &[]), rect, "重ならない");
+        assert_eq!(place(rect, u, &[], big), rect, "重ならない");
         let other = egui::Rect::from_center_size(pos2(110.0, 100.0), vec2(40.0, 10.0));
-        let moved = clear(rect, u, &[other]);
+        let moved = place(rect, u, &[other], big);
         assert!(!moved.intersects(other), "{moved:?}");
         assert_eq!(moved.center().y, 100.0, "矢の向きにだけずらす");
         assert!(moved.center().x > 100.0);
-        // 限りまでずらしても重なる時は、最後の所。
-        let wide = egui::Rect::from_center_size(pos2(500.0, 100.0), vec2(1000.0, 10.0));
-        let last = clear(rect, u, &[wide]);
+        // どの向きへ限りまでずらしても重なる時は、矢の向きへずらした最後の所。
+        let wall = egui::Rect::from_center_size(pos2(100.0, 100.0), vec2(5000.0, 5000.0));
+        let last = place(rect, u, &[wall], big);
         assert_eq!(last.center().x, 100.0 + NAME_STEP * NAME_TRIES as f32);
+    }
+
+    #[test]
+    fn 同じ端に寄せた_2_つの軸の名は重ならない() {
+        // 狭い枚で、X と Y の矢の先がどちらも右の端の外に写る時: 矢の向き（右）へずらしても枠の端に戻されるので、横へずらす。
+        let area = Rect::new([0.0, 0.0], [400.0, 300.0]);
+        let size = vec2(120.0, 16.0);
+        let u = vec2(1.0, 0.0);
+        let first = place(
+            egui::Rect::from_center_size(pos2(450.0, 150.0), size),
+            u,
+            &[],
+            area,
+        );
+        let second = place(
+            egui::Rect::from_center_size(pos2(470.0, 155.0), size),
+            u,
+            &[first.expand(LABEL_GAP)],
+            area,
+        );
+        assert!(!second.intersects(first), "{first:?}・{second:?}");
+        for r in [first, second] {
+            assert!(
+                r.max.x <= 400.0 - NAME_MARGIN + 0.01 && r.min.y >= 0.0,
+                "{r:?}"
+            );
+        }
     }
 
     #[test]

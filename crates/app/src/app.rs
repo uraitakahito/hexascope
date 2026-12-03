@@ -12,8 +12,8 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
-    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, Unit,
-    View, Window, bars, ramp,
+    Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span, View,
+    Window, bars, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
@@ -564,7 +564,12 @@ impl App {
                 {
                     self.wanted = true;
                 }
-                self.top_rest = ui.cursor().min.x - rest;
+                let measured = ui.cursor().min.x - rest;
+                if measured != self.top_rest {
+                    // 名を出すかの決めは、この幅を次の枚で使う。替わった枚は描き直させ、1 枚で落ち着かせる。
+                    self.top_rest = measured;
+                    ui.ctx().request_repaint();
+                }
                 // 言語の切り替え: 右の端に、言語の名をみな並べる。入らなければ、今の言語でない名だけ（押すとその言語）。
                 // それも入らなければ、右に寄せず「読み直す」の後ろに並べる（左の部品に重ねない。窓の外へ出る分は切れる）。
                 let room = ui.available_width();
@@ -576,6 +581,13 @@ impl App {
                 if switch_width(ui, &langs) > room {
                     ui.separator();
                     self.languages(ui, langs.iter().copied());
+                    // 読んでいる印は、入りきれば、この窓でも出す（数は出さない）。
+                    if self.loading {
+                        let text = RichText::new(t("top-loading")).color(ACCENT).size(11.5);
+                        if fits(ui, &text) {
+                            ui.label(text);
+                        }
+                    }
                     return;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1141,10 +1153,10 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
                             ("ratio", fraction(ratio).into()),
                         ],
                     ));
-                    squashed_tokens |= axes[k].dim.unit() == Some(Unit::Tokens);
+                    squashed_tokens |= priced(axes[k].dim);
                 }
             }
-            // トークンの軸が潰れた時は、長さのほかに、金額への効きの見え方も変わることを書く（そろうのはトークンの量で、
+            // 値段の付くトークンの軸が潰れた時は、長さのほかに、金額への効きの見え方も変わることを書く（そろうのはトークンの量で、
             // 1 トークンの値段は欄で違う。cache の書きは読みよりずっと高いのに、潰れた書きの軸の上では点がほとんど動かない）。
             if squashed_tokens {
                 text.push('\n');
@@ -1162,6 +1174,14 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
         ),
         Note::Unavailable => t("align-none"),
     }
+}
+
+/// 1 トークンごとに値段の付く欄（入力・出力・cache の読み・cache の書き）。文脈の長さもトークンを数えるが、値段は付かない。
+fn priced(dim: Dim) -> bool {
+    matches!(
+        dim,
+        Dim::InputTokens | Dim::OutputTokens | Dim::CacheReadTokens | Dim::CacheWriteTokens
+    )
 }
 
 /// 1 より小さい比を `1/500` の形にする（分母は頭の 1 桁に切り上げる。潰れの限り 1/20 より狭い 1/23 を「1/20」と

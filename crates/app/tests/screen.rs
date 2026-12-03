@@ -2777,6 +2777,28 @@ fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押�
 }
 
 #[test]
+fn 潰れたのが値段の付かない文脈の長さなら_値段の注は出さない() {
+    // 文脈の長さの幅 2・出力の幅 3700: 1/1850 → 1/2000。文脈の長さもトークンを数えるが、値段は付かない。
+    let mut json = sample();
+    json["rows"]["maxContext"] = json!([61_000, 61_001, 61_002, 61_000, 61_001]);
+    let mut app = App::starting(Start::parse(
+        "#x=maxContext&y=outputTokens&xscale=linear&yscale=linear",
+    ));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(json));
+    let mut harness = harness(app);
+    harness.run();
+    toggle(&mut harness, "X");
+    toggle(&mut harness, "Y");
+    assert_align(
+        &harness,
+        "xy",
+        "aligned",
+        "X : Y = 1 : 1・X は 1/2000 に潰れる",
+    );
+}
+
+#[test]
 fn 表をしまう_出すでも_そろえた比を保ち_点は切れない() {
     let mut harness = started("#x=inputTokens&y=outputTokens");
     harness.run();
