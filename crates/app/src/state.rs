@@ -1,5 +1,6 @@
 //! 画面の状態のうち、描かない物: 期間・画面（散布図・空間）・欄の割り当て・選んだ点の鍵・初めの状態（URL の `#` の引数）・
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
+use hexascope_core::align::{self, Note};
 use hexascope_core::{Answer, Axes, Axis, Dim, FRAME_SECONDS, Kind, Spacing, View, Window};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -108,7 +109,89 @@ impl Spacings {
     }
 }
 
-/// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさと、X・Y 軸の刻み方）。
+/// 軸の字（X・Y・Z の順。`data-align` と URL の `#align=` に書く）。
+const AXIS_LETTERS: [char; 3] = ['x', 'y', 'z'];
+
+/// そろえる軸のチェック（「同じ尺度にそろえる軸」。X・Y・Z の順の印）と、人がチェックに触ったか。
+///
+/// 触っていない間は、印を使わず、答えと割り当てから既定（[`align::defaults`]）を毎枚決め直す（欄・刻み方・答えが替われば、
+/// 既定も当て直す）。人がチェックを押したら、その画面は人の印を保つ（刻み方の替わりと答えでは戻さない）。その画面の軸の欄を
+/// 選び替えたら、触っていない形に戻す（[`Aligns::clear`]。刻み方の選びの戻り方と同じ）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Aligns {
+    marks: [bool; 3],
+    touched: bool,
+}
+
+/// そろえの今（[`Aligns::resolve`]）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aligned {
+    /// 見せるチェック（軸ごと。触っていなければ既定）。
+    pub checks: Vec<bool>,
+    /// 効いている軸（[`align::effective`]）。
+    pub on: Vec<bool>,
+    /// 状態の 1 行の種類。
+    pub note: Note,
+}
+
+impl Aligns {
+    /// 人が選んだ印（URL の `#align=` も、人が選んだとみなす）。
+    pub fn chosen(marks: [bool; 3]) -> Self {
+        Self {
+            marks,
+            touched: true,
+        }
+    }
+
+    /// 人がチェックに触ったか。
+    pub fn touched(&self) -> bool {
+        self.touched
+    }
+
+    /// 軸 `axes` の、見せるチェックと、効いている軸と、状態（`view` は今の答え。答えが無ければ空の答え）。
+    pub fn resolve(&self, view: &View, axes: &[Axis]) -> Aligned {
+        let checks = if self.touched {
+            (0..axes.len())
+                .map(|k| self.marks.get(k).copied().unwrap_or(false))
+                .collect()
+        } else {
+            align::defaults(view, axes)
+        };
+        let on = align::effective(axes, &checks);
+        let note = align::note(view, axes, &on);
+        Aligned { checks, on, note }
+    }
+
+    /// チェック `k` を `on` にする。見せていたチェック `shown`（触っていなければ既定）を印に移し、人が触った形にする。
+    pub fn set(&mut self, shown: &[bool], k: usize, on: bool) {
+        if !self.touched {
+            for (j, mark) in self.marks.iter_mut().enumerate() {
+                *mark = shown.get(j).copied().unwrap_or(false);
+            }
+            self.touched = true;
+        }
+        if let Some(mark) = self.marks.get_mut(k) {
+            *mark = on;
+        }
+    }
+
+    /// 触っていない形に戻す（その画面の軸の欄を選び替えた時）。
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// 軸ごとの真偽を、真の軸の字（`xy`・`xyz` など。どれも偽なら空）にする。
+pub fn letters(on: &[bool]) -> String {
+    AXIS_LETTERS
+        .iter()
+        .zip(on)
+        .filter(|(_, on)| **on)
+        .map(|(c, _)| *c)
+        .collect()
+}
+
+/// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさと、X・Y 軸の刻み方と、そろえる軸のチェック）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots {
     pub x: Dim,
@@ -117,6 +200,8 @@ pub struct Slots {
     pub size: Dim,
     /// X・Y 軸の刻み方（Z の所は使わない）。
     pub spacing: Spacings,
+    /// X・Y 軸のそろえる軸のチェック（Z の所は使わない）。
+    pub align: Aligns,
 }
 
 impl Default for Slots {
@@ -128,6 +213,7 @@ impl Default for Slots {
             color: Dim::Model,
             size: Dim::OutputTokens,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         }
     }
 }
@@ -151,6 +237,11 @@ impl Slots {
     pub fn y_axis(&self) -> Axis {
         self.spacing.axis(1, self.y)
     }
+
+    /// X・Y 軸の欄と刻み方。
+    pub fn axes(&self) -> [Axis; 2] {
+        [self.x_axis(), self.y_axis()]
+    }
 }
 
 /// 空間の欄の割り当て（X 軸・Y 軸・Z 軸・色・大きさ）。
@@ -163,6 +254,8 @@ pub struct SpaceSlots {
     pub size: Dim,
     /// X・Y・Z 軸の刻み方。
     pub spacing: Spacings,
+    /// X・Y・Z 軸のそろえる軸のチェック。
+    pub align: Aligns,
 }
 
 impl Default for SpaceSlots {
@@ -175,6 +268,7 @@ impl Default for SpaceSlots {
             color: Dim::Cost,
             size: Dim::Turns,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         }
     }
 }
@@ -213,7 +307,9 @@ impl Start {
     /// `x`・`y`・`z`・`color`・`size` は欄の id。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
     /// （並びは問わない）。`z` は、空間の割り当てに効く（散布図には Z が無い）。`xscale`・`yscale`・`zscale` は軸の刻み方の
     /// id（`log`・`linear`）で、欄の引数と同じ画面に効く。欄が決まった後に当てる（`#yscale=linear&y=cost` のように前に
-    /// 書いても効く）。数でない欄の軸には効かない。
+    /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
+    /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
+    /// 知らない字は読み飛ばす。欄の前に書いても効く。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     pub fn parse(hash: &str) -> Self {
         let mut start = Self::default();
@@ -221,6 +317,8 @@ impl Start {
         let mut dims: [Option<Dim>; 5] = [None; 5];
         // 刻み方の引数も、欄が決まるまで控える（xscale・yscale・zscale の順）。
         let mut scales: [Option<Spacing>; 3] = [None; 3];
+        // そろえる軸のチェックも、画面が決まるまで控える。
+        let mut aligns: Option<[bool; 3]> = None;
         for pair in hash.strip_prefix('#').unwrap_or(hash).split('&') {
             let Some((name, value)) = pair.split_once('=') else {
                 continue;
@@ -256,6 +354,16 @@ impl Start {
                 "view" => {
                     let screen = Screen::ALL.into_iter().find(|screen| screen.id() == value);
                     start.screen = screen.unwrap_or(start.screen);
+                    continue;
+                }
+                "align" => {
+                    let mut marks = [false; 3];
+                    for c in value.chars() {
+                        if let Some(k) = AXIS_LETTERS.iter().position(|l| *l == c) {
+                            marks[k] = true;
+                        }
+                    }
+                    aligns = Some(marks);
                     continue;
                 }
                 "xscale" | "yscale" | "zscale" => {
@@ -295,6 +403,9 @@ impl Start {
                 put(&mut slots.size, size);
                 space(&mut slots.spacing, 0, slots.x);
                 space(&mut slots.spacing, 1, slots.y);
+                if let Some([x, y, _]) = aligns {
+                    slots.align = Aligns::chosen([x, y, false]);
+                }
             }
             Screen::Space => {
                 let slots = &mut start.space;
@@ -304,6 +415,9 @@ impl Start {
                 put(&mut slots.size, size);
                 space(&mut slots.spacing, 0, slots.x);
                 space(&mut slots.spacing, 1, slots.y);
+                if let Some(marks) = aligns {
+                    slots.align = Aligns::chosen(marks);
+                }
             }
         }
         put(&mut start.space.z, z);
@@ -483,6 +597,10 @@ pub struct Status {
     pub y_scale: &'static str,
     /// 空間の Z 軸の刻み方の id。数でない欄・散布図の時は空。
     pub z_scale: &'static str,
+    /// 今の画面で、そろえが効いている軸の字（`xy`・`xyz` など。そろえていなければ空）。
+    pub align: String,
+    /// 今の画面のそろえの状態（[`Note::id`]: `aligned`・`free`・`squashed`・`none`）。
+    pub align_note: &'static str,
     /// 選んだ点の鍵の字（[`Chosen::text`]）。選んでいない時と、散布図の時は空。
     pub selected: String,
     /// 空間の点を描いた道（`painter`）。散布図の時は空。
@@ -551,6 +669,7 @@ mod tests {
                 color: Dim::Model,
                 size: Dim::OutputTokens,
                 spacing: Spacings::default(),
+                align: Aligns::default(),
             }
         );
     }
@@ -572,6 +691,7 @@ mod tests {
                 color: Dim::Role,
                 size: Dim::Turns,
                 spacing: Spacings::default(),
+                align: Aligns::default(),
             },
             ..Start::default()
         };
@@ -622,6 +742,7 @@ mod tests {
                     color: dim,
                     size: dim,
                     spacing: Spacings::default(),
+                    align: Aligns::default(),
                 },
                 "{id}"
             );
@@ -700,6 +821,7 @@ mod tests {
                 color: Dim::Cost,
                 size: Dim::Turns,
                 spacing: Spacings::default(),
+                align: Aligns::default(),
             }
         );
         assert_eq!(
@@ -735,6 +857,7 @@ mod tests {
             color: Dim::Model,
             size: Dim::Cost,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         });
         for hash in [
             "#view=space&x=role&y=actor&z=turns&color=model&size=cost",
@@ -860,6 +983,90 @@ mod tests {
         assert_eq!(
             linear_y(Start::parse("#yscale=linear&yscale=nope").slots),
             Spacing::Linear
+        );
+    }
+
+    #[test]
+    fn hash_の_align_は_view_で開く画面に効き_欄の前に書いても効き_知らない字は読み飛ばす() {
+        // 散布図の X・Y。欄の前に書いても後に書いても同じ。人が選んだとみなす。
+        let start = Start::parse("#align=xy&x=inputTokens&y=outputTokens");
+        assert_eq!(start.slots.align, Aligns::chosen([true, true, false]));
+        assert!(start.slots.align.touched());
+        assert_eq!(
+            (start.slots.x, start.slots.y),
+            (Dim::InputTokens, Dim::OutputTokens)
+        );
+        assert_eq!(
+            Start::parse("#x=inputTokens&y=outputTokens&align=xy").slots,
+            start.slots
+        );
+        // 空は、どれもチェックしない（人が選んだ形なので、答えで既定に戻さない）。
+        let none = Start::parse("#align=");
+        assert_eq!(none.slots.align, Aligns::chosen([false; 3]));
+        assert!(none.slots.align.touched());
+        // 知らない字・大文字は読み飛ばす。散布図には Z が無いので、z も読み飛ばす。
+        assert_eq!(
+            Start::parse("#align=xQz").slots.align,
+            Aligns::chosen([true, false, false])
+        );
+        assert_eq!(
+            Start::parse("#align=XY").slots.align,
+            Aligns::chosen([false; 3])
+        );
+        // 空間で開けば空間に効き（並びを問わない）、散布図は既定のまま。
+        for hash in ["#view=space&align=xyz", "#align=zyx&view=space"] {
+            let start = Start::parse(hash);
+            assert_eq!(start.space.align, Aligns::chosen([true; 3]), "{hash}");
+            assert_eq!(start.slots, Slots::default(), "{hash}");
+        }
+        // そろえられない軸の字も、印として持つ（効くかは画面が決める）。
+        assert_eq!(
+            Start::parse("#view=space&align=yz").space.align,
+            Aligns::chosen([false, true, true])
+        );
+        // `=` の無い物は読み飛ばす（既定のまま）。同じ名が 2 度在れば、後の物。
+        assert_eq!(Start::parse("#align"), Start::default());
+        assert_eq!(
+            Start::parse("#align=xy&align=").slots.align,
+            Aligns::chosen([false; 3])
+        );
+    }
+
+    #[test]
+    fn そろえる軸は_触るまで既定で_触ると見せていた形から人の印を保ち_欄の替わりで既定に戻る() {
+        let view = View::default();
+        let tokens = [Dim::InputTokens.into(), Dim::OutputTokens.into()];
+        let mut align = Aligns::default();
+        // 触っていない: 既定（そろえられる軸をみなチェック）。
+        let now = align.resolve(&view, &tokens);
+        assert_eq!(now.checks, [true, true]);
+        assert_eq!(now.on, [true, true]);
+        assert_eq!(now.note, Note::Aligned);
+        assert_eq!(letters(&now.on), "xy");
+        // X を外す: 見せていた Y のチェックは残る。効く軸は 1 本なので、どれも効かない。
+        align.set(&now.checks, 0, false);
+        assert!(align.touched());
+        let now = align.resolve(&view, &tokens);
+        assert_eq!(now.checks, [false, true]);
+        assert_eq!(now.on, [false, false]);
+        assert_eq!(now.note, Note::Free);
+        assert_eq!(letters(&now.on), "");
+        // 刻み方を替えて Y が組から外れても、印は残る（灰で効かない）。
+        let mixed = [
+            Dim::InputTokens.into(),
+            Axis::new(Dim::OutputTokens, Spacing::Linear),
+        ];
+        assert_eq!(align.resolve(&view, &mixed).checks, [false, true]);
+        assert_eq!(align.resolve(&view, &mixed).note, Note::Unavailable);
+        // 欄を選び替えたら、触っていない形に戻す。
+        align.clear();
+        assert_eq!(align, Aligns::default());
+        // 今の初めの割り当て（時刻 × 金額）には、そろえられる組が無い。
+        let first = Slots::default().axes();
+        let now = Aligns::default().resolve(&view, &first);
+        assert_eq!(
+            (now.checks, now.on, now.note),
+            (vec![false, false], vec![false, false], Note::Unavailable)
         );
     }
 

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots,
+    Aligns, App, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots, SpaceSlots,
     Spacings, Start, Status,
 };
 use hexascope_core::{
@@ -95,9 +95,31 @@ fn loaded(answer: Answer) -> Harness<'static, App> {
     harness(app)
 }
 
-/// その名の部品が在るか。
+/// その名の部品が在るか。軸の名（`横: 時刻`・`X: モデル` など）は、後ろに「1 マス」の字が付いていても在るとみなす
+/// （[`axis_label`]）。
 fn shown(harness: &Harness<'_, App>, label: &str) -> bool {
-    harness.query_by_label(label).is_some()
+    harness.query_by_label(label).is_some() || axis_label(harness, label).is_some()
+}
+
+/// 軸の名の部品の字（`横: 回の数　1 マス = 100`・`X: 回の数（1 マス 50）` の形）。`name` は「1 マス」の前の名。
+fn axis_label(harness: &Harness<'_, App>, name: &str) -> Option<String> {
+    let heads = [format!("{name}　1 マス = "), format!("{name}（1 マス ")];
+    harness
+        .query_all_by_label_contains(name)
+        .filter_map(|node| {
+            node.accesskit_node()
+                .value()
+                .or(node.accesskit_node().label())
+        })
+        .find(|text| text == name || heads.iter().any(|h| text.starts_with(h.as_str())))
+}
+
+/// 軸の名の部品（後ろに「1 マス」の字が付いていてもよい）。
+fn axis_node<'a>(harness: &'a Harness<'_, App>, name: &str) -> egui_kittest::Node<'a> {
+    let text = axis_label(harness, name).unwrap_or_else(|| panic!("軸の名「{name}」が在る"));
+    harness.get_by(move |node| {
+        node.role() == Role::Label && node.value().as_deref() == Some(text.as_str())
+    })
 }
 
 /// 欄の選び（名 `slot`）を開いて、`item` を選ぶ。
@@ -141,6 +163,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             color: Dim::Model,
             size: Dim::OutputTokens,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         }
     );
     assert!(!app.loading());
@@ -168,6 +191,8 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             x_scale: "",
             y_scale: "log",
             z_scale: "",
+            align: String::new(),
+            align_note: "none",
             selected: String::new(),
             renderer: "",
             drawn: 0,
@@ -210,6 +235,7 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
             color: Dim::Role,
             size: Dim::Turns,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         }
     );
     // まだ何も読んでいない。初めに読むのは、渡した期間（今から 7 日遡る）。
@@ -276,6 +302,8 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             x_scale: "",
             y_scale: "log",
             z_scale: "",
+            align: String::new(),
+            align_note: "none",
             selected: String::new(),
             renderer: "",
             drawn: 0,
@@ -320,6 +348,7 @@ fn 欄を選び替えると_軸の名と凡例の題が替わる() {
             color: Dim::Role,
             size: Dim::CacheReadTokens,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         }
     );
     let status = harness.state().status();
@@ -793,6 +822,7 @@ fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役
             color: Dim::Cost,
             size: Dim::Turns,
             spacing: Spacings::default(),
+            align: Aligns::default(),
         }
     );
     // 凡例の題も、空間の割り当て。
@@ -859,6 +889,8 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             x_scale: "",
             y_scale: "",
             z_scale: "log",
+            align: String::new(),
+            align_note: "none",
             selected: String::new(),
             renderer: "painter",
             drawn: 4,
@@ -1884,10 +1916,10 @@ fn 表を出すと表の枚と_しまうが出て_しまうと帯に戻る() {
 fn しまうと散布図の枚は帯の上まで伸び_出すと上_3_分の_2_に戻る() {
     let mut harness = loaded(answer(sample()));
     // 散布図の枚の下は、横の軸の名の下（枚の余白の分だけ上）。
-    let shut = harness.get_by_label("横: 時刻").rect().bottom();
+    let shut = axis_node(&harness, "横: 時刻").rect().bottom();
     let bar = harness.get_by_label(OPEN).rect().top();
     open_sheet(&mut harness);
-    let open = harness.get_by_label("横: 時刻").rect().bottom();
+    let open = axis_node(&harness, "横: 時刻").rect().bottom();
     let table = harness.get_by_label(TABLE_TAB).rect().top();
     assert!(
         (0.0..=40.0).contains(&(bar - shut)),
@@ -2059,7 +2091,7 @@ fn drag_tab(harness: &mut Harness<'_, App>, tab: &str, to: Pos2) {
 /// 散布図の横の軸の名の真ん中、枚の下は横の軸の名の上。
 fn right_of_views(harness: &Harness<'_, App>) -> Pos2 {
     let tab = harness.get_by_label(SCATTER_TAB).rect();
-    let axis = harness.get_by_label("横: 時刻").rect();
+    let axis = axis_node(harness, "横: 時刻").rect();
     let (left, right) = (tab.left(), 2.0 * axis.center().x - tab.left());
     pos2(
         left + (right - left) * 0.875,
@@ -2084,7 +2116,7 @@ fn 左右に並べると両方の図が見え_中を押した図が最後に触�
     click_at(&mut harness, at);
     let space = (harness.state().screen(), harness.state().status().selected);
     // 散布図の枚（左）の中を押す: 散布図になる。
-    let inside_scatter = harness.get_by_label("横: 時刻").rect().center_top() - vec2(0.0, 60.0);
+    let inside_scatter = axis_node(&harness, "横: 時刻").rect().center_top() - vec2(0.0, 60.0);
     click_at(&mut harness, inside_scatter);
     let scatter = harness.state().screen();
     assert_eq!(
@@ -2120,7 +2152,7 @@ fn 並べた空間の印は_散布図を触っても出したまま() {
     split_side_by_side(&mut harness);
     let at = spot(&harness, 2);
     click_at(&mut harness, at);
-    let inside_scatter = harness.get_by_label("横: 時刻").rect().center_top() - vec2(0.0, 60.0);
+    let inside_scatter = axis_node(&harness, "横: 時刻").rect().center_top() - vec2(0.0, 60.0);
     click_at(&mut harness, inside_scatter);
     let status = harness.state().status();
     assert_eq!(
@@ -2480,4 +2512,246 @@ fn 絞りが同じ決まりのままなら_空間の点を送り直さない() {
         (opus, space, harness.state().status().filter),
         (vec![4], vec![], "opus ".to_owned())
     );
+}
+
+// ---- そろえる軸 ----
+
+/// そろえる軸のチェック（X・Y・Z）。
+fn check<'a>(harness: &'a Harness<'_, App>, axis: &'a str) -> egui_kittest::Node<'a> {
+    harness.get_by_role_and_label(Role::CheckBox, axis)
+}
+
+/// チェックが押せるか（そろえられる軸か）。
+fn enabled(harness: &Harness<'_, App>, axis: &str) -> bool {
+    !check(harness, axis).accesskit_node().is_disabled()
+}
+
+/// チェックを押す。
+fn toggle(harness: &mut Harness<'_, App>, axis: &str) {
+    check(harness, axis).click();
+    harness.run();
+    harness.run();
+}
+
+/// 散布図の、横と縦の 1 点あたりの値（座標の幅 ÷ 図の箱の幅・高さ）。
+fn per_point(harness: &Harness<'_, App>) -> (f64, f64) {
+    let [x0, x1, y0, y1] = harness.state().bounds().expect("図を出している");
+    let frame = harness.state().scatter_frame().expect("図を出している");
+    (
+        (x1 - x0) / f64::from(frame.width()),
+        (y1 - y0) / f64::from(frame.height()),
+    )
+}
+
+/// 1 点あたりの値が、縦横で同じ（そろっている）。
+fn assert_square(harness: &Harness<'_, App>) {
+    let (x, y) = per_point(harness);
+    assert!(
+        (x / y - 1.0).abs() < 1e-3,
+        "横 {x} と縦 {y} の 1 点あたりの値"
+    );
+}
+
+/// 点がどれも図の箱の内に写る（切れない）。
+fn assert_all_inside(harness: &Harness<'_, App>) {
+    let frame = harness.state().scatter_frame().expect("図を出している");
+    for i in 0..harness.state().status().points {
+        let at = harness.state().scatter_spot(i).expect("点の位置");
+        assert!(
+            frame.expand(0.5).contains(at),
+            "点 {i}（{at:?}）が箱 {frame:?} の内"
+        );
+    }
+}
+
+/// 状態の 1 行と、`data-align`・`data-align-note`。
+fn assert_align(harness: &Harness<'_, App>, letters: &str, note: &str, line: &str) {
+    let status = harness.state().status();
+    assert_eq!((status.align.as_str(), status.align_note), (letters, note));
+    assert!(shown(harness, line), "状態の行「{line}」");
+}
+
+const FREE: &str = "どの軸も伸ばす（そろえていない）";
+const NONE: &str = "そろえられる軸が無い（単位と刻み方が同じ数の軸が 2 本要る）";
+
+#[test]
+fn 初めの割り当てには_そろえられる軸が無く_チェックはみな灰() {
+    let harness = loaded(answer(sample()));
+    assert!(shown(&harness, "同じ尺度にそろえる軸"));
+    assert!(!enabled(&harness, "X") && !enabled(&harness, "Y"));
+    assert_align(&harness, "", "none", NONE);
+    // 空間の初め（モデル × 役割 × 出力トークン）も、みな灰。
+    let harness = space(answer(sample()));
+    for axis in ["X", "Y", "Z"] {
+        assert!(!enabled(&harness, axis), "{axis}");
+    }
+    assert_align(&harness, "", "none", NONE);
+}
+
+#[test]
+fn 入力と出力の_log_は既定でそろい_1_単位の長さが縦横で同じで_点は切れない() {
+    let mut harness = loaded(answer(sample()));
+    choose(&mut harness, "X 軸", "入力トークン");
+    choose(&mut harness, "Y 軸", "出力トークン");
+    harness.run();
+    assert!(enabled(&harness, "X") && enabled(&harness, "Y"));
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+    // 横に長い組（入力 1.4 桁・出力 0.7 桁）。
+    assert_square(&harness);
+    assert_all_inside(&harness);
+    // log どうしなので、軸の名に「1 マス = 10 倍」。
+    assert_eq!(
+        axis_label(&harness, "横: 入力トークン").as_deref(),
+        Some("横: 入力トークン　1 マス = 10 倍")
+    );
+    // 縦の軸の名は図の左上（横の軸の名は図の下の真ん中）。
+    let (tall, wide) = (
+        axis_node(&harness, "縦: 出力トークン").rect(),
+        axis_node(&harness, "横: 入力トークン").rect(),
+    );
+    let frame = harness.state().scatter_frame().unwrap();
+    assert!(
+        tall.bottom() <= frame.top() && tall.left() < frame.left(),
+        "{tall:?}"
+    );
+    assert!(
+        wide.top() >= frame.bottom() && wide.left() > tall.right(),
+        "{wide:?}"
+    );
+    // 縦に長い組（入れ替え）でも、比は同じで、点は切れない。
+    choose(&mut harness, "X 軸", "出力トークン");
+    choose(&mut harness, "Y 軸", "入力トークン");
+    harness.run();
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+    assert_square(&harness);
+    assert_all_inside(&harness);
+}
+
+#[test]
+fn チェックを外すと伸ばし_刻み方を片方だけ替えると灰になり_戻すとそろう() {
+    let mut harness = started("#x=inputTokens&y=outputTokens");
+    harness.run();
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+    // X を外す: 今の伸ばし方（範囲は、それぞれの値の幅に余白を足した物）。
+    toggle(&mut harness, "X");
+    assert_align(&harness, "", "free", FREE);
+    let (x, y) = per_point(&harness);
+    assert!(
+        (x / y - 1.0).abs() > 0.05,
+        "伸ばすと、縦横の 1 点あたりの値は違う（{x}・{y}）"
+    );
+    // また押すと、そろう。
+    toggle(&mut harness, "X");
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+    assert_square(&harness);
+    // Y を等間隔にすると、組が無くなり灰（印は残す）。
+    harness.get_all_by_label("等間隔").nth(1).unwrap().click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().status().y_scale, "linear");
+    assert!(!enabled(&harness, "X") && !enabled(&harness, "Y"));
+    assert_align(&harness, "", "none", NONE);
+    // log に戻すと、またそろう。
+    harness.get_all_by_label("log").nth(1).unwrap().click();
+    harness.run();
+    harness.run();
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+    assert_square(&harness);
+}
+
+#[test]
+fn そろえた等間隔の軸どうしは_横と縦の_1_マスの字が同じ() {
+    let mut harness = started("#x=maxContext&y=cacheReadTokens&yscale=linear");
+    harness.run();
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
+    assert_square(&harness);
+    assert_all_inside(&harness);
+    let unit = |label: Option<String>| {
+        label.and_then(|t| t.split_once("1 マス = ").map(|(_, u)| u.to_owned()))
+    };
+    let x = unit(axis_label(&harness, "横: 文脈の長さ"));
+    let y = unit(axis_label(&harness, "縦: cache 読みトークン"));
+    assert!(x.is_some(), "横の 1 マスの字");
+    assert_eq!(x, y);
+}
+
+#[test]
+fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押せばそろえる() {
+    let mut json = sample();
+    json["rows"]["inputTokens"] = json!([1, 1, 2, 3, 1]);
+    let mut app = App::starting(Start::parse(
+        "#x=inputTokens&y=outputTokens&xscale=linear&yscale=linear",
+    ));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(json));
+    let mut harness = harness(app);
+    harness.run();
+    // 入力の幅 2・出力の幅 3200: 1/1600 → 頭の 1 桁で 1/2000。
+    assert!(enabled(&harness, "X") && enabled(&harness, "Y"));
+    assert_align(
+        &harness,
+        "",
+        "squashed",
+        "そろえると X が 1/2000 に潰れるので、伸ばしています",
+    );
+    // 人が押せば、潰れてもそろえる（点は切れない）。
+    toggle(&mut harness, "X");
+    toggle(&mut harness, "Y");
+    let status = harness.state().status();
+    assert_eq!(
+        (status.align.as_str(), status.align_note),
+        ("xy", "aligned")
+    );
+    assert_square(&harness);
+    assert_all_inside(&harness);
+}
+
+#[test]
+fn 表をしまう_出すでも_そろえた比を保ち_点は切れない() {
+    let mut harness = started("#x=inputTokens&y=outputTokens");
+    harness.run();
+    assert_square(&harness);
+    let shut = harness.state().scatter_frame().unwrap();
+    open_sheet(&mut harness);
+    harness.run();
+    assert_ne!(
+        harness.state().scatter_frame().unwrap().height(),
+        shut.height(),
+        "箱の高さが替わる"
+    );
+    assert_square(&harness);
+    assert_all_inside(&harness);
+    press(&mut harness, SHUT);
+    harness.run();
+    assert_square(&harness);
+    assert_all_inside(&harness);
+}
+
+#[test]
+fn 空間で_x_と_y_をそろえると辺の比が幅の比になり_そろえを替えても目は保つ() {
+    let mut harness = started("#view=space&x=maxContext&y=cacheReadTokens&yscale=linear");
+    harness.run();
+    // Z（出力トークン・log）は刻み方が違うので灰。X・Y はそろい、Z は伸ばす。
+    assert!(enabled(&harness, "X") && enabled(&harness, "Y") && !enabled(&harness, "Z"));
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1・Z は伸ばす");
+    // 文脈の長さ 9k〜120k（幅 111k）・cache 読み 2k〜150k（幅 148k）。
+    let [ex, ey, ez] = harness.state().space_edges().expect("空間を描いた");
+    assert!((ex / ey - 111.0 / 148.0).abs() < 1e-4, "辺の比 {ex} / {ey}");
+    assert_eq!((ey, ez), (1.0, 0.7), "広い軸は今の辺のまま、Z は今の辺");
+    // 等間隔のそろえた軸の目盛りは 1 つの刻み（1 マスの字が同じ）。
+    let x = axis_label(&harness, "X: 文脈の長さ").expect("X の名");
+    let y = axis_label(&harness, "Y: cache 読みトークン").expect("Y の名");
+    assert_eq!(
+        x.split_once('（').map(|p| p.1),
+        y.split_once('（').map(|p| p.1)
+    );
+    // 回してから、そろえを外す: 目は保ち、辺は今の辺に戻る。
+    let eye = turned(&mut harness);
+    toggle(&mut harness, "X");
+    assert_eq!(harness.state().eye(), eye, "そろえを替えても目を保つ");
+    assert_eq!(harness.state().space_edges(), Some([1.0, 1.0, 0.7]));
+    assert_align(&harness, "", "free", FREE);
+    toggle(&mut harness, "X");
+    assert_eq!(harness.state().eye(), eye);
+    assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1・Z は伸ばす");
 }

@@ -65,6 +65,22 @@ test('空間の原点の丸は、点の後に描くので、その画素は丸�
   expect(problems).toEqual([]);
 });
 
+test('#view=space&align=xy で空間の X・Y をそろえ、原点の丸は辺が替わっても描かれる（console の誤りは 0）', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#view=space&x=cacheWriteTokens&y=maxContext&xscale=linear&align=xy');
+  await expect(body(page)).toHaveAttribute('data-view', 'space');
+  await expect(body(page)).toHaveAttribute('data-x-scale', 'linear');
+  await expect(body(page)).toHaveAttribute('data-align', 'xy');
+  await expect(body(page)).toHaveAttribute('data-align-note', 'aligned');
+  await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
+  await expect(body(page)).toHaveAttribute('data-origin', /^\d+(\.\d+)?,\d+(\.\d+)?$/);
+  // 原点（そろえた辺から決めた角）の丸が描かれ、点に覆われていない。
+  await expect
+    .poll(async () => colorGap(await probeColor(page, 'data-origin'), FG), { message: '原点の丸の画素と、字の色の差' })
+    .toBeLessThan(40);
+  expect(problems).toEqual([]);
+});
+
 test('#view=space&z=turns&x=role で、空間の割り当てが替わる', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/#view=space&z=turns&x=role');

@@ -74,6 +74,27 @@ test('#xscale・#yscale・#zscale で軸の刻み方が替わり、欄の既定�
   expect(problems).toEqual([]);
 });
 
+test('#align でそろえる軸が替わり、同じ単位の log どうしは既定でそろう（data-align・data-align-note）', async ({ page }) => {
+  const problems = collectProblems(page);
+  // 初めの割り当て（時刻 × 金額）には、そろえられる軸が無い。
+  await openReady(page, '/');
+  await expect(body(page)).toHaveAttribute('data-align', '');
+  await expect(body(page)).toHaveAttribute('data-align-note', 'none');
+
+  // cache 読み × 出力（どちらもトークンの log）: 既定でそろう。
+  await page.goto('about:blank');
+  await openReady(page, '/#x=cacheReadTokens&y=outputTokens');
+  await expect(body(page)).toHaveAttribute('data-align', 'xy');
+  await expect(body(page)).toHaveAttribute('data-align-note', 'aligned');
+
+  // align= は、どれもチェックしない（欄の前に書いても効く）。
+  await page.goto('about:blank');
+  await openReady(page, '/#align=&x=cacheReadTokens&y=outputTokens');
+  await expect(body(page)).toHaveAttribute('data-align', '');
+  await expect(body(page)).toHaveAttribute('data-align-note', 'free');
+  expect(problems).toEqual([]);
+});
+
 test('知らない名と値は読み飛ばし、そこは既定のまま', async ({ page }) => {
   const problems = collectProblems(page);
   // days=8 は選べない期間、y=nope は知らない欄、zoom は知らない名。読める x と size だけが替わる。
