@@ -674,7 +674,18 @@ const CHOOSE_HINT: &str = "点を押すと、ここに中身を出す";
 
 /// 見本の点 2（`tpm.1`・2026-11-28 09:00・claude-opus-5-5・main。行 3 の 1 行だけ）の鍵の字と、盤に出る中身の字。
 const KEY_2: &str = "tpm.1|2026-11-28T09:00:00Z|claude-opus-5-5|main";
-const FIELDS_2: [&str; 5] = ["2026-11-28 09:00", "$2.50", "4,000", "150,000", "120,000"];
+const FIELDS_2: [&str; 9] = [
+    "2026-11-28 09:00",
+    "$2.50",
+    "4,000",
+    "150,000",
+    "120,000",
+    // 金額の内訳（cache 読み・cache 書き・出力・入力）。
+    "$2.00",
+    "$0.20",
+    "$0.30",
+    "$0.0001",
+];
 
 /// 空間の画面で、読めた見本を出した画面。
 fn space(answer: Answer) -> Harness<'static, App> {
@@ -2378,7 +2389,7 @@ fn 行を押すと_その点を選び_右の盤に出す() {
             FIELDS_2.map(|text| shown(&harness, text)),
             harness.state().chosen_row()
         ),
-        (KEY_2.to_owned(), [true; 5], Some(0))
+        (KEY_2.to_owned(), [true; FIELDS_2.len()], Some(0))
     );
 }
 
@@ -2475,7 +2486,13 @@ fn 表を出して行を押すと_右の盤に中身を出し_散布図に枠を
             FIELDS_2.map(|text| shown(&harness, text)),
             harness.state().scatter_ring()
         ),
-        ((false, None), KEY_2.to_owned(), true, [true; 5], Some(at))
+        (
+            (false, None),
+            KEY_2.to_owned(),
+            true,
+            [true; FIELDS_2.len()],
+            Some(at)
+        )
     );
 }
 

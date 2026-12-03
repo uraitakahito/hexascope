@@ -15,7 +15,7 @@ use hexascope_core::{
     labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
 };
 
-use crate::app::{fits_within, mute, tooltip, unit};
+use crate::app::{fits_within, mute, text_width, tooltip, unit};
 use crate::i18n::{self, t, t_args};
 use crate::state::{Chosen, SpaceSlots};
 use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
@@ -36,6 +36,9 @@ const NAME_GAP: f32 = 6.0;
 /// 軸の名が先に置いた名に重なる時に、矢の向きへずらす 1 歩の長さと、歩の数の限り。
 const NAME_STEP: f32 = 14.0;
 const NAME_TRIES: usize = 6;
+
+/// 右の盤（選んだ点）の、名の列と値の列の間。
+const CHOSEN_GAP: f32 = 10.0;
 
 /// 軸の名と「原点」の字の枠を、描く枠の端から離す長さ（字の下の地は枠より 2 点広いので、それより広く）。
 const NAME_MARGIN: f32 = 4.0;
@@ -376,16 +379,34 @@ impl Room {
                     ui.label(mute(&t("space-chosen-hint")));
                     return;
                 };
-                egui::Grid::new("chosen-fields")
-                    .num_columns(2)
-                    .spacing(vec2(10.0, 5.0))
-                    .show(ui, |ui| {
-                        for dim in FIELDS {
-                            ui.label(mute(&i18n::dim(dim)));
-                            ui.label(RichText::new(i18n::field(view, dim, i)).size(12.0));
-                            ui.end_row();
-                        }
-                    });
+                // 名と値の 2 列。名の列は、いちばん長い名の幅（盤の幅の 55% まで。越える名は折り返す）。値は残りの幅で
+                // 折り返す（長い名と長い値で、盤の端を越えて窓の端で切れていた）。窓が低い時は巻く。
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let width = ui.available_width();
+                    let names: Vec<RichText> =
+                        FIELDS.iter().map(|d| mute(&i18n::dim(*d))).collect();
+                    let widest = names.iter().map(|n| text_width(ui, n)).fold(0.0, f32::max);
+                    let name_width = widest.min(width * 0.55).ceil();
+                    let value_width = width - name_width - CHOSEN_GAP;
+                    for (dim, name) in FIELDS.into_iter().zip(names) {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = CHOSEN_GAP;
+                            ui.allocate_ui(vec2(name_width, 0.0), |ui| {
+                                ui.set_width(name_width);
+                                ui.add(egui::Label::new(name).wrap());
+                            });
+                            ui.allocate_ui(vec2(value_width, 0.0), |ui| {
+                                ui.set_width(value_width);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(i18n::field(view, dim, i)).size(12.0),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                        });
+                    }
+                });
             });
     }
 
