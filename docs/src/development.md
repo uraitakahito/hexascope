@@ -20,7 +20,7 @@ ci/test-check-wording.sh                                           # 上の見�
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）
 ci/build-web.sh                                                    # 画面を WebAssembly にして、server が埋め込む置き場に置く（下の「画面を build する」）
-(cd e2e && HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test)   # 画面を、本物の castlist を相手に、本物のブラウザで見る（先に ci/build-web.sh。下の「ブラウザの試験」）
+(cd e2e && HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> HEXASCOPE_E2E_FOUR_KEYS=<four-keys-server の binary> pnpm test)   # 画面を、本物の castlist と four-keys を相手に、本物のブラウザで見る（先に ci/build-web.sh。下の「ブラウザの試験」）
 HEXASCOPE_LISTEN=127.0.0.1:18814 HEXASCOPE_CASTLIST_URL=http://127.0.0.1:8802 cargo run --bin hexascope-server   # 手元で起こす（止めるのは Ctrl-C。castlist は読むだけ）
 mdbook build docs                                                  # この本を作る
 shellcheck ci/*.sh                                                 # ci/ の script の書き方
@@ -52,10 +52,10 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `crates/four-keys-client/` | four-keys の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist・four-keys の release の tag から取った定義（`model/castlist/`・`model/four-keys/`）と、生成器の設定（`smithy-build.json`） |
-| `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist と hexascope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
+| `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist・four-keys と hexascope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
 | `Containerfile`・`.dockerignore` | image の作り方（build の段で画面と binary と許しの文の一覧を作り、空の image に binary 1 つと `/licenses` を置く）と、build の中に入れる物（名指した物だけ） |
 | `.github/workflows/` | `ci.yml`（PR と main の確かめ）・`docs.yml`（本）・`release.yml`（tag で image を出す。[release を出す](release.md)） |
-| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/app/locales`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、出す image に入ってよい物だけが入っているか（`check-image.sh`・`image-contents.txt`・`scan-binary.sh`・`strings-deny.txt`・`strings-allow.txt`）・動くか（`smoke-image.sh`）を見る script（下の「image を作って確かめる」） |
+| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist・four-keys の binary を取り出す script（`castlist-binary.sh`・`four-keys-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/app/locales`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、出す image に入ってよい物だけが入っているか（`check-image.sh`・`image-contents.txt`・`scan-binary.sh`・`strings-deny.txt`・`strings-allow.txt`）・動くか（`smoke-image.sh`）を見る script（下の「image を作って確かめる」） |
 | `docs/` | この本（mdBook。日本語だけ） |
 
 ## 画面を build する
@@ -104,29 +104,32 @@ ui.label(t_args("top-read-at", &[("time", time.into()), ("rows", rows.into()), (
 
 ## ブラウザの試験
 
-`e2e/` の試験（Playwright）は、出した版の castlist の server を一時の DB・自分で取った port（`127.0.0.1:0`。取れた port は、起きた行の `listen=` から読む。castlist は 2.2.1 から出す）で起こし、castlist の API で見本の行を置いてから、同じ commit の hexascope を起こして、画面を Chromium で開く。画面は canvas 1 枚（egui）で DOM を持たないので、見るのは `document.body` の `data-` の欄（[画面](ui.md) の「`data-` の欄」）・canvas の写しの色の数・console・HTTP の答え。canvas の中の部品（期間の選び・欄の選び・「読み直す」）は DOM から押せないので、期間と欄は、入口の URL の `#` の引数（[画面](ui.md) の「URL の引数」）で替える。絵の比べはしない。
+`e2e/` の試験（Playwright）は、出した版の castlist と four-keys の server を一時の DB・自分で取った port（`127.0.0.1:0`。取れた port は、起きた行の `listen=` から読む。castlist は 2.2.1 から、four-keys は 0.1.0 から出す）で起こし、castlist の API で見本の行を置いてから、同じ commit の hexascope を起こして、画面を Chromium で開く。画面は canvas 1 枚（egui）で DOM を持たないので、見るのは `document.body` の `data-` の欄（[画面](ui.md) の「`data-` の欄」）・canvas の写しの色の数・console・HTTP の答え。canvas の中の部品（期間の選び・欄の選び・「読み直す」）は DOM から押せないので、期間と欄は、入口の URL の `#` の引数（[画面](ui.md) の「URL の引数」）で替える。絵の比べはしない。
 
-要る道具は、Rust（上の「道具」）と、Node・pnpm（版は `e2e/.node-version` と `e2e/package.json` の `packageManager`）と、相手の castlist の binary。
+要る道具は、Rust（上の「道具」）と、Node・pnpm（版は `e2e/.node-version` と `e2e/package.json` の `packageManager`）と、相手の castlist と four-keys の binary。
 
 ```sh
 ci/build-web.sh                                    # 試験が開くのは、build した画面（代わりの物を埋め込んだ server では、見本を置く前に止まる）
 cd e2e
 pnpm install --frozen-lockfile                     # 初めに 1 度
 pnpm exec playwright install --only-shell chromium # 初めに 1 度（Playwright の Chromium。版は lock の Playwright の版で決まる）
-HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test
+HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> HEXASCOPE_E2E_FOUR_KEYS=<four-keys-server の binary> pnpm test
 ```
 
 | 環境変数 | 中身 |
 |---|---|
 | `HEXASCOPE_E2E_CASTLIST` | 起こす castlist-server の binary。**要る**（無ければ、訳を出して止まる） |
+| `HEXASCOPE_E2E_FOUR_KEYS` | 起こす four-keys-server の binary。**要る**（無ければ、訳を出して止まる。castlist と同じ形） |
 | `HEXASCOPE_E2E_SERVER` | 起こす hexascope-server の binary。無ければ、`cargo build --locked --bin hexascope-server` してから `target/debug/hexascope-server` を起こす |
 | `HEXASCOPE_E2E_CHANNEL` | Playwright の Chromium の代わりに、その機械に入っているブラウザを使う時の名（`chrome` など） |
 
 - **相手の castlist**: 版は `ci/upstream.env` の `CASTLIST_VERSION`。
   - CI（job `e2e`）は、`ci/castlist-binary.sh` が、出した版の image（`ci/upstream.env` の `CASTLIST_IMAGE`）から binary を取り出す。image の中身は arm64 の Linux の binary なので、job は同じ種類の機械（`ubuntu-24.04-arm`）で流す。
   - ほかの機械では、castlist の同じ版の tag を build した binary を渡す。castlist の repo を変えないように、tag を別の folder に取り出して build する: `git -C <castlist の repo> archive v<版> | tar -x -C <空の folder>` の後、その folder で `cargo build --locked --bin castlist-server`（binary は `target/debug/castlist-server`）。
-- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、roster の docs の代わり（`e2e/docs-stub.mjs`。手伝いの種類の解説の JSON を `Access-Control-Allow-Origin: *` で返す）と、hexascope を 3 つ。1 つは上の castlist に向け（解説の設定は無い）、1 つは、だれも待ち受けていない port に向け（castlist に届かない時の画面を見る）、1 つは上の castlist に向けて、解説の JSON の URL に docs の代わりを設定する（`e2e/tests/docs.spec.ts`）。試験が終われば、どれも止まる。動いている castlist には触らない。
-- **見本の行**（`e2e/tests/seed.setup.ts`。ほかの試験より先に 1 度だけ置く）: 席は 3 つ（`tpm.role`・`tpm.key`・`tpm.subject` の在る `se.1`、`tpm.role`・`tpm.key` の在る `tpm.1`、どれも無い `other.1`）、モデルは 2 つ、行は 8 つ。時刻は「今」から決める: 6 行は 2 時間前の時（UTC）の内（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、画面で 1 点にまとまる）、1 行は 10 日前、1 行は 40 日前。だから画面の数は、直近 7 日が 6 行・5 点、31 日が 7 行・6 点、90 日が 8 行・7 点。
+- **相手の four-keys**: 版は `ci/upstream.env` の `FOURKEYS_VERSION`。CI は `ci/four-keys-binary.sh` が `FOURKEYS_IMAGE` から binary を取り出す（castlist と同じ）。ほかの機械では、four-keys の同じ版の tag を同じく別の folder に取り出して `cargo build --locked --bin four-keys-server`。
+- **起こす物**（`e2e/playwright.config.ts`。port は、流すたびに空いた物を取る）: castlist（一時の DB）と、roster の docs の代わり（`e2e/docs-stub.mjs`。手伝いの種類の解説の JSON を `Access-Control-Allow-Origin: *` で返す）と、four-keys（一時の DB）と、hexascope を 4 つ。1 つは上の castlist に向け（解説と four-keys の設定は無い）、1 つは、だれも待ち受けていない port に向け（castlist に届かない時の画面を見る）、1 つは上の castlist に向けて、解説の JSON の URL に docs の代わりを設定する（`e2e/tests/docs.spec.ts`）、1 つは上の castlist と four-keys に向ける（`e2e/tests/four-keys.spec.ts`）。試験が終われば、どれも止まる。動いている castlist・four-keys には触らない。
+- **four-keys の見本**（`e2e/tests/four-keys.spec.ts` が、four-keys の API で置く）: container の repo 1 つ（記し始めは 2 時間前）・記し始める前の release 1 つ（four-keys が推し量りのデプロイにする）・課題の Key `t-e2e1`（seed の席 `se.1` の課題）の付いた変更 1 つ・その merge の commit のデプロイ 1 つ。`#points=issues` で `data-issues`・`data-weeks`・`data-inferred`（1）を見て、課題の点を押して `data-issue-link`（callboard の課題の筋）を見る。`#recorded=1` では `data-inferred` が 0。
+- **見本の行**（`e2e/tests/seed.setup.ts`。ほかの試験より先に 1 度だけ置く）: 席は 3 つ（`tpm.role`・`tpm.key`・`tpm.subject`（`t-e2e1`）の在る `se.1`、`tpm.role`・`tpm.key` の在る `tpm.1`、どれも無い `other.1`）、モデルは 2 つ、行は 8 つ。時刻は「今」から決める: 6 行は 2 時間前の時（UTC）の内（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、画面で 1 点にまとまる）、1 行は 10 日前、1 行は 40 日前。だから画面の数は、直近 7 日が 6 行・5 点、31 日が 7 行・6 点、90 日が 8 行・7 点。
 - **console と CSP**: どの試験も、console の誤り（error）・script の例外・CSP の違反（`securitypolicyviolation`）を集め、1 つも無いことを見る。警告（egui の `Canvas2D … willReadFrequently` や、software で描く時の知らせ）は数えない。castlist に届かない時の試験だけは、ブラウザが書く「502 の答え」の 1 行を許す。
 - **描く道**: 画面は wgpu で描き、WebGPU が使えなければ WebGL2 に替わる。headless の Chromium は WebGPU の adapter を持たない（macOS で流した時は、console に `No available adapters.` と出て、WebGL2 の software の描き手になった）。CI の Linux でも同じ見込みで、この試験が見るのは WebGL2 の道。WebGPU の道は、この試験では見ない。
 - やり直し（retry）はしない。試験は 1 本ずつ順に流す。落ちた時の写しと記録は `e2e/test-results/`（CI では `e2e/playwright-report/` と一緒に artifact `e2e-report`）。Node の依存の弱点は、CI の job `advisories` が `pnpm audit` で見る（手元では `cd e2e && pnpm audit`）。
@@ -138,7 +141,7 @@ HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test
 ```sh
 docker build --provenance=false --sbom=false -t hexascope:dev -f Containerfile .
 ci/check-image.sh hexascope:dev     # 中身の一覧・設定・秘密の走査
-ci/smoke-image.sh hexascope:dev     # 空の image の中で起こし、出した版の castlist の image を相手に見る
+ci/smoke-image.sh hexascope:dev     # 空の image の中で起こし、出した版の castlist と four-keys の image を相手に見る
 ci/scan-binary.sh <binary>           # binary の中の字だけを見る（image は要らない）
 ```
 
@@ -146,7 +149,7 @@ ci/scan-binary.sh <binary>           # binary の中の字だけを見る（imag
 - **build には memory が要る**: 画面（egui・wgpu）の wasm と、server の release の build（LTO）を、cache 無しで初めから流す。memory の小さい builder（2 GiB ほど）では、compile の途中で空回りして進まなくなった（1 時間を超えて、出力が止まったまま）。手元で作るなら、memory の大きい builder で流す。CI の runner では通る。
 - build の中に入るのは、`.dockerignore` が名指した物だけ。`crates/server/web/`（手元で build した画面）は入れず、image の中で作り直す。
 - script は `docker` の命令を呼ぶ（CI の機械に在る物）。`ci/check-image.sh` は、GNU の `find`・`tar` と bash 4（`mapfile`）と `jq`・`strings`・`gitleaks` が要るので、Linux で流す。`ci/smoke-image.sh` は `jq`・`curl` が要る。
-- `ci/smoke-image.sh` が起こす container の名は `smoke-hexascope`・`smoke-hexascope-castlist`、network は `smoke-hexascope-net`、port は `127.0.0.1:18814`（`SMOKE_NAME`・`SMOKE_PORT` で替えられる）。終われば、どれも消す。動いている hexascope・castlist の container には触らない。
+- `ci/smoke-image.sh` が起こす container の名は `smoke-hexascope`・`smoke-hexascope-fk`・`smoke-hexascope-castlist`・`smoke-hexascope-four-keys`、network は `smoke-hexascope-net`、port は `127.0.0.1:18814` と `127.0.0.1:18815`（`SMOKE_NAME`・`SMOKE_PORT`・`SMOKE_FOUR_KEYS_PORT` で替えられる）。終われば、どれも消す。動いている hexascope・castlist・four-keys の container には触らない。
 - `ci/scan-binary.sh` を手元の build に掛けると、home の path が当たって落ちる（build した人の home の下の path が binary に入るため。だから、出す image は workflow だけが作る）。
 
 ## 定義と生成
@@ -179,9 +182,9 @@ hexascope は自分の API の定義を持たない。castlist と four-keys の
 | 受け入れ | 本物の binary を空いた port で起こし、HTTP で叩く（起きる・設定の誤りで起きない・待ち受けられなければ起きない・守りが断った要求を記録に残す・止める合図で終わる） | `crates/server/tests/server.rs` |
 | 道筋 | castlist の代わりに、決めた答えを返す偽の server を process の中に立て、Router を直に呼ぶ。偽の server が受けた要求（method・path・引数・header）も見る | `crates/server/tests/` の `guard.rs`（守りの層・無い道）・`health.rs`・`web.rs`（画面を配る道: 型・`ETag` と 304・gzip・`HEAD`・入口の HTML に inline の script と style が無い。build した画面でも代わりの物でも通り、`HEXASCOPE_EXPECT_WEB=built` を付けると、build した物であることも見る。CI の job `web`）・`rows.rs`（中継の道: 頁をまたぐ・窓に分ける・上限で切れた印・並び・castlist に聞けない時）・`four_keys.rs`（four-keys の中継: 3 つを並べて読む・同じ `from`・`to`・`recordedOnly` の付け方・件数の上限・並びの上限・聞けない時（1 つがすぐ落ちれば残りを待たない）と遅い時・設定が無い時）・`config.rs`（`/api/config` の形と CSP）（道具は `crates/server/tests/common/`。偽の castlist は `castlist.rs`、偽の four-keys は `four_keys.rs`） |
 | 単体 | 外に触らない純な関数（設定の読み方 `crates/server/src/config.rs`・期間を窓に分ける `crates/core/src/window.rs`・行を列に移す・ラベルを引く `crates/core/src/rows.rs`・欄 `crates/core/src/dim.rs`・行のまとめと写し `crates/core/src/view.rs`・3D の空間 `crates/core/src/space.rs`・画面の描かない状態と URL の `#` の引数の読み方 `crates/app/src/state.rs`・`ETag` `crates/server/src/web.rs`）と、castlist を読む順の並び（`crates/server/src/rows.rs`） | 各 file の `#[cfg(test)]` |
-| 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」・散布図と空間の切り替えと画面ごとの割り当て・空間の目（引く・輪・2 度押し）とその決まり・押した点の盤と鍵で持つ選び・点の種類「課題」の切り替えと散布図・表・右の盤・callboard への link）。空間の点は、画面が最後に描いた位置（`App::spot`。課題の点は `App::issue_spot`）を指で押す。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
-| ブラウザ | 出した版の castlist と、同じ commit の hexascope（build した画面を埋め込んだ物）を、それぞれが自分で取った port（`127.0.0.1:0`）で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と画面と欄）・空間の画面の印（`data-view`・`data-z`・`data-renderer`）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
-| image | 空の image の中で起き、埋め込んだ画面が build した物（`/healthz` の `web` が `built`・wasm が本物）で、出した版の castlist の image に名で届いて `/api/rows` が答え、castlist を止めると 502 を返し、断るべき物を断り、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>`（CI の job `image`） |
+| 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」・散布図と空間の切り替えと画面ごとの割り当て・空間の目（引く・輪・2 度押し）とその決まり・押した点の盤と鍵で持つ選び・点の種類「課題」の切り替えと散布図・表・右の盤・callboard への link・時の帯の下の週の数の行と「記した物だけ」）。空間の点は、画面が最後に描いた位置（`App::spot`。課題の点は `App::issue_spot`）を指で押す。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
+| ブラウザ | 出した版の castlist と、同じ commit の hexascope（build した画面を埋め込んだ物）を、それぞれが自分で取った port（`127.0.0.1:0`）で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と画面と欄）・空間の画面の印（`data-view`・`data-z`・`data-renderer`）を見る。出した版の four-keys も起こし、four-keys の API で見本を置いて、課題の点の数・週の数の行・推し量りのデプロイ・記した物だけ・callboard の課題の筋への link を見る（`HEXASCOPE_E2E_FOUR_KEYS`） | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
+| image | 空の image の中で起き、埋め込んだ画面が build した物（`/healthz` の `web` が `built`・wasm が本物）で、出した版の castlist の image に名で届いて `/api/rows` が答え、castlist を止めると 502 を返し、four-keys の聞く先を設定した 2 つ目の hexascope が出した版の four-keys の image に名で届いて `/api/four-keys` が答え、four-keys を止めると 502 を返し、断るべき物を断り、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>`（CI の job `image`） |
 | 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`・`cargo test --locked -p four_keys_client`（CI の job `test`） |
 | memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |

@@ -2,12 +2,13 @@
 # image が、空の image の中で起き、/healthz に答え（埋め込んだ画面が build した物で）、外の Host と browser からの書き込みを断り、
 # 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、
 # four-keys に聞く先を設定しない時に /api/four-keys が 404（NotFound）で、castlist に名で届いて /api/rows が castlist の API を通して動き、
-# castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
-# 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
+# castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。four-keys に聞く先を設定した 2 つ目の
+# hexascope では、/api/config の fourKeys が真で、four-keys に名で届いて /api/four-keys が JSON を返し、four-keys を止めると 502 を返すかを見る。
+# 呼ぶ先は、出した版の castlist と four-keys の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
 # 使い方: ci/smoke-image.sh <image>
 # container の名は smoke-hexascope で始める（hexascope・castlist の設定の守りの match（--name hexascope など）に当てないため）。
-# 手元で流す時は、名と port を SMOKE_NAME・SMOKE_PORT で替えられる（既定は smoke-hexascope と 18814。
-# 動いている pagetray・castlist・callboard・hexascope の port（8801〜8804）とは別の port にする）。
+# 手元で流す時は、名と port を SMOKE_NAME・SMOKE_PORT・SMOKE_FOUR_KEYS_PORT で替えられる（既定は smoke-hexascope と 18814・18815。
+# 動いている pagetray・castlist・callboard・hexascope・four-keys の port（8801〜8804・8807）とは別の port にする）。
 set -euo pipefail
 
 usage='使い方: ci/smoke-image.sh <image>'
@@ -19,6 +20,9 @@ fi
 name=${SMOKE_NAME:-smoke-hexascope}
 port=${SMOKE_PORT:-18814}
 url=http://127.0.0.1:$port
+# four-keys に聞く先を設定した hexascope（$name-fk）。
+fk_port=${SMOKE_FOUR_KEYS_PORT:-18815}
+fk_url=http://127.0.0.1:$fk_port
 tmp=${RUNNER_TEMP:-/tmp}
 here=$(cd "$(dirname "$0")" && pwd)
 # 呼ぶ先（出した版の image と版。ci/upstream.env）。版は、定義を取った tag（ci/gen.sh）と同じにする（下で突き合わせる）。
@@ -50,7 +54,7 @@ up() {
 }
 # 後片付け: container と network を消す（落ちた時は、消す前に log を出す）。
 cleanup() {
-  for c in "$name" "$name-castlist"; do
+  for c in "$name" "$name-fk" "$name-castlist" "$name-four-keys"; do
     if docker inspect "$c" >/dev/null 2>&1; then docker logs "$c" || true; fi
     docker rm -f -v "$c" >/dev/null 2>&1 || true
   done
@@ -58,9 +62,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 同じ network の container は、名で引ける。castlist は host に出さない（hexascope だけが聞く）。
+# 同じ network の container は、名で引ける。castlist と four-keys は host に出さない（hexascope だけが聞く）。
 docker network create "$name-net" >/dev/null
 docker run -d --name "$name-castlist" --network "$name-net" "$CASTLIST_IMAGE"
+docker run -d --name "$name-four-keys" --network "$name-net" "$FOURKEYS_IMAGE"
 docker run -d --name "$name" --network "$name-net" -p "127.0.0.1:$port:8080" \
   -e "HEXASCOPE_CASTLIST_URL=http://$name-castlist:8080" \
   "$image"
@@ -166,6 +171,41 @@ docker logs "$name" >"$logs" 2>&1
 grep -q "hexascope .* listen=0.0.0.0:8080 castlist=http://$name-castlist:8080" "$logs"
 grep -q 'signal SIGTERM' "$logs"
 rm -f "$logs"
+
+# four-keys に聞く先を設定した hexascope: /api/config の fourKeys が真で、four-keys（空の記録）に container の名で届き、
+# Host: 127.0.0.1 で聞けている（four-keys は、ほかの Host を断る）。/api/four-keys は 200 で、変更と週の数の JSON。
+docker run -d --name "$name-fk" --network "$name-net" -p "127.0.0.1:$fk_port:8080" \
+  -e "HEXASCOPE_CASTLIST_URL=http://$name-castlist:8080" \
+  -e "HEXASCOPE_FOUR_KEYS_URL=http://$name-four-keys:8080" \
+  "$image"
+for _ in $(seq 1 40); do
+  if curl -fsS -o /dev/null "$fk_url/healthz"; then break; fi
+  sleep 0.5
+done
+curl -fsS -o "$tmp/fk-config.json" "$fk_url/api/config"
+jq -e '.fourKeys == true and .callboardLink == "http://127.0.0.1:8803"' "$tmp/fk-config.json" >/dev/null || ng "/api/config の fourKeys が真でない: $(cat "$tmp/fk-config.json")"
+four_keys="$fk_url/api/four-keys?from=$from&to=$to"
+# four-keys が起きるまで、少し待つ（それまでは 502）。
+status=000
+for _ in $(seq 1 40); do
+  status=$(curl -s -D "$tmp/fk-head.txt" -o "$tmp/fk.json" -w '%{http_code}' "$four_keys")
+  if [ "$status" = 200 ]; then break; fi
+  sleep 0.5
+done
+test "$status" = 200 || ng "/api/four-keys が $status を返した（four-keys に届いていない）: $(cat "$tmp/fk.json")"
+tr -d '\r' <"$tmp/fk-head.txt" | grep -qix 'content-type: application/json'
+tr -d '\r' <"$tmp/fk-head.txt" | grep -qix 'cache-control: no-store'
+jq -e '(.from | length > 0) and (.to | length > 0) and (.asOf | length > 0) and .truncated == false and (.changes | type == "array") and (.weeks | type == "array")' "$tmp/fk.json" >/dev/null || ng "/api/four-keys の答えの形が違う: $(cat "$tmp/fk.json")"
+logs=$(mktemp)
+docker logs "$name-fk" >"$logs" 2>&1
+grep -q "four_keys=http://$name-four-keys:8080" "$logs" || ng "起きた行に four-keys の聞く先が無い"
+rm -f "$logs"
+# four-keys を止めると、/api/four-keys は 502（restJson1 の形の BadGateway）。hexascope は生きている。
+docker stop "$name-four-keys" >/dev/null
+curl -fsS "$fk_url/healthz" >/dev/null
+test "$(curl -s -D "$tmp/fk-head.txt" -o "$tmp/fk.json" -w '%{http_code}' --max-time 25 "$four_keys")" = 502 || ng "four-keys を止めても /api/four-keys が 502 でない"
+tr -d '\r' <"$tmp/fk-head.txt" | grep -qix 'x-amzn-errortype: badgateway'
+jq -e '.message | length > 0' "$tmp/fk.json" >/dev/null
 
 # castlist を止めても、hexascope は生きていると答え、入口は出る。中継の道は 502（restJson1 の形の BadGateway）。
 docker stop "$name-castlist" >/dev/null
