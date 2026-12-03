@@ -79,8 +79,10 @@ pub struct Board {
     pub recorded: Vec<Value>,
     /// どの問いにも、答える前に待つ長さ。
     pub delay: Duration,
-    /// この path（`/api/changes`・`/api/metrics`）の問いは、500 で断る。
+    /// この path（`/api/changes`・`/api/metrics`）の問いは、待たずに 500 で断る。
     pub broken: Option<&'static str>,
+    /// `recordedOnly=true` の `GetMetrics` だけを、待たずに 500 で断る。
+    pub broken_recorded: bool,
 }
 
 impl Board {
@@ -91,6 +93,7 @@ impl Board {
             recorded,
             delay: Duration::ZERO,
             broken: None,
+            broken_recorded: false,
         }
     }
 
@@ -102,6 +105,19 @@ impl Board {
     pub fn broken(mut self, path: &'static str) -> Self {
         self.broken = Some(path);
         self
+    }
+
+    pub fn broken_recorded(mut self) -> Self {
+        self.broken_recorded = true;
+        self
+    }
+
+    /// この問いを断るか。
+    fn fails(&self, path: &str, query: &HashMap<String, String>) -> bool {
+        self.broken == Some(path)
+            || (self.broken_recorded
+                && path == "/api/metrics"
+                && query.get("recordedOnly").map(String::as_str) == Some("true"))
     }
 }
 
@@ -132,7 +148,8 @@ pub fn routes(board: Board) -> (Router, Arc<Gauge>) {
             async move {
                 let running = gauge.running.fetch_add(1, Ordering::SeqCst) + 1;
                 gauge.most.fetch_max(running, Ordering::SeqCst);
-                if !board.delay.is_zero() {
+                // 断る問いは待たない（すぐ落ちる上流）。
+                if !board.delay.is_zero() && !board.fails(path, &query) {
                     tokio::time::sleep(board.delay).await;
                 }
                 let response = reply(&board, path, &query);
@@ -148,7 +165,7 @@ pub fn routes(board: Board) -> (Router, Arc<Gauge>) {
 }
 
 fn reply(board: &Board, path: &str, query: &HashMap<String, String>) -> Response {
-    if board.broken == Some(path) {
+    if board.fails(path, query) {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "InternalError", "壊れた");
     }
     let flag = |name: &str| query.get(name).map(String::as_str);
