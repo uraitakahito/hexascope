@@ -32,7 +32,7 @@ fn sample() -> Value {
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "（無し）"],
         "keys": ["t-1", "（無し）"],
-        "agents": ["main", "Explore"],
+        "agents": ["main", "Explore"], "unpricedModels": [], "mispricedModels": [],
         "rows": {
             "t": [
                 "2026-11-27T10:01:00Z", "2026-11-27T10:07:00Z", "2026-11-27T11:00:00Z",
@@ -47,7 +47,7 @@ fn sample() -> Value {
             "inputTokens": [30, 10, 500, 60, 20],
             "outputTokens": [1200, 300, 800, 4000, 900],
             "cacheReadTokens": [90_000, 10_000, 2000, 150_000, 30_000],
-            "cacheWriteTokens": [4000, 0, 100, 9000, 0],
+            "cacheWriteTokens": [4000, 0, 100, 9000, 0], "cacheReadCostMicroUsd": [0, 0, 0, 0, 0], "cacheWriteCostMicroUsd": [0, 0, 0, 0, 0], "outputCostMicroUsd": [0, 0, 0, 0, 0], "inputCostMicroUsd": [0, 0, 0, 0, 0],
             "turns": [3, 1, 2, 6, 2],
             "maxContext": [61_000, 62_000, 9000, 120_000, 80_000],
         },

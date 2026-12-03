@@ -186,10 +186,12 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
                 "asOf": null, "from": from, "to": to,
                 "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
                 "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
+                "unpricedModels": [], "mispricedModels": [],
                 "rows": {
                     "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                     "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
-                    "cacheWriteTokens": [], "turns": [], "maxContext": [],
+                    "cacheWriteTokens": [], "cacheReadCostMicroUsd": [], "cacheWriteCostMicroUsd": [],
+                    "outputCostMicroUsd": [], "inputCostMicroUsd": [], "turns": [], "maxContext": [],
                 },
             })
         );
@@ -691,6 +693,11 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
             "keys": ["t-new", "t-key", "（無し）"],
             // agent の欄の無い行は "main"。
             "agents": ["main", "Explore", "general-purpose"],
+            // claude-haiku-5 は値段の表に無い（表に在るのは claude-haiku-5-5）。
+            "unpricedModels": ["claude-haiku-5"],
+            // u-1 の額は値段の表と合わない（表の額 $0.07762 に対して $0.25）。u-3〜u-5 の額 0 は、roster が値段を
+            // 知らなかった回なので見張らない。
+            "mispricedModels": ["claude-opus-5-5"],
             "rows": {
                 "t": [
                     "2026-11-22T22:18:20.906Z", "2026-11-22T22:20:00Z", "2026-11-22T22:30:00Z",
@@ -707,6 +714,12 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
                 "cacheReadTokens": [90000, 30, 30, 30, 30],
                 // 5 分の物と 1 時間の物の和。
                 "cacheWriteTokens": [4700, 5, 40, 40, 40],
+                // 額の内訳: 値段の表の割合で記録の額を按分した物（u-1 の 4 つの和は 250000）。
+                // 額が 0 の行と、表に無い model の行（u-2）は 0。
+                "cacheReadCostMicroUsd": [57975, 0, 0, 0, 0],
+                "cacheWriteCostMicroUsd": [114339, 0, 0, 0, 0],
+                "outputCostMicroUsd": [77300, 0, 0, 0, 0],
+                "inputCostMicroUsd": [386, 0, 0, 0, 0],
                 "turns": [3, 1, 1, 1, 1],
                 "maxContext": [61000, 0, 0, 0, 0],
             },
