@@ -156,6 +156,8 @@ pub struct App {
     issue_slots: IssueSlots,
     /// 課題の点の選びと、最後に描いた散布図。
     issue_pane: IssuePane,
+    /// 週の数の行を、記した物だけで描く（左の盤の「記した物だけ」・URL の `recorded=1`）。
+    recorded: bool,
 }
 
 impl App {
@@ -583,7 +585,17 @@ impl App {
             four_keys: self.four_keys.state.id(),
             issues: self.issues.as_ref().map_or(0, |i| i.points.len()),
             issue: self.issue_pane.chosen.clone().unwrap_or_default(),
+            issue_link: String::new(),
+            issue_probe: String::new(),
+            weeks: 0,
+            recorded: false,
+            inferred: 0,
         }
+    }
+
+    /// 最後に描いた週の数の行の枠（画面の点の単位。出していなければ無い）。
+    pub fn weeks_row(&self) -> Option<Rect> {
+        None
     }
 
     /// 画面を描く。

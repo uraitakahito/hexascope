@@ -11,6 +11,7 @@
 //! - `strip`: 中央の下の時の帯（期間を分けた棒の金額・時の窓を引いて作る・動かす・端を動かす・再生）。
 //! - `table`: 表の枚（点の一覧・並べ替え・行を押して選ぶ・絞りの字の欄。egui_table）。
 //! - `issue_pane`: 課題の点（点の種類「課題」）の散布図・表・右の盤。
+//! - `weeks`: 時の帯の下の週の数の行（four-keys の週ごとの数）。
 //! - [`theme`]: 色と、egui の見た目の決まり。
 //! - [`i18n`]: 画面の字（訳の file `locales/*.ftl` を Fluent で、鍵から引く）。
 //! - `web`（wasm の時だけ）: ブラウザの入口。URL の `#` の引数から初めの状態を決め、`/api/rows` を読んで画面に渡し、
@@ -28,6 +29,7 @@ mod table;
 pub mod theme;
 #[cfg(target_arch = "wasm32")]
 mod web;
+mod weeks;
 
 pub use app::App;
 pub use i18n::Lang;

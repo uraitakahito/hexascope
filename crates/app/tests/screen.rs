@@ -222,6 +222,11 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             four_keys: "off",
             issues: 0,
             issue: String::new(),
+            issue_link: String::new(),
+            issue_probe: String::new(),
+            weeks: 0,
+            recorded: false,
+            inferred: 0,
         }
     );
     let harness = harness(app);
@@ -339,6 +344,11 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             four_keys: "off",
             issues: 0,
             issue: String::new(),
+            issue_link: String::new(),
+            issue_probe: String::new(),
+            weeks: 0,
+            recorded: false,
+            inferred: 0,
         }
     );
     assert!(!harness.state().loading());
@@ -947,6 +957,11 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             four_keys: "off",
             issues: 0,
             issue: String::new(),
+            issue_link: String::new(),
+            issue_probe: String::new(),
+            weeks: 0,
+            recorded: false,
+            inferred: 0,
         }
     );
     assert!(
@@ -3322,4 +3337,205 @@ fn four_keys_の答えが切れていれば_課題の点に切れた印を出す
     // 使用量の点では出さない（使用量の数は切れていない）。
     choose_kind(&mut harness, USAGE);
     assert!(!shown(&harness, ISSUES_CUT));
+}
+
+// 週の数の行（時の帯の下）と、左の盤の「記した物だけ」（`/api/four-keys` の週の数）。
+
+/// 見本の four-keys の答えに、週の数を足した物（期間 10-28〜11-28 の 5 週。初めの W44 と終わりの W48 は途中）。
+/// W47 は o/a（デプロイ 4・記した物 2・推し量りの障害 1）と o/b（デプロイ 1・記した物 1）で、和はデプロイ 5（推し量り 2）・
+/// 障害 1（推し量り 1）→ 変更障害率 20%。記した物だけならデプロイ 3・障害 0。W48 のリードタイムは、その週にデプロイした
+/// 変更（2・8・18・1・1 時間）の中央 2 時間。
+fn four_keys_weeks() -> Value {
+    let week = |repo: &str, week: &str, monday: &str, n: [i32; 5]| {
+        json!({
+            "repo": repo, "week": week, "monday": monday,
+            "deployments": n[0], "failedDeployments": n[1], "inferredFailedDeployments": n[2],
+            "recordedDeployments": n[3], "recordedFailedDeployments": n[4],
+        })
+    };
+    let mut json = four_keys();
+    json["weeks"] = json!([
+        week("o/a", "2026-W44", "2026-10-26", [1, 0, 0, 1, 0]),
+        week("o/a", "2026-W45", "2026-11-02", [0, 0, 0, 0, 0]),
+        week("o/a", "2026-W46", "2026-11-09", [0, 0, 0, 0, 0]),
+        week("o/a", "2026-W47", "2026-11-16", [4, 1, 1, 2, 0]),
+        week("o/a", "2026-W48", "2026-11-23", [2, 0, 0, 2, 0]),
+        week("o/b", "2026-W47", "2026-11-16", [1, 0, 0, 1, 0]),
+    ]);
+    json
+}
+
+const W44: &str = "W44（途中） デプロイ 1・変更障害率 0%・リードタイム —";
+const W45: &str = "W45 デプロイ 0・変更障害率 —・リードタイム —";
+const W47: &str = "W47 デプロイ 5（推 2）・変更障害率 20%（推し量り 1）・リードタイム —";
+const W47_RECORDED: &str = "W47 デプロイ 3・変更障害率 0%・リードタイム —";
+const W48: &str = "W48（途中） デプロイ 2・変更障害率 0%・リードタイム 2 時間";
+const RECORDED: &str = "記した物だけ";
+const RECORDED_NOTE: &str =
+    "週の数の行だけに効く（課題の点は替わらない。変更の読みには記した物だけが無い）";
+
+#[test]
+fn 週の数の行は_four_keys_を読めた時だけ_時の帯の下に出し_端の週は途中と書く() {
+    // four-keys の設定が無い間は出さない。
+    let mut harness = loaded(answer(sample()));
+    let strip = harness.state().strip().expect("時の帯");
+    assert_eq!(harness.state().weeks_row(), None);
+    assert_eq!(harness.state().status().weeks, 0);
+    harness.state_mut().configured(Some(config(false)));
+    harness.run();
+    assert_eq!(harness.state().weeks_row(), None);
+    assert!(!shown(&harness, W47));
+
+    // 読めたら、使用量の点のままでも出す。
+    let mut harness = with_four_keys(four_keys_weeks());
+    assert_eq!(harness.state().status().kind, "usage");
+    for text in [W44, W45, W47, W48] {
+        assert!(shown(&harness, text), "{text}");
+    }
+    let status = harness.state().status();
+    assert_eq!(
+        (status.weeks, status.recorded, status.inferred),
+        (5, false, 2)
+    );
+    // 時の帯の下の別の行（時の帯の棒の枠は、行の無い時と同じ大きさ）。
+    let row = harness.state().weeks_row().expect("週の数の行");
+    let bars = harness.state().strip().expect("時の帯");
+    assert_eq!(bars.size(), strip.size(), "時の帯の高さは替えない");
+    assert!(
+        row.min.y >= bars.max.y,
+        "行は時の帯の下（{row:?}・{bars:?}）"
+    );
+    assert!(row.max.y <= 800.5);
+    // 週の字は 1 行で、行の内に在る（いちばん新しい週は見えている）。
+    let newest = harness.get_by_label(W48).rect();
+    assert!(
+        newest.min.y >= row.min.y - 0.5 && newest.max.y <= row.max.y + 0.5,
+        "{newest:?}"
+    );
+    assert!(newest.max.x <= row.max.x + 0.5, "{newest:?}・{row:?}");
+    // 課題の点にしても出したまま。
+    choose_kind(&mut harness, ISSUES);
+    assert!(shown(&harness, W47));
+    assert_eq!(harness.state().status().weeks, 5);
+    // 読めなくなれば消す。
+    press(&mut harness, RELOAD);
+    let request = harness.state_mut().poll(NOW + 1).expect("読み直す");
+    harness.state_mut().loaded(answer(sample()));
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness.state_mut().four_keys_loaded(Err(Failure::FourKeys));
+    harness.run();
+    assert!(!shown(&harness, W47));
+    assert_eq!(harness.state().weeks_row(), None);
+    assert_eq!(harness.state().status().weeks, 0);
+}
+
+#[test]
+fn 週の数が無い答えなら_行にその訳を出す() {
+    let harness = with_four_keys(four_keys());
+    assert!(shown(
+        &harness,
+        "この期間に、four-keys の週の数は有りません"
+    ));
+    assert_eq!(harness.state().status().weeks, 0);
+    assert!(harness.state().weeks_row().is_some());
+}
+
+#[test]
+fn 記した物だけを入れると_週の数の行を記した物だけで描き_推し量りの字が消え_課題の点は替わらない() {
+    let mut harness = with_four_keys(four_keys_weeks());
+    choose_kind(&mut harness, ISSUES);
+    let issues = harness.state().status().issues;
+    assert!(shown(&harness, RECORDED_NOTE));
+    let check = harness.get_by_role_and_label(Role::CheckBox, RECORDED);
+    check.click();
+    harness.run();
+    assert!(shown(&harness, W47_RECORDED));
+    assert!(!shown(&harness, W47));
+    assert!(
+        harness.query_all_by_label_contains("推").next().is_none(),
+        "推し量りの字が無い"
+    );
+    let status = harness.state().status();
+    assert_eq!((status.recorded, status.inferred), (true, 0));
+    assert_eq!(status.issues, issues, "課題の点は替わらない");
+    // 外すと戻る。
+    harness
+        .get_by_role_and_label(Role::CheckBox, RECORDED)
+        .click();
+    harness.run();
+    assert!(shown(&harness, W47));
+    assert_eq!(harness.state().status().inferred, 2);
+}
+
+#[test]
+fn 記した物だけの切り替えは_four_keys_を読めた時だけ左の盤に出す() {
+    let mut harness = loaded(answer(sample()));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::CheckBox, RECORDED)
+            .is_none()
+    );
+    harness.state_mut().configured(Some(config(true)));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::CheckBox, RECORDED)
+            .is_none(),
+        "読んでいる間"
+    );
+    let _ = harness.state_mut().four_keys_request();
+    harness.state_mut().four_keys_loaded(Err(Failure::FourKeys));
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::CheckBox, RECORDED)
+            .is_none(),
+        "読めない"
+    );
+}
+
+#[test]
+fn 入口の_recorded_1_で記した物だけで始める() {
+    let mut harness = started("#recorded=1");
+    assert!(harness.state().status().recorded);
+    harness.state_mut().configured(Some(config(true)));
+    let _ = harness.state_mut().four_keys_request();
+    harness
+        .state_mut()
+        .four_keys_loaded(Ok(fk(four_keys_weeks())));
+    harness.run();
+    assert!(shown(&harness, W47_RECORDED));
+    assert!(!shown(&harness, W47));
+    let status = harness.state().status();
+    assert_eq!(
+        (status.weeks, status.recorded, status.inferred),
+        (5, true, 0)
+    );
+}
+
+#[test]
+fn 課題の点の初めの点の位置と_選んだ課題の_callboard_の_link_を_data_の欄に書く() {
+    let mut harness = issues_shown(four_keys());
+    let status = harness.state().status();
+    assert_eq!(status.issue_link, "");
+    let first = issue_spot(&harness, "t-1");
+    assert_eq!(
+        status.issue_probe,
+        format!("{:.1},{:.1}", first.x, first.y),
+        "Key の順で初めの点"
+    );
+    click_at(&mut harness, first);
+    let status = harness.state().status();
+    assert_eq!(status.issue, "t-1");
+    assert_eq!(
+        status.issue_link,
+        "http://127.0.0.1:8803/messages/tasks/t-1"
+    );
+    // 使用量の点の時は書かない。
+    choose_kind(&mut harness, USAGE);
+    let status = harness.state().status();
+    assert_eq!(
+        (status.issue_probe.as_str(), status.issue_link.as_str()),
+        ("", "")
+    );
 }
