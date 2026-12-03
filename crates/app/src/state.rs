@@ -318,7 +318,8 @@ impl Start {
     /// id（`log`・`linear`）で、欄の引数と同じ画面に効く。欄が決まった後に当てる（`#yscale=linear&y=cost` のように前に
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
-    /// 知らない字は読み飛ばす。欄の前に書いても効く。
+    /// 知らない字は読み飛ばす。欄の前に書いても効く。`points` は初めの点の種類の id（`usage`・`issues`）、`recorded` は
+    /// `1` で週の数の行を記した物だけで描く（`0` で既定）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     pub fn parse(hash: &str) -> Self {
         let mut start = Self::default();
@@ -363,6 +364,14 @@ impl Start {
                 "points" => {
                     let points = Points::ALL.into_iter().find(|p| p.id() == value);
                     start.points = points.unwrap_or(start.points);
+                    continue;
+                }
+                "recorded" => {
+                    start.recorded = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => start.recorded,
+                    };
                     continue;
                 }
                 "view" => {

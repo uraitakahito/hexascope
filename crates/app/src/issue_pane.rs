@@ -43,6 +43,11 @@ impl IssuePane {
     pub(crate) fn spot(&self, issues: &Issues, key: &str) -> Option<Pos2> {
         self.spots.get(find(issues, key)?).copied().flatten()
     }
+
+    /// 最後に描いた散布図に写った点のうち、Key の順で初めの点の位置（写った点が無ければ無い）。
+    pub(crate) fn first_spot(&self) -> Option<Pos2> {
+        self.spots.iter().flatten().next().copied()
+    }
 }
 
 /// 課題 `key` の点の番号。
@@ -61,7 +66,7 @@ pub(crate) fn field_name(field: IssueField) -> String {
 }
 
 /// リードタイム（時間）の字（`5 時間`。無ければ `—`）。
-fn hours(value: Option<f64>) -> String {
+pub(crate) fn hours(value: Option<f64>) -> String {
     match value {
         Some(h) => t_args("issue-hours", &[("hours", human(h).into())]),
         None => "—".to_owned(),
