@@ -200,13 +200,41 @@ fn fits(harness: &Harness<'_, App>, width: f32, right_panel: bool, what: &str) {
             );
         }
     }
-    // 上の帯: 高さに収まり、部品どうしが重ならない。
-    for (i, (a, ra)) in top.iter().enumerate() {
+    // 上の帯: 窓に収まり、部品どうしが重ならない。
+    for (a, ra) in &top {
         assert!(ra.max.x <= width + 0.5, "{what}: 上の帯の「{a}」が窓の外");
+    }
+    apart(&top, &format!("{what}・上の帯"));
+}
+
+/// 上の帯の部品（名か値と、枠）。
+fn top_items(harness: &Harness<'_, App>) -> Vec<(String, egui::Rect)> {
+    harness
+        .query_all_by(|node| {
+            matches!(
+                node.role(),
+                Role::Label | Role::Button | Role::CheckBox | Role::ComboBox | Role::TextInput
+            )
+        })
+        .map(|node| {
+            let name = node
+                .accesskit_node()
+                .label()
+                .or_else(|| node.accesskit_node().value())
+                .unwrap_or_default();
+            (name, node.rect())
+        })
+        .filter(|(_, rect)| rect.max.y <= TOP + 0.5)
+        .collect()
+}
+
+/// 部品どうしが重ならない（`what` は所の名。上の帯なら「上の帯」を含める）。
+fn apart(top: &[(String, egui::Rect)], what: &str) {
+    for (i, (a, ra)) in top.iter().enumerate() {
         for (b, rb) in &top[i + 1..] {
             assert!(
                 !ra.shrink(0.5).intersects(rb.shrink(0.5)),
-                "{what}: 上の帯の「{a}」と「{b}」が重なる"
+                "{what}: 「{a}」と「{b}」が重なる"
             );
         }
     }
@@ -233,7 +261,7 @@ fn 英語の字は_左の盤と上の帯からはみ出さない() {
 fn 上の帯は_狭い窓でも重ならず_入らない時刻と数を落とす() {
     // 言語の切り替えを足した分、狭い窓では読めた時刻と数が「読み直す」に重なりうる。入りきる字だけを出す。
     // 量れるのは英語だけ（日本語の字は試験の font に無く、代わりの印の幅になる）。日本語の上の帯は写しで見る。
-    for width in [1280.0, 900.0, 800.0, 700.0] {
+    for width in [1280.0, 900.0, 800.0, 700.0, 680.0, 640.0] {
         let harness = english("", sample(), width);
         fits(&harness, width, false, &format!("英語・{width}"));
     }
@@ -249,6 +277,67 @@ fn 上の帯は_狭い窓でも重ならず_入らない時刻と数を落とす
 }
 
 #[test]
+fn 狭い窓では_言語の切り替えを今の言語でない名だけにし_名を落とし_それも入らなければ左の部品の後ろに並べる()
+ {
+    // 上の帯の「日本語」「English」の部品の名（左から）。
+    let names = |harness: &Harness<'_, App>| -> Vec<String> {
+        let mut items: Vec<_> = top_items(harness)
+            .into_iter()
+            .filter(|(name, _)| name == "日本語" || name == "English")
+            .collect();
+        items.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x));
+        items.into_iter().map(|(name, _)| name).collect()
+    };
+    let named =
+        |harness: &Harness<'_, App>| top_items(harness).iter().any(|(n, _)| n == "hexascope");
+    let at = |harness: &Harness<'_, App>, name: &str| {
+        top_items(harness)
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .unwrap()
+            .1
+    };
+    // 右の端に寄せた「日本語」が、窓の右の端の近くで、「Reload」の右に在り、どの部品にも重ならない。
+    let at_right = |harness: &Harness<'_, App>, width: f32| {
+        let japanese = at(harness, "日本語");
+        assert!(
+            (japanese.max.x - width).abs() < 20.0,
+            "{width}: 右の端に寄せる（{japanese:?}）"
+        );
+        assert!(japanese.min.x > at(harness, "Reload").max.x);
+        apart(&top_items(harness), &format!("英語・{width}・上の帯"));
+    };
+    // 広い窓: 名と、両方の言語の名。
+    let wide = english("", sample(), 900.0);
+    assert_eq!(names(&wide), ["日本語", "English"]);
+    assert!(named(&wide));
+    // 両方は入らない窓（英語の名から「Reload」までは 520 ほど。両方の言語の名は 660 ほどまで）: 今の言語でない
+    // 「日本語」だけを右の端に。名は残す。
+    let mut narrow = english("", sample(), 640.0);
+    assert_eq!(names(&narrow), ["日本語"]);
+    assert!(named(&narrow));
+    at_right(&narrow, 640.0);
+    // 押すと、その言語になる（日本語の上の帯の幅は試験の font で量れないので、そちらの形は写しで見る）。
+    narrow.get_by_label("日本語").click();
+    narrow.run();
+    narrow.run();
+    assert_eq!(narrow.state().status().lang, "ja");
+    // 名を置くと「日本語」も入らない窓: 名を落とし、「日本語」を右の端に。
+    let nameless = english("", sample(), 560.0);
+    assert!(!named(&nameless));
+    assert_eq!(names(&nameless), ["日本語"]);
+    at_right(&nameless, 560.0);
+    // それも入らない窓: 右に寄せず「Reload」の後ろに並べる（重ねない。窓の外へ出る分は切れる）。
+    let tight = english("", sample(), 450.0);
+    apart(&top_items(&tight), "英語・450・上の帯");
+    let (japanese, reload) = (at(&tight, "日本語"), at(&tight, "Reload"));
+    assert!(
+        japanese.min.x > reload.max.x && japanese.min.x - reload.max.x < 40.0,
+        "「Reload」のすぐ後ろ（{japanese:?}・{reload:?}）"
+    );
+}
+
+#[test]
 fn 空間の上の行の軸の名は_既定の窓で枚に収まる() {
     // 既定の窓（1280）で、名の長い欄を 3 本選んでも、軸の名（部品）は中央の枚に収まる（操作の字は入らなければ出さない）。
     let harness = english(
@@ -257,6 +346,63 @@ fn 空間の上の行の軸の名は_既定の窓で枚に収まる() {
         1280.0,
     );
     fits(&harness, 1280.0, true, "空間・名の長い欄・1280");
+}
+
+#[test]
+fn 空間の上の行が枚より長くても_折り返し_箱を描く枠は中央の枚に収まる() {
+    // 900 の窓の空間（中央の枚は 430 ほど）で、名の長い欄を 3 本選ぶと、上の行の軸の名は 1 行に入らない。1 行に並べると、
+    // egui が枚の枠を右へ広げ、箱と軸の端の名が右の盤の下へ写って切れた（t-fhn5）。
+    let width = 900.0;
+    let harness = english(
+        "#view=space&x=cacheReadTokens&y=cacheWriteTokens&z=costPerResponse",
+        sample(),
+        width,
+    );
+    fits(&harness, width, true, "空間・名の長い欄・900");
+    let canvas = harness
+        .query_all_by(|node| node.role() == Role::Canvas)
+        .next()
+        .expect("空間の枠")
+        .rect();
+    assert!(
+        canvas.max.x <= width - SIDE + 0.5 && canvas.min.x >= SIDE - 0.5,
+        "空間の枠 {canvas:?} が中央の枚の外へ出る"
+    );
+    // 上の行は折り返す（3 つ目の軸の名が、次の行へ渡る）。
+    let bottoms: Vec<f32> = harness
+        .query_all_by_label_contains("cell")
+        .map(|node| node.rect().max.y)
+        .collect();
+    let (low, high) = (
+        bottoms.iter().copied().fold(f32::INFINITY, f32::min),
+        bottoms.iter().copied().fold(0.0, f32::max),
+    );
+    assert!(high > low + 5.0, "上の行が折り返していない（{bottoms:?}）");
+    // 折り返した時は、操作の字を出さない（右から置くと 2 行目の名に重なる）。広い窓では出す。
+    assert!(!anywhere(&harness, "Drag: rotate"));
+    let wide = english("#view=space", sample(), 1280.0);
+    assert!(anywhere(&wide, "Drag: rotate"));
+    // 1 行に入るが、操作の字までは入らない窓では、操作の字を出さない（折り返す行では、行の残りを枚の右の端から量る。
+    // `available_width` は行の幅を返すので、それで量ると、右から置いた操作の字が名に重なった）。
+    let full = english(
+        "#view=space&x=cacheReadTokens&y=cacheWriteTokens&z=cost&xscale=linear&yscale=linear",
+        sample(),
+        1280.0,
+    );
+    let row: Vec<(String, egui::Rect)> = full
+        .query_all_by(|node| node.role() == Role::Label)
+        .map(|node| {
+            let name = node
+                .accesskit_node()
+                .label()
+                .or_else(|| node.accesskit_node().value())
+                .unwrap_or_default();
+            (name, node.rect())
+        })
+        .filter(|(name, _)| name.contains("cell") || name.contains("Drag: rotate"))
+        .collect();
+    assert!(row.len() >= 3, "{row:?}");
+    apart(&row, "空間の上の行・1280");
 }
 
 #[test]

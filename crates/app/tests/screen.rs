@@ -2765,8 +2765,37 @@ fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押�
         (status.align.as_str(), status.align_note),
         ("xy", "aligned")
     );
+    // 潰れたのはトークンの軸なので、長さのほかに、金額への効きの見え方も変わることを書く（t-fhn5）。
+    assert_align(
+        &harness,
+        "xy",
+        "aligned",
+        "X : Y = 1 : 1・X は 1/2000 に潰れる\n潰れた軸の向きの差は小さく見える。トークンの値段は欄で違う（cache の書きは読みより高い）ので、金額への効きまで小さいとは限らない。効きを見るには、その軸のチェックを外す",
+    );
     assert_square(&harness);
     assert_all_inside(&harness);
+}
+
+#[test]
+fn 潰れたのが値段の付かない文脈の長さなら_値段の注は出さない() {
+    // 文脈の長さの幅 2・出力の幅 3700: 1/1850 → 1/2000。文脈の長さもトークンを数えるが、値段は付かない。
+    let mut json = sample();
+    json["rows"]["maxContext"] = json!([61_000, 61_001, 61_002, 61_000, 61_001]);
+    let mut app = App::starting(Start::parse(
+        "#x=maxContext&y=outputTokens&xscale=linear&yscale=linear",
+    ));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(answer(json));
+    let mut harness = harness(app);
+    harness.run();
+    toggle(&mut harness, "X");
+    toggle(&mut harness, "Y");
+    assert_align(
+        &harness,
+        "xy",
+        "aligned",
+        "X : Y = 1 : 1・X は 1/2000 に潰れる",
+    );
 }
 
 #[test]

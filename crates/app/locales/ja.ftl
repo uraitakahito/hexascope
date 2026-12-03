@@ -58,6 +58,7 @@ align-why-spacing = 刻み方が違う
 align-why-unit = 単位が違う
 align-stretched = ・{ $axis } は伸ばす
 align-squashed = ・{ $axis } は { $ratio } に潰れる
+align-squashed-price = 潰れた軸の向きの差は小さく見える。トークンの値段は欄で違う（cache の書きは読みより高い）ので、金額への効きまで小さいとは限らない。効きを見るには、その軸のチェックを外す
 align-free = どの軸も伸ばす（そろえていない）
 align-squash-free = そろえると { $axis } が { $ratio } に潰れるので、伸ばしています
 align-none = そろえられる軸が無い（単位と刻み方が同じ数の軸が 2 本要る）
