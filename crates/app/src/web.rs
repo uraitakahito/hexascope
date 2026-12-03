@@ -3,20 +3,22 @@
 //! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
 //! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
 //! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
-//! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
+//! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。`/api/config` の four-keys の有無と
+//! callboard の link の頭も画面に渡し、画面が求めたら `/api/four-keys` を行と同じ期間で読んで渡す（課題の点）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 //! 言語は、入口の `boot.js` が決めて `<html lang>` に書いた物を、起きた時に読む（決めは `boot.js` の 1 か所だけ）。
 //! 画面で言語を替えたら、`<html lang>` と、URL の `#` の `lang=` を書き替える（読み直さない・戻るの履歴を増やさない）。
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hexascope_core::Answer;
+use hexascope_core::{Answer, FourKeys};
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
 use crate::state::{
-    Docs, Failure, Request, Start, Status, hash_with_lang, read, read_config, read_docs,
+    Config, Docs, Failure, Request, Start, Status, hash_with_lang, read, read_config, read_docs,
+    read_four_keys,
 };
 use crate::{App, theme};
 
@@ -28,6 +30,12 @@ type Inbox = Arc<Mutex<Option<Result<Answer, Failure>>>>;
 
 /// 解説の読みの結果の置き場。
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
+
+/// `/api/config` の読みの結果の置き場（読めなければ `Some(None)`）。
+type ConfigInbox = Arc<Mutex<Option<Option<Config>>>>;
+
+/// four-keys の読みの結果の置き場。
+type FourKeysInbox = Arc<Mutex<Option<Result<FourKeys, Failure>>>>;
 
 /// JavaScript から起こす取っ手。
 #[wasm_bindgen]
@@ -123,6 +131,8 @@ struct Shell {
     app: App,
     inbox: Inbox,
     docs: DocsInbox,
+    config: ConfigInbox,
+    four_keys: FourKeysInbox,
     /// `data-` の欄に書いてある状態。
     written: Option<Status>,
 }
@@ -135,16 +145,25 @@ impl eframe::App for Shell {
             Some(Err(why)) => self.app.failed(why),
             None => {}
         }
+        if let Some(config) = self.config.lock().ok().and_then(|mut c| c.take()) {
+            self.app.configured(config);
+        }
         if let Some(docs) = self.docs.lock().ok().and_then(|mut docs| docs.take()) {
             self.app.docs_loaded(docs);
         }
+        if let Some(result) = self.four_keys.lock().ok().and_then(|mut f| f.take()) {
+            self.app.four_keys_loaded(result);
+        }
         if self.app.docs_request() {
-            fetch_docs(self.docs.clone(), ui.ctx().clone());
+            fetch_docs(self.docs.clone(), self.config.clone(), ui.ctx().clone());
         }
         // 今の時刻（UNIX の時刻。ミリ秒）。小数は切り捨てる。
         let now_ms = web_sys::js_sys::Date::now() as i64;
         if let Some(request) = self.app.poll(now_ms) {
             fetch(&request, self.inbox.clone(), ui.ctx().clone());
+        }
+        if let Some(request) = self.app.four_keys_request() {
+            fetch_four_keys(&request, self.four_keys.clone(), ui.ctx().clone());
         }
         self.app.ui(ui);
         let status = self.app.status();
@@ -185,9 +204,29 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
-/// `/api/config` を読み、解説の JSON の URL があれば、それを直に読む（CSP の `connect-src` が、その URL だけを許す）。
-/// 結果を `inbox` に置いて、描き直しを求める。
-fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
+/// `/api/four-keys` を、行と同じ期間で読み、結果を `inbox` に置いて、描き直しを求める。
+fn fetch_four_keys(request: &Request, inbox: FourKeysInbox, ctx: egui::Context) {
+    ehttp::fetch(
+        ehttp::Request::get(request.four_keys_path()),
+        move |response| {
+            let result = match response {
+                Ok(response) => read_four_keys(response.status, &response.bytes),
+                Err(error) => {
+                    log::warn!("/api/four-keys を読めない: {error}");
+                    Err(Failure::Connect)
+                }
+            };
+            if let Ok(mut inbox) = inbox.lock() {
+                *inbox = Some(result);
+            }
+            ctx.request_repaint();
+        },
+    );
+}
+
+/// `/api/config` を読み（設定は `configs` に置く。読めなければ `None`）、解説の JSON の URL があれば、それを直に読む
+/// （CSP の `connect-src` が、その URL だけを許す）。結果を `inbox` に置いて、描き直しを求める。
+fn fetch_docs(inbox: DocsInbox, configs: ConfigInbox, ctx: egui::Context) {
     let put = move |docs: Docs, ctx: &egui::Context| {
         if let Ok(mut inbox) = inbox.lock() {
             *inbox = Some(docs);
@@ -198,7 +237,10 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
         let config = response
             .map_err(|e| e.to_string())
             .and_then(|r| read_config(r.status, &r.bytes));
-        let url = match config {
+        if let Ok(mut configs) = configs.lock() {
+            *configs = Some(config.as_ref().ok().cloned());
+        }
+        let url = match config.map(|c| c.agent_docs) {
             Ok(Some(url)) => url,
             Ok(None) => return put(Docs::Off, &ctx),
             Err(error) => {
@@ -224,7 +266,8 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
 /// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
-/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`）。
+/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`・
+/// `data-kind`・`data-four-keys`・`data-issues`・`data-issue`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -269,6 +312,11 @@ fn write(status: &Status) {
         ("asOf", status.as_of.clone()),
         ("lang", status.lang.to_owned()),
         ("docs", status.docs.to_owned()),
+        ("kind", status.kind.to_owned()),
+        // `fourKeys` は、属性の名では `data-four-keys`。
+        ("fourKeys", status.four_keys.to_owned()),
+        ("issues", status.issues.to_string()),
+        ("issue", status.issue.clone()),
     ] {
         if let Err(error) = data.set(name, &value) {
             log::warn!("data-{name} を書けない: {error:?}");

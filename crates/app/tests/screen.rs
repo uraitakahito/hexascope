@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    Aligns, App, Docs, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots,
-    SpaceSlots, Spacings, Start, Status,
+    Aligns, App, Config, Docs, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen,
+    Slots, SpaceSlots, Spacings, Start, Status,
 };
 use hexascope_core::{
     Answer, Axis, Dim, Eye, Matrix, ORIGIN, Rect, Spacing, Span, Window, project,
@@ -218,6 +218,10 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             as_of: String::new(),
             lang: "ja",
             docs: "off",
+            kind: "usage",
+            four_keys: "off",
+            issues: 0,
+            issue: String::new(),
         }
     );
     let harness = harness(app);
@@ -331,6 +335,10 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
             lang: "ja",
             docs: "off",
+            kind: "usage",
+            four_keys: "off",
+            issues: 0,
+            issue: String::new(),
         }
     );
     assert!(!harness.state().loading());
@@ -935,6 +943,10 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
             lang: "ja",
             docs: "off",
+            kind: "usage",
+            four_keys: "off",
+            issues: 0,
+            issue: String::new(),
         }
     );
     assert!(
@@ -2956,4 +2968,450 @@ fn 解説を読んでいる間に読み直すを押しても_新しい読みは�
     assert!(!harness.state_mut().docs_request());
     // 読み直しの間も、前の表を出したまま。
     assert_eq!(harness.state().status().docs, "ready");
+}
+
+// 課題の点（点の種類「課題」。`/api/four-keys` と `/api/rows` から組む）。
+
+/// 見本の four-keys の答え。課題 t-1 は変更 2 つ（o/a・o/b。リードタイム 2・8 時間 → 中央 5）、t-2 は変更 2 つ（o/a。
+/// 18 時間と、まだデプロイしていない物 → 中央 18）。t-3 は額が無く（結べない変更 1）、Key の無い変更が 1 つ。
+fn four_keys() -> Value {
+    json!({
+        "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z", "asOf": "2026-11-28T12:35:00Z",
+        "truncated": false,
+        "changes": [
+            {"repo": "o/a", "number": 1, "issueKey": "t-1", "leadTimeHours": 2.0,
+             "mergedAt": "2026-11-27T09:00:00Z", "deployedAt": "2026-11-27T11:00:00Z"},
+            {"repo": "o/b", "number": 2, "issueKey": "t-1", "leadTimeHours": 8.0,
+             "mergedAt": "2026-11-27T10:00:00Z", "deployedAt": "2026-11-27T18:00:00Z"},
+            {"repo": "o/a", "number": 3, "issueKey": "t-2", "leadTimeHours": 18.0,
+             "mergedAt": "2026-11-27T12:00:00Z", "deployedAt": "2026-11-28T06:00:00Z"},
+            {"repo": "o/a", "number": 4, "issueKey": "t-2", "leadTimeHours": null,
+             "mergedAt": "2026-11-28T10:00:00Z", "deployedAt": null},
+            {"repo": "o/c", "number": 5, "issueKey": "t-3", "leadTimeHours": 1.0,
+             "mergedAt": "2026-11-28T10:00:00Z", "deployedAt": "2026-11-28T11:00:00Z"},
+            {"repo": "o/c", "number": 6, "issueKey": null, "leadTimeHours": 1.0,
+             "mergedAt": "2026-11-28T10:30:00Z", "deployedAt": "2026-11-28T11:30:00Z"},
+        ],
+        "weeks": [],
+    })
+}
+
+fn fk(json: Value) -> hexascope_core::FourKeys {
+    serde_json::from_value(json).unwrap()
+}
+
+/// four-keys の設定が真の `/api/config`。
+fn config(four_keys: bool) -> Config {
+    Config {
+        agent_docs: None,
+        four_keys,
+        callboard_link: Some("http://127.0.0.1:8803".to_owned()),
+    }
+}
+
+const USAGE: &str = "使用量";
+const ISSUES: &str = "課題";
+const FOUR_KEYS_OFF: &str = "four-keys の設定がありません";
+const ISSUE_CHOSEN: &str = "選んだ課題";
+const TASK_LINK: &str = "callboard で課題の筋を見る ↗";
+const ISSUES_SPACE: &str = "課題の点は散布図と表だけ（空間には出さない）";
+const ISSUES_CUT: &str =
+    "変更が多く、途中で切れています（課題の変更の数とリードタイムは、読めた変更だけの数）";
+
+/// 点の種類の button（`使用量`・`課題`）。
+fn kind_button<'a>(harness: &'a Harness<'_, App>, label: &'a str) -> egui_kittest::Node<'a> {
+    harness.get_by_role_and_label(Role::Button, label)
+}
+
+/// 点の種類の button が押せるか。
+fn kind_enabled(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness
+        .query_by_role_and_label(Role::Button, label)
+        .is_some_and(|node| !node.accesskit_node().is_disabled())
+}
+
+fn choose_kind(harness: &mut Harness<'_, App>, label: &str) {
+    assert!(kind_enabled(harness, label), "「{label}」が押せる");
+    kind_button(harness, label).click();
+    harness.run();
+}
+
+/// 行と four-keys（`answer`）を読めた画面（点の種類はまだ使用量）。four-keys は、行と同じ期間で読む。
+fn with_four_keys(answer_json: Value) -> Harness<'static, App> {
+    let mut app = App::new();
+    let request = app.poll(NOW).expect("初めの読み");
+    app.loaded(answer(sample()));
+    app.configured(Some(config(true)));
+    assert_eq!(app.four_keys_request(), Some(request));
+    app.four_keys_loaded(Ok(fk(answer_json)));
+    harness(app)
+}
+
+/// 課題の点を出した画面。
+fn issues_shown(answer_json: Value) -> Harness<'static, App> {
+    let mut harness = with_four_keys(answer_json);
+    choose_kind(&mut harness, ISSUES);
+    harness
+}
+
+fn issue_spot(harness: &Harness<'_, App>, key: &str) -> Pos2 {
+    let at = harness.state().issue_spot(key);
+    assert!(at.is_some(), "課題 {key} が散布図に写る");
+    at.unwrap()
+}
+
+#[test]
+fn 点の種類の切り替えが左の盤に在り_four_keys_の設定が無ければ課題を選べず訳を出す() {
+    // 設定がまだ届いていない時も、偽の時も、課題は押せない。
+    let mut harness = loaded(answer(sample()));
+    assert!(kind_enabled(&harness, USAGE));
+    assert!(shown(&harness, ISSUES), "課題の button が在る");
+    assert!(!kind_enabled(&harness, ISSUES));
+    harness.state_mut().configured(Some(config(false)));
+    harness.run();
+    assert!(!kind_enabled(&harness, ISSUES));
+    assert!(shown(&harness, FOUR_KEYS_OFF));
+    assert_eq!(
+        harness.state_mut().four_keys_request(),
+        None,
+        "設定が無ければ読まない"
+    );
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.four_keys), ("usage", "off"));
+}
+
+#[test]
+fn four_keys_を読めないと課題を選べず訳を出し_課題の点を出していれば使用量に戻す() {
+    let mut harness = issues_shown(four_keys());
+    assert_eq!(harness.state().status().kind, "issues");
+    // 読み直しで、four-keys が読めなかった。
+    press(&mut harness, RELOAD);
+    let request = harness.state_mut().poll(NOW + 1).expect("読み直す");
+    harness.state_mut().loaded(answer(sample()));
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness.state_mut().four_keys_loaded(Err(Failure::FourKeys));
+    harness.run();
+    assert!(!kind_enabled(&harness, ISSUES));
+    assert!(shown(
+        &harness,
+        "four-keys を読めません（サーバーが four-keys に聞けません）"
+    ));
+    let status = harness.state().status();
+    assert_eq!(
+        (status.kind, status.four_keys, status.issues),
+        ("usage", "failed", 0)
+    );
+    assert!(shown(&harness, "横: 時刻"), "使用量の散布図に戻る");
+}
+
+#[test]
+fn 課題の点は_変更と額の両方が在る課題_既定の軸は横がリードタイムで縦が額_大きさは変更の数() {
+    let harness = issues_shown(four_keys());
+    let status = harness.state().status();
+    assert_eq!(
+        (status.kind, status.four_keys, status.issues),
+        ("issues", "ready", 2)
+    );
+    assert!(shown(&harness, "横: リードタイムの中央（時間）"));
+    assert!(shown(&harness, "縦: 額 (USD)"));
+    // 左の盤の選び（X・Y・大きさ）は課題の欄。使用量の色の選びは出さない。
+    for (slot, field) in [
+        ("X 軸", "リードタイムの中央（時間）"),
+        ("Y 軸", "額 (USD)"),
+        ("大きさ", "変更の数"),
+    ] {
+        let node = harness.get_by_role_and_label(Role::ComboBox, slot);
+        assert_eq!(node.value().as_deref(), Some(field), "{slot}");
+    }
+    assert!(!combo(&harness, "色"));
+    // 2 つの課題が散布図に写る。リードタイムの短い t-1 が左、額の大きい t-2 が上。
+    let (one, two) = (issue_spot(&harness, "t-1"), issue_spot(&harness, "t-2"));
+    assert!(one.x < two.x && two.y < one.y, "{one:?} {two:?}");
+    assert!(
+        harness.state().issue_spot("t-3").is_none(),
+        "額の無い課題は点にしない"
+    );
+    // 結べなかった物の 1 行と、額の注。
+    assert!(shown(
+        &harness,
+        "結べなかった物: 額 $0.00（Key の無い席）・$0.00（変更の無い課題）・変更 1（額の無い課題）・1（Key の無い変更）"
+    ));
+    assert!(shown(
+        &harness,
+        "額は、額の内訳の有る行（castlist 2.3.0 から）だけ"
+    ));
+    assert!(!shown(&harness, ISSUES_CUT));
+}
+
+#[test]
+fn 課題の欄を選び替えると_軸の名が替わる() {
+    let mut harness = issues_shown(four_keys());
+    choose(&mut harness, "X 軸", "触った repo の数");
+    assert!(shown(&harness, "横: 触った repo の数"));
+    choose(&mut harness, "Y 軸", "変更の数");
+    assert!(shown(&harness, "縦: 変更の数"));
+    // 使用量に戻すと、使用量の割り当てのまま。
+    choose_kind(&mut harness, USAGE);
+    assert!(shown(&harness, "横: 時刻"));
+    assert!(shown(&harness, "縦: 金額 (USD)"));
+}
+
+#[test]
+fn リードタイムの無い課題は_リードタイムの軸の図に出さず_その数を書く() {
+    let mut json = four_keys();
+    // t-2 のデプロイした変更を除く: t-2 はリードタイムが無い。
+    json["changes"].as_array_mut().unwrap().remove(2);
+    let harness = issues_shown(json);
+    assert_eq!(harness.state().status().issues, 2);
+    assert!(harness.state().issue_spot("t-1").is_some());
+    assert!(harness.state().issue_spot("t-2").is_none());
+    assert!(shown(
+        &harness,
+        "リードタイムの無い課題 1 は図に出さない（表に在る）"
+    ));
+}
+
+#[test]
+fn 課題の点を押すと右の盤に中身と変更の一覧と_callboard_の課題の筋への_link_を出す() {
+    let mut harness = issues_shown(four_keys());
+    assert_eq!(harness.state().issue_link(), None);
+    let at = issue_spot(&harness, "t-1");
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().issue, "t-1");
+    assert!(shown(&harness, ISSUE_CHOSEN));
+    for text in [
+        "5 時間",
+        "$1.54",
+        "o/a, o/b",
+        "o/a #1 ・ 2 時間 ・ 2026-11-27 11:00 UTC",
+        "o/b #2 ・ 8 時間 ・ 2026-11-27 18:00 UTC",
+    ] {
+        assert!(shown(&harness, text), "{text}");
+    }
+    let link = harness.get_by_label(TASK_LINK);
+    assert_eq!(link.accesskit_node().role(), Role::Link);
+    assert_eq!(
+        harness.state().issue_link().as_deref(),
+        Some("http://127.0.0.1:8803/messages/tasks/t-1")
+    );
+    // まだデプロイしていない変更。
+    let at = issue_spot(&harness, "t-2");
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().issue, "t-2");
+    assert!(shown(&harness, "o/a #4 ・ — ・ まだデプロイしていない"));
+    assert!(shown(&harness, "18 時間"));
+    // Esc で外す（使用量の点の選びには触らない）。
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().status().issue, "");
+    assert_eq!(harness.state().issue_link(), None);
+}
+
+#[test]
+fn 使用量の点の選びと課題の選びは別に持ち_切り替えて戻ってもそれぞれ残る() {
+    let mut harness = with_four_keys(four_keys());
+    let at = scatter_spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    choose_kind(&mut harness, ISSUES);
+    let at = issue_spot(&harness, "t-2");
+    click_at(&mut harness, at);
+    let status = harness.state().status();
+    assert_eq!(
+        (status.selected.as_str(), status.issue.as_str()),
+        (KEY_2, "t-2")
+    );
+    // 使用量に戻すと、使用量の点の選びの盤（課題の盤でない）。
+    choose_kind(&mut harness, USAGE);
+    assert!(shown(&harness, CHOSEN));
+    assert!(!shown(&harness, ISSUE_CHOSEN));
+    // 使用量の画面の Esc は、使用量の選びだけを外す。
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!(
+        (status.selected.as_str(), status.issue.as_str()),
+        ("", "t-2")
+    );
+    choose_kind(&mut harness, ISSUES);
+    assert!(shown(&harness, ISSUE_CHOSEN));
+    assert_eq!(harness.state().status().issue, "t-2");
+}
+
+#[test]
+fn 課題の点の表は_課題の欄の表で_行を押すと選ぶ() {
+    let mut harness = issues_shown(four_keys());
+    assert!(shown(&harness, "2 課題"), "しまった帯の数");
+    open_sheet(&mut harness);
+    for header in [
+        "Key",
+        "変更の数",
+        "リードタイムの中央（時間）",
+        "額 (USD)",
+        "repo",
+    ] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, &format!("並べる: {header}"))
+                .is_some()
+                || shown(&harness, header),
+            "{header}"
+        );
+    }
+    // 行は課題の Key で引ける（額の大きい順: t-2 が上）。
+    let top = |key: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, key)
+            .rect()
+            .top()
+    };
+    assert!(top("t-2") < top("t-1"));
+    harness.get_by_role_and_label(Role::Button, "t-1").click();
+    harness.run();
+    assert_eq!(harness.state().status().issue, "t-1");
+    assert!(shown(&harness, TASK_LINK));
+}
+
+#[test]
+fn 課題の点は空間に出さず_空間の枚にはその訳を出す() {
+    let mut harness = issues_shown(four_keys());
+    press(&mut harness, "空間");
+    assert!(shown(&harness, ISSUES_SPACE));
+    assert!(!shown(&harness, SPACE_AXES[0]));
+    assert_eq!(harness.state().status().drawn, 0);
+    // 使用量に戻すと、空間を描く。
+    choose_kind(&mut harness, USAGE);
+    assert!(!shown(&harness, ISSUES_SPACE));
+    assert!(shown(&harness, SPACE_AXES[0]));
+}
+
+#[test]
+fn 入口の_points_issues_で課題の点を出し_時の窓は課題の点に掛けない() {
+    // どの課題の変更も含まない窓（期間の初めの 1 日）。課題の点は窓に依らない（窓が効くのは使用量の点）。
+    let mut harness = started("#points=issues&window=2026-10-28T12:34:56Z/2026-10-29T12:34:56Z");
+    assert_eq!(
+        harness.state().status().kind,
+        "usage",
+        "four-keys を読むまでは使用量"
+    );
+    harness.state_mut().configured(Some(config(true)));
+    let request = harness
+        .state_mut()
+        .four_keys_request()
+        .expect("行と同じ期間で読む");
+    assert_eq!(
+        (request.from.as_str(), request.to.as_str()),
+        ("2026-10-28T12:34:56Z", "2026-11-28T12:34:56Z")
+    );
+    harness.state_mut().four_keys_loaded(Ok(fk(four_keys())));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!(status.kind, "issues");
+    assert!(!status.window.is_empty(), "窓は在る");
+    let at = issue_spot(&harness, "t-1");
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().issue, "t-1");
+}
+
+#[test]
+fn four_keys_の答えが切れていれば_課題の点に切れた印を出す() {
+    let mut json = four_keys();
+    json["truncated"] = json!(true);
+    let mut harness = issues_shown(json);
+    assert!(shown(&harness, ISSUES_CUT));
+    // 使用量の点では出さない（使用量の数は切れていない）。
+    choose_kind(&mut harness, USAGE);
+    assert!(!shown(&harness, ISSUES_CUT));
+}
+
+// review-10 の指摘。
+
+const FOUR_KEYS_LOADING: &str = "four-keys を読んでいます";
+/// 7 日の期間の初め（NOW から 7 日遡る）。
+const WEEK_FROM: &str = "2026-11-21T12:34:56Z";
+
+/// 答えの期間を 7 日にした物（行と four-keys の答えのどちらにも使う）。
+fn week(mut json: Value) -> Value {
+    json["from"] = json!(WEEK_FROM);
+    json
+}
+
+/// 課題の点を出していない（読んでいる訳を出し、課題は押せず、使用量の点）。
+fn issues_waiting(harness: &Harness<'_, App>) {
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.issues), ("usage", 0));
+    assert!(!kind_enabled(harness, ISSUES));
+    assert!(shown(harness, FOUR_KEYS_LOADING));
+}
+
+#[test]
+fn 期間を替えて行だけ落ちた時は_課題の点を出さない() {
+    let mut harness = issues_shown(four_keys());
+    press(&mut harness, "7 日");
+    let request = harness.state_mut().poll(NOW).expect("7 日で読む");
+    assert_eq!(request.from, WEEK_FROM);
+    // 7 日の行は読めず（31 日の行が残る）、four-keys だけ 7 日で読めた: 31 日の額と 7 日の変更を結ばない。
+    harness.state_mut().failed(Failure::Busy);
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness
+        .state_mut()
+        .four_keys_loaded(Ok(fk(week(four_keys()))));
+    harness.run();
+    issues_waiting(&harness);
+}
+
+#[test]
+fn 期間を替えた直後_新しい行と古い_four_keys_の答えでは点を出さず_four_keys_が届けば出す() {
+    let mut harness = issues_shown(four_keys());
+    press(&mut harness, "7 日");
+    let request = harness.state_mut().poll(NOW).expect("7 日で読む");
+    harness.state_mut().loaded(answer(week(sample())));
+    harness.run();
+    issues_waiting(&harness);
+    assert_eq!(harness.state_mut().four_keys_request(), Some(request));
+    harness
+        .state_mut()
+        .four_keys_loaded(Ok(fk(week(four_keys()))));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.issues), ("issues", 2));
+}
+
+#[test]
+fn 同じ設定がまた届いても_課題の散布図の動かした所は戻らない() {
+    let mut harness = issues_shown(four_keys());
+    let (one, two) = (issue_spot(&harness, "t-1"), issue_spot(&harness, "t-2"));
+    // 2 つの点の間の下（点の無い所）から、左へ動かす。
+    let from = pos2((one.x + two.x) / 2.0, (one.y + two.y) / 2.0 + 20.0);
+    drag(&mut harness, from, vec2(-30.0, 0.0));
+    let moved = issue_spot(&harness, "t-2");
+    assert!(moved.x < two.x - 10.0, "{two:?} → {moved:?}");
+    // 「読み直す」で設定がまた届いた（four-keys の状態も答えも同じ）。
+    harness.state_mut().configured(Some(config(true)));
+    harness.run();
+    assert_eq!(issue_spot(&harness, "t-2"), moved);
+}
+
+#[test]
+fn 表だけを開いても_課題の点の切れた印と結べない物と額の注を出す() {
+    let mut json = four_keys();
+    json["truncated"] = json!(true);
+    let mut harness = issues_shown(json);
+    open_sheet(&mut harness);
+    // 表の tab を、上の tab の箱の帯（空間の tab の右）へ引いて、その箱の tab にする（図はどれも見えない）。
+    let to = harness.get_by_label(SPACE_TAB).rect().right_center() + vec2(60.0, 0.0);
+    drag_tab(&mut harness, TABLE_TAB, to);
+    assert_eq!(harness.state().status().panes, "table");
+    assert!(shown(&harness, "図が見えていない"));
+    assert!(shown(&harness, ISSUES_CUT));
+    assert!(shown(
+        &harness,
+        "結べなかった物: 額 $0.00（Key の無い席）・$0.00（変更の無い課題）・変更 1（額の無い課題）・1（Key の無い変更）"
+    ));
+    assert!(shown(
+        &harness,
+        "額は、額の内訳の有る行（castlist 2.3.0 から）だけ"
+    ));
+    // 割り当ての部品は出さない。
+    assert!(!combo(&harness, "X 軸"));
 }

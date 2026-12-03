@@ -123,7 +123,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 
 ## `/api/config`
 
-`GET /api/config`。画面に渡す設定を返す: `{"agentDocs": "<手伝いの種類の解説の JSON の URL>", "fourKeys": <bool>, "callboardLink": "<callboard への link の頭>"}`。`agentDocs` は環境変数 `HEXASCOPE_AGENT_DOCS_URL`（無ければ `null`）、`fourKeys` は four-keys に聞く先（`HEXASCOPE_FOUR_KEYS_URL`）が在るか（聞く先の字は出さない）、`callboardLink` は `HEXASCOPE_CALLBOARD_LINK_URL`（既定 `http://127.0.0.1:8803`。後ろの `/` は無い）。hexascope は解説を中継も保存もしない。画面が、この URL（roster の docs の `agents.json`。GitHub Pages は `Access-Control-Allow-Origin: *` を返す）をブラウザから直に読む。`application/json` で、`Cache-Control: no-store`。
+`GET /api/config`。画面に渡す設定を返す: `{"agentDocs": "<手伝いの種類の解説の JSON の URL>", "fourKeys": <bool>, "callboardLink": "<callboard への link の頭>"}`。`agentDocs` は環境変数 `HEXASCOPE_AGENT_DOCS_URL`（無ければ `null`）、`fourKeys` は four-keys に聞く先（`HEXASCOPE_FOUR_KEYS_URL`）が在るか（聞く先の字は出さない）、`callboardLink` は `HEXASCOPE_CALLBOARD_LINK_URL`（既定 `http://127.0.0.1:8803`。後ろの `/` は無い）。hexascope は解説を中継も保存もしない。画面が、この URL（roster の docs の `agents.json`。GitHub Pages は `Access-Control-Allow-Origin: *` を返す）をブラウザから直に読む。画面は、`fourKeys` が真の時だけ `/api/four-keys` を読んで点の種類「課題」を選べ、`callboardLink` を課題の筋への link の頭にする（[画面](ui.md) の「課題の点」）。`application/json` で、`Cache-Control: no-store`。
 
 ## 守り
 
