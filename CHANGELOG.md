@@ -2,7 +2,7 @@
 
 版ごとに、画面と、呼ぶ先（castlist・four-keys）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
-## Unreleased
+## 0.16.0
 
 four-keys（開発の 4 つの数）を読む中継と設定を足す版（t-9gxu）。server の側（段 H1）と、画面の課題の点（段 H3a）と、週の数の行と「記した物だけ」（段 H3b）。欄・`/api/rows`・URL の引数・呼ぶ先の castlist の要る版（2.3.0 から）・口（8080）は 0.15.0 と同じ。
 
