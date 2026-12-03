@@ -16,6 +16,7 @@ use hexascope_core::{
 };
 
 use crate::app::{mute, tooltip, unit};
+use crate::i18n::{self, t, t_args};
 use crate::state::{Chosen, SpaceSlots};
 use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
 
@@ -363,9 +364,9 @@ impl Room {
             .exact_size(236.0)
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                ui.label(RichText::new("選んだ点").strong());
+                ui.label(RichText::new(t("space-chosen")).strong());
                 let Some((_, i)) = self.chosen else {
-                    ui.label(mute("点を押すと、ここに中身を出す"));
+                    ui.label(mute(&t("space-chosen-hint")));
                     return;
                 };
                 egui::Grid::new("chosen-fields")
@@ -373,8 +374,8 @@ impl Room {
                     .spacing(vec2(10.0, 5.0))
                     .show(ui, |ui| {
                         for dim in FIELDS {
-                            ui.label(mute(dim.label()));
-                            ui.label(RichText::new(view.text(dim, i)).size(12.0));
+                            ui.label(mute(&i18n::dim(dim)));
+                            ui.label(RichText::new(i18n::field(view, dim, i)).size(12.0));
                             ui.end_row();
                         }
                     });
@@ -398,13 +399,23 @@ impl Room {
                 let axis = axes.axes()[k];
                 let (lo, hi) = view.range(axis);
                 let text = match unit(view, axis, lo, hi, steps[k]) {
-                    Some(u) => format!("{name}: {}（1 マス {u}）", axis.dim.label()),
-                    None => format!("{name}: {}", axis.dim.label()),
+                    Some(u) => t_args(
+                        "space-axis-cell",
+                        &[
+                            ("axis", name.into()),
+                            ("dim", i18n::dim(axis.dim).into()),
+                            ("unit", u.into()),
+                        ],
+                    ),
+                    None => t_args(
+                        "space-axis",
+                        &[("axis", name.into()), ("dim", i18n::dim(axis.dim).into())],
+                    ),
                 };
                 ui.label(RichText::new(text).color(axis_color(k)));
             }
             // 操作の字は、名と「1 マス」の値の後に入りきる時だけ出す（名が長い時に重ならない。行の高さは替えない）。
-            let hint = mute("引いて回す ・ 輪で寄る ・ 2 度押すと戻す ・ 押すと選ぶ");
+            let hint = mute(&t("space-hint"));
             let galley = egui::WidgetText::from(hint.clone()).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Extend),
@@ -419,7 +430,8 @@ impl Room {
         });
         let frame = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(frame, Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "空間の図"));
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, t("space-canvas")));
         if response.dragged() {
             let d = response.drag_delta();
             self.eye.drag(d.x, d.y);
@@ -787,7 +799,13 @@ fn scaffold(
             });
             marks.arrows.push(([origin, stop], tri, axis_color(k)));
             let galley = painter.layout_no_wrap(
-                format!("{axis} {}", axes[k].dim.label()),
+                t_args(
+                    "space-arrow",
+                    &[
+                        ("axis", axis.into()),
+                        ("dim", i18n::dim(axes[k].dim).into()),
+                    ],
+                ),
                 FontId::proportional(AXIS_FONT),
                 axis_color(k),
             );
@@ -808,7 +826,7 @@ fn scaffold(
             marks.texts.push((rect.min, galley));
         }
         // 「原点」の字: 丸の横の、箱の中心から離れる側（目盛りの字は辺の上か下に並ぶので、横に置くと重なりにくい）。
-        let galley = painter.layout_no_wrap("原点".to_owned(), FontId::proportional(TICK_FONT), FG);
+        let galley = painter.layout_no_wrap(t("space-origin"), FontId::proportional(TICK_FONT), FG);
         let side = if origin.x < center.x { -1.0 } else { 1.0 };
         let at = beyond(
             origin,
@@ -850,7 +868,7 @@ fn scaffold(
                 continue;
             }
             let galley =
-                painter.layout_no_wrap(tick.text.clone(), FontId::proportional(TICK_FONT), FG);
+                painter.layout_no_wrap(i18n::name(&tick.text), FontId::proportional(TICK_FONT), FG);
             let size = galley.size();
             // 字の枠の中心: X・Y は線の端の下、Z は箱の外の側（画面の上で、箱の中心から離れる側）。
             let at = to(anchor).map(|at| match k {

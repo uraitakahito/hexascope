@@ -19,8 +19,9 @@ expect_hit() {
   printf '%s\n' "$err" | grep -q '^NG: 公開する字に' || fail "$file: NG の行が出ない: $err"
 }
 
-for name in bad-wording bad-home bad-label bad-usage; do
-  expect_hit "$here/testdata/$name.md"
+# bad-locale.ftl は、画面の訳の file（crates/app/locales）の英語の字の例。
+for name in bad-wording.md bad-home.md bad-label.md bad-usage.md bad-locale.ftl; do
+  expect_hit "$here/testdata/$name"
 done
 
 tmp=$(mktemp -d)
@@ -38,4 +39,4 @@ status=0
 "$here/check-wording.sh" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（$status）"
 
-echo "ok: 字の見張りは、悪い例 4 つと空白のある path を当て、当たらない file を通す"
+echo "ok: 字の見張りは、悪い例 5 つと空白のある path を当て、当たらない file を通す"

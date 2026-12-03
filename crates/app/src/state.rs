@@ -3,6 +3,8 @@
 use hexascope_core::align::{self, Note};
 use hexascope_core::{Answer, Axes, Axis, Dim, FRAME_SECONDS, Kind, Spacing, View, Window};
 use time::OffsetDateTime;
+
+use crate::i18n::{t, t_args};
 use time::format_description::well_known::Rfc3339;
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
@@ -34,12 +36,12 @@ impl Period {
     }
 
     /// 画面に出す名。
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Period::Week => "7 日",
-            Period::Month => "31 日",
-            Period::Quarter => "90 日",
-            Period::Year => "1 年",
+            Period::Week => t("period-week"),
+            Period::Month => t("period-month"),
+            Period::Quarter => t("period-quarter"),
+            Period::Year => t("period-year"),
         }
     }
 }
@@ -67,10 +69,10 @@ impl Screen {
     }
 
     /// 上の帯に出す名。
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Screen::Scatter => "散布図",
-            Screen::Space => "空間",
+            Screen::Scatter => t("screen-scatter"),
+            Screen::Space => t("screen-space"),
         }
     }
 }
@@ -542,24 +544,27 @@ pub enum Failure {
 
 impl Failure {
     /// 帯と、初めて届かない時の画面の題（訳ごと）。
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
             // castlist の名を出すのは、castlist に聞けなかった時だけ（ほかの訳で出すと、見る人を castlist に向けてしまう）。
-            Failure::Castlist => "castlist に届きません",
-            Failure::Connect => "サーバーにつながりません",
-            Failure::Busy => "いまは読めません",
-            Failure::Status(_) | Failure::Unreadable => "読めません",
+            Failure::Castlist => t("failure-castlist-title"),
+            Failure::Connect => t("failure-connect-title"),
+            Failure::Busy => t("failure-busy-title"),
+            Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
         }
     }
 
     /// 画面に出す訳の字。
     pub fn text(self) -> String {
         match self {
-            Failure::Connect => "hexascope のサーバーにつながりません".to_owned(),
-            Failure::Castlist => "サーバーが castlist に聞けません".to_owned(),
-            Failure::Busy => "サーバーが混んでいるか、時間がかかりすぎました".to_owned(),
-            Failure::Status(status) => format!("サーバーの答えが {status} でした"),
-            Failure::Unreadable => "サーバーの答えを読めません".to_owned(),
+            Failure::Connect => t("failure-connect"),
+            Failure::Castlist => t("failure-castlist"),
+            Failure::Busy => t("failure-busy"),
+            // 状態の番号は数え上げでないので、字で渡す（`1,000` のような形にしない）。
+            Failure::Status(status) => {
+                t_args("failure-status", &[("status", status.to_string().into())])
+            }
+            Failure::Unreadable => t("failure-unreadable"),
         }
     }
 }
@@ -805,7 +810,10 @@ mod tests {
         assert_eq!(Screen::default(), Screen::Scatter);
         assert_eq!(
             Screen::ALL.map(|screen| (screen.id(), screen.label())),
-            [("scatter", "散布図"), ("space", "空間")]
+            [
+                ("scatter", "散布図".to_owned()),
+                ("space", "空間".to_owned())
+            ]
         );
     }
 

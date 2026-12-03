@@ -16,6 +16,7 @@ use hexascope_core::{
     Window, bars, ramp,
 };
 
+use crate::i18n::{self, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
@@ -511,7 +512,7 @@ impl App {
                     }
                 }
                 ui.separator();
-                ui.label(mute("期間"));
+                ui.label(mute(&t("top-period")));
                 for period in Period::ALL {
                     if ui
                         .selectable_label(self.period == period, period.label())
@@ -526,22 +527,24 @@ impl App {
                 }
                 ui.separator();
                 if ui
-                    .add_enabled(!self.loading, egui::Button::new("読み直す"))
+                    .add_enabled(!self.loading, egui::Button::new(t("top-reload")))
                     .clicked()
                 {
                     self.wanted = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(loaded) = &self.loaded {
-                        ui.label(mute(&format!(
-                            "{} に読めた ・ {} 行 ・ {} 点",
-                            clock(loaded.as_of.as_deref()),
-                            loaded.rows,
-                            loaded.view.len()
+                        ui.label(mute(&t_args(
+                            "top-read-at",
+                            &[
+                                ("time", clock(loaded.as_of.as_deref()).into()),
+                                ("rows", loaded.rows.into()),
+                                ("points", loaded.view.len().into()),
+                            ],
                         )));
                     }
                     if self.loading {
-                        ui.label(RichText::new("読んでいます").color(ACCENT).size(11.5));
+                        ui.label(RichText::new(t("top-loading")).color(ACCENT).size(11.5));
                     }
                 });
             });
@@ -555,21 +558,18 @@ impl App {
         };
         let mut lines = Vec::new();
         if let Some(why) = self.failure {
-            lines.push(format!(
-                "{}（{}）。出しているのは、{} に読めた行です。",
-                why.title(),
-                why.text(),
-                clock(loaded.as_of.as_deref())
+            lines.push(t_args(
+                "notice-failure",
+                &[
+                    ("title", why.title().into()),
+                    ("text", why.text().into()),
+                    ("time", clock(loaded.as_of.as_deref()).into()),
+                ],
             ));
         }
         match loaded.cut {
-            Some(Cut::Pages) => lines.push(
-                "途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。".to_owned(),
-            ),
-            Some(Cut::Time) => lines.push(
-                "途中まで: castlist を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。"
-                    .to_owned(),
-            ),
+            Some(Cut::Pages) => lines.push(t("notice-cut-pages")),
+            Some(Cut::Time) => lines.push(t("notice-cut-time")),
             None => {}
         }
         if lines.is_empty() {
@@ -588,14 +588,14 @@ impl App {
     fn side(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new("欄の割り当て").strong());
-            ui.label(mute("欄を選んで、軸・色・大きさに置く"));
+            ui.label(RichText::new(t("side-fields")).strong());
+            ui.label(mute(&t("side-fields-hint")));
             // 図の枚がどれも見えていなければ（表の tab だけを開いた時）、割り当ては出さない。
             let visible = self.layout.visible();
             if !visible.contains(&Pane::Scatter) && !visible.contains(&Pane::Space) {
                 ui.add_space(8.0);
-                ui.label(RichText::new(NO_PLOT).strong());
-                ui.label(mute("散布図か空間の tab を開くと、ここで欄を選べる"));
+                ui.label(RichText::new(t("side-no-plot")).strong());
+                ui.label(mute(&t("side-no-plot-hint")));
                 return;
             }
             let screen = self.screen;
@@ -605,16 +605,16 @@ impl App {
                 Screen::Scatter => {
                     let before = self.slots;
                     let s = &mut self.slots;
-                    axis_slot(ui, screen, "X 軸", &mut s.x, &mut s.spacing, 0);
-                    axis_slot(ui, screen, "Y 軸", &mut s.y, &mut s.spacing, 1);
+                    axis_slot(ui, screen, "x", &t("slot-x"), &mut s.x, &mut s.spacing, 0);
+                    axis_slot(ui, screen, "y", &t("slot-y"), &mut s.y, &mut s.spacing, 1);
                     // 軸の欄を選び替えたら、そろえる軸のチェックは既定に戻す。
                     if (s.x, s.y) != (before.x, before.y) {
                         s.align.clear();
                     }
                     let axes = s.axes();
                     align_box(ui, &mut s.align, view, &axes);
-                    slot(ui, screen, "色", &mut s.color);
-                    slot(ui, screen, "大きさ", &mut s.size);
+                    slot(ui, screen, "color", &t("slot-color"), &mut s.color);
+                    slot(ui, screen, "size", &t("slot-size"), &mut s.size);
                     // 点の値は、そろえには依らない。
                     if (Slots {
                         align: before.align,
@@ -628,16 +628,16 @@ impl App {
                 Screen::Space => {
                     let before: SpaceSlots = self.room.slots;
                     let s = &mut self.room.slots;
-                    axis_slot(ui, screen, "X 軸", &mut s.x, &mut s.spacing, 0);
-                    axis_slot(ui, screen, "Y 軸", &mut s.y, &mut s.spacing, 1);
-                    axis_slot(ui, screen, "Z 軸", &mut s.z, &mut s.spacing, 2);
+                    axis_slot(ui, screen, "x", &t("slot-x"), &mut s.x, &mut s.spacing, 0);
+                    axis_slot(ui, screen, "y", &t("slot-y"), &mut s.y, &mut s.spacing, 1);
+                    axis_slot(ui, screen, "z", &t("slot-z"), &mut s.z, &mut s.spacing, 2);
                     if (s.x, s.y, s.z) != (before.x, before.y, before.z) {
                         s.align.clear();
                     }
                     let axes = s.axes().axes();
                     align_box(ui, &mut s.align, view, &axes);
-                    slot(ui, screen, "色", &mut s.color);
-                    slot(ui, screen, "大きさ", &mut s.size);
+                    slot(ui, screen, "color", &t("slot-color"), &mut s.color);
+                    slot(ui, screen, "size", &t("slot-size"), &mut s.size);
                     let after = self.room.slots;
                     // 刻み方とそろえを前のままにした割り当て（これが前と違えば、欄が替わった）。
                     let same_spacing = SpaceSlots {
@@ -689,7 +689,7 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(10, 4)),
             )
             .show(ui, |ui| {
-                table::filter_row(ui, table::OPEN, &mut self.filter, self.sheet.rows.len())
+                table::filter_row(ui, &table::open(), &mut self.filter, self.sheet.rows.len())
             })
             .inner;
         if pressed.edited {
@@ -713,14 +713,14 @@ impl App {
                     }
                 }
                 _ => {
-                    ui.centered_and_justified(|ui| ui.label("castlist の行を読んでいます…"));
+                    ui.centered_and_justified(|ui| ui.label(t("center-loading")));
                 }
             }
             return;
         };
         let window = self.strip.window;
         if loaded.view.is_empty() {
-            ui.centered_and_justified(|ui| ui.label("この期間に、使用量の行は有りません。"));
+            ui.centered_and_justified(|ui| ui.label(t("center-empty")));
             return;
         }
         let aligned = self
@@ -868,9 +868,6 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
     }
 }
 
-/// 図の枚がどれも見えていない時の、左の盤の字。
-const NO_PLOT: &str = "図が見えていない";
-
 /// 画面が鍵（Space・Esc）を取れるか: どの部品にも focus が無く、popup（選びなど）が開いていない。
 pub(crate) fn keys_free(ui: &egui::Ui) -> bool {
     ui.memory(|m| m.focused().is_none()) && !egui::Popup::is_any_open(ui.ctx())
@@ -892,17 +889,17 @@ fn clock(as_of: Option<&str>) -> String {
     }
 }
 
-/// 欄の選び 1 つ（名の字と、その名を持つ選び）。開いた所は、画面ごとに覚える。
-fn slot(ui: &mut egui::Ui, screen: Screen, name: &str, dim: &mut Dim) {
+/// 欄の選び 1 つ（名の字と、その名を持つ選び）。開いた所は、画面ごとに覚える（覚える鍵は `id`。言語に依らない）。
+fn slot(ui: &mut egui::Ui, screen: Screen, id: &str, name: &str, dim: &mut Dim) {
     let label = ui.label(RichText::new(name).strong().size(12.5));
-    egui::ComboBox::from_id_salt((screen.id(), name))
+    egui::ComboBox::from_id_salt((screen.id(), id))
         .width(200.0)
         // どの欄も、巻かずに見える高さ。
         .height(440.0)
-        .selected_text(dim.label())
+        .selected_text(i18n::dim(*dim))
         .show_ui(ui, |ui| {
             for choice in Dim::ALL {
-                ui.selectable_value(dim, choice, choice.label());
+                ui.selectable_value(dim, choice, i18n::dim(choice));
             }
         })
         .response
@@ -913,13 +910,14 @@ fn slot(ui: &mut egui::Ui, screen: Screen, name: &str, dim: &mut Dim) {
 fn axis_slot(
     ui: &mut egui::Ui,
     screen: Screen,
+    id: &str,
     name: &str,
     dim: &mut Dim,
     spacing: &mut Spacings,
     k: usize,
 ) {
     let was = *dim;
-    slot(ui, screen, name, dim);
+    slot(ui, screen, id, name, dim);
     if *dim != was {
         spacing.clear(k);
     }
@@ -929,11 +927,17 @@ fn axis_slot(
     ui.horizontal(|ui| {
         let now = spacing.of(k, *dim);
         for choice in Spacing::ALL {
-            let button = egui::Button::selectable(now == choice, choice.label())
+            let button = egui::Button::selectable(now == choice, i18n::spacing(choice))
                 .min_size(egui::vec2(98.0, 0.0));
             if ui
                 .add(button)
-                .on_hover_text(format!("{name}の刻み方: {}", choice.label()))
+                .on_hover_text(t_args(
+                    "slot-spacing-hover",
+                    &[
+                        ("slot", name.into()),
+                        ("spacing", i18n::spacing(choice).into()),
+                    ],
+                ))
                 .clicked()
             {
                 spacing.set(k, *dim, choice);
@@ -949,7 +953,7 @@ const AXIS_NAMES: [&str; 3] = ["X", "Y", "Z"];
 /// チェックを押すと、その画面は人の選びを保つ（[`Aligns::set`]）。
 fn align_box(ui: &mut egui::Ui, align: &mut Aligns, view: &View, axes: &[Axis]) {
     ui.add_space(4.0);
-    ui.label(RichText::new("同じ尺度にそろえる軸").strong().size(12.5));
+    ui.label(RichText::new(t("align-title")).strong().size(12.5));
     let now = align.resolve(view, axes);
     let can = align::eligible(axes);
     ui.horizontal(|ui| {
@@ -957,8 +961,8 @@ fn align_box(ui: &mut egui::Ui, align: &mut Aligns, view: &View, axes: &[Axis]) 
             let mut on = now.checks[k];
             let response = ui.add_enabled(can[k], egui::Checkbox::new(&mut on, *name));
             let response = match align::why_not(axes, k) {
-                Some(why) => response.on_disabled_hover_text(why),
-                None => response.on_hover_text(format!("{name} 軸をそろえる")),
+                Some(why) => response.on_disabled_hover_text(i18n::unaligned(why)),
+                None => response.on_hover_text(t_args("align-hover", &[("axis", (*name).into())])),
             };
             if response.changed() {
                 align.set(&now.checks, k, on);
@@ -985,7 +989,7 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
             let ones = vec!["1"; on.len()];
             let mut text = format!("{} = {}", on.join(" : "), ones.join(" : "));
             for off in names(false) {
-                text.push_str(&format!("・{off} は伸ばす"));
+                text.push_str(&t_args("align-stretched", &[("axis", off.into())]));
             }
             // 人が潰れる軸をそろえた時は、潰れていることも書く。
             let widths: Vec<f64> = axes.iter().map(|a| align::width(view, *a)).collect();
@@ -996,24 +1000,26 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
             for k in (0..axes.len()).filter(|&k| now.on[k]) {
                 let ratio = widths[k] / top;
                 if top > 0.0 && ratio < align::SQUASH {
-                    text.push_str(&format!(
-                        "・{} は {} に潰れる",
-                        AXIS_NAMES[k],
-                        fraction(ratio)
+                    text.push_str(&t_args(
+                        "align-squashed",
+                        &[
+                            ("axis", AXIS_NAMES[k].into()),
+                            ("ratio", fraction(ratio).into()),
+                        ],
                     ));
                 }
             }
             text
         }
-        Note::Free => "どの軸も伸ばす（そろえていない）".to_owned(),
-        Note::Squashed { axis, ratio } => format!(
-            "そろえると {} が {} に潰れるので、伸ばしています",
-            AXIS_NAMES.get(axis).copied().unwrap_or("?"),
-            fraction(ratio)
+        Note::Free => t("align-free"),
+        Note::Squashed { axis, ratio } => t_args(
+            "align-squash-free",
+            &[
+                ("axis", AXIS_NAMES.get(axis).copied().unwrap_or("?").into()),
+                ("ratio", fraction(ratio).into()),
+            ],
         ),
-        Note::Unavailable => {
-            "そろえられる軸が無い（単位と刻み方が同じ数の軸が 2 本要る）".to_owned()
-        }
+        Note::Unavailable => t("align-none"),
     }
 }
 
@@ -1032,7 +1038,7 @@ fn fraction(ratio: f64) -> String {
 
 /// 色の凡例: カテゴリは名と色、ほかは連なる色と両端の字。
 fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
-    ui.label(RichText::new(format!("色: {}", dim.label())).strong());
+    ui.label(RichText::new(t_args("legend-color", &[("dim", i18n::dim(dim).into())])).strong());
     if dim.kind() == Kind::Category {
         let names = view.categories(dim);
         for (n, name) in names.iter().take(LEGEND_NAMES).enumerate() {
@@ -1041,11 +1047,14 @@ fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
                 let color = hexascope_core::PALETTE[n % hexascope_core::PALETTE.len()];
                 ui.painter()
                     .circle_filled(rect.center(), 5.0, theme::color(color));
-                ui.label(RichText::new(name).size(11.5));
+                ui.label(RichText::new(i18n::name(name)).size(11.5));
             });
         }
         if names.len() > LEGEND_NAMES {
-            ui.label(mute(&format!("ほか {}", names.len() - LEGEND_NAMES)));
+            ui.label(mute(&t_args(
+                "legend-more",
+                &[("count", (names.len() - LEGEND_NAMES).into())],
+            )));
         }
     } else {
         const STEPS: usize = 50;
@@ -1060,13 +1069,16 @@ fn color_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
             );
         }
         let (low, high) = view.ends(dim);
-        ui.label(mute(&format!("{low} 〜 {high}")));
+        ui.label(mute(&t_args(
+            "legend-range",
+            &[("low", low.into()), ("high", high.into())],
+        )));
     }
 }
 
 /// 大きさの凡例: 小さい点と大きい点と、両端の字。
 fn size_legend(ui: &mut egui::Ui, view: &View, dim: Dim) {
-    ui.label(RichText::new(format!("大きさ: {}", dim.label())).strong());
+    ui.label(RichText::new(t_args("legend-size", &[("dim", i18n::dim(dim).into())])).strong());
     let (low, high) = view.ends(dim);
     for (radius, text) in [(RADIUS_MIN, low), (RADIUS_MAX, high)] {
         ui.horizontal(|ui| {
@@ -1086,7 +1098,7 @@ fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
         ui.label(RichText::new(why.title()).strong().size(18.0));
         ui.label(RichText::new(why.text()).color(MUTE));
         ui.add_space(8.0);
-        ui.button("もう 1 度").clicked()
+        ui.button(t("retry")).clicked()
     })
     .inner
 }
@@ -1100,7 +1112,8 @@ fn label(
 ) -> String {
     if view.labelled(axis, mark.value, *range.start(), *range.end()) {
         // 等間隔の数は、目盛りの刻みを書き分けられる細かさまで書く。
-        view.tick_by(axis, mark.value, mark.step_size)
+        // カテゴリの名の無い印は、その言語の字にする（数・時刻の字は、そのまま）。
+        i18n::name(&view.tick_by(axis, mark.value, mark.step_size))
     } else {
         String::new()
     }
@@ -1185,20 +1198,20 @@ pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>)
                 .fold(0.0, f64::max);
             const HOUR: f64 = 3600.0;
             let text = if step >= 30.0 * 24.0 * HOUR {
-                "1 か月"
+                t("unit-month")
             } else if step >= 7.0 * 24.0 * HOUR {
-                "1 週"
+                t("unit-week")
             } else if step >= 24.0 * HOUR {
-                "1 日"
+                t("unit-day")
             } else if step >= 6.0 * HOUR {
-                "6 時間"
+                t("unit-six-hours")
             } else {
                 return None;
             };
-            Some(text.to_owned())
+            Some(text)
         }
         Kind::Number if axis.log() => {
-            (hi - lo >= 1.0 && view.marks(axis, lo, hi).is_some()).then(|| "10 倍".to_owned())
+            (hi - lo >= 1.0 && view.marks(axis, lo, hi).is_some()).then(|| t("unit-tenfold"))
         }
         Kind::Number => even.map(|step| view.tick_by(axis, step, step)),
     }
@@ -1207,8 +1220,18 @@ pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>)
 /// 散布図の軸の名（`横: 回の数　1 マス = 100` の形。「1 マス」の字が無ければ名だけ）。
 fn axis_name(side: &str, dim: Dim, unit: Option<String>) -> String {
     match unit {
-        Some(unit) => format!("{side}: {}　1 マス = {unit}", dim.label()),
-        None => format!("{side}: {}", dim.label()),
+        Some(unit) => t_args(
+            "axis-name-cell",
+            &[
+                ("side", side.into()),
+                ("dim", i18n::dim(dim).into()),
+                ("unit", unit.into()),
+            ],
+        ),
+        None => t_args(
+            "axis-name",
+            &[("side", side.into()), ("dim", i18n::dim(dim).into())],
+        ),
     }
 }
 
@@ -1344,14 +1367,14 @@ fn scatter(
     });
     let [x_unit, y_unit] = units;
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(axis_name("横", slots.x, x_unit)).color(MUTE));
+        ui.label(RichText::new(axis_name(&t("axis-side-x"), slots.x, x_unit)).color(MUTE));
     });
     // 縦の軸の名は、図の上に空けておいた所の左に書く（今までの置き場と同じ）。
     ui.scope_builder(
         egui::UiBuilder::new()
             .max_rect(top)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| ui.label(RichText::new(axis_name("縦", slots.y, y_unit)).color(MUTE)),
+        |ui| ui.label(RichText::new(axis_name(&t("axis-side-y"), slots.y, y_unit)).color(MUTE)),
     );
 
     let frame = *plot.transform.frame();
@@ -1461,23 +1484,25 @@ struct Scattered {
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
 pub(crate) fn tooltip(painter: &egui::Painter, frame: Rect, at: Pos2, view: &View, i: usize) {
-    let field = |dim: Dim| view.text(dim, i);
-    let text = format!(
-        "{}\n{} ・ {}\n{} ・ {} ・ {}\n{} ・ {} 回 ・ 1 回 {}\n入力 {} ・ 出力 {}\ncache 読み {} ・ 書き {}\n文脈 {}",
-        field(Dim::Time),
-        field(Dim::Model),
-        field(Dim::Agent),
-        field(Dim::Actor),
-        field(Dim::Role),
-        field(Dim::Key),
-        field(Dim::Cost),
-        field(Dim::Turns),
-        field(Dim::CostPerResponse),
-        field(Dim::InputTokens),
-        field(Dim::OutputTokens),
-        field(Dim::CacheReadTokens),
-        field(Dim::CacheWriteTokens),
-        field(Dim::MaxContext),
+    let field = |dim: Dim| i18n::field(view, dim, i).into();
+    let text = t_args(
+        "point-hover",
+        &[
+            ("time", field(Dim::Time)),
+            ("model", field(Dim::Model)),
+            ("agent", field(Dim::Agent)),
+            ("actor", field(Dim::Actor)),
+            ("role", field(Dim::Role)),
+            ("key", field(Dim::Key)),
+            ("cost", field(Dim::Cost)),
+            ("turns", field(Dim::Turns)),
+            ("cost-per-response", field(Dim::CostPerResponse)),
+            ("input", field(Dim::InputTokens)),
+            ("output", field(Dim::OutputTokens)),
+            ("cache-read", field(Dim::CacheReadTokens)),
+            ("cache-write", field(Dim::CacheWriteTokens)),
+            ("context", field(Dim::MaxContext)),
+        ],
     );
     let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), FG);
     let margin = vec2(8.0, 6.0);

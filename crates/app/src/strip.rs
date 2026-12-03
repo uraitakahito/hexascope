@@ -14,6 +14,7 @@ use egui::{CursorIcon, Key, Modifiers, Rect, Sense, Stroke, pos2};
 use hexascope_core::{Bars, Dim, Edge, Span, Window, play_from, step};
 
 use crate::app::mute;
+use crate::i18n::{self, t, t_args};
 use crate::theme::{ACCENT, BG, LINE, OUTSIDE};
 
 /// 帯の高さ（画面の点の単位）。
@@ -25,9 +26,15 @@ pub(crate) const EDGE_GRAB: f32 = 5.0;
 /// 再生の 1 歩で数える時の上限（ミリ秒）。
 pub(crate) const STEP_MAX_MS: i64 = 250;
 
-/// 再生の button の字（止めている時・再生している時）。
-pub(crate) const PLAY: &str = "▶ 再生";
-pub(crate) const STOP: &str = "■ 止める";
+/// 再生の button の字（止めている時）。
+pub(crate) fn play() -> String {
+    t("strip-play")
+}
+
+/// 再生の button の字（再生している時）。
+pub(crate) fn stop() -> String {
+    t("strip-stop")
+}
 
 /// 引いている物。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,18 +151,24 @@ impl Strip {
     /// 帯を描き、指の操作を窓に渡す。上の行に ▶/■ と棒の字、その下に棒と窓。
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, span: Span, bars: &Bars) {
         ui.horizontal(|ui| {
-            if ui.button(if self.playing { STOP } else { PLAY }).clicked() {
+            if ui
+                .button(if self.playing { stop() } else { play() })
+                .clicked()
+            {
                 self.toggle(span);
             }
-            ui.label(mute(&format!(
-                "棒: {}・1 本 {}",
-                Dim::Cost.label(),
-                width_text(bars.width_ms)
+            ui.label(mute(&t_args(
+                "strip-bars",
+                &[
+                    ("dim", i18n::dim(Dim::Cost).into()),
+                    ("width", width_text(bars.width_ms).into()),
+                ],
             )));
         });
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "時の帯"));
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, t("strip-canvas")));
         self.rect = Some(rect);
         let lane = Lane { rect, span };
 
@@ -279,9 +292,9 @@ impl Lane {
 fn width_text(ms: i64) -> String {
     const HOUR: i64 = 3_600_000;
     if ms % (24 * HOUR) == 0 {
-        format!("{} 日", ms / (24 * HOUR))
+        t_args("strip-days", &[("count", (ms / (24 * HOUR)).into())])
     } else {
-        format!("{} 時間", ms / HOUR)
+        t_args("strip-hours", &[("count", (ms / HOUR).into())])
     }
 }
 

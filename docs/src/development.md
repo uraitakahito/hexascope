@@ -42,7 +42,7 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `crates/server/` | server（package `hexascope`・binary `hexascope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 中継の道（`/api/rows`）・`src/upstream.rs` castlist を呼ぶ所・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`hexascope.js`・`hexascope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
-| `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
+| `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/i18n.rs` 画面の字（訳の file を鍵で引く。下の「画面の字」）・`locales/<言語>.ftl` 訳の file・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
 | `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/core/src/space.rs` | 3D の空間の計算（芯の内）。目（向き・距離と、引いて回す・輪で寄る量の決まり）と、その行列（CPU の写しと GPU の shader が同じ物を使う）・点を画面の位置と深さに写す・指に近い点を選ぶ・欄の割り当てから点の 3D の位置を作る（カテゴリの欄は、点のまとめの鍵の字から決まる散らし）・軸の写しと目盛り・重なる目盛りの字の間引き・そろえた軸の箱の辺（`edges`。今の箱を越えない）と、刻みを決めた目盛り（`ticks_by`）。画面（`crates/app`）が呼ぶ |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
@@ -50,7 +50,7 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `e2e/` | 画面のブラウザの試験（Playwright）。`playwright.config.ts` 相手の castlist と hexascope の起こし方・`tests/seed.setup.ts` 見本の行・`tests/helpers.ts` 道具・`tests/*.spec.ts` 試験 |
 | `Containerfile`・`.dockerignore` | image の作り方（build の段で画面と binary と許しの文の一覧を作り、空の image に binary 1 つと `/licenses` を置く）と、build の中に入れる物（名指した物だけ） |
 | `.github/workflows/` | `ci.yml`（PR と main の確かめ）・`docs.yml`（本）・`release.yml`（tag で image を出す。[release を出す](release.md)） |
-| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、出す image に入ってよい物だけが入っているか（`check-image.sh`・`image-contents.txt`・`scan-binary.sh`・`strings-deny.txt`・`strings-allow.txt`）・動くか（`smoke-image.sh`）を見る script（下の「image を作って確かめる」） |
+| `ci/` | 画面の build（`build-web.sh`）と、生成（`gen.sh`）と、呼ぶ先の image の固定（`upstream.env`）と、その image から castlist の binary を取り出す script（`castlist-binary.sh`。CI の job `e2e` だけが使う）と、公開する字の見張り（`check-wording.sh`。見るのは README・CHANGELOG・本と、`crates/server/src`・`crates/core/src`・`crates/app/src`・`crates/app/locales`・`crates/server/web-src`・`e2e/tests`）と、release の tag と版の突き合わせ（`check-release-version.sh`）と、それぞれの試験と、出す image に入ってよい物だけが入っているか（`check-image.sh`・`image-contents.txt`・`scan-binary.sh`・`strings-deny.txt`・`strings-allow.txt`）・動くか（`smoke-image.sh`）を見る script（下の「image を作って確かめる」） |
 | `docs/` | この本（mdBook。日本語だけ） |
 
 ## 画面を build する
@@ -71,6 +71,28 @@ HEXASCOPE_LISTEN=127.0.0.1:18814 HEXASCOPE_CASTLIST_URL=http://127.0.0.1:8802 ca
   - 環境変数 `WASM_BINDGEN` に CLI の path を渡すと、取りに行かずにそれを使う（版が違えば止まる）。
 - **依存の版上げで crate の `wasm-bindgen` だけが上がった PR は、表を足すまで、CI の job `web`・`e2e`・`image` が赤くなる**（`Cargo.lock の wasm-bindgen が <版> に上がった。ci/build-web.sh の表に <版> × <target> の checksum を足す` と出る）。足し方: その版の release（`https://github.com/wasm-bindgen/wasm-bindgen/releases/tag/<版>`）から、上の 4 つの target の `wasm-bindgen-<版>-<target>.tar.gz` を取り、`shasum -a 256` で量って（release に並ぶ `.sha256sum` と同じことを見て）、`sha_for` の表に足す。量った日も書き替える。
 - 画面の中身（部品・欄・`data-` の欄）は [画面](ui.md)。
+
+## 画面の字
+
+画面（`crates/app`）に出す字は、コードに直に書かず、訳の file（`crates/app/locales/<言語>.ftl`。[Fluent](https://projectfluent.org/) の書き方）に鍵と一緒に持ち、`src/i18n.rs` の `t("鍵")`・`t_args("鍵", &[("名", 値)])` で引く。file は wasm に埋め込む（`include_str!`。画面は file を読まない）。今の言語は日本語（`ja.ftl`）だけ。
+
+```text
+# crates/app/locales/ja.ftl
+top-reload = 読み直す
+top-read-at = { $time } に読めた ・ { $rows } 行 ・ { $points } 点
+```
+
+```rust
+ui.button(t("top-reload"));
+ui.label(t_args("top-read-at", &[("time", time.into()), ("rows", rows.into()), ("points", points.into())]));
+```
+
+- **字を足す時**: 鍵（`<所>-<名>`。英小文字・数字・`-`）を決め、どの言語の file にも同じ鍵で書き、コードは鍵を字で書いて引く。鍵を変数や `format!` で組み立てない。欄の名のように族を成す字は、族ごとの `match` の腕で字の鍵を引く（`i18n::dim` など。族に足すと、`match` の抜けを compile が止める）。
+- **差し込む値**: 数え上げ（行の数・点の数・日の数など）は数のまま渡す（Fluent の複数の選び `{ $n -> [one] … *[other] … }` は、値が数の時だけ効く）。形を芯が決める値（`12k`・`$0.106`・時刻）は、芯の書き方で字にしてから渡す（言語で形を変えない）。言語で替わる約物（「・」「　」「〜」）は訳の file の側に書く。言語に依らない記号（表の頭の ▼▲・そろえの行の ` : `・`×`・空の値の `—`）は、コードに残してよい。
+- **芯（`crates/core`）は字を持たない**: 欄の名・刻み方の名・そろえられない訳は、芯は id や種類（`Dim`・`Spacing`・`align::Unaligned`）だけを返し、画面が `i18n::dim`・`i18n::spacing`・`i18n::unaligned` で字にする。名の無い印「（無し）」（`NO_NAME`）は `/api/rows` の答えの値なので替えず、画面に出す所で `i18n::name` を通す。
+- **引けない鍵**: 試験と手元（`debug_assertions`）では panic する。本番では鍵の字をそのまま出し、ブラウザの console に 1 度だけ書く。
+- **試験** `crates/app/tests/locales.rs`: コードが引く鍵がどの file にも在る（抜け）・file の鍵をコードが引く（余り）・鍵を字で書いている・渡す変数の名と file の字の変数の名が同じ、を見る（コードを読んで `t(`・`t_args(` を拾う。字の外の `//` から後の注釈と、file の終わりの試験 `#[cfg(test)] mod tests` から後は見ない。`#[cfg(test)]` を、終わりの `mod tests` のほかに置くと試験が落ちる）。
+- 画面に出ない字（GPU の label・console の log）は、訳の file に入れない。
 
 ## ブラウザの試験
 

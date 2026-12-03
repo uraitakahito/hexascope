@@ -11,16 +11,29 @@ use egui::{Align, Color32, FontId, RichText, Sense};
 use egui_table::{CellInfo, Column, HeaderCellInfo, HeaderRow, Table, TableDelegate};
 use hexascope_core::{Dim, View, Window};
 
+use crate::i18n::{self, t, t_args};
 use crate::state::Chosen;
 use crate::theme::{ACCENT, FG, MUTE};
 
-/// 絞りの字の欄の名と、何も書いていない時の字。
-pub(crate) const FILTER_LABEL: &str = "絞り";
-pub(crate) const FILTER_HINT: &str = "モデル・役割・課題・席・手伝いの種類の名で絞る";
+/// 絞りの字の欄の名。
+pub(crate) fn filter_label() -> String {
+    t("table-filter")
+}
 
-/// 表をしまう button（表の枚の頭）と、出す button（しまった帯）の字。表は下に在るので、しまうは ▼、出すは ▲。
-pub(crate) const SHUT: &str = "▼ しまう";
-pub(crate) const OPEN: &str = "▲ 表を出す";
+/// 絞りの字の欄に、何も書いていない時の字。
+pub(crate) fn filter_hint() -> String {
+    t("table-filter-hint")
+}
+
+/// 表をしまう button（表の枚の頭）の字。表は下に在るので、しまうは ▼。
+pub(crate) fn shut() -> String {
+    t("table-shut")
+}
+
+/// 表を出す button（しまった帯）の字。表は下に在るので、出すは ▲。
+pub(crate) fn open() -> String {
+    t("table-open")
+}
 
 /// しまった帯の高さ（画面の点の単位）。
 pub(crate) const BAR_HEIGHT: f32 = 32.0;
@@ -44,13 +57,17 @@ pub(crate) fn filter_row(
 ) -> Pressed {
     ui.horizontal(|ui| {
         let pressed = ui.button(button).clicked();
-        let label = ui.label(RichText::new(FILTER_LABEL).strong());
+        let label = ui.label(RichText::new(filter_label()).strong());
         let edited = ui
             .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(format!("{count} 点")).color(MUTE).size(11.5));
+                ui.label(
+                    RichText::new(t_args("table-count", &[("count", count.into())]))
+                        .color(MUTE)
+                        .size(11.5),
+                );
                 ui.add(
                     egui::TextEdit::singleline(filter)
-                        .hint_text(FILTER_HINT)
+                        .hint_text(filter_hint())
                         .desired_width(f32::INFINITY),
                 )
                 .labelled_by(label.id)
@@ -170,7 +187,7 @@ impl Sheet {
         filter: &mut String,
         chosen: &mut Option<(Chosen, usize)>,
     ) -> Pressed {
-        let shown = filter_row(ui, SHUT, filter, self.rows.len());
+        let shown = filter_row(ui, &shut(), filter, self.rows.len());
         let edited = shown.edited;
         let now = chosen.as_ref().map(|(_, i)| *i);
         let key = chosen.as_ref().map(|(key, _)| key);
@@ -310,7 +327,11 @@ impl TableDelegate for Cells<'_> {
         let rect = ui.max_rect();
         let response = ui.interact(rect, ui.scope_id().with("sort"), Sense::click());
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("並べる: {}", dim.label()))
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                t_args("table-sort", &[("dim", i18n::dim(dim).into())]),
+            )
         });
         if response.clicked() {
             self.pressed_header = Some(dim);
@@ -318,11 +339,11 @@ impl TableDelegate for Cells<'_> {
         let text = if self.sort.dim == dim {
             format!(
                 "{} {}",
-                dim.label(),
+                i18n::dim(dim),
                 if self.sort.descending { "▼" } else { "▲" }
             )
         } else {
-            dim.label().to_owned()
+            i18n::dim(dim)
         };
         let color = if response.hovered() { ACCENT } else { FG };
         text_cell(ui, text, color);
@@ -371,7 +392,7 @@ impl TableDelegate for Cells<'_> {
         ) else {
             return;
         };
-        text_cell(ui, self.view.text(dim, i), FG);
+        text_cell(ui, i18n::field(self.view, dim, i), FG);
     }
 
     fn default_row_height(&self) -> f32 {
