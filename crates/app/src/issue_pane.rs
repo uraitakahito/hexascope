@@ -22,7 +22,7 @@ const GAP: f32 = 10.0;
 pub(crate) struct IssuePane {
     /// 選んだ課題の Key（使用量の点の選びとは別）。読み直しで、その Key の課題が無くなれば外す。
     pub(crate) chosen: Option<String>,
-    /// 最後に描いた散布図の、点ごとの画面の上の位置（写らない点は無い）。
+    /// この枚に描いた散布図の、点ごとの画面の上の位置（写らない点は無い。描いていなければ空）。
     spots: Vec<Option<Pos2>>,
     /// 表で前の枚に選んでいた Key（替われば、その行まで巻く）。
     seen: Option<String>,
@@ -43,6 +43,16 @@ impl IssuePane {
     pub(crate) fn spot(&self, issues: &Issues, key: &str) -> Option<Pos2> {
         self.spots.get(find(issues, key)?).copied().flatten()
     }
+
+    /// 散布図の点の位置を捨てる（枚の初めに。この枚に散布図を描けば、描いた時に持ち直す）。
+    pub(crate) fn unseen(&mut self) {
+        self.spots.clear();
+    }
+
+    /// 最後に描いた散布図に写った点のうち、Key の順で初めの点の位置（写った点が無ければ無い）。
+    pub(crate) fn first_spot(&self) -> Option<Pos2> {
+        self.spots.iter().flatten().next().copied()
+    }
 }
 
 /// 課題 `key` の点の番号。
@@ -61,7 +71,7 @@ pub(crate) fn field_name(field: IssueField) -> String {
 }
 
 /// リードタイム（時間）の字（`5 時間`。無ければ `—`）。
-fn hours(value: Option<f64>) -> String {
+pub(crate) fn hours(value: Option<f64>) -> String {
     match value {
         Some(h) => t_args("issue-hours", &[("hours", human(h).into())]),
         None => "—".to_owned(),

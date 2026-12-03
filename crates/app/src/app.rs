@@ -1,7 +1,8 @@
 //! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・
 //! 左の盤（最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。[`crate::panes`]）・
-//! 右の盤（空間が見えている時だけ。選んだ点の中身）・中央の下の時の帯（棒・時の窓・再生）。
-//! 空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
+//! 右の盤（空間が見えている時だけ。選んだ点の中身）・中央の下の時の帯（棒・時の窓・再生）と、その下の週の数の行
+//! （four-keys を読めた時だけ）。
+//! 空間の画面は [`crate::space`]、時の帯は [`crate::strip`]、週の数の行は [`crate::weeks`]。
 //!
 //! 最後に触った図（[`App::screen`]。`data-view`）: 図の枚の中を押す（引く・押して選ぶも）か、その tab を開くと、その図に
 //! なる。上の帯の「散布図」「空間」も、その図にして、その tab を開く。左の盤が替えるのは、この図の割り当て。
@@ -13,7 +14,7 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, v
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
     AgentDocs, Answer, Axis, Bars, Cut, Dim, Eye, Issues, Kind, Matcher, RADIUS_MAX, RADIUS_MIN,
-    Spacing, Span, Unit, View, Window, bars, issues, ramp,
+    Spacing, Span, Unit, View, WeekTotal, Window, bars, issues, ramp, weeks,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
@@ -28,6 +29,7 @@ use crate::state::{
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE, OUTSIDE_FADE};
+use crate::weeks;
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
 const LEGEND_NAMES: usize = 12;
@@ -156,6 +158,12 @@ pub struct App {
     issue_slots: IssueSlots,
     /// 課題の点の選びと、最後に描いた散布図。
     issue_pane: IssuePane,
+    /// 週の数の行を、記した物だけで描く（左の盤の「記した物だけ」・URL の `recorded=1`）。
+    recorded: bool,
+    /// 週の数（four-keys の答えを読めた時だけ在る。週の数の行に出す）。
+    weeks: Option<Vec<WeekTotal>>,
+    /// 最後の枚で描いた週の数の行の枠（描いていなければ無い）。
+    weeks_rect: Option<Rect>,
 }
 
 impl App {
@@ -175,6 +183,7 @@ impl App {
             strip: Strip::starting(start.window, start.play),
             filter: start.filter,
             points: start.points,
+            recorded: start.recorded,
             ..Self::default()
         }
     }
@@ -309,18 +318,20 @@ impl App {
         }
     }
 
-    /// 行か four-keys の答えが替わった: 課題の点を組み直す（どちらかが無いか、2 つの答えの期間（from・to）が違えば
-    /// 無い。期間を替えた後は、両方が新しい期間で届くまで読んでいる扱い）。選んだ課題は Key で引き直す。
+    /// 行か four-keys の答えが替わった: 週の数（four-keys の答えだけから組み、答えの期間で描く）と、課題の点を組み直す。
+    /// どちらも、2 つの答えのどちらかが無いか、期間（from・to）が違えば無い（期間を替えた後は、両方が新しい期間で届くまで
+    /// 読んでいる扱い。時の帯の下に前の期間の週を出さない）。選んだ課題は Key で引き直す。
     fn reissue(&mut self) {
+        self.weeks = None;
+        self.issues = None;
         let (Some(loaded), Some(four_keys)) = (&self.loaded, self.four_keys.answer()) else {
-            self.issues = None;
             return;
         };
         // 期間は同じ問いの from・to の字を両方に使うので、字で比べる。
         if (&loaded.answer.from, &loaded.answer.to) != (&four_keys.from, &four_keys.to) {
-            self.issues = None;
             return;
         }
+        self.weeks = Some(weeks(four_keys));
         let issues = issues(&loaded.answer, four_keys);
         self.issue_pane.answered(&issues);
         self.issues = Some(issues);
@@ -334,7 +345,7 @@ impl App {
             .filter(|_| self.points == Points::Issues)
     }
 
-    /// 最後に描いた課題の散布図の、課題 `key` の点の画面の上の位置（描いていなければ無い）。
+    /// 最後の枚に描いた課題の散布図の、課題 `key` の点の画面の上の位置（その枚に描いていなければ無い）。
     pub fn issue_spot(&self, key: &str) -> Option<Pos2> {
         self.issue_pane.spot(self.issue_points()?, key)
     }
@@ -594,7 +605,31 @@ impl App {
             four_keys: self.four_keys.state.id(),
             issues: self.issues.as_ref().map_or(0, |i| i.points.len()),
             issue: self.issue_pane.chosen.clone().unwrap_or_default(),
+            issue_link: issue_points
+                .and_then(|_| self.issue_link())
+                .unwrap_or_default(),
+            issue_probe: match issue_points.and(self.issue_pane.first_spot()) {
+                Some(at) => format!("{:.1},{:.1}", at.x, at.y),
+                None => String::new(),
+            },
+            weeks: self.week_totals().map_or(0, <[WeekTotal]>::len),
+            recorded: self.recorded,
+            inferred: self
+                .week_totals()
+                .map_or(0, |w| weeks::inferred(w, self.recorded)),
         }
+    }
+
+    /// 週の数の行に出す週（行と four-keys の答えの両方を同じ期間で読めて、行の答えに期間が在る時だけ。行の時の帯の下に
+    /// 出す）。
+    fn week_totals(&self) -> Option<&[WeekTotal]> {
+        self.span()?;
+        self.weeks.as_deref()
+    }
+
+    /// 最後に描いた週の数の行の枠（画面の点の単位。出していなければ無い）。
+    pub fn weeks_row(&self) -> Option<Rect> {
+        self.weeks_rect
     }
 
     /// 画面を描く。
@@ -621,6 +656,9 @@ impl App {
         }
         self.top(ui);
         self.notices(ui);
+        self.weeks_rect = None;
+        // 課題の散布図の点の位置は、この枚に描いた時だけ持つ（表の tab だけの枚に、前に描いた位置を残さない）。
+        self.issue_pane.unseen();
         if let Some(loaded) = &self.loaded {
             // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。課題の点では、
             // 選んだ課題が在る時だけ。
@@ -636,6 +674,19 @@ impl App {
         if let Some(loaded) = &self.loaded
             && let Some(span) = loaded.span
         {
+            // 週の数の行は、時の帯の下に別に足す（先に足した下の盤ほど下になる。時の帯の高さは替えない）。
+            if let Some(weeks) = &self.weeks {
+                let recorded = self.recorded;
+                let row = egui::Panel::bottom("weeks")
+                    .exact_size(weeks::HEIGHT)
+                    .frame(
+                        egui::Frame::new()
+                            .fill(BG)
+                            .inner_margin(egui::Margin::symmetric(10, 5)),
+                    )
+                    .show(ui, |ui| weeks::show(ui, weeks, recorded));
+                self.weeks_rect = Some(row.response.rect);
+            }
             egui::Panel::bottom("strip")
                 .exact_size(strip::HEIGHT)
                 .frame(
@@ -939,6 +990,11 @@ impl App {
         };
         if let Some(why) = why {
             ui.label(mute(&why));
+        }
+        // 週の数の行を、記した物だけで描く（週の数の行を出す時だけ）。課題の点には効かない（その注）。
+        if self.week_totals().is_some() {
+            ui.checkbox(&mut self.recorded, t("side-recorded"));
+            ui.label(mute(&t("side-recorded-note")));
         }
     }
 

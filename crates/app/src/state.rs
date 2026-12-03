@@ -306,6 +306,8 @@ pub struct Start {
     pub filter: String,
     /// 初めの点の種類（`points=issues`。four-keys を読めるまでは使用量の点を出す）。
     pub points: Points,
+    /// 週の数の行を、記した物だけで描く（`recorded=1`。four-keys の `recordedOnly=true` の数）。
+    pub recorded: bool,
 }
 
 impl Start {
@@ -316,7 +318,8 @@ impl Start {
     /// id（`log`・`linear`）で、欄の引数と同じ画面に効く。欄が決まった後に当てる（`#yscale=linear&y=cost` のように前に
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
-    /// 知らない字は読み飛ばす。欄の前に書いても効く。
+    /// 知らない字は読み飛ばす。欄の前に書いても効く。`points` は初めの点の種類の id（`usage`・`issues`）、`recorded` は
+    /// `1` で週の数の行を記した物だけで描く（`0` で既定）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     pub fn parse(hash: &str) -> Self {
         let mut start = Self::default();
@@ -361,6 +364,14 @@ impl Start {
                 "points" => {
                     let points = Points::ALL.into_iter().find(|p| p.id() == value);
                     start.points = points.unwrap_or(start.points);
+                    continue;
+                }
+                "recorded" => {
+                    start.recorded = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => start.recorded,
+                    };
                     continue;
                 }
                 "view" => {
@@ -1011,6 +1022,17 @@ pub struct Status {
     pub issues: usize,
     /// 選んだ課題の Key（選んでいなければ空。使用量の点の選びとは別に持つ）。
     pub issue: String,
+    /// 選んだ課題の、callboard の課題の筋への link（選んでいない・link の頭が無い時は空）。
+    pub issue_link: String,
+    /// 課題の散布図に描いた点のうち、Key の順で初めの点の中心（`probe` と同じ形。e2e が押す）。課題の点を出していない時・
+    /// 描いた点が無い時は空。
+    pub issue_probe: String,
+    /// 週の数の行（時の帯の下）に出した週の数（行を出していなければ 0）。
+    pub weeks: usize,
+    /// 週の数の行を、記した物だけで描いているか（左の盤の「記した物だけ」）。
+    pub recorded: bool,
+    /// 週の数の行に出した、推し量りのデプロイの和（記した物だけの時と、行を出していない時は 0）。
+    pub inferred: i64,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -1780,6 +1802,21 @@ mod tests {
             Points::Issues
         );
         assert_eq!(Points::ALL.map(Points::id), ["usage", "issues"]);
+    }
+
+    #[test]
+    fn 入口の引数の_recorded_は_1_で記した物だけ_0_で既定_ほかの値は読み飛ばす_同じ名は後の物() {
+        assert!(Start::parse("#recorded=1").recorded);
+        assert!(Start::parse("recorded=1&points=issues").recorded);
+        assert!(!Start::parse("#recorded=0").recorded);
+        for hash in ["#recorded=true", "#recorded=", "#recorded", "#recorded=0"] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+        assert!(!Start::parse("#recorded=1&recorded=0").recorded, "後の物");
+        assert!(
+            Start::parse("#recorded=1&recorded=yes").recorded,
+            "読めない値は読み飛ばす"
+        );
     }
 
     #[test]

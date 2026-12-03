@@ -123,6 +123,21 @@ issue-change = { $repo } #{ $number } · { $lead } · { $deployed }
 issue-not-deployed = not deployed yet
 issue-link = Open the task thread in callboard ↗
 
+## 週の数の行（時の帯の下）と、左の盤の「記した物だけ」
+
+weeks-partial = { " " }(partial)
+weeks-deploys = deploys { $count }
+weeks-deploys-inferred = { " " }(inferred { $count })
+weeks-rate = change failure rate { $rate }
+weeks-rate-inferred = { " " }(inferred { $count })
+weeks-lead = lead time { $lead }
+weeks-sep = { " · " }
+weeks-hover = { $week } (7 days from Monday { $monday }, UTC)
+weeks-hover-partial = { $week } (7 days from Monday { $monday }, UTC). At the edge of the period, so the counts are partial
+weeks-empty = No four-keys weekly numbers in this period
+side-recorded = Recorded only
+side-recorded-note = Affects the weekly row only (task points stay the same: changes have no recorded-only read)
+
 ## 欄の名と、名の無い印
 
 dim-time = Time

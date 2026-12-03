@@ -58,8 +58,8 @@ jobs:
           HEXASCOPE_EXPECT_WEB: built
   e2e:
     if: github.event_name != 'schedule'
-    # hexascope の画面を、出した版の castlist を相手に、本物のブラウザ（Chromium）で見る（e2e/ の Playwright の試験）。
-    # 相手の castlist は、出した版の image（arm64）から取り出した binary なので、同じ種類の機械で流す。
+    # hexascope の画面を、出した版の castlist・four-keys を相手に、本物のブラウザ（Chromium）で見る（e2e/ の Playwright の試験）。
+    # 相手の castlist・four-keys は、出した版の image（arm64）から取り出した binary なので、同じ種類の機械で流す。
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
@@ -77,8 +77,10 @@ jobs:
         run: ci/build-web.sh
       - name: 試験が起こす hexascope（画面を埋め込んだ物）を作る
         run: cargo build --locked --bin hexascope-server
-      - name: 相手の castlist の binary を、出した版の image から取り出す
-        run: ci/castlist-binary.sh "$RUNNER_TEMP/castlist-server"
+      - name: 相手の castlist・four-keys の binary を、出した版の image から取り出す
+        run: |
+          ci/castlist-binary.sh "$RUNNER_TEMP/castlist-server"
+          ci/four-keys-binary.sh "$RUNNER_TEMP/four-keys-server"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: e2e/package.json
@@ -98,11 +100,12 @@ jobs:
       - name: Chromium と、それが要る library を入れる
         working-directory: e2e
         run: pnpm exec playwright install --with-deps --only-shell chromium
-      - name: 画面の試験（開く・console と CSP・配る物・canvas・castlist に届かない時・URL の引数）
+      - name: 画面の試験（開く・console と CSP・配る物・canvas・castlist に届かない時・URL の引数・課題の点と週の数の行）
         working-directory: e2e
         run: |
           HEXASCOPE_E2E_SERVER=../target/debug/hexascope-server \
           HEXASCOPE_E2E_CASTLIST="$RUNNER_TEMP/castlist-server" \
+          HEXASCOPE_E2E_FOUR_KEYS="$RUNNER_TEMP/four-keys-server" \
           pnpm test
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

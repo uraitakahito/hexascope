@@ -18,6 +18,8 @@ pub const ACCENT: Color32 = Color32::from_rgb(86, 168, 255);
 /// 知らせの帯（途中まで・届かない）の地と字。
 pub const NOTICE_BG: Color32 = Color32::from_rgb(64, 48, 16);
 pub const NOTICE_FG: Color32 = Color32::from_rgb(255, 214, 128);
+/// 推し量りを含む数（週の数の行）の字。色は、切れた印（[`NOTICE_FG`]）と同じ黄。色だけにせず、字でも「推し量り」と書く。
+pub const INFERRED: Color32 = NOTICE_FG;
 
 /// 時の窓の外の点の色（散布図と空間）。どのカテゴリの色（芯の `PALETTE`）・連なる色（芯の `ramp`）とも、地とも
 /// 見分けられる灰（成分の差のいちばん大きい物が 40 より大きい。地の上に [`OUTSIDE_FADE`] で描いた後も）。

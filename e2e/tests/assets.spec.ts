@@ -48,6 +48,6 @@ test('画面の file と /api/rows は、gzip を受ける問いに gzip で返�
   expect([...answer.actors].sort()).toEqual(['other.1', 'se.1', 'tpm.1']);
   expect([...answer.models].sort()).toEqual(['claude-haiku-5', 'claude-opus-5-5']);
   expect([...answer.roles].sort()).toEqual(['software-engineer', 'tpm', '（無し）']);
-  expect([...answer.keys].sort()).toEqual(['t-e2e', 't-key', '（無し）']);
+  expect([...answer.keys].sort()).toEqual(['t-e2e1', 't-key', '（無し）']);
   expect([...answer.agents].sort()).toEqual(['Explore', 'main']);
 });

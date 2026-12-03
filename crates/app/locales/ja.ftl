@@ -100,6 +100,21 @@ issue-change = { $repo } #{ $number } ・ { $lead } ・ { $deployed }
 issue-not-deployed = まだデプロイしていない
 issue-link = callboard で課題の筋を見る ↗
 
+## 週の数の行（時の帯の下）と、左の盤の「記した物だけ」
+
+weeks-partial = （途中）
+weeks-deploys = デプロイ { $count }
+weeks-deploys-inferred = （推 { $count }）
+weeks-rate = 変更障害率 { $rate }
+weeks-rate-inferred = （推し量り { $count }）
+weeks-lead = リードタイム { $lead }
+weeks-sep = ・
+weeks-hover = { $week }（{ $monday } の月曜から 7 日。UTC）
+weeks-hover-partial = { $week }（{ $monday } の月曜から 7 日。UTC）。期間の端の週なので、途中までの数
+weeks-empty = この期間に、four-keys の週の数は有りません
+side-recorded = 記した物だけ
+side-recorded-note = 週の数の行だけに効く（課題の点は替わらない。変更の読みには記した物だけが無い）
+
 ## 欄の名と、名の無い印
 
 dim-time = 時刻
