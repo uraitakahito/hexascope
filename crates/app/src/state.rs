@@ -644,7 +644,8 @@ pub struct Status {
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
-/// 符号の形（`%` の形）もそのまま保つ。`lang=` が無ければ終わりに足し、2 つ以上在れば 1 つにする。
+/// 符号の形（`%` の形）もそのまま保つ（空の組 `&&` は消す。読み方は同じ）。`lang=` が無ければ終わりに足し、2 つ以上
+/// 在れば 1 つにする（名だけで `=` の無い `lang` も消す）。
 pub fn hash_with_lang(hash: &str, lang: crate::i18n::Lang) -> String {
     let mut pairs: Vec<&str> = hash
         .strip_prefix('#')

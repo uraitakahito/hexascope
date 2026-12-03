@@ -561,6 +561,13 @@ impl App {
                         }
                     }
                     ui.separator();
+                    // 読んでいる印は、数より先に置く（狭い窓でも、読み直している間の印を数に譲らない）。
+                    if self.loading {
+                        let text = RichText::new(t("top-loading")).color(ACCENT).size(11.5);
+                        if fits(ui, &text) {
+                            ui.label(text);
+                        }
+                    }
                     // 読めた時刻と数は、左の部品（「読み直す」まで）との間に入りきる字だけを出す（狭い窓では、時刻を
                     // 落として数だけ、それも入らなければ出さない。左の部品に重ねない）。
                     if let Some(loaded) = &self.loaded {
@@ -583,12 +590,6 @@ impl App {
                         if let Some(text) =
                             texts.into_iter().map(|t| mute(&t)).find(|t| fits(ui, t))
                         {
-                            ui.label(text);
-                        }
-                    }
-                    if self.loading {
-                        let text = RichText::new(t("top-loading")).color(ACCENT).size(11.5);
-                        if fits(ui, &text) {
                             ui.label(text);
                         }
                     }

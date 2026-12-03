@@ -12,7 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
-use hexascope_app::{App, Lang, Start};
+use hexascope_app::{App, Lang, Start, i18n};
 use hexascope_core::Answer;
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
@@ -232,11 +232,10 @@ fn 英語の字は_左の盤と上の帯からはみ出さない() {
 #[test]
 fn 上の帯は_狭い窓でも重ならず_入らない時刻と数を落とす() {
     // 言語の切り替えを足した分、狭い窓では読めた時刻と数が「読み直す」に重なりうる。入りきる字だけを出す。
-    for lang in Lang::ALL {
-        for width in [1280.0, 900.0, 800.0, 700.0] {
-            let harness = shown_with(App::new().with_lang(lang), sample(), width);
-            fits(&harness, width, false, &format!("{lang:?}・{width}"));
-        }
+    // 量れるのは英語だけ（日本語の字は試験の font に無く、代わりの印の幅になる）。日本語の上の帯は写しで見る。
+    for width in [1280.0, 900.0, 800.0, 700.0] {
+        let harness = english("", sample(), width);
+        fits(&harness, width, false, &format!("英語・{width}"));
     }
     // 広い窓では時刻まで、狭い窓では数だけ。
     let wide = english("", sample(), 1280.0);
@@ -269,10 +268,13 @@ fn 絞りの欄の薄字は_欄の幅に収まる() {
         let field = harness
             .get_by_role_and_label(Role::TextInput, "Filter")
             .rect();
+        // 量るのは en.ftl の今の字（試験に字を直に書くと、file の字を長くしても古い字を量り続ける）。
+        i18n::set(Lang::En);
+        let text = i18n::t("table-filter-hint");
         let font = egui::TextStyle::Body.resolve(&harness.ctx.global_style());
         let hint = harness.ctx.fonts_mut(|fonts| {
             fonts
-                .layout_no_wrap("Filter by name".to_owned(), font, egui::Color32::WHITE)
+                .layout_no_wrap(text.clone(), font, egui::Color32::WHITE)
                 .size()
                 .x
         });
@@ -280,7 +282,7 @@ fn 絞りの欄の薄字は_欄の幅に収まる() {
         const MARGIN: f32 = 8.0;
         assert!(
             hint <= field.width() - MARGIN,
-            "{hash}・{width}: 薄字の幅 {hint} が欄の内の幅 {} を越える",
+            "{hash}・{width}: 薄字「{text}」の幅 {hint} が欄の内の幅 {} を越える",
             field.width() - MARGIN
         );
     }
