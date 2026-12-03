@@ -1,6 +1,7 @@
 //! 画面で選べる欄（次元）。見る人が、X 軸・Y 軸・色・大きさに割り当てる。
 //!
-//! 欄ごとに決まっている物: 画面に出す名・種類（時刻・カテゴリ・数）・既定で log の軸にするか・`data-` の欄や設定に書く id。
+//! 欄ごとに決まっている物: 種類（時刻・カテゴリ・数）・既定で log の軸にするか・`data-` の欄や設定に書く id。
+//! 画面に出す名は、画面（`hexascope-app` の `i18n`）が、言語ごとの訳の file から引く（芯は言語を知らない）。
 
 /// 欄の種類。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,26 +78,6 @@ impl Dim {
             Dim::CacheWriteTokens => "cacheWriteTokens",
             Dim::Turns => "turns",
             Dim::MaxContext => "maxContext",
-        }
-    }
-
-    /// 画面に出す名。
-    pub fn label(self) -> &'static str {
-        match self {
-            Dim::Time => "時刻",
-            Dim::Model => "モデル",
-            Dim::Role => "役割",
-            Dim::Key => "課題",
-            Dim::Actor => "席",
-            Dim::Agent => "手伝いの種類",
-            Dim::Cost => "金額 (USD)",
-            Dim::CostPerResponse => "1 回あたりの金額 (USD)",
-            Dim::InputTokens => "入力トークン",
-            Dim::OutputTokens => "出力トークン",
-            Dim::CacheReadTokens => "cache 読みトークン",
-            Dim::CacheWriteTokens => "cache 書きトークン",
-            Dim::Turns => "回の数",
-            Dim::MaxContext => "文脈の長さ",
         }
     }
 
@@ -192,14 +173,6 @@ impl Spacing {
         }
     }
 
-    /// 画面に出す名。
-    pub fn label(self) -> &'static str {
-        match self {
-            Spacing::Log => "log",
-            Spacing::Linear => "等間隔",
-        }
-    }
-
     /// id から（知らない id は無い）。
     pub fn parse(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.id() == id)
@@ -261,66 +234,35 @@ mod tests {
 
     #[test]
     fn 欄ごとの_id_名_種類_log_の軸() {
-        // （欄, id, 画面に出す名, 種類, 既定で log の軸か）
+        // （欄, id, 種類, 既定で log の軸か）
         let table = [
-            (Dim::Time, "time", "時刻", Kind::Time, false),
-            (Dim::Model, "model", "モデル", Kind::Category, false),
-            (Dim::Role, "role", "役割", Kind::Category, false),
-            (Dim::Key, "key", "課題", Kind::Category, false),
-            (Dim::Actor, "actor", "席", Kind::Category, false),
-            (Dim::Agent, "agent", "手伝いの種類", Kind::Category, false),
-            (Dim::Cost, "cost", "金額 (USD)", Kind::Number, true),
-            (
-                Dim::CostPerResponse,
-                "costPerResponse",
-                "1 回あたりの金額 (USD)",
-                Kind::Number,
-                true,
-            ),
-            (
-                Dim::InputTokens,
-                "inputTokens",
-                "入力トークン",
-                Kind::Number,
-                true,
-            ),
-            (
-                Dim::OutputTokens,
-                "outputTokens",
-                "出力トークン",
-                Kind::Number,
-                true,
-            ),
-            (
-                Dim::CacheReadTokens,
-                "cacheReadTokens",
-                "cache 読みトークン",
-                Kind::Number,
-                true,
-            ),
+            (Dim::Time, "time", Kind::Time, false),
+            (Dim::Model, "model", Kind::Category, false),
+            (Dim::Role, "role", Kind::Category, false),
+            (Dim::Key, "key", Kind::Category, false),
+            (Dim::Actor, "actor", Kind::Category, false),
+            (Dim::Agent, "agent", Kind::Category, false),
+            (Dim::Cost, "cost", Kind::Number, true),
+            (Dim::CostPerResponse, "costPerResponse", Kind::Number, true),
+            (Dim::InputTokens, "inputTokens", Kind::Number, true),
+            (Dim::OutputTokens, "outputTokens", Kind::Number, true),
+            (Dim::CacheReadTokens, "cacheReadTokens", Kind::Number, true),
             (
                 Dim::CacheWriteTokens,
                 "cacheWriteTokens",
-                "cache 書きトークン",
                 Kind::Number,
                 true,
             ),
-            (Dim::Turns, "turns", "回の数", Kind::Number, true),
+            (Dim::Turns, "turns", Kind::Number, true),
             // 文脈の長さは、裾が長くないので log にしない。
-            (
-                Dim::MaxContext,
-                "maxContext",
-                "文脈の長さ",
-                Kind::Number,
-                false,
-            ),
+            (Dim::MaxContext, "maxContext", Kind::Number, false),
         ];
         assert_eq!(table.map(|row| row.0), Dim::ALL, "選びに出す順");
         // 並びは、欄の番号の順（欄ごとの値を、この並びの配列で持つ所が在る）。
         for (n, dim) in Dim::ALL.into_iter().enumerate() {
             assert_eq!(dim as usize, n, "{dim:?}");
         }
-        for (dim, id, label, kind, log) in table {
+        for (dim, id, kind, log) in table {
             // 金額の欄（`$` を付ける）は、金額と 1 回あたりの金額だけ。
             assert_eq!(
                 dim.money(),
@@ -328,7 +270,6 @@ mod tests {
                 "{dim:?}"
             );
             assert_eq!(dim.id(), id, "{dim:?}");
-            assert_eq!(dim.label(), label, "{dim:?}");
             assert_eq!(dim.kind(), kind, "{dim:?}");
             assert_eq!(dim.log(), log, "{dim:?}");
         }
@@ -337,7 +278,6 @@ mod tests {
     #[test]
     fn 刻み方は_log_と等間隔_欄の既定は_log_の欄が_log() {
         assert_eq!(Spacing::ALL.map(Spacing::id), ["log", "linear"]);
-        assert_eq!(Spacing::ALL.map(Spacing::label), ["log", "等間隔"]);
         for s in Spacing::ALL {
             assert_eq!(Spacing::parse(s.id()), Some(s));
         }

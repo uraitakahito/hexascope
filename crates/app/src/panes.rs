@@ -11,6 +11,7 @@
 //! 見えている枚: tab の箱の中で開いている枚（どの枚も、いつも tab の箱の中に在る）。しまった表は見えていない。
 use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, Tiles, Tree};
 
+use crate::i18n::t;
 use crate::state::Screen;
 
 /// 割りの 1 枚。
@@ -35,11 +36,11 @@ impl Pane {
     }
 
     /// tab の名（上の帯の切り替えの名とは違う字にする。部品を名で引く試験が、どちらかを選べるように）。
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Pane::Scatter => "散布図（2D）",
-            Pane::Space => "空間（3D）",
-            Pane::Table => "表",
+            Pane::Scatter => t("pane-scatter"),
+            Pane::Space => t("pane-space"),
+            Pane::Table => t("pane-table"),
         }
     }
 

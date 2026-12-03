@@ -28,6 +28,10 @@ serde_json = "1"
 time = { version = "0.3", features = ["formatting"] }
 # 答えの形と、画面の計算。
 hexascope-core = { path = "../core" }
+# 画面の字の訳（locales/*.ftl を Fluent で引く。src/i18n.rs）。file を読む所は持たない低い層だけを使い、字は include_str! で
+# wasm に埋め込む。言語の名（ja・en）は字から読むので、unic-langid の macro の feature は入れない。
+fluent-bundle = "0.16"
+unic-langid = "0.9"
 
 # ブラウザに出す時だけ要る物。native の依存に、窓の crate（winit。Linux では x11 か wayland の feature が要る）と
 # TLS の crate（ehttp が native で引く）を引き込まない。
@@ -45,6 +49,10 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 # canvas と、`document.body` の `data-` の欄と、URL の `#` の引数（`location.hash`）。
 web-sys = { version = "0.3", features = ["Window", "Document", "HtmlElement", "HtmlCanvasElement", "DomStringMap", "Location"] }
+
+[dev-dependencies]
+# 訳の file を読んで、鍵と変数の名を拾う（tests/locales.rs。fluent-bundle が使う物と同じ版）。
+fluent-syntax = "0.12"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # 画面の部品を、名で引いて見る（絵の比べはしないので、snapshot・wgpu は入れない）。

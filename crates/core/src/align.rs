@@ -32,14 +32,25 @@ pub fn eligible(axes: &[Axis]) -> Vec<bool> {
         .collect()
 }
 
+/// そろえられない訳。画面に出す字は、画面（`hexascope-app` の `i18n`）が引く。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unaligned {
+    /// 数の欄でない。
+    NotNumber,
+    /// 同じ単位の軸は在るが、刻み方が違う。
+    Spacing,
+    /// 同じ単位の軸が無い。
+    Unit,
+}
+
 /// そろえられない訳（そろえられる軸なら無い）。チェックを灰にした時に、指を乗せると出す。
-pub fn why_not(axes: &[Axis], k: usize) -> Option<&'static str> {
+pub fn why_not(axes: &[Axis], k: usize) -> Option<Unaligned> {
     let axis = *axes.get(k)?;
     if eligible(axes).get(k).copied().unwrap_or(false) {
         return None;
     }
     if axis.dim.unit().is_none() {
-        return Some("数の欄でない");
+        return Some(Unaligned::NotNumber);
     }
     // 同じ単位の軸は在るが、刻み方が違う。
     let same_unit = axes
@@ -47,9 +58,9 @@ pub fn why_not(axes: &[Axis], k: usize) -> Option<&'static str> {
         .enumerate()
         .any(|(j, b)| j != k && b.dim.unit() == axis.dim.unit());
     Some(if same_unit {
-        "刻み方が違う"
+        Unaligned::Spacing
     } else {
-        "単位が違う"
+        Unaligned::Unit
     })
 }
 
@@ -273,10 +284,10 @@ mod tests {
             ax(Dim::OutputTokens, LOG),
             ax(Dim::Model, LIN),
         ];
-        assert_eq!(why_not(&axes, 0), Some("刻み方が違う"));
-        assert_eq!(why_not(&axes, 2), Some("数の欄でない"));
+        assert_eq!(why_not(&axes, 0), Some(Unaligned::Spacing));
+        assert_eq!(why_not(&axes, 2), Some(Unaligned::NotNumber));
         let axes = [ax(Dim::InputTokens, LOG), ax(Dim::Cost, LOG)];
-        assert_eq!(why_not(&axes, 0), Some("単位が違う"));
+        assert_eq!(why_not(&axes, 0), Some(Unaligned::Unit));
         let axes = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
         assert_eq!(why_not(&axes, 0), None);
         assert_eq!(why_not(&axes, 5), None, "無い軸は訳も無い");
