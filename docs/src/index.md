@@ -32,9 +32,9 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
   "unpricedModels": [], "mispricedModels": [],
   "rows": {
     "t": ["2026-11-22T22:18:20.906Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
-    "costMicroUsd": [250000], "inputTokens": [30], "outputTokens": [1200], "cacheReadTokens": [90000],
-    "cacheWriteTokens": [4000], "cacheReadCostMicroUsd": [57975], "cacheWriteCostMicroUsd": [114339],
-    "outputCostMicroUsd": [77300], "inputCostMicroUsd": [386], "turns": [3], "maxContext": [61000]
+    "costMicroUsd": [74120], "inputTokens": [30], "outputTokens": [1200], "cacheReadTokens": [90000],
+    "cacheWriteTokens": [4000], "cacheReadCostMicroUsd": [18000], "cacheWriteCostMicroUsd": [32000],
+    "outputCostMicroUsd": [24000], "inputCostMicroUsd": [120], "turns": [3], "maxContext": [61000]
   }
 }
 ```
@@ -48,7 +48,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 | `actors`・`models`・`roles`・`keys`・`agents` | 名の表（行に出た順）。`rows` の `actor`・`model`・`role`・`key`・`agent` が、ここへの番号を持つ。`actors` は席（アクター）の名で、番号はアクターの id ごとに振る（出し手の違うアクターは同じ名を持ちうるので、同じ名が 2 度出うる） |
 | `unpricedModels` | 値段の表（下の「額の内訳」）に無い model の名（行に出た順）。その model の行の額の内訳は 4 つとも 0。無ければ空 |
 | `mispricedModels` | 値段の表の額が、記録の額 `costMicroUsd` に丸めの内で合わなかった model の名（行に出た順。表が古い見込み。下の「額の内訳」）。無ければ空 |
-| `rows` | 行。列ごとの配列で、行の数はどの列も同じ。`t` は行の `toAt`、`cacheWriteTokens` は 5 分の物と 1 時間の物の和。額は 100 万分の 1 ドル。`cacheReadCostMicroUsd`・`cacheWriteCostMicroUsd`・`outputCostMicroUsd`・`inputCostMicroUsd` は額の内訳（下の「額の内訳」） |
+| `rows` | 行。列ごとの配列で、行の数はどの列も同じ（例の行は、Opus 5.5 の値段の表どおりの額で、書きはみな 1 時間の物）。`t` は行の `toAt`、`cacheWriteTokens` は 5 分の物と 1 時間の物の和。額は 100 万分の 1 ドル。`cacheReadCostMicroUsd`・`cacheWriteCostMicroUsd`・`outputCostMicroUsd`・`inputCostMicroUsd` は額の内訳（下の「額の内訳」） |
 
 名の引き方は、callboard の使用量の画面と同じ: 役割（`roles`）はアクターのラベル `tpm.role`、課題（`keys`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。席（`actors`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。手伝い（subagent）の種類（`agents`）は行の `agent` で、本体の回（`agent` の無い行）は `main`。
 
@@ -60,6 +60,8 @@ castlist の行は、合計の額（`costMicroUsd`）だけを持つ。額は ro
 - 値段は、行の model（名の頭で合わせる）と、行の日（`toAt` の UTC の日）で引く。値段が替わる日の前の行は、前の値段で割る。
 - 割増（Haiku 5.5 の長い文脈の 5 倍・速い回の 2 倍）は、1 行の回にみな同じに掛かる（roster は model・速さごとに行を分ける）ので、割合に効かない。ただし Haiku 5.5 で、1 行に、文脈が 10 万を越えた回と越えない回が混ざると、割合は目安になる（合計は合う）。
 - **値段の表に無い model の行は、4 つとも 0 で、和は `costMicroUsd` に合わない。** その名を `unpricedModels` に入れる。
+- 記録の額が 0 の行（roster が回を数えた時に、roster の値段の表に model が無かった回。roster は額を 0 で送る）は、4 つとも 0（和は合う）。見張らない（hexascope の表のずれではないため）。
+- 割り振れない行（トークンが無いのに額が在る・額が負・大きすぎて計算が溢れる。roster の送る行では起きない）は、4 つとも 0 で、和は合わない。その名を `mispricedModels` に入れる。
 - 値段のずれの見張り: 行ごとに、値段の表の額（速い回は 2 倍。Haiku 5.5 は 1 倍から 5 倍までの幅）と記録の額を比べ、回ごとの丸めの幅（回の数 × 0.5 µ$ + 1 µ$）を越えて違えば、その model の名を `mispricedModels` に入れる（roster の側で値段が替わり、写しを替え忘れた見込み。その行の内訳は、表の割合で割ったまま）。
 - 値段の表は、roster の表と同じに保つ。値段が替わったら、前の行は消さずに、新しい効き始める日の行を足す（roster と同じ決まり）。
 

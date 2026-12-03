@@ -95,7 +95,8 @@ pub struct Columns {
     /// cache に書いたトークン（5 分の物と 1 時間の物の和）。
     pub cache_write_tokens: Vec<i64>,
     /// 額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。値段の表で按分した物で、4 つの和は
-    /// `cost_micro_usd`（[`crate::price`]）。値段の表に無い model の行（[`Answer::unpriced_models`]）は 4 つとも 0 で、和は合わない。
+    /// `cost_micro_usd`（[`crate::price`]）。和が合わないのは、値段の表に無い model の行（[`Answer::unpriced_models`]）と、
+    /// 割り振れない行（トークンが無いのに額が在る・額が負・大きすぎる。[`Answer::mispriced_models`] に入る）で、どちらも 4 つとも 0。
     pub cache_read_cost_micro_usd: Vec<i64>,
     pub cache_write_cost_micro_usd: Vec<i64>,
     pub output_cost_micro_usd: Vec<i64>,

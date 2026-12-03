@@ -101,11 +101,13 @@ pub struct Split {
 /// 按分した行の、値段の表との合い方。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// 値段の表の額（と割増）が、記録の額に丸めの内で合った（か、比べる物が無い: トークンも額も 0）。
+    /// 値段の表の額（と割増）が、記録の額に丸めの内で合った。記録の額が 0 の行も、見張らずにこれ（roster は、回を数えた
+    /// 時に値段を知らなかった model の回を 0 で送る。hexascope の表のずれではない。内訳は 4 つとも 0 で、和は合う）。
     Priced,
     /// 値段の表に、その model が無い。内訳は 4 つとも 0（和は記録の額に合わない）。
     Unpriced,
     /// 値段の表の額が、記録の額に丸めの内で合わない（表が古い見込み）。内訳は表の割合で按分したまま（和は記録の額）。
+    /// ただし、割り振れない行（トークンが無いのに額が在る・額が負・掛け算が i128 を溢れる）は、4 つとも 0 で、和は合わない。
     Mispriced,
 }
 
@@ -131,14 +133,26 @@ pub fn split_with(prices: &[Price], row: &Row<'_>) -> Split {
         tokens(row.output_tokens) * i128::from(p.output),
         tokens(row.input_tokens) * i128::from(p.input),
     ];
-    let status = if fits(p, row, base.iter().sum()) {
-        Status::Priced
-    } else {
-        Status::Mispriced
-    };
-    Split {
-        parts: allocate(row.cost_micro_usd, base),
-        status,
+    // 記録の額が 0: roster が値段を知らなかった回（か、トークンも 0）。割る物も見張る物も無い。
+    if row.cost_micro_usd == 0 {
+        return Split {
+            parts: [0; 4],
+            status: Status::Priced,
+        };
+    }
+    match allocate(row.cost_micro_usd, base) {
+        Some(parts) if fits(p, row, base.iter().sum()) => Split {
+            parts,
+            status: Status::Priced,
+        },
+        Some(parts) => Split {
+            parts,
+            status: Status::Mispriced,
+        },
+        None => Split {
+            parts: [0; 4],
+            status: Status::Mispriced,
+        },
     }
 }
 
@@ -148,24 +162,28 @@ fn fits(p: &Price, row: &Row<'_>, base: i128) -> bool {
     let cost = i128::from(row.cost_micro_usd) * 1000;
     let slack = i128::from(row.turns.max(0)) * 500 + 1000;
     let times = i128::from(if row.speed == "fast" { p.fast_times } else { 1 });
-    let low = base * times;
-    let high = low * i128::from(p.long_times.unwrap_or(1));
+    let low = base.saturating_mul(times);
+    let high = low.saturating_mul(i128::from(p.long_times.unwrap_or(1)));
     cost >= low - slack && cost <= high + slack
 }
 
 /// `total`（µ$）を、`base` の割合で 4 つに割り振る（最大剰余）。各々を切り捨てた後、余りの大きい順に 1 ずつ足し、余りが同じなら
 /// 並びの前の物（cache 読み・cache 書き・出力・入力の順）から足す。4 つの和は `total` にぴったり合い、同じ入力はいつも同じ答え。
-/// `base` の和が 0 の時と、`total` が 0 以下の時は、4 つとも 0。
-pub fn allocate(total: i64, base: [i128; 4]) -> [i64; 4] {
+/// `total` が 0 なら 4 つとも 0。割り振れない時（`base` の和が 0 で `total` が 0 でない・`total` が負・掛け算が i128 を
+/// 溢れる）は無い。
+pub fn allocate(total: i64, base: [i128; 4]) -> Option<[i64; 4]> {
+    if total == 0 {
+        return Some([0; 4]);
+    }
     let sum: i128 = base.iter().sum();
-    if sum <= 0 || total <= 0 {
-        return [0; 4];
+    if sum <= 0 || total < 0 {
+        return None;
     }
     let total = i128::from(total);
     let mut parts = [0i64; 4];
     let mut rests = [0i128; 4];
     for (i, b) in base.iter().enumerate() {
-        let scaled = total * b;
+        let scaled = total.checked_mul(*b)?;
         // 切り捨ては total 以下なので、i64 に収まる。
         parts[i] = i64::try_from(scaled / sum).unwrap_or(i64::MAX);
         rests[i] = scaled % sum;
@@ -181,7 +199,7 @@ pub fn allocate(total: i64, base: [i128; 4]) -> [i64; 4] {
         parts[i] += 1;
         left -= 1;
     }
-    parts
+    Some(parts)
 }
 
 #[cfg(test)]
@@ -295,12 +313,12 @@ mod tests {
     #[test]
     fn 按分の和は記録の額にぴったり合い_余りの大きい順に足す() {
         // 素の額 1:1:1 で 10 を割る: 3・3・3 と余り 1。余りが同じなので、並びの前（cache 読み）に足す。
-        assert_eq!(allocate(10, [1, 1, 1, 0]), [4, 3, 3, 0]);
+        assert_eq!(allocate(10, [1, 1, 1, 0]), Some([4, 3, 3, 0]));
         // 余りの大きい物に足す: 7 を 1:2 で割ると 2.33・4.67 → 2・5。
-        assert_eq!(allocate(7, [1, 2, 0, 0]), [2, 5, 0, 0]);
-        assert_eq!(allocate(1, [1, 1, 1, 1]), [1, 0, 0, 0]);
-        assert_eq!(allocate(0, [1, 2, 3, 4]), [0; 4]);
-        assert_eq!(allocate(5, [0; 4]), [0; 4]);
+        assert_eq!(allocate(7, [1, 2, 0, 0]), Some([2, 5, 0, 0]));
+        assert_eq!(allocate(1, [1, 1, 1, 1]), Some([1, 0, 0, 0]));
+        assert_eq!(allocate(0, [1, 2, 3, 4]), Some([0; 4]));
+        assert_eq!(allocate(0, [0; 4]), Some([0; 4]));
         for total in [1, 2, 3, 999, 1_000_001, 6_147_799_228] {
             for base in [
                 [1, 2, 3, 4],
@@ -308,13 +326,61 @@ mod tests {
                 [999_999, 1, 1, 1],
                 [3, 3, 3, 3],
             ] {
-                assert_eq!(
-                    allocate(total, base).iter().sum::<i64>(),
-                    total,
-                    "{total} {base:?}"
-                );
+                let parts = allocate(total, base).unwrap();
+                assert_eq!(parts.iter().sum::<i64>(), total, "{total} {base:?}");
             }
         }
+    }
+
+    #[test]
+    fn 割り振れない額は無い_素の和が_0_で額が在る_負の額_溢れる掛け算() {
+        assert_eq!(allocate(5, [0; 4]), None);
+        assert_eq!(allocate(-5, [1, 2, 3, 4]), None);
+        assert_eq!(allocate(i64::MAX, [i128::MAX / 2, 0, 0, 0]), None);
+    }
+
+    #[test]
+    fn 知っている_model_で割り振れない行は_4_つとも_0_で_mispriced() {
+        // トークンが無いのに額が在る。
+        let mut r = row("claude-opus-5-5", "2026-12-01T00:00:00Z");
+        r.cost_micro_usd = 12_345;
+        assert_eq!(
+            split(&r),
+            Split {
+                parts: [0; 4],
+                status: Status::Mispriced
+            }
+        );
+        // 額が負。
+        r.cache_read_tokens = 1_000;
+        r.cost_micro_usd = -1;
+        assert_eq!(split(&r).status, Status::Mispriced);
+        assert_eq!(split(&r).parts, [0; 4]);
+        // トークンが大きすぎて、掛け算が i128 を溢れる（落ちずに 0）。
+        r.cache_read_tokens = i64::MAX;
+        r.output_tokens = i64::MAX;
+        r.cost_micro_usd = i64::MAX;
+        assert_eq!(
+            split(&r),
+            Split {
+                parts: [0; 4],
+                status: Status::Mispriced
+            }
+        );
+    }
+
+    #[test]
+    fn 記録の額が_0_の行は_roster_が値段を知らなかった回で_見張らずに_0_で_priced() {
+        let mut r = row("claude-opus-5-5", "2026-12-01T00:00:00Z");
+        r.cache_read_tokens = 1_000_000;
+        r.output_tokens = 10_000;
+        assert_eq!(
+            split(&r),
+            Split {
+                parts: [0; 4],
+                status: Status::Priced
+            }
+        );
     }
 
     #[test]

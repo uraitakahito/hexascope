@@ -695,7 +695,8 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
             "agents": ["main", "Explore", "general-purpose"],
             // claude-haiku-5 は値段の表に無い（表に在るのは claude-haiku-5-5）。
             "unpricedModels": ["claude-haiku-5"],
-            // 見本の額は値段の表と合わない（u-1 は表の額 $0.07762 に対して $0.25、u-3〜u-5 はトークンが在って額が 0）。
+            // u-1 の額は値段の表と合わない（表の額 $0.07762 に対して $0.25）。u-3〜u-5 の額 0 は、roster が値段を
+            // 知らなかった回なので見張らない。
             "mispricedModels": ["claude-opus-5-5"],
             "rows": {
                 "t": [
