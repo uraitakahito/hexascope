@@ -47,8 +47,9 @@ log = "0.4"
 # wasm の入口（JavaScript から呼ぶ `WebHandle`）。
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-# canvas と、`document.body` の `data-` の欄と、URL の `#` の引数（`location.hash`）。
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlElement", "HtmlCanvasElement", "DomStringMap", "Location"] }
+# canvas と、`document.body` の `data-` の欄と、URL の `#` の引数（`location.hash`）と、言語（`<html lang>` を読み書きする
+# Element と、言語を替えた時に URL の `#` の `lang=` を書き替える History）。
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "DomStringMap", "Location", "History"] }
 
 [dev-dependencies]
 # 訳の file を読んで、鍵と変数の名を拾う（tests/locales.rs。fluent-bundle が使う物と同じ版）。

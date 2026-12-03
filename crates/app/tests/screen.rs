@@ -208,6 +208,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             panes: "scatter".to_owned(),
             sheet: "shut",
             as_of: String::new(),
+            lang: "ja",
         }
     );
     let harness = harness(app);
@@ -319,6 +320,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             panes: "scatter".to_owned(),
             sheet: "shut",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
+            lang: "ja",
         }
     );
     assert!(!harness.state().loading());
@@ -906,6 +908,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             panes: "space".to_owned(),
             sheet: "shut",
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
+            lang: "ja",
         }
     );
     assert!(

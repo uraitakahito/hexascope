@@ -342,6 +342,27 @@ fn 注釈の消し方は_字の中の斜線を残す() {
 }
 
 #[test]
+fn 日本語でない言語の字に_かなと漢字が無い() {
+    for (lang, source) in locales() {
+        if lang == "ja" {
+            continue;
+        }
+        for (n, line) in source.lines().enumerate() {
+            // 注釈（# で始まる行）は、書き手のための日本語でよい。
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            assert!(
+                !line.chars().any(|c| matches!(c,
+                    '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff01}'..='\u{ff60}' | '\u{3000}'..='\u{303f}')),
+                "{lang}.ftl の {} 行目に、かな・漢字・全角の約物が在る（訳し忘れ）: {line}",
+                n + 1
+            );
+        }
+    }
+}
+
+#[test]
 fn 鍵の名は英小文字と数字とハイフン() {
     for (lang, source) in locales() {
         for key in messages(&lang, &source).keys() {

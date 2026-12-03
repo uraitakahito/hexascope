@@ -3,6 +3,8 @@
 //! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
 //! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
+//! 言語は、入口の `boot.js` が決めて `<html lang>` に書いた物を、起きた時に読む（決めは `boot.js` の 1 か所だけ）。
+//! 画面で言語を替えたら、`<html lang>` と、URL の `#` の `lang=` を書き替える（読み直さない・戻るの履歴を増やさない）。
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +12,8 @@ use hexascope_core::Answer;
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{DEPTH_BITS, Gpu};
-use crate::state::{Failure, Request, Start, Status, read};
+use crate::i18n::Lang;
+use crate::state::{Failure, Request, Start, Status, hash_with_lang, read};
 use crate::{App, theme};
 
 /// 画面を描いている間、次の読み直しの時を見るために、描き直す間。
@@ -51,12 +54,16 @@ impl WebHandle {
                     theme::apply(&cc.egui_ctx);
                     // eframe の wgpu は、描き手を取れなければ画面そのものを起こさない。だから wasm では、いつも在る
                     // （無ければ起こさない。点を Painter で描く道は、描き手の無い native の試験だけ）。
+                    // 訳の字は、起こせない時に boot.js の「画面を起こせません: 」の後ろに出る。ブラウザの誤りの字と同じく
+                    // 技術の字として英語で書き、言語では替えない（訳の file に入れない）。
                     let state = cc
                         .wgpu_render_state
                         .as_ref()
-                        .ok_or("eframe が wgpu の描き手を渡さなかった")?;
+                        .ok_or("eframe did not provide a wgpu render state")?;
                     Ok(Box::new(Shell {
-                        app: App::starting(start()).with_renderer(Box::new(Gpu::new(state))),
+                        app: App::starting(start())
+                            .with_lang(lang())
+                            .with_renderer(Box::new(Gpu::new(state))),
                         ..Shell::default()
                     }))
                 }),
@@ -71,6 +78,36 @@ fn start() -> Start {
         .and_then(|window| window.location().hash().ok())
         .unwrap_or_default();
     Start::parse(&hash)
+}
+
+/// 初めの言語。`boot.js` が `<html lang>` に書いた物（`ja`・`en`）。読めなければ日本語。
+fn lang() -> Lang {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+        .and_then(|html| html.get_attribute("lang"))
+        .and_then(|id| Lang::parse(&id))
+        .unwrap_or_default()
+}
+
+/// 言語を替えた: `<html lang>` と、URL の `#` の `lang=` を書き替える。
+fn relang(lang: Lang) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    if let Some(html) = window.document().and_then(|d| d.document_element())
+        && let Err(error) = html.set_attribute("lang", lang.id())
+    {
+        log::warn!("<html lang> を書けない: {error:?}");
+    }
+    let hash = window.location().hash().unwrap_or_default();
+    let url = hash_with_lang(&hash, lang);
+    if let Err(error) = window
+        .history()
+        .and_then(|history| history.replace_state_with_url(&JsValue::NULL, "", Some(&url)))
+    {
+        log::warn!("URL の #lang を書けない: {error:?}");
+    }
 }
 
 /// 画面と、それを外につなぐ物。
@@ -97,6 +134,12 @@ impl eframe::App for Shell {
         }
         self.app.ui(ui);
         let status = self.app.status();
+        // 言語を替えた時だけ（初めの言語は boot.js が書いてある。開いた時に URL へ #lang を足さない）。
+        if let Some(written) = &self.written
+            && written.lang != status.lang
+        {
+            relang(self.app.lang());
+        }
         if self.written.as_ref() != Some(&status) {
             write(&status);
             self.written = Some(status);
@@ -130,7 +173,7 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
 /// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
-/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`）。
+/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -173,6 +216,7 @@ fn write(status: &Status) {
         ("truncated", status.truncated.to_owned()),
         // `asOf` は、属性の名では `data-as-of`。
         ("asOf", status.as_of.clone()),
+        ("lang", status.lang.to_owned()),
     ] {
         if let Err(error) = data.set(name, &value) {
             log::warn!("data-{name} を書けない: {error:?}");

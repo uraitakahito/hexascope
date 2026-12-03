@@ -74,7 +74,7 @@ HEXASCOPE_LISTEN=127.0.0.1:18814 HEXASCOPE_CASTLIST_URL=http://127.0.0.1:8802 ca
 
 ## 画面の字
 
-画面（`crates/app`）に出す字は、コードに直に書かず、訳の file（`crates/app/locales/<言語>.ftl`。[Fluent](https://projectfluent.org/) の書き方）に鍵と一緒に持ち、`src/i18n.rs` の `t("鍵")`・`t_args("鍵", &[("名", 値)])` で引く。file は wasm に埋め込む（`include_str!`。画面は file を読まない）。今の言語は日本語（`ja.ftl`）だけ。
+画面（`crates/app`）に出す字は、コードに直に書かず、訳の file（`crates/app/locales/<言語>.ftl`。[Fluent](https://projectfluent.org/) の書き方）に鍵と一緒に持ち、`src/i18n.rs` の `t("鍵")`・`t_args("鍵", &[("名", 値)])` で引く。file は wasm に埋め込む（`include_str!`。画面は file を読まない）。言語は日本語（`ja.ftl`）と英語（`en.ftl`）。今の言語は画面（`App`）が持ち、描く前に `i18n::set` で置く（言語の選び方は [画面](ui.md) の「言語」）。
 
 ```text
 # crates/app/locales/ja.ftl
@@ -92,6 +92,9 @@ ui.label(t_args("top-read-at", &[("time", time.into()), ("rows", rows.into()), (
 - **芯（`crates/core`）は字を持たない**: 欄の名・刻み方の名・そろえられない訳は、芯は id や種類（`Dim`・`Spacing`・`align::Unaligned`）だけを返し、画面が `i18n::dim`・`i18n::spacing`・`i18n::unaligned` で字にする。名の無い印「（無し）」（`NO_NAME`）は `/api/rows` の答えの値なので替えず、画面に出す所で `i18n::name` を通す。
 - **引けない鍵**: 試験と手元（`debug_assertions`）では panic する。本番では鍵の字をそのまま出し、ブラウザの console に 1 度だけ書く。
 - **試験** `crates/app/tests/locales.rs`: コードが引く鍵がどの file にも在る（抜け）・file の鍵をコードが引く（余り）・鍵を字で書いている・渡す変数の名と file の字の変数の名が同じ、を見る（コードを読んで `t(`・`t_args(` を拾う。字の外の `//` から後の注釈と、file の終わりの試験 `#[cfg(test)] mod tests` から後は見ない。`#[cfg(test)]` を、終わりの `mod tests` のほかに置くと試験が落ちる）。
+- 英語の字は短く選ぶ（左の盤は幅 236・上の帯は高さ 40 で、言語で替えない）。複数形は Fluent の選びで書く。
+- **試験** `crates/app/tests/english.rs`: 上の帯の切り替え・数え上げの複数形・名の無い印・英語の字のはみ出し（部品の枠が盤の幅・上の帯・中央の枚を越えない、1280 と 900 の窓で。絞りの欄の薄字は、字の幅を量って欄の幅と比べる）。枠は Painter で描く字（空間の軸の端の名・「原点」・目盛り）を捉えないので、それは写しで目で見る。英字は試験の font でも本番と同じ幅に量れる（日本語は試験の font に無く、量れない）。`tests/locales.rs` は、日本語でない言語の file にかな・漢字が無いことも見る。
+- 言語を足す時: `i18n::Lang` に足し、`locales/<言語>.ftl` を足す（鍵と変数は `ja.ftl` と同じ。試験が突き合わせる）。`boot.js` の言語の決めと、起こせない時の字にも足す。
 - 画面に出ない字（GPU の label・console の log）は、訳の file に入れない。
 
 ## ブラウザの試験

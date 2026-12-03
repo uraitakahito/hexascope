@@ -15,7 +15,7 @@ use hexascope_core::{
     labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
 };
 
-use crate::app::{mute, tooltip, unit};
+use crate::app::{fits, mute, tooltip, unit};
 use crate::i18n::{self, t, t_args};
 use crate::state::{Chosen, SpaceSlots};
 use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
@@ -416,13 +416,7 @@ impl Room {
             }
             // 操作の字は、名と「1 マス」の値の後に入りきる時だけ出す（名が長い時に重ならない。行の高さは替えない）。
             let hint = mute(&t("space-hint"));
-            let galley = egui::WidgetText::from(hint.clone()).into_galley(
-                ui,
-                Some(egui::TextWrapMode::Extend),
-                f32::INFINITY,
-                egui::TextStyle::Body,
-            );
-            if galley.size().x + ui.spacing().item_spacing.x * 2.0 <= ui.available_width() {
+            if fits(ui, &hint) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(hint);
                 });

@@ -8,6 +8,7 @@
 top-period = 期間
 top-reload = 読み直す
 top-read-at = { $time } に読めた ・ { $rows } 行 ・ { $points } 点
+top-counts = { $rows } 行 ・ { $points } 点
 top-loading = 読んでいます
 screen-scatter = 散布図
 screen-space = 空間

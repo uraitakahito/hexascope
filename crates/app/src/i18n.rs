@@ -8,11 +8,12 @@
 //!   形を芯が決める値（`12k`・`$0.106`・時刻）は、芯の書き方で字にしてから渡す（言語で形を変えない）。
 //! - 引けない鍵と、組み立ての誤り（差し込みの変数の抜けなど）は、試験と手元（`debug_assertions`）では panic する。
 //!   本番では鍵の字をそのまま出す（ブラウザの console に 1 度だけ書く）。
-//! - 束は、糸ごとに 1 度だけ作る（画面は 1 本の糸で描く。試験は試験ごとの糸）。束を App に持たせて描く関数へ参照で
+//! - 言語は日本語と英語（[`Lang`]）。束は、糸ごとに言語ごとに 1 度だけ作り（画面は 1 本の糸で描く。試験は試験ごとの
+//!   糸）、引くのは今の言語（[`set`]）の束。今の言語を置くのは、画面（[`crate::App::ui`]）が描く前の 1 か所だけ。束を App に持たせて描く関数へ参照で
 //!   渡す形にしないのは、描く関数（表・時の帯・空間など）に引数を足さずに済み、Fluent の束の型（Send・Sync でない）にも
 //!   縛られないため。その代わり、引いた字を画面の状態に持ち越さない（描くたびに引く。持ち越すと、言語を替えても古い字が
 //!   残る）。
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
@@ -21,10 +22,58 @@ use hexascope_core::{Dim, NO_NAME, Spacing, View};
 
 /// 日本語の訳の file。
 pub const JA: &str = include_str!("../locales/ja.ftl");
+/// 英語の訳の file。
+pub const EN: &str = include_str!("../locales/en.ftl");
+
+/// 画面の言語。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Lang {
+    /// 日本語（試験と native の既定。ブラウザでは、入口の `boot.js` が決める）。
+    #[default]
+    Ja,
+    /// 英語。
+    En,
+}
+
+impl Lang {
+    /// どの言語も（上の帯の切り替えに出す順）。
+    pub const ALL: [Lang; 2] = [Lang::Ja, Lang::En];
+
+    /// id（URL の `#lang=`・`<html lang>`・`data-lang` に書く）。
+    pub fn id(self) -> &'static str {
+        match self {
+            Lang::Ja => "ja",
+            Lang::En => "en",
+        }
+    }
+
+    /// id から（知らない id は無い）。
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|lang| lang.id() == id)
+    }
+
+    /// 上の帯の切り替えに出す名（その言語自身の名。訳さない）。
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::Ja => "日本語",
+            Lang::En => "English",
+        }
+    }
+
+    fn source(self) -> &'static str {
+        match self {
+            Lang::Ja => JA,
+            Lang::En => EN,
+        }
+    }
+}
 
 thread_local! {
-    /// 字を引く束。
-    static BUNDLE: FluentBundle<FluentResource> = bundle("ja", JA);
+    /// 今の言語。
+    static LANG: Cell<Lang> = const { Cell::new(Lang::Ja) };
+    /// 字を引く束（[`Lang::ALL`] の順）。
+    static BUNDLES: [FluentBundle<FluentResource>; 2] =
+        Lang::ALL.map(|lang| bundle(lang.id(), lang.source()));
     /// 本番で、引けなかったと書いた鍵（同じ鍵を 2 度書かない）。
     static REPORTED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
@@ -58,10 +107,22 @@ pub fn t_args(key: &str, args: &[(&str, FluentValue<'_>)]) -> String {
     format(key, Some(&fluent))
 }
 
+/// 字を引く言語を置く（この糸で、次に置くまで）。
+pub fn set(lang: Lang) {
+    LANG.with(|now| now.set(lang));
+}
+
+/// 今の言語。
+pub fn lang() -> Lang {
+    LANG.with(Cell::get)
+}
+
 fn format(key: &str, args: Option<&FluentArgs<'_>>) -> String {
-    BUNDLE.with(|bundle| {
+    let lang = lang();
+    BUNDLES.with(|bundles| {
+        let bundle = &bundles[lang as usize];
         let Some(pattern) = bundle.get_message(key).and_then(|message| message.value()) else {
-            return missing(key, "鍵が無い");
+            return missing(lang, key, "鍵が無い");
         };
         let mut errors = Vec::new();
         let text = bundle
@@ -70,20 +131,21 @@ fn format(key: &str, args: Option<&FluentArgs<'_>>) -> String {
         if errors.is_empty() {
             text
         } else {
-            missing(key, &format!("{errors:?}"))
+            missing(lang, key, &format!("{errors:?}"))
         }
     })
 }
 
 /// 引けなかった鍵。試験と手元では panic、本番では鍵の字（console に 1 度だけ書く）。
-fn missing(key: &str, why: &str) -> String {
+fn missing(lang: Lang, key: &str, why: &str) -> String {
+    let lang = lang.id();
     if cfg!(debug_assertions) {
-        panic!("訳の字を引けない（{key}）: {why}");
+        panic!("訳の字を引けない（{key}・{lang}）: {why}");
     }
     REPORTED.with(|reported| {
-        if reported.borrow_mut().insert(key.to_owned()) {
+        if reported.borrow_mut().insert(format!("{lang}:{key}")) {
             #[cfg(target_arch = "wasm32")]
-            log::error!("訳の字を引けない（{key}）: {why}");
+            log::error!("訳の字を引けない（{key}・{lang}）: {why}");
         }
     });
     key.to_owned()
@@ -177,6 +239,23 @@ mod tests {
     fn 名の無い印だけを言語の字にする() {
         assert_eq!(name(NO_NAME), "（無し）");
         assert_eq!(name("tpm"), "tpm");
+        // 表のセルと空間の目盛りは Painter で描き、部品の木に載らないので、英語の字はここで見る（どれも name を通す）。
+        set(Lang::En);
+        assert_eq!(name(NO_NAME), "(none)");
+        assert_eq!(name("tpm"), "tpm");
+        set(Lang::Ja);
+    }
+
+    #[test]
+    fn 言語を置くと_同じ鍵がその言語の字になる() {
+        set(Lang::En);
+        assert_eq!(t("top-reload"), "Reload");
+        assert_eq!(dim(Dim::CostPerResponse), "Cost/turn (USD)");
+        set(Lang::Ja);
+        assert_eq!(t("top-reload"), "読み直す");
+        assert_eq!(Lang::ALL.map(Lang::id), ["ja", "en"]);
+        assert_eq!(Lang::parse("en"), Some(Lang::En));
+        assert_eq!(Lang::parse("EN"), None);
     }
 
     #[test]
@@ -190,14 +269,14 @@ mod tests {
     // 2 つの should_panic は、試験と手元（debug_assertions）の時だけ。release では panic せず、鍵の字を返す。
     #[test]
     #[cfg_attr(not(debug_assertions), ignore)]
-    #[should_panic(expected = "訳の字を引けない（no-such-key）")]
+    #[should_panic(expected = "訳の字を引けない（no-such-key・ja）")]
     fn 引けない鍵は試験で落ちる() {
         t("no-such-key");
     }
 
     #[test]
     #[cfg_attr(not(debug_assertions), ignore)]
-    #[should_panic(expected = "訳の字を引けない（table-count）")]
+    #[should_panic(expected = "訳の字を引けない（table-count・ja）")]
     fn 変数の抜けは試験で落ちる() {
         t("table-count");
     }
