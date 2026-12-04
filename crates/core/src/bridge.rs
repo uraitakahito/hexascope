@@ -9,6 +9,12 @@ use crate::frame::{
 };
 use crate::rows::{Answer, Cut};
 
+/// 今の答えを、castlist の使用量の frame にする（まだ解説の結びを持たない）。
+pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
+    let _ = agent_docs;
+    frame_of(answer)
+}
+
 /// 時の枠の長さ（10 分。ミリ秒）。
 const BUCKET_MS: i64 = 10 * 60 * 1000;
 
@@ -834,6 +840,114 @@ mod tests {
         assert!(!actor.key && !actor.hidden);
         let id = &frame.fields[frame.index("actorId").unwrap()];
         assert!(id.key && id.hidden);
+    }
+
+    #[test]
+    fn 席の_id_の表があれば_席の_id_の列は_castlist_の_id_無ければ番号() {
+        let mut a = answer(&[
+            BASE,
+            R {
+                actor: "tpm.1",
+                ..BASE
+            },
+            BASE,
+        ]);
+        // 読んだ答え（`/api/rows`）は id の表を持たない: 番号の字。
+        let frame = frame_of(&a);
+        let ids = |frame: &Frame| frame.columns[frame.index("actorId").unwrap()].clone();
+        assert_eq!(
+            ids(&frame),
+            Column::Text(vec![Some("0".into()), Some("1".into()), Some("0".into())])
+        );
+        // server が組んだ答えは、名の表と同じ並びの id の表を持つ: 本当の id。
+        a.actor_ids = vec!["019a-se".into(), "019a-tpm".into()];
+        let frame = usage_frame(&a, None);
+        assert_eq!(
+            ids(&frame),
+            Column::Text(vec![
+                Some("019a-se".into()),
+                Some("019a-tpm".into()),
+                Some("019a-se".into())
+            ])
+        );
+        assert_eq!(frame, frame_of(&a));
+        // 束ね方は、番号の時と同じ。
+        same(&a);
+    }
+
+    #[test]
+    fn 解説の_url_を渡せば_agent_の列に結び_渡さなければ結ばない() {
+        let a = answer(&[BASE]);
+        let docs = "https://uraitakahito.github.io/roster/agents.json";
+        let frame = usage_frame(&a, Some(docs));
+        assert_eq!(
+            frame.hints.explain,
+            Some(Explain {
+                field: frame.index("agent").unwrap(),
+                docs: docs.to_owned(),
+            })
+        );
+        // ほかは、渡さない時と同じ。
+        let bare = usage_frame(&a, None);
+        assert_eq!(bare.hints.explain, None);
+        assert_eq!(
+            Frame {
+                hints: Hints {
+                    explain: None,
+                    ..frame.hints.clone()
+                },
+                ..frame.clone()
+            },
+            bare
+        );
+        // 解説の結びまで含めて、docs の例と同じ手がかり。
+        assert_eq!(frame.hints, Frame::parse(EXAMPLE).unwrap().hints);
+    }
+
+    #[test]
+    fn 翻訳の_frame_を書いて読み戻すと同じ() {
+        let mut a = answer(&[
+            R {
+                t: "2026-12-04T10:03:00.5Z",
+                cost: 1_250_000,
+                input: 1200,
+                parts: [900_000, 200_000, 100_000, 50_000],
+                turns: 5,
+                context: 182_000,
+                ..BASE
+            },
+            R {
+                t: "読めない",
+                actor: "se.2",
+                agent: "Explore",
+                cost: 7,
+                ..BASE
+            },
+        ]);
+        a.rows.role[1] = 9;
+        a.actor_ids = vec!["id-1".into(), "id-2".into()];
+        a.from = "2026-12-04T00:00:00Z".to_owned();
+        a.to = "2026-12-05T00:00:00Z".to_owned();
+        a.as_of = Some("2026-12-04T20:00:00.123Z".to_owned());
+        a.truncated = true;
+        a.truncated_by = Some(Cut::Time);
+        let frame = usage_frame(&a, Some("https://docs.example/agents.json"));
+        let text = serde_json::to_string(&frame).unwrap();
+        assert_eq!(Frame::parse(&text).unwrap(), frame, "{text}");
+        assert_eq!(text, frame.to_json().to_string());
+        let json = frame.to_json();
+        assert_eq!(json["truncatedBy"], "time");
+        assert_eq!(json["next"], serde_json::Value::Null);
+        // 時刻は UTC のミリ秒の字、読めない時刻と名の表に無い番号は null。
+        assert_eq!(
+            json["values"][0],
+            serde_json::json!(["2026-12-04T10:03:00.500Z", null])
+        );
+        assert_eq!(json["values"][2], serde_json::json!(["se", null]));
+        assert_eq!(json["values"][5], serde_json::json!(["id-1", "id-2"]));
+        assert_eq!(json["values"][7], serde_json::json!([1.25, 0.000007]));
+        assert_eq!(json["values"][13], serde_json::json!([1200, 0]));
+        assert_eq!(json["values"][8], serde_json::json!([null, null]));
     }
 
     #[test]

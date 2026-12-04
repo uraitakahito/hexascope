@@ -28,7 +28,7 @@ pub mod view;
 pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
-pub use bridge::frame_of;
+pub use bridge::{frame_of, usage_frame};
 pub use dim::{Axis, Dim, Kind, Spacing, Unit};
 pub use frame::{Frame, FrameError};
 pub use points::{Merged, MergedColumn};

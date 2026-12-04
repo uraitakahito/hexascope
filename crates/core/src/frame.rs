@@ -524,6 +524,17 @@ impl Frame {
     pub fn rows(&self) -> usize {
         self.columns.first().map_or(0, Column::len)
     }
+
+    /// 受け渡しの JSON にする（まだ書かない）。
+    pub fn to_json(&self) -> Value {
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+}
+
+impl serde::Serialize for Frame {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_unit()
+    }
 }
 
 /// 読めた ISO 8601 の長さ。
@@ -1957,6 +1968,157 @@ mod tests {
                 matches!(err(v), FrameError::Value { ref field, row: 1, .. } if field == name),
                 "{i} {value}"
             );
+        }
+    }
+
+    /// 書いて読み戻すと、同じ frame になる。
+    fn round_trip(frame: &Frame) {
+        let text = frame.to_json().to_string();
+        let back = Frame::parse(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+        assert_eq!(&back, frame, "{text}");
+        // serde の書き方（server が答えを書く道）も、同じ字。
+        assert_eq!(serde_json::to_string(frame).unwrap(), text);
+    }
+
+    #[test]
+    fn 書いて読み戻すと同じ_例の使用量の_frame_と手引きの小さい_frame() {
+        round_trip(&Frame::parse(EXAMPLE).unwrap());
+        round_trip(&read(minimal()).unwrap());
+    }
+
+    #[test]
+    fn 書いた_json_は決まりの形_列は配列_時刻は_utc_のミリ秒_整数は整数_無い値は_null() {
+        let frame = Frame::parse(EXAMPLE).unwrap();
+        let json = frame.to_json();
+        let top: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            top,
+            [
+                "protocol",
+                "source",
+                "table",
+                "from",
+                "to",
+                "asOf",
+                "fields",
+                "values",
+                "next",
+                "truncated",
+                "hints",
+            ]
+        );
+        assert_eq!(json["protocol"], PROTOCOL);
+        assert_eq!(
+            json["source"],
+            json!({"name": "castlist", "title": {"ja": "AI の使用量", "en": "AI usage"}})
+        );
+        assert_eq!(json["next"], Value::Null);
+        assert_eq!(json["truncated"], false);
+        let field = |name: &str| json["fields"][frame.index(name).unwrap()].clone();
+        let values = |name: &str| json["values"][frame.index(name).unwrap()].clone();
+        // 役の既定のまとめ方と、偽の真偽と、1 の floor は書かない。
+        assert_eq!(
+            field("time"),
+            json!({"name": "time", "type": "datetime", "role": "time", "bucket": "PT10M"})
+        );
+        assert_eq!(
+            field("actorId"),
+            json!({"name": "actorId", "type": "string", "role": "dimension", "key": true, "hidden": true})
+        );
+        assert_eq!(
+            field("role"),
+            json!({"name": "role", "type": "string", "role": "dimension"})
+        );
+        assert_eq!(
+            field("cost"),
+            json!({
+                "name": "cost", "type": "number", "role": "measure", "currency": "USD", "log": true,
+                "floor": 0.001, "decimals": {"min": 2, "max": 4},
+            })
+        );
+        assert_eq!(
+            field("costPerResponse")["agg"],
+            json!({"ratio": ["cost", "turns"]})
+        );
+        assert_eq!(
+            field("maxContext"),
+            json!({"name": "maxContext", "type": "integer", "role": "measure", "unit": "{token}", "agg": "max"})
+        );
+        assert_eq!(
+            values("time"),
+            json!(["2026-12-04T10:03:00.000Z", "2026-12-04T10:07:30.000Z"])
+        );
+        // 整数の列は、小数点の無い数（1200.0 でなく 1200）。
+        assert_eq!(values("inputTokens"), json!([1200, 800]));
+        assert_eq!(values("cost"), json!([1.25, 0.0031]));
+        assert_eq!(values("costPerResponse"), json!([null, null]));
+        assert_eq!(
+            json["hints"],
+            json!({
+                "defaults": {
+                    "scatter": {"x": "time", "y": "cost", "color": "model", "size": "outputTokens"},
+                    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "turns"},
+                },
+                "primary": "cost",
+                "explain": {"field": "agent", "docs": DOCS},
+                "views": ["scatter", "space"],
+            })
+        );
+    }
+
+    #[test]
+    fn 無い欄は書かず_見せる字と切った訳と比の列と_1970_年より前の時刻も読み戻せる() {
+        let mut frame = read(minimal()).unwrap();
+        frame.next = Some("p-2".into());
+        frame.truncated = true;
+        frame.truncated_by = Some("pages".into());
+        frame.fields[0].label = Text {
+            ja: Some("時刻".into()),
+            en: None,
+        };
+        frame.fields[0].description = Text {
+            ja: None,
+            en: Some("When".into()),
+        };
+        frame.columns[0] = Column::Time(vec![Some(-1), None]);
+        let json = frame.to_json();
+        assert_eq!(json["next"], "p-2");
+        assert_eq!(json["truncatedBy"], "pages");
+        assert_eq!(json["fields"][0]["label"], json!({"ja": "時刻"}));
+        assert_eq!(json["fields"][0]["description"], json!({"en": "When"}));
+        assert_eq!(json["values"][0], json!(["1969-12-31T23:59:59.999Z", null]));
+        round_trip(&frame);
+
+        // 表の名・答えた時刻・手がかりの無い frame は、その欄を書かない。
+        let mut bare = read(minimal()).unwrap();
+        bare.hints = Hints::default();
+        let json = bare.to_json();
+        for key in ["table", "asOf", "truncatedBy", "hints"] {
+            assert_eq!(json.get(key), None, "{key}: {json}");
+        }
+        round_trip(&bare);
+    }
+
+    #[test]
+    fn 束ねる枠の長さは_iso_8601_の日_時_分_秒で書く() {
+        for (bucket, ms) in [
+            ("PT10M", 600_000),
+            ("PT45S", 45_000),
+            ("PT1H30M", 5_400_000),
+            ("P1D", 86_400_000),
+            ("P2DT3H4M5S", 183_845_000),
+        ] {
+            let mut v = minimal();
+            v["fields"][0]["bucket"] = json!(bucket);
+            let frame = read(v).unwrap();
+            assert_eq!(frame.fields[0].bucket_ms, Some(ms), "{bucket}");
+            assert_eq!(frame.to_json()["fields"][0]["bucket"], bucket);
+            round_trip(&frame);
         }
     }
 
