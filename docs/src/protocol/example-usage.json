@@ -54,7 +54,12 @@
       "role": "measure",
       "currency": "USD",
       "agg": "sum",
-      "log": true
+      "log": true,
+      "floor": 0.001,
+      "decimals": {
+        "min": 2,
+        "max": 4
+      }
     },
     {
       "name": "costPerResponse",
@@ -67,7 +72,12 @@
           "turns"
         ]
       },
-      "log": true
+      "log": true,
+      "floor": 0.0001,
+      "decimals": {
+        "min": 3,
+        "max": 4
+      }
     },
     {
       "name": "cacheReadCost",
@@ -75,7 +85,12 @@
       "role": "measure",
       "currency": "USD",
       "agg": "sum",
-      "log": true
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
     },
     {
       "name": "cacheWriteCost",
@@ -83,7 +98,12 @@
       "role": "measure",
       "currency": "USD",
       "agg": "sum",
-      "log": true
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
     },
     {
       "name": "outputCost",
@@ -91,7 +111,12 @@
       "role": "measure",
       "currency": "USD",
       "agg": "sum",
-      "log": true
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
     },
     {
       "name": "inputCost",
@@ -99,7 +124,12 @@
       "role": "measure",
       "currency": "USD",
       "agg": "sum",
-      "log": true
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
     },
     {
       "name": "inputTokens",
