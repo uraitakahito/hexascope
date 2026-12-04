@@ -417,8 +417,16 @@ async fn 答えの大きさ_1000_行の_frame_と_api_rows_を比べる() {
     let (from, to) = ("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z");
     let (frame_raw, frame_gz) = bodies(&app, &frame(from, to)).await;
     let (rows_raw, rows_gz) = bodies(&app, &format!("/api/rows?from={from}&to={to}")).await;
-    assert_eq!(gunzip(&frame_gz), frame_raw);
-    assert_eq!(gunzip(&rows_gz), rows_raw);
+    // 縮めた本文を戻すと、縮めない本文と同じ（castlist に聞くたびに `asOf` だけが変わるので、そこはそろえて比べる）。
+    let unchanged = |raw: &[u8], gz: &[u8]| {
+        let mut raw: Value = serde_json::from_slice(raw).unwrap();
+        let mut gz: Value = serde_json::from_slice(&gunzip(gz)).unwrap();
+        raw["asOf"] = Value::Null;
+        gz["asOf"] = Value::Null;
+        assert_eq!(raw, gz);
+    };
+    unchanged(&frame_raw, &frame_gz);
+    unchanged(&rows_raw, &rows_gz);
     let got = Frame::parse(std::str::from_utf8(&frame_raw).unwrap()).unwrap();
     assert_eq!(got.rows(), 1000);
     let answer: Value = serde_json::from_slice(&rows_raw).unwrap();

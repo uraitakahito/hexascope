@@ -14,6 +14,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
 - `GET /api/rows`（castlist の使用量の行の中継。下の「`/api/rows`」）。
+- `GET /api/frame`（同じ行を、受け渡しの frame にして返す castlist の翻訳。下の「`/api/frame`」）。
 - `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
 - 手伝いの種類の解説（点の吹き出しと右の盤。[画面](ui.md) の「手伝いの種類の解説」）。解説の文は roster の docs の頁「[手伝いの種類](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
@@ -74,7 +75,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 | 読む頁（窓をまたいで合わせた数） | 100 頁（行は多くて 10 万行） | そこまでの行を、`truncated: true`・`truncatedBy: "pages"` を付けて 200 で返す |
 | castlist への 1 回の問い | 3 秒 | 502 `BadGateway` |
 | castlist を読む全体（並んで待つ時間も含む） | 15 秒 | そこまでの行を、`truncated: true`・`truncatedBy: "time"` を付けて 200 で返す |
-| `/api/rows` の 1 つの問い合わせ | 20 秒（ほかの道は 5 秒） | 503 `Unavailable` |
+| `/api/rows`・`/api/frame` の 1 つの問い合わせ | 20 秒（ほかの道は 5 秒） | 503 `Unavailable` |
 | 同時に castlist を読む問い | 1 度に 1 つ（後の問いは、並んで待つ） | 並んだ順に読む。並んで待つ時間も期限（15 秒）の内に数え、期限までに 1 頁も読めなければ 503 `Unavailable`（行が無いのでなく、読めなかったので、「途中まで」の空の答えにはしない） |
 | 並んで待つ問い | 4 つ | 5 つ目は、待たせずに 503 `Unavailable` |
 
@@ -83,6 +84,17 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 引数の誤り（`from`・`to` が無い・RFC 3339 として読めない・UTC に直すと年が 0〜9999 に収まらない・366 日を超える）は 400 `ValidationException`。
 - `from`・`to` は、UTC のミリ秒にそろえてから castlist に聞く（ミリ秒より下は切る。castlist が比べる細かさと同じ）。答えの `from`・`to` も、そろえた後の字。
 - 答えは `application/json` で、`Cache-Control: no-store` を付ける。`Accept-Encoding: gzip` の問いには、gzip で返す。
+
+## `/api/frame`
+
+`GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`。`/api/rows` と同じ行を castlist から読み、受け渡しの frame（[受け渡し](protocol.md) の `hexascope/1`。表 `usage`）にして返す、castlist の翻訳。列と手がかりは [`protocol/example-usage.json`](protocol/example-usage.json) と同じ。画面は、まだ `/api/rows` を読む。
+
+- 引数・窓・頁・上限・誤り（400・502・503）は、`/api/rows` と同じ（上の「上限」）。castlist を読む順（1 度に 1 つ。並んで待てるのは 4 つ）も、`/api/rows` と分け合う。上限で切れた時は、frame の `truncated: true` と `truncatedBy`（`"pages"`・`"time"`）。
+- `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。
+- 値は、`/api/rows` の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に（役割・課題・席の名・手伝いの種類の引き方は `/api/rows` と同じ）、席の id（`actorId`）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。1 回あたりの金額（`costPerResponse`）は値を持たない（みな `null`。読む側が束ねた後に出す）。額の内訳の無い行は入れない（数も書かない）。
+- `hints.explain`（手伝いの種類の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
+- 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
+- 大きさ: 名を行ごとに書くので、`/api/rows` より大きい。見本の 1,000 行（席 12・model 3・手伝いの種類 4）で、`/api/rows` の 100 KB（gzip 34 KB）に対して 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。
 
 ## `/api/config`
 
@@ -96,6 +108,6 @@ castlist・pagetray・callboard と同じ守りを、hexascope の入口に持�
 - hexascope は書く道を持たない。`GET`・`HEAD` のほかの要求は、`Origin` が付いていれば 403（browser で開いたほかのページからの書き込みを断る物）、付いていなくても 405。
 - 画面（HTML）の応答には Content-Security-Policy を付け、hexascope 自身が配る script と style だけを許す（inline の script と style も断る。入口の HTML は、配る file を指すだけ）。`script-src` には `'wasm-unsafe-eval'` を足してある。画面を WebAssembly で配るためで、wasm を組んで動かすことだけを許し、JavaScript の `eval` は許さない。`connect-src` は `'self'` で、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL 1 つを足す（画面が手伝いの種類の解説の JSON を直に読むため。path が `/` で終わらない URL なので、その URL だけに当たり、同じ host のほかの頁には広がらない。URL の字は起きる時に確かめ、`;`・`,`・空白などは受けない）。許しの文の `/licenses/rust-std-COPYRIGHT.html`（外から来た HTML）だけは、より狭い `default-src 'none'` を付ける（何も読ませない）。
 - どの答えにも、型の推し量りを止める header（`X-Content-Type-Options: nosniff`）と、referrer を送らせない header（`Referrer-Policy: no-referrer`）を付ける。
-- 1 つの問い合わせは 5 秒まで（`/api/rows` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
+- 1 つの問い合わせは 5 秒まで（`/api/rows`・`/api/frame` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
 - 断る答えは、castlist・pagetray・callboard と同じ形の JSON（header `X-Amzn-Errortype` に型の名、本文に `message`・`code`・`values`）。`Host`・`Origin`・method で断った要求は、記録（stdout）に 1 行残す。
 - 動かす時は、host（hexascope を動かす機械）の `127.0.0.1` だけに出す（[動かす](run.md)）。container を起こす・止める・版を上げるのは、roster では DevOps Engineer 担当だけ（repo の設定の `infra.hexascope` は `tpm`）。

@@ -190,6 +190,8 @@ impl Table {
 #[derive(Debug, Default)]
 struct Seats {
     names: Vec<String>,
+    /// 番号ごとの id（`names` と同じ並び）。
+    ids: Vec<String>,
     index: HashMap<String, u32>,
 }
 
@@ -201,6 +203,7 @@ impl Seats {
         }
         let n = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
         self.names.push(name.to_owned());
+        self.ids.push(id.to_owned());
         self.index.insert(id.to_owned(), n);
         n
     }
@@ -301,7 +304,7 @@ impl Builder {
             windows: meta.windows,
             castlist_calls: meta.castlist_calls,
             actors: self.actors.names,
-            actor_ids: Vec::new(),
+            actor_ids: self.actors.ids,
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,

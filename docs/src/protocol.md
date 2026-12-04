@@ -137,3 +137,5 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 ## hexascope の中の翻訳
 
 castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。castlist の repo は変えない。
+
+server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」）。読み方と上限は `/api/rows` と同じ。席の id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
