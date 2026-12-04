@@ -13,7 +13,7 @@
 # 生成器とその依存の jar は、model/smithy-lock.json の一覧（版と sha1）のとおりに取って確かめ、Smithy の CLI に classpath で渡す
 # （下の 4。Smithy の CLI には Maven で依存を解かせない。callboard などの AI-66 と同じ。hexascope は AI-73 で写した）。
 # 作るのは repo の中（model/build。git は無視）。字の並びは rust-toolchain.toml の版の rustfmt で整える（下の 5）。
-# 作り方は callboard の ci/gen.sh と同じ（違うのは、取る定義が castlist の物だけで、作る crate が 1 つなこと）。
+# 作り方は callboard の ci/gen.sh と同じ（違うのは、取る定義が castlist の物だけで、作る crate が 1 つなことと、smithy build に --stacktrace を付けること）。
 # macOS の bash（3.2）でも動く書き方にする。
 set -euo pipefail
 
