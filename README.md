@@ -2,7 +2,7 @@
 
 AI の使用量（トークンと額）を、見る人が選んだ欄（次元）で見る画面。Rust と WebAssemblyで作る。データは castlist（アクターの台帳）から読む。data は持たない。
 
-v0.15.0 を出した（image は `ghcr.io/uraitakahito/hexascope:v0.15.0`。「手伝いの種類」の値の意味を、roster の docs から読んで点の吹き出しと右の盤に出す版。castlist 2.3.0 が要る）。今あるのは: 選んだ欄で見る 2D の散布図と回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞りの画面（`GET /`）と、それを配るサーバー（入口の守り・`/healthz`・castlist の使用量の行を小さな形で返す中継 `GET /api/rows`・four-keys の変更と週の数の中継 `GET /api/four-keys`（聞く先 `HEXASCOPE_FOUR_KEYS_URL` を設定した時だけ）・画面に渡す設定 `GET /api/config`・画面と一緒に配る物の許しの文 `GET /licenses/<名>`）。要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳）。変えたことは [CHANGELOG.md](CHANGELOG.md)。
+v0.16.0 を出した（image は `ghcr.io/uraitakahito/hexascope:v0.16.0`。four-keys（開発の 4 つの数）を読み、点の種類「課題」（課題ごとの変更の数・リードタイム・AI の額）と週の数の行を出す版（t-9gxu。four-keys の聞く先は任意）。castlist 2.3.0 が要る）。今あるのは: 選んだ欄で見る 2D の散布図と回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞りの画面（`GET /`）と、それを配るサーバー（入口の守り・`/healthz`・castlist の使用量の行を小さな形で返す中継 `GET /api/rows`・four-keys の変更と週の数の中継 `GET /api/four-keys`（聞く先 `HEXASCOPE_FOUR_KEYS_URL` を設定した時だけ）・画面に渡す設定 `GET /api/config`・画面と一緒に配る物の許しの文 `GET /licenses/<名>`）。要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳）。変えたことは [CHANGELOG.md](CHANGELOG.md)。
 
 - 本: https://uraitakahito.github.io/hexascope/ （release の後か、docs の workflow を手で起こした時に出る。原文は [docs/src/](docs/src/)。概要 [docs/src/index.md](docs/src/index.md)・動かす [docs/src/run.md](docs/src/run.md)・版を上げる [docs/src/run.md#版を上げる](docs/src/run.md#版を上げる)・画面 [docs/src/ui.md](docs/src/ui.md)・release を出す [docs/src/release.md](docs/src/release.md)・開発 [docs/src/development.md](docs/src/development.md)）
 - license: MIT（[LICENSE](LICENSE)）
