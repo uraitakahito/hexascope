@@ -18,12 +18,6 @@ export const WITH_DOCS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_PORT
 /** roster の docs の代わり（e2e/docs-stub.mjs）。 */
 export const DOCS_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_STUB_PORT}`;
 
-/** 試験の four-keys（playwright.config.ts が起こす）。repo・変更・デプロイを置く時に、直に送る。 */
-export const FOUR_KEYS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_FOUR_KEYS_PORT}`;
-
-/** castlist と four-keys に向けた hexascope（playwright.config.ts の 7 つ目。課題の点と週の数の行を出す）。 */
-export const WITH_FOUR_KEYS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_ISSUES_PORT}`;
-
 /**
  * 見本の行（tests/seed.setup.ts が置く）を、画面が数えた時の数。
  * 置くのは 8 行: 直近の 6 行（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、1 点にまとまる）と、

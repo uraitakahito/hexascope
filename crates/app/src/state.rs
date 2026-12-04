@@ -3,7 +3,7 @@
 use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
-    AgentDocs, Answer, Axes, Axis, Dim, FRAME_SECONDS, FourKeys, Issue, Kind, Spacing, View, Window,
+    AgentDocs, Answer, Axes, Axis, Dim, FRAME_SECONDS, Kind, Spacing, View, Window,
 };
 use time::OffsetDateTime;
 
@@ -304,10 +304,6 @@ pub struct Start {
     pub play: bool,
     /// 絞りの字（`filter=<字>`。`%` の形の字は戻す）。
     pub filter: String,
-    /// 初めの点の種類（`points=issues`。four-keys を読めるまでは使用量の点を出す）。
-    pub points: Points,
-    /// 週の数の行を、記した物だけで描く（`recorded=1`。four-keys の `recordedOnly=true` の数）。
-    pub recorded: bool,
 }
 
 impl Start {
@@ -318,8 +314,7 @@ impl Start {
     /// id（`log`・`linear`）で、欄の引数と同じ画面に効く。欄が決まった後に当てる（`#yscale=linear&y=cost` のように前に
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
-    /// 知らない字は読み飛ばす。欄の前に書いても効く。`points` は初めの点の種類の id（`usage`・`issues`）、`recorded` は
-    /// `1` で週の数の行を記した物だけで描く（`0` で既定）。
+    /// 知らない字は読み飛ばす。欄の前に書いても効く。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     pub fn parse(hash: &str) -> Self {
         let mut start = Self::default();
@@ -359,19 +354,6 @@ impl Start {
                     if let Some(text) = unescape(value) {
                         start.filter = text;
                     }
-                    continue;
-                }
-                "points" => {
-                    let points = Points::ALL.into_iter().find(|p| p.id() == value);
-                    start.points = points.unwrap_or(start.points);
-                    continue;
-                }
-                "recorded" => {
-                    start.recorded = match value {
-                        "1" => true,
-                        "0" => false,
-                        _ => start.recorded,
-                    };
                     continue;
                 }
                 "view" => {
@@ -538,11 +520,6 @@ impl Request {
     pub fn path(&self) -> String {
         format!("/api/rows?from={}&to={}", self.from, self.to)
     }
-
-    /// 同じ期間の four-keys の読み先（`/api/four-keys?from=…&to=…`）。
-    pub fn four_keys_path(&self) -> String {
-        format!("/api/four-keys?from={}&to={}", self.from, self.to)
-    }
 }
 
 /// UNIX の秒を、UTC の RFC 3339 の字にする（字にできない時刻は空）。
@@ -560,8 +537,6 @@ pub enum Failure {
     Connect,
     /// サーバーが castlist に聞けなかった（`/api/rows` の 502）。
     Castlist,
-    /// サーバーが four-keys に聞けなかった（`/api/four-keys` の 502）。
-    FourKeys,
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
     Busy,
     /// ほかの状態の答え。
@@ -578,7 +553,6 @@ impl Failure {
             Failure::Castlist => t("failure-castlist-title"),
             Failure::Connect => t("failure-connect-title"),
             Failure::Busy => t("failure-busy-title"),
-            Failure::FourKeys => t("failure-four-keys-title"),
             Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
         }
     }
@@ -593,7 +567,6 @@ impl Failure {
             Failure::Status(status) => {
                 t_args("failure-status", &[("status", status.to_string().into())])
             }
-            Failure::FourKeys => t("failure-four-keys"),
             Failure::Unreadable => t("failure-unreadable"),
         }
     }
@@ -643,7 +616,7 @@ impl Docs {
     }
 }
 
-/// `/api/config` の答えを読む。200 のほか・読めない本文は誤り。
+/// `/api/config` の答えを読む。200 のほか・読めない本文は誤り。解説の URL（`agentDocs`）のほかの欄は読み飛ばす。
 pub fn read_config(status: u16, body: &[u8]) -> Result<Config, String> {
     if status != 200 {
         return Err(format!("/api/config が {status}"));
@@ -655,22 +628,7 @@ pub fn read_config(status: u16, body: &[u8]) -> Result<Config, String> {
         Some(serde_json::Value::Null) => None,
         _ => return Err("/api/config の agentDocs が字でも null でもない".to_owned()),
     };
-    let four_keys = match config.get("fourKeys") {
-        Some(serde_json::Value::Bool(on)) => *on,
-        // 前の版の server（four-keys の欄が無い）。
-        None => false,
-        _ => return Err("/api/config の fourKeys が真偽でない".to_owned()),
-    };
-    let callboard_link = match config.get("callboardLink") {
-        Some(serde_json::Value::String(link)) => Some(link.clone()),
-        Some(serde_json::Value::Null) | None => None,
-        _ => return Err("/api/config の callboardLink が字でも null でもない".to_owned()),
-    };
-    Ok(Config {
-        agent_docs,
-        four_keys,
-        callboard_link,
-    })
+    Ok(Config { agent_docs })
 }
 
 /// 解説の JSON（`source` から読んだ答え）を、確かめた表にする。200 のほか・大きすぎる本文・読めない本文は誤り。
@@ -693,261 +651,6 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
 pub struct Config {
     /// 手伝いの種類の解説の JSON の URL（無ければ解説を出さない）。
     pub agent_docs: Option<String>,
-    /// four-keys に聞く先が在るか（偽なら、点の種類「課題」を選べない）。
-    pub four_keys: bool,
-    /// callboard への link の頭（`http://127.0.0.1:8803`。後ろの `/` は無い）。
-    pub callboard_link: Option<String>,
-}
-
-/// 点の種類（左の盤の切り替え）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Points {
-    /// 使用量の点（まとめた行。初め）。
-    #[default]
-    Usage,
-    /// 課題の点（課題の Key 1 つが点 1 つ。`/api/four-keys` が読めた時だけ選べる）。
-    Issues,
-}
-
-impl Points {
-    /// 選べる種類（左の盤の切り替えの順）。
-    pub const ALL: [Points; 2] = [Points::Usage, Points::Issues];
-
-    /// id（URL の `#points=` と、`data-kind` に書く）。
-    pub fn id(self) -> &'static str {
-        match self {
-            Points::Usage => "usage",
-            Points::Issues => "issues",
-        }
-    }
-}
-
-/// 課題の点の欄（散布図の軸と大きさに選べる物）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IssueField {
-    /// 変更の数。
-    Changes,
-    /// リードタイムの中央（時間）。
-    LeadTime,
-    /// 額（USD）。
-    Cost,
-    /// 触った repo の数。
-    Repos,
-}
-
-impl IssueField {
-    /// 選べる欄（選びの一覧の順）。
-    pub const ALL: [IssueField; 4] = [
-        IssueField::Changes,
-        IssueField::LeadTime,
-        IssueField::Cost,
-        IssueField::Repos,
-    ];
-
-    /// id（選びの部品の鍵）。
-    pub fn id(self) -> &'static str {
-        match self {
-            IssueField::Changes => "changes",
-            IssueField::LeadTime => "leadTime",
-            IssueField::Cost => "cost",
-            IssueField::Repos => "repos",
-        }
-    }
-
-    /// 軸を log で刻むか（リードタイムと額は log、数は等間隔）。
-    pub fn log(self) -> bool {
-        matches!(self, IssueField::LeadTime | IssueField::Cost)
-    }
-
-    /// log の軸の下の端（これより小さい値は、ここに寄せる）。
-    fn floor(self) -> f64 {
-        match self {
-            // 36 秒。
-            IssueField::LeadTime => 0.01,
-            IssueField::Cost => hexascope_core::COST_FLOOR,
-            IssueField::Changes | IssueField::Repos => 0.0,
-        }
-    }
-
-    /// 課題 `issue` の値（リードタイムの無い課題は無い。額は USD）。
-    pub fn value(self, issue: &Issue) -> Option<f64> {
-        match self {
-            IssueField::Changes => Some(f64::from(issue.changes)),
-            IssueField::LeadTime => issue.lead_time_hours,
-            IssueField::Cost => Some(issue.cost_micro_usd as f64 / 1_000_000.0),
-            IssueField::Repos => Some(f64::from(issue.repo_count())),
-        }
-    }
-
-    /// 課題 `issue` の図の上の座標（log の欄は log10。値の無い課題は無い）。
-    pub fn coord(self, issue: &Issue) -> Option<f64> {
-        let v = self.value(issue)?;
-        Some(if self.log() {
-            v.max(self.floor()).log10()
-        } else {
-            v
-        })
-    }
-}
-
-/// 課題の点の散布図の割り当て（X 軸・Y 軸・大きさ）。色は 1 色。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IssueSlots {
-    pub x: IssueField,
-    pub y: IssueField,
-    pub size: IssueField,
-}
-
-impl Default for IssueSlots {
-    /// 既定: 横 = リードタイム（log）・縦 = 額（log）・大きさ = 変更の数。
-    fn default() -> Self {
-        Self {
-            x: IssueField::LeadTime,
-            y: IssueField::Cost,
-            size: IssueField::Changes,
-        }
-    }
-}
-
-/// callboard の課題の筋の頁（`<callboardLink>/messages/tasks/<Key>`）。Key の字は、URL の段に置けない字を `%` の形にする。
-pub fn task_link(base: &str, key: &str) -> String {
-    let mut link = format!("{base}/messages/tasks/");
-    for byte in key.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            link.push(char::from(byte));
-        } else {
-            link.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    link
-}
-
-/// `/api/four-keys` の答え（状態と本文）を、答えか、読めなかった訳にする。200 のほかは、本文を読まない。
-pub fn read_four_keys(status: u16, body: &[u8]) -> Result<FourKeys, Failure> {
-    match status {
-        200 => serde_json::from_slice(body).map_err(|_| Failure::Unreadable),
-        502 => Err(Failure::FourKeys),
-        503 => Err(Failure::Busy),
-        other => Err(Failure::Status(other)),
-    }
-}
-
-/// four-keys の答えの、読みの状態。hexascope は答えを持たず、開いている間だけ持つ。
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum FourKeysState {
-    /// 設定が無い（`/api/config` の `fourKeys` が偽）か、まだ設定を読めていない。課題の点を選べない。
-    #[default]
-    Off,
-    /// 読んでいる間（読み直しの間は、前に読めた答えを [`FourKeysState::Ready`] のまま出す）。
-    Loading,
-    /// 読めた答え。
-    Ready(FourKeys),
-    /// 読めなかった（訳）。課題の点を選べない。
-    Failed(Failure),
-}
-
-impl FourKeysState {
-    /// 状態の id（`data-four-keys`）: `off`・`loading`・`ready`・`failed`。
-    pub fn id(&self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Loading => "loading",
-            Self::Ready(_) => "ready",
-            Self::Failed(_) => "failed",
-        }
-    }
-}
-
-/// four-keys の読み: 設定（`fourKeys`）が真の時だけ、`/api/rows` と同じ期間（from・to）で読む。読むのは、行を読む時
-/// （初め・読み直し・期間の選び替え・10 分おき）と、設定が後から届いた時。読んでいる間は次の読みを始めず、届いた後に読む
-/// （答えが前後しない）。
-#[derive(Clone, Debug, Default)]
-pub struct FourKeysRead {
-    /// 設定（`/api/config` の `fourKeys`）。まだ読めていなければ無い。
-    on: Option<bool>,
-    /// 今の状態。
-    pub state: FourKeysState,
-    /// 最後に行を読んだ問い（同じ期間で four-keys を読む）。
-    asked: Option<Request>,
-    /// 次に読む問い（読んでいる間に求められたら、届いてから読む）。
-    due: Option<Request>,
-    /// 読んでいる間（[`FourKeysRead::request`] が問いを返してから、[`FourKeysRead::loaded`] まで）。
-    loading: bool,
-}
-
-impl FourKeysRead {
-    /// 行を読み始めた（その期間で four-keys も読む）。
-    pub fn asked(&mut self, request: &Request) {
-        self.asked = Some(request.clone());
-        if self.on == Some(true) {
-            self.due = Some(request.clone());
-            if self.answer().is_none() {
-                self.state = FourKeysState::Loading;
-            }
-        }
-    }
-
-    /// 設定が届いた（`Some(fourKeys)`。設定を読めなければ `None`）。状態か答えが替わったなら真。
-    ///
-    /// 設定の読み直し（「読み直す」のたび）が読めなければ、前に分かった設定と答えを残す（一時の 503 で、課題の点を
-    /// 選べなくしない）。初めて読む設定が読めなければ、読めない訳を持つ。
-    pub fn configured(&mut self, four_keys: Option<bool>) -> bool {
-        let was = self.on;
-        let before = self.state.clone();
-        match four_keys {
-            // 同じ設定がまた届いた（読み直しのたびに設定を読む）なら、何もしない（読むのは、行を読む時）。
-            Some(true) if was == Some(true) => {}
-            Some(true) => {
-                self.on = Some(true);
-                self.due = self.asked.clone();
-                self.state = FourKeysState::Loading;
-            }
-            Some(false) => {
-                self.on = Some(false);
-                self.due = None;
-                self.state = FourKeysState::Off;
-            }
-            None if was.is_some() => {}
-            None => {
-                self.on = Some(false);
-                self.due = None;
-                self.state = FourKeysState::Failed(Failure::Unreadable);
-            }
-        }
-        self.state != before
-    }
-
-    /// 今読むべきなら、その問い（返した時から [`FourKeysRead::loaded`] までが読んでいる間）。
-    pub fn request(&mut self) -> Option<Request> {
-        if self.loading {
-            return None;
-        }
-        let request = self.due.take()?;
-        self.loading = true;
-        Some(request)
-    }
-
-    /// 読みの結果を渡す。答えを当てた（状態が替わった）なら真。設定が偽になった後の答えと、読んでいる間に次の問いが
-    /// 求められた時の答えは捨てる（次の読みが替える）。
-    pub fn loaded(&mut self, result: Result<FourKeys, Failure>) -> bool {
-        self.loading = false;
-        if self.on != Some(true) || self.due.is_some() {
-            return false;
-        }
-        self.state = match result {
-            Ok(answer) => FourKeysState::Ready(answer),
-            Err(why) => FourKeysState::Failed(why),
-        };
-        true
-    }
-
-    /// 読めた答え（読めた時だけ）。
-    pub fn answer(&self) -> Option<&FourKeys> {
-        match &self.state {
-            FourKeysState::Ready(answer) => Some(answer),
-            _ => None,
-        }
-    }
 }
 
 /// 画面の今の状態（wasm の時、`document.body` の `data-` の欄に書く。e2e の試験が読む）。
@@ -1014,25 +717,6 @@ pub struct Status {
     pub lang: &'static str,
     /// 手伝いの種類の解説の読みの状態（[`Docs::id`]）。
     pub docs: &'static str,
-    /// 出している点の種類（[`Points::id`]: `usage`・`issues`）。
-    pub kind: &'static str,
-    /// four-keys の読みの状態（[`FourKeysState::id`]）。
-    pub four_keys: &'static str,
-    /// 課題の点の数（four-keys を読めていなければ 0）。
-    pub issues: usize,
-    /// 選んだ課題の Key（選んでいなければ空。使用量の点の選びとは別に持つ）。
-    pub issue: String,
-    /// 選んだ課題の、callboard の課題の筋への link（選んでいない・link の頭が無い時は空）。
-    pub issue_link: String,
-    /// 課題の散布図に描いた点のうち、Key の順で初めの点の中心（`probe` と同じ形。e2e が押す）。課題の点を出していない時・
-    /// 描いた点が無い時は空。
-    pub issue_probe: String,
-    /// 週の数の行（時の帯の下）に出した週の数（行を出していなければ 0）。
-    pub weeks: usize,
-    /// 週の数の行を、記した物だけで描いているか（左の盤の「記した物だけ」）。
-    pub recorded: bool,
-    /// 週の数の行に出した、推し量りのデプロイの和（記した物だけの時と、行を出していない時は 0）。
-    pub inferred: i64,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -1246,6 +930,22 @@ mod tests {
         assert_eq!(Start::parse("#days=7&days=90").period, Period::Quarter);
         assert_eq!(Start::parse("#days=7&days=8").period, Period::Week);
         assert_eq!(Start::parse("#x=model&x=actor").slots.x, Dim::Actor);
+    }
+
+    #[test]
+    fn hash_の_points_と_recorded_は知らない名として読み飛ばす() {
+        assert_eq!(
+            Start::parse("#points=issues&recorded=1&days=7"),
+            Start::parse("#days=7")
+        );
+        for hash in [
+            "#points=issues",
+            "#points=usage",
+            "#recorded=1",
+            "#recorded=0",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
     }
 
     #[test]
@@ -1707,242 +1407,39 @@ mod tests {
     }
 
     #[test]
-    fn 設定の道の答えから_解説の_url_と_four_keys_の有無と_callboard_の_link_の頭を読む() {
+    fn 設定の道の答えの_four_keys_と_callboard_の欄は形を問わず読み飛ばす() {
+        // 今の server の答え（four-keys の欄が在る）も、前の版の答え（無い）も、解説の URL だけを読む。
+        for body in [
+            &br#"{"agentDocs":null,"fourKeys":true,"callboardLink":"http://127.0.0.1:8803"}"#[..],
+            br#"{"agentDocs":null,"fourKeys":"yes","callboardLink":3}"#,
+            br#"{"agentDocs":null}"#,
+        ] {
+            assert_eq!(
+                read_config(200, body).map(|c| c.agent_docs),
+                Ok(None),
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+
+    #[test]
+    fn 設定の道の答えから_解説の_url_を読む() {
         assert_eq!(
-            read_config(
-                200,
-                br#"{"agentDocs":"https://d.example/agents.json","fourKeys":true,"callboardLink":"http://127.0.0.1:8803"}"#
-            ),
+            read_config(200, br#"{"agentDocs":"https://d.example/agents.json"}"#),
             Ok(Config {
                 agent_docs: Some("https://d.example/agents.json".to_owned()),
-                four_keys: true,
-                callboard_link: Some("http://127.0.0.1:8803".to_owned()),
             })
         );
-        assert_eq!(
-            read_config(
-                200,
-                br#"{"agentDocs":null,"fourKeys":false,"callboardLink":"http://127.0.0.1:8803"}"#
-            ),
-            Ok(Config {
-                agent_docs: None,
-                four_keys: false,
-                callboard_link: Some("http://127.0.0.1:8803".to_owned()),
-            })
-        );
-        // 前の版の server（four-keys の欄が無い）なら、four-keys は無く、link の頭も無い。
         assert_eq!(
             read_config(200, br#"{"agentDocs":null}"#),
             Ok(Config::default())
         );
         // 形の違う欄は誤り。
-        assert!(read_config(200, br#"{"agentDocs":null,"fourKeys":"yes"}"#).is_err());
-        assert!(read_config(200, br#"{"agentDocs":null,"callboardLink":3}"#).is_err());
         assert!(read_config(200, br#"{"agentDocs":3}"#).is_err());
         assert!(read_config(200, br#"{}"#).is_err());
         assert!(read_config(200, b"x").is_err());
         assert!(read_config(404, br#"{"agentDocs":null}"#).is_err());
-    }
-
-    #[test]
-    fn four_keys_の答えの読み方_200_は_json_を読み_502_は_four_keys_に聞けない訳() {
-        let body = br#"{"from":"2026-10-28T12:34:56Z","to":"2026-11-28T12:34:56Z","asOf":"2026-11-28T12:35:00Z",
-            "truncated":true,"changes":[{"repo":"o/a","number":1,"issueKey":"t-1","leadTimeHours":2.0,
-            "mergedAt":"2026-11-27T10:00:00Z","deployedAt":"2026-11-27T12:00:00Z"}],"weeks":[]}"#;
-        let answer = read_four_keys(200, body).unwrap();
-        assert!(answer.truncated);
-        assert_eq!(answer.changes[0].issue_key.as_deref(), Some("t-1"));
-        assert_eq!(read_four_keys(200, b"{}"), Err(Failure::Unreadable));
-        assert_eq!(read_four_keys(502, body), Err(Failure::FourKeys));
-        assert_eq!(read_four_keys(503, body), Err(Failure::Busy));
-        assert_eq!(read_four_keys(404, b""), Err(Failure::Status(404)));
-        assert_eq!(
-            Failure::FourKeys.text(),
-            "サーバーが four-keys に聞けません"
-        );
-        assert_eq!(Failure::FourKeys.title(), "four-keys に届きません");
-        // 同じ期間で読む。
-        let request = Request::back(NOW, 31);
-        assert_eq!(
-            request.four_keys_path(),
-            "/api/four-keys?from=2026-10-28T12:34:56Z&to=2026-11-28T12:34:56Z"
-        );
-    }
-
-    #[test]
-    fn callboard_の課題の筋の_link_は_頭に_messages_tasks_と_key() {
-        assert_eq!(
-            task_link("http://127.0.0.1:8803", "t-9gxu"),
-            "http://127.0.0.1:8803/messages/tasks/t-9gxu"
-        );
-        assert_eq!(
-            task_link("https://cb.example", "AI-55"),
-            "https://cb.example/messages/tasks/AI-55"
-        );
-        // 段に置けない字は % の形にする（Key の字は four-keys が返す物なので、念のため）。
-        assert_eq!(
-            task_link("https://cb.example", "a/b c?#"),
-            "https://cb.example/messages/tasks/a%2Fb%20c%3F%23"
-        );
-        assert_eq!(
-            task_link("https://cb.example", "課題"),
-            "https://cb.example/messages/tasks/%E8%AA%B2%E9%A1%8C"
-        );
-    }
-
-    #[test]
-    fn 入口の引数の_points_は_issues_で課題の点_知らない値は読み飛ばす() {
-        assert_eq!(Start::parse("#points=issues").points, Points::Issues);
-        assert_eq!(Start::parse("#points=usage").points, Points::Usage);
-        for hash in ["#points=Issues", "#points=", "#points"] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
-        }
-        assert_eq!(
-            Start::parse("#points=issues&points=nope").points,
-            Points::Issues
-        );
-        assert_eq!(Points::ALL.map(Points::id), ["usage", "issues"]);
-    }
-
-    #[test]
-    fn 入口の引数の_recorded_は_1_で記した物だけ_0_で既定_ほかの値は読み飛ばす_同じ名は後の物() {
-        assert!(Start::parse("#recorded=1").recorded);
-        assert!(Start::parse("recorded=1&points=issues").recorded);
-        assert!(!Start::parse("#recorded=0").recorded);
-        for hash in ["#recorded=true", "#recorded=", "#recorded", "#recorded=0"] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
-        }
-        assert!(!Start::parse("#recorded=1&recorded=0").recorded, "後の物");
-        assert!(
-            Start::parse("#recorded=1&recorded=yes").recorded,
-            "読めない値は読み飛ばす"
-        );
-    }
-
-    #[test]
-    fn 課題の点の既定の割り当ては_リードタイムと額_大きさは変更の数_log_はリードタイムと額() {
-        assert_eq!(
-            IssueSlots::default(),
-            IssueSlots {
-                x: IssueField::LeadTime,
-                y: IssueField::Cost,
-                size: IssueField::Changes,
-            }
-        );
-        let issue = Issue {
-            key: "t-1".to_owned(),
-            changes: 3,
-            lead_time_hours: Some(100.0),
-            cost_micro_usd: 2_500_000,
-            repos: vec!["o/a".to_owned(), "o/b".to_owned()],
-            items: Vec::new(),
-        };
-        assert_eq!(IssueField::LeadTime.coord(&issue), Some(2.0));
-        assert_eq!(IssueField::Cost.value(&issue), Some(2.5));
-        assert_eq!(IssueField::Changes.coord(&issue), Some(3.0));
-        assert_eq!(IssueField::Repos.coord(&issue), Some(2.0));
-        let early = Issue {
-            lead_time_hours: None,
-            cost_micro_usd: 0,
-            ..issue
-        };
-        assert_eq!(IssueField::LeadTime.coord(&early), None);
-        // log の軸の下の端に寄せる。
-        assert_eq!(IssueField::Cost.coord(&early), Some(-3.0));
-    }
-
-    fn four_keys_answer() -> FourKeys {
-        FourKeys {
-            from: "2026-10-28T12:34:56Z".to_owned(),
-            to: "2026-11-28T12:34:56Z".to_owned(),
-            ..FourKeys::default()
-        }
-    }
-
-    #[test]
-    fn four_keys_は_設定が真の時だけ_行と同じ期間で読み_読む間は次を待つ() {
-        let first = Request::back(NOW, 31);
-        let week = Request::back(NOW, 7);
-        // 設定が届く前に行を読み始めた: まだ読まない（設定が無い形）。
-        let mut read = FourKeysRead::default();
-        read.asked(&first);
-        assert_eq!(read.request(), None);
-        assert_eq!(read.state.id(), "off");
-        // 設定が真で届くと、行と同じ期間で読む。
-        read.configured(Some(true));
-        assert_eq!(read.state.id(), "loading");
-        assert_eq!(read.request(), Some(first.clone()));
-        assert_eq!(read.request(), None, "読んでいる間は次を始めない");
-        assert!(read.loaded(Ok(four_keys_answer())));
-        assert_eq!(read.state.id(), "ready");
-        assert!(read.answer().is_some());
-        // 期間を替えて行を読むと、同じ期間で読む。読み直しの間も、前の答えを出したまま。
-        read.asked(&week);
-        assert_eq!(read.state.id(), "ready");
-        assert_eq!(read.request(), Some(week.clone()));
-        // 読んでいる間にもう 1 度行を読んだ: 届いた答えは捨て、次の問いを読む。
-        read.asked(&first);
-        assert_eq!(read.request(), None);
-        assert!(!read.loaded(Ok(FourKeys::default())));
-        assert_eq!(read.answer(), Some(&four_keys_answer()));
-        assert_eq!(read.request(), Some(first.clone()));
-        // 読めなかった: 訳を持ち、前の答えは捨てる（課題の点を選べない）。
-        assert!(read.loaded(Err(Failure::FourKeys)));
-        assert_eq!(read.state, FourKeysState::Failed(Failure::FourKeys));
-        assert!(read.answer().is_none());
-        // 同じ設定がまた届いても、読み直さない（読むのは、行を読む時）。
-        read.configured(Some(true));
-        assert_eq!(read.request(), None);
-        read.asked(&first);
-        assert_eq!(read.request(), Some(first.clone()));
-        // 読んでいる間に設定が偽になった: 届いた答えは捨て、設定が無い形。
-        read.configured(Some(false));
-        assert_eq!(read.state.id(), "off");
-        assert!(!read.loaded(Ok(four_keys_answer())));
-        assert_eq!(read.state.id(), "off");
-        read.asked(&week);
-        assert_eq!(read.request(), None);
-        // 設定を読めない: 前に分かった設定（偽）のまま。
-        read.configured(None);
-        assert_eq!(read.state.id(), "off");
-        assert_eq!(read.request(), None);
-    }
-
-    #[test]
-    fn four_keys_の設定を読み直せなければ_前の設定と答えを残し_初めてなら読めない訳() {
-        let first = Request::back(NOW, 31);
-        let week = Request::back(NOW, 7);
-        // 初めて読む設定が読めない: 訳を持ち、読まない。
-        let mut read = FourKeysRead::default();
-        read.asked(&first);
-        read.configured(None);
-        assert_eq!(read.state, FourKeysState::Failed(Failure::Unreadable));
-        assert_eq!(read.request(), None);
-        // 後から設定が真で届けば、読む。
-        read.configured(Some(true));
-        assert_eq!(read.request(), Some(first.clone()));
-        assert!(read.loaded(Ok(four_keys_answer())));
-        // 読み直しで設定だけが読めない（一時の 503 など）: 真の設定と読めた答えを残す。
-        read.configured(None);
-        assert_eq!(read.state.id(), "ready");
-        assert_eq!(read.answer(), Some(&four_keys_answer()));
-        read.asked(&week);
-        assert_eq!(
-            read.request(),
-            Some(week),
-            "設定は真のまま、行と同じ期間で読む"
-        );
-    }
-
-    #[test]
-    fn four_keys_の設定が行より先に届けば_初めの行の読みと同じ期間で読む() {
-        let first = Request::back(NOW, 31);
-        let mut read = FourKeysRead::default();
-        read.configured(Some(true));
-        assert_eq!(read.state.id(), "loading");
-        assert_eq!(read.request(), None, "行をまだ読んでいない");
-        read.asked(&first);
-        assert_eq!(read.request(), Some(first));
     }
 
     #[test]

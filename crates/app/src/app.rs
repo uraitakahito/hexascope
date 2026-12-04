@@ -1,8 +1,7 @@
 //! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・
 //! 左の盤（最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。[`crate::panes`]）・
-//! 右の盤（空間が見えている時だけ。選んだ点の中身）・中央の下の時の帯（棒・時の窓・再生）と、その下の週の数の行
-//! （four-keys を読めた時だけ）。
-//! 空間の画面は [`crate::space`]、時の帯は [`crate::strip`]、週の数の行は [`crate::weeks`]。
+//! 右の盤（空間が見えている時だけ。選んだ点の中身）・中央の下の時の帯（棒・時の窓・再生）。
+//! 空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
 //!
 //! 最後に触った図（[`App::screen`]。`data-view`）: 図の枚の中を押す（引く・押して選ぶも）か、その tab を開くと、その図に
 //! なる。上の帯の「散布図」「空間」も、その図にして、その tab を開く。左の盤が替えるのは、この図の割り当て。
@@ -13,23 +12,20 @@
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
-    AgentDocs, Answer, Axis, Bars, Cut, Dim, Eye, Issues, Kind, Matcher, RADIUS_MAX, RADIUS_MIN,
-    Spacing, Span, Unit, View, WeekTotal, Window, bars, issues, ramp, weeks,
+    AgentDocs, Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing,
+    Span, Unit, View, Window, bars, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
-use crate::issue_pane::{self, IssuePane};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Aligned, Aligns, Chosen, Config, Docs, Failure, FourKeysRead, FourKeysState, IssueSlots,
-    Period, Points, REFRESH_MS, Request, Screen, Slots, SpaceSlots, Spacings, Start, Status,
-    letters, scale_id, task_link,
+    Aligned, Aligns, Chosen, Docs, Failure, Period, REFRESH_MS, Request, Screen, Slots, SpaceSlots,
+    Spacings, Start, Status, letters, scale_id,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
 use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE, OUTSIDE_FADE};
-use crate::weeks;
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
 const LEGEND_NAMES: usize = 12;
@@ -37,8 +33,6 @@ const LEGEND_NAMES: usize = 12;
 /// 読めた答え（図にした物と、帯に出す欄）。
 #[derive(Debug)]
 struct Loaded {
-    /// 読めた答え（課題の点は、four-keys の答えと、この答えの行の額から組む）。
-    answer: Answer,
     view: View,
     /// まとめる前の行の数。
     rows: usize,
@@ -144,26 +138,6 @@ pub struct App {
     /// 解説を読んでいる間（[`App::docs_request`] が真を返してから、[`App::docs_loaded`] を渡されるまで）。この間は新しい
     /// 読みを始めない（答えが前後して、古い答えが新しい答えを上書きしないため）。
     docs_loading: bool,
-    /// 選んだ点の種類（four-keys を読めていなければ、使用量の点を出す）。
-    points: Points,
-    /// four-keys の読み（`/api/four-keys`。開いている間だけ持つ）。
-    four_keys: FourKeysRead,
-    /// callboard への link の頭（`/api/config` の `callboardLink`）。
-    callboard: Option<String>,
-    /// 課題の点（行と four-keys の答えの両方を読めた時だけ在る）。
-    issues: Option<Issues>,
-    /// 課題の点を組み直した数（課題の散布図の範囲は、組み直すたびに初めに戻す）。
-    issued: u64,
-    /// 課題の散布図の割り当て。
-    issue_slots: IssueSlots,
-    /// 課題の点の選びと、最後に描いた散布図。
-    issue_pane: IssuePane,
-    /// 週の数の行を、記した物だけで描く（左の盤の「記した物だけ」・URL の `recorded=1`）。
-    recorded: bool,
-    /// 週の数（four-keys の答えを読めた時だけ在る。週の数の行に出す）。
-    weeks: Option<Vec<WeekTotal>>,
-    /// 最後の枚で描いた週の数の行の枠（描いていなければ無い）。
-    weeks_rect: Option<Rect>,
 }
 
 impl App {
@@ -182,8 +156,6 @@ impl App {
             room: Room::new(start.space),
             strip: Strip::starting(start.window, start.play),
             filter: start.filter,
-            points: start.points,
-            recorded: start.recorded,
             ..Self::default()
         }
     }
@@ -233,11 +205,9 @@ impl App {
             view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
-            as_of: answer.as_of.clone(),
+            as_of: answer.as_of,
             span,
-            answer,
         });
-        self.reissue();
         // 新しい答え: 点が替わったので、決まりが同じでも引き直す。
         self.matcher = None;
         self.refilter();
@@ -293,69 +263,6 @@ impl App {
         self.docs = docs;
     }
 
-    /// `/api/config` の答えを渡す（読めなければ `None`。前に分かった設定を残す）。four-keys の設定が真なら、行と同じ
-    /// 期間で four-keys を読む。課題の点は、four-keys の状態か答えが替わった時だけ組み直す（読み直しのたびに設定が
-    /// 届いても、課題の散布図の範囲を戻さない）。
-    pub fn configured(&mut self, config: Option<Config>) {
-        if let Some(config) = &config {
-            self.callboard = config.callboard_link.clone();
-        }
-        if self.four_keys.configured(config.map(|c| c.four_keys)) {
-            self.reissue();
-        }
-    }
-
-    /// four-keys を今読むべきなら、その問い（[`Request::four_keys_path`] を読む）。返した時から
-    /// [`App::four_keys_loaded`] を渡されるまでが読んでいる間。
-    pub fn four_keys_request(&mut self) -> Option<Request> {
-        self.four_keys.request()
-    }
-
-    /// four-keys の読みの結果を渡す。
-    pub fn four_keys_loaded(&mut self, result: Result<hexascope_core::FourKeys, Failure>) {
-        if self.four_keys.loaded(result) {
-            self.reissue();
-        }
-    }
-
-    /// 行か four-keys の答えが替わった: 週の数（four-keys の答えだけから組み、答えの期間で描く）と、課題の点を組み直す。
-    /// どちらも、2 つの答えのどちらかが無いか、期間（from・to）が違えば無い（期間を替えた後は、両方が新しい期間で届くまで
-    /// 読んでいる扱い。時の帯の下に前の期間の週を出さない）。選んだ課題は Key で引き直す。
-    fn reissue(&mut self) {
-        self.weeks = None;
-        self.issues = None;
-        let (Some(loaded), Some(four_keys)) = (&self.loaded, self.four_keys.answer()) else {
-            return;
-        };
-        // 期間は同じ問いの from・to の字を両方に使うので、字で比べる。
-        if (&loaded.answer.from, &loaded.answer.to) != (&four_keys.from, &four_keys.to) {
-            return;
-        }
-        self.weeks = Some(weeks(four_keys));
-        let issues = issues(&loaded.answer, four_keys);
-        self.issue_pane.answered(&issues);
-        self.issues = Some(issues);
-        self.issued += 1;
-    }
-
-    /// 課題の点を出しているなら、その点（点の種類が「課題」で、課題の点を組めた時）。
-    fn issue_points(&self) -> Option<&Issues> {
-        self.issues
-            .as_ref()
-            .filter(|_| self.points == Points::Issues)
-    }
-
-    /// 最後の枚に描いた課題の散布図の、課題 `key` の点の画面の上の位置（その枚に描いていなければ無い）。
-    pub fn issue_spot(&self, key: &str) -> Option<Pos2> {
-        self.issue_pane.spot(self.issue_points()?, key)
-    }
-
-    /// 選んだ課題の、callboard の課題の筋への link（選んでいなければ無い）。
-    pub fn issue_link(&self) -> Option<String> {
-        let key = self.issue_pane.chosen.as_deref()?;
-        Some(task_link(self.callboard.as_deref()?, key))
-    }
-
     /// 今（UNIX の時刻。ミリ秒）読むべきなら、次に読む問いを返す（返した時から、答えか訳を渡されるまでが「読んでいる間」）。
     /// 読むのは: 初め・「読み直す」か期間の選び替えの後・前に読み始めてから [`crate::REFRESH_MS`] たった時。
     /// 読んでいる間は、読まない。
@@ -380,10 +287,7 @@ impl App {
         self.loading = true;
         self.asked_at = Some(now_ms);
         self.asked_for = Some(self.period);
-        let request = Request::back(now_ms, self.period.days());
-        // four-keys も、同じ期間で読む（設定が真の時だけ）。
-        self.four_keys.asked(&request);
-        Some(request)
+        Some(Request::back(now_ms, self.period.days()))
     }
 
     /// 読めた答えの期間（読めていない・読めない期間なら無い）。
@@ -525,10 +429,8 @@ impl App {
         } else {
             self.slots
         };
-        // 空間の印（Z 軸・選んだ点・描き手・描いた点）は、空間の枚が見えている時に書く（右の盤と同じ決まり）。課題の点を
-        // 出している間は、空間を描かない。
-        let issue_points = self.issue_points();
-        let seen = self.layout.visible().contains(&Pane::Space) && issue_points.is_none();
+        // 空間の印（Z 軸・選んだ点・描き手・描いた点）は、空間の枚が見えている時に書く（右の盤と同じ決まり）。
+        let seen = self.layout.visible().contains(&Pane::Space);
         let aligned = self.aligned();
         Status {
             state: match (loaded, self.failure) {
@@ -597,39 +499,7 @@ impl App {
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
             lang: self.lang.id(),
             docs: self.docs.id(),
-            kind: if issue_points.is_some() {
-                Points::Issues.id()
-            } else {
-                Points::Usage.id()
-            },
-            four_keys: self.four_keys.state.id(),
-            issues: self.issues.as_ref().map_or(0, |i| i.points.len()),
-            issue: self.issue_pane.chosen.clone().unwrap_or_default(),
-            issue_link: issue_points
-                .and_then(|_| self.issue_link())
-                .unwrap_or_default(),
-            issue_probe: match issue_points.and(self.issue_pane.first_spot()) {
-                Some(at) => format!("{:.1},{:.1}", at.x, at.y),
-                None => String::new(),
-            },
-            weeks: self.week_totals().map_or(0, <[WeekTotal]>::len),
-            recorded: self.recorded,
-            inferred: self
-                .week_totals()
-                .map_or(0, |w| weeks::inferred(w, self.recorded)),
         }
-    }
-
-    /// 週の数の行に出す週（行と four-keys の答えの両方を同じ期間で読めて、行の答えに期間が在る時だけ。行の時の帯の下に
-    /// 出す）。
-    fn week_totals(&self) -> Option<&[WeekTotal]> {
-        self.span()?;
-        self.weeks.as_deref()
-    }
-
-    /// 最後に描いた週の数の行の枠（画面の点の単位。出していなければ無い）。
-    pub fn weeks_row(&self) -> Option<Rect> {
-        self.weeks_rect
     }
 
     /// 画面を描く。
@@ -644,29 +514,16 @@ impl App {
             if let Some(span) = self.span() {
                 self.strip.keys(ui, span);
             }
-            // 選びを外すのは Esc（どちらの図でも。窓が在れば、時の帯がその Esc を先に取って窓を外す）。外すのは、出している
-            // 点の種類の選びだけ。
+            // 選びを外すのは Esc（どちらの図でも。窓が在れば、時の帯がその Esc を先に取って窓を外す）。
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                if self.issue_points().is_some() {
-                    self.issue_pane.chosen = None;
-                } else {
-                    self.room.chosen = None;
-                }
+                self.room.chosen = None;
             }
         }
         self.top(ui);
         self.notices(ui);
-        self.weeks_rect = None;
-        // 課題の散布図の点の位置は、この枚に描いた時だけ持つ（表の tab だけの枚に、前に描いた位置を残さない）。
-        self.issue_pane.unseen();
         if let Some(loaded) = &self.loaded {
-            // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。課題の点では、
-            // 選んだ課題が在る時だけ。
-            if let Some(issues) = self.issue_points() {
-                if self.issue_pane.chosen.is_some() {
-                    issue_pane::detail(ui, issues, &self.issue_pane, self.callboard.as_deref());
-                }
-            } else if self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space) {
+            // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。
+            if self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space) {
                 self.room.detail(ui, &loaded.view, self.docs.table());
             }
             self.side(ui);
@@ -674,19 +531,6 @@ impl App {
         if let Some(loaded) = &self.loaded
             && let Some(span) = loaded.span
         {
-            // 週の数の行は、時の帯の下に別に足す（先に足した下の盤ほど下になる。時の帯の高さは替えない）。
-            if let Some(weeks) = &self.weeks {
-                let recorded = self.recorded;
-                let row = egui::Panel::bottom("weeks")
-                    .exact_size(weeks::HEIGHT)
-                    .frame(
-                        egui::Frame::new()
-                            .fill(BG)
-                            .inner_margin(egui::Margin::symmetric(10, 5)),
-                    )
-                    .show(ui, |ui| weeks::show(ui, weeks, recorded));
-                self.weeks_rect = Some(row.response.rect);
-            }
             egui::Panel::bottom("strip")
                 .exact_size(strip::HEIGHT)
                 .frame(
@@ -851,7 +695,6 @@ impl App {
             Some(Cut::Time) => lines.push(t("notice-cut-time")),
             None => {}
         }
-
         if lines.is_empty() {
             return;
         }
@@ -868,29 +711,14 @@ impl App {
     fn side(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
             ui.add_space(6.0);
-            self.kinds(ui);
-            ui.add_space(4.0);
             ui.label(RichText::new(t("side-fields")).strong());
             ui.label(mute(&t("side-fields-hint")));
             // 図の枚がどれも見えていなければ（表の tab だけを開いた時）、割り当ては出さない。
             let visible = self.layout.visible();
-            let plot = visible.contains(&Pane::Scatter) || visible.contains(&Pane::Space);
-            if !plot {
+            if !visible.contains(&Pane::Scatter) && !visible.contains(&Pane::Space) {
                 ui.add_space(8.0);
                 ui.label(RichText::new(t("side-no-plot")).strong());
                 ui.label(mute(&t("side-no-plot-hint")));
-            }
-            if let Some(issues) = &self.issues
-                && self.points == Points::Issues
-            {
-                // four-keys の答えの変更が上限で切れたら、その印（課題の変更の数とリードタイムが少なく出る）。切れた印と
-                // 注は、表だけの時も出す（表の数にも掛かる）。
-                let truncated = self.four_keys.answer().is_some_and(|a| a.truncated);
-                let slots = plot.then_some(&mut self.issue_slots);
-                issue_pane::side(ui, slots, issues, truncated);
-                return;
-            }
-            if !plot {
                 return;
             }
             let screen = self.screen;
@@ -959,45 +787,6 @@ impl App {
         });
     }
 
-    /// 左の盤の頭: 点の種類の切り替え（使用量・課題）。課題は、four-keys を読めた時だけ押せる（押せない時は、訳を出す）。
-    fn kinds(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(t("side-points")).strong());
-        let ready = self.issues.is_some();
-        let now = if ready { self.points } else { Points::Usage };
-        ui.horizontal(|ui| {
-            for (points, label) in [
-                (Points::Usage, t("points-usage")),
-                (Points::Issues, t("points-issues")),
-            ] {
-                let enabled = points == Points::Usage || ready;
-                if ui
-                    .add_enabled(enabled, egui::Button::selectable(now == points, label))
-                    .clicked()
-                {
-                    self.points = points;
-                }
-            }
-        });
-        let why = match &self.four_keys.state {
-            FourKeysState::Off => Some(t("issues-off")),
-            // 答えは在るが、課題の点を組めない（行と four-keys の答えの期間がまだ揃わない）間も、読んでいる。
-            FourKeysState::Loading => Some(t("issues-loading")),
-            FourKeysState::Ready(_) if !ready => Some(t("issues-loading")),
-            FourKeysState::Failed(why) => {
-                Some(t_args("issues-failed", &[("text", why.text().into())]))
-            }
-            _ => None,
-        };
-        if let Some(why) = why {
-            ui.label(mute(&why));
-        }
-        // 週の数の行を、記した物だけで描く（週の数の行を出す時だけ）。課題の点には効かない（その注）。
-        if self.week_totals().is_some() {
-            ui.checkbox(&mut self.recorded, t("side-recorded"));
-            ui.label(mute(&t("side-recorded-note")));
-        }
-    }
-
     /// 表の行を拾い直し（答え・窓・絞り・並びが替わった時だけ。行が 0 の答えでも拾い直し、data-listed を 0 にする）、表を
     /// しまっている間は、中央の下に、しまった帯（「表を出す」・絞りの欄・点の数）を出す。帯を出すのは、割りを描く時（読めて
     /// いて、この期間に行が在る時）だけ。時の帯の後・中央の前に描くので、時の帯の上に出る。
@@ -1013,23 +802,6 @@ impl App {
             &self.matched,
         );
         if loaded.view.is_empty() || self.layout.sheet_open() {
-            return;
-        }
-        // 課題の点: 「表を出す」と課題の数だけ（絞りは使用量の点の物）。
-        if let Some(count) = self.issue_points().map(|i| i.points.len()) {
-            let pressed = egui::Panel::bottom("sheet")
-                .exact_size(table::BAR_HEIGHT)
-                .frame(
-                    egui::Frame::new()
-                        .fill(BG)
-                        .inner_margin(egui::Margin::symmetric(10, 4)),
-                )
-                .show(ui, |ui| issue_pane::bar(ui, &table::open(), count))
-                .inner;
-            if pressed {
-                self.layout.show_sheet();
-                ui.ctx().request_repaint();
-            }
             return;
         }
         let pressed = egui::Panel::bottom("sheet")
@@ -1082,18 +854,7 @@ impl App {
             .on
             .iter()
             .all(|on| *on);
-        let issues = self
-            .issues
-            .as_ref()
-            .filter(|_| self.points == Points::Issues)
-            .map(|issues| IssueView {
-                issues,
-                slots: self.issue_slots,
-                generation: self.issued,
-                pane: &mut self.issue_pane,
-            });
         let mut panes = Panes {
-            issues,
             view: &loaded.view,
             docs: self.docs.table(),
             slots: self.slots,
@@ -1135,18 +896,8 @@ impl App {
     }
 }
 
-/// 課題の点を出す時に、枚が描く物。
-struct IssueView<'a> {
-    issues: &'a Issues,
-    slots: IssueSlots,
-    generation: u64,
-    pane: &'a mut IssuePane,
-}
-
 /// 割りの枚を描く物（egui_tiles の Behavior）。図は今までの描き方のまま、枚の中に描く。
 struct Panes<'a> {
-    /// 課題の点を出しているなら、その点（散布図と表は課題の点、空間はその訳）。
-    issues: Option<IssueView<'a>>,
     view: &'a View,
     /// 手伝いの種類の解説（読めた時だけ）。
     docs: Option<&'a AgentDocs>,
@@ -1190,27 +941,6 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
             && ui.rect_contains_pointer(ui.max_rect())
         {
             self.touched = Some(screen);
-        }
-        if let Some(issues) = &mut self.issues {
-            egui::Frame::new()
-                .inner_margin(8.0)
-                .show(ui, |ui| match pane {
-                    Pane::Scatter => issue_pane::scatter(
-                        ui,
-                        issues.issues,
-                        issues.slots,
-                        issues.generation,
-                        issues.pane,
-                    ),
-                    Pane::Space => {
-                        ui.centered_and_justified(|ui| ui.label(t("issues-space")));
-                    }
-                    Pane::Table => {
-                        self.shut |=
-                            issue_pane::table(ui, issues.issues, issues.pane, &table::shut());
-                    }
-                });
-            return egui_tiles::UiResponse::None;
         }
         egui::Frame::new()
             .inner_margin(8.0)
@@ -1321,7 +1051,7 @@ pub(crate) fn mute(text: &str) -> RichText {
 }
 
 /// 答えの時刻（RFC 3339 の UTC）を、帯に出す字（`YYYY-MM-DD HH:MM UTC`）にする。無ければ「—」。
-pub(crate) fn clock(as_of: Option<&str>) -> String {
+fn clock(as_of: Option<&str>) -> String {
     match as_of {
         Some(t) => match (t.get(..10), t.get(11..16)) {
             (Some(day), Some(minute)) => format!("{day} {minute} UTC"),
@@ -1975,7 +1705,7 @@ pub(crate) fn tooltip(
     i: usize,
 ) {
     let text = hover_text(view, i);
-    let margin = BUBBLE_MARGIN;
+    let margin = vec2(8.0, 6.0);
     // 要約の行だけが長くなりうる（docs は 60 字まで、core は 200 字まで許す）。ほかの行の幅で折り返し、それが枚より
     // 広ければ、枚の幅で折り返す（吹き出しが枚の外に出ない）。
     let plain = painter
@@ -1987,21 +1717,6 @@ pub(crate) fn tooltip(
         docs.map(|d| d.get(&view.text(Dim::Agent, i))),
         hover_wrap(plain, frame.width() - margin.x * 2.0 - 8.0),
     ));
-    bubble(painter, frame, at, galley);
-}
-
-/// 吹き出しの枠の内の余白。
-const BUBBLE_MARGIN: egui::Vec2 = vec2(8.0, 6.0);
-
-/// 点 `at` の吹き出し（組んだ字 `galley`）を描く。点の右上に出し、枚の右の端を越えるなら左上に返し、上と左にはみ出す分は
-/// 内へずらす。散布図・空間・課題の点で同じ物。
-pub(crate) fn bubble(
-    painter: &egui::Painter,
-    frame: Rect,
-    at: Pos2,
-    galley: std::sync::Arc<egui::Galley>,
-) {
-    let margin = BUBBLE_MARGIN;
     let size = galley.size() + margin * 2.0;
     let anchor = if at.x + 18.0 + size.x > frame.right() {
         Align2::RIGHT_BOTTOM.anchor_size(at + vec2(-18.0, -16.0), size)
