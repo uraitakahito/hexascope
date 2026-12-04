@@ -400,6 +400,54 @@ async fn 変更の数が上限を超えれば_前から上限まで残して切�
 }
 
 #[tokio::test]
+async fn 広げた分のうち_窓の前にデプロイした変更は捨ててから上限で切る() {
+    // 窓の前に merge し、窓の前にデプロイした変更（10）は、週にも課題の点にも使えないので答えに入れない。
+    // 窓の前に merge し、窓の内にデプロイした変更（11）は、初めの週のリードタイムに使うので残す。
+    let mut board = board();
+    board.changes.splice(
+        0..0,
+        [
+            change(
+                HEXASCOPE,
+                10,
+                None,
+                "2026-11-10T00:00:00Z",
+                Some("2026-11-11T00:00:00Z"),
+                Some(24.0),
+            ),
+            change(
+                HEXASCOPE,
+                11,
+                None,
+                "2026-11-20T00:00:00Z",
+                Some("2026-11-24T00:00:00Z"),
+                Some(96.0),
+            ),
+        ],
+    );
+    let fake = start(board).await;
+    let numbers = |answer: &Value| -> Vec<i64> {
+        answer["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["number"].as_i64().unwrap())
+            .collect()
+    };
+    let (_, answer) = ok(&fake.four_keys_app(), &path(FROM, TO)).await;
+    assert_eq!(numbers(&answer), [11, 54, 55, 120]);
+    assert_eq!(answer["truncated"], false);
+    // 上限は、捨てた後の数に掛かる（4 つなら切らない）。
+    let app = fake.four_keys_app_with(Config {
+        max_changes: 4,
+        ..Config::default()
+    });
+    let (_, answer) = ok(&app, &path(FROM, TO)).await;
+    assert_eq!(answer["truncated"], false);
+    assert_eq!(numbers(&answer), [11, 54, 55, 120]);
+}
+
+#[tokio::test]
 async fn 同時に読むのは_2_つまで_3_つ目は待てる長さを過ぎれば_503() {
     let (routes, gauge) = routes(board().slow(Duration::from_millis(800)));
     let fake = Fake::start(routes).await;
