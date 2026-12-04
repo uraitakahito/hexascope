@@ -2985,6 +2985,20 @@ fn 解説を読んでいる間に読み直すを押しても_新しい読みは�
     assert_eq!(harness.state().status().docs, "ready");
 }
 
+#[test]
+fn 左の盤に点の種類の切り替えは無い() {
+    let harness = loaded(answer(sample()));
+    assert!(!shown(&harness, "点の種類"), "「点の種類」は無い");
+    for label in ["使用量", "課題"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, label)
+                .is_none(),
+            "「{label}」の button は無い"
+        );
+    }
+}
+
 // 課題の点（点の種類「課題」。`/api/four-keys` と `/api/rows` から組む）。
 
 /// 見本の four-keys の答え。課題 t-1 は変更 2 つ（o/a・o/b。リードタイム 2・8 時間 → 中央 5）、t-2 は変更 2 つ（o/a。

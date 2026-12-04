@@ -1249,6 +1249,22 @@ mod tests {
     }
 
     #[test]
+    fn hash_の_points_と_recorded_は知らない名として読み飛ばす() {
+        assert_eq!(
+            Start::parse("#points=issues&recorded=1&days=7"),
+            Start::parse("#days=7")
+        );
+        for hash in [
+            "#points=issues",
+            "#points=usage",
+            "#recorded=1",
+            "#recorded=0",
+        ] {
+            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+        }
+    }
+
+    #[test]
     fn 画面は散布図と空間_初めは散布図() {
         assert_eq!(Screen::ALL, [Screen::Scatter, Screen::Space]);
         assert_eq!(Screen::default(), Screen::Scatter);
@@ -1704,6 +1720,23 @@ mod tests {
             }),
             "encodeURIComponent で作った link"
         );
+    }
+
+    #[test]
+    fn 設定の道の答えの_four_keys_と_callboard_の欄は形を問わず読み飛ばす() {
+        // 今の server の答え（four-keys の欄が在る）も、前の版の答え（無い）も、解説の URL だけを読む。
+        for body in [
+            &br#"{"agentDocs":null,"fourKeys":true,"callboardLink":"http://127.0.0.1:8803"}"#[..],
+            br#"{"agentDocs":null,"fourKeys":"yes","callboardLink":3}"#,
+            br#"{"agentDocs":null}"#,
+        ] {
+            assert_eq!(
+                read_config(200, body).map(|c| c.agent_docs),
+                Ok(None),
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
     }
 
     #[test]
