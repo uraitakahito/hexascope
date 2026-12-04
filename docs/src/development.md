@@ -25,6 +25,7 @@ mdbook build docs                                                  # この本�
 shellcheck ci/*.sh                                                 # ci/ の script の書き方
 ci/gen.sh                                                          # castlist の定義を tag から取り直し、呼ぶ側の crate を作り直す
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
+JAVA_TOOL_OPTIONS=-Djdk.net.hosts.file=/dev/null ci/gen.sh --check  # 同じ物を、Smithy の CLI（JVM）が網に出られなくして（cache の揃った後に網に出ないか。CI の job model の 2 度目）
 cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
 ```
 
