@@ -1,49 +1,33 @@
-//! 画面の計算: `/api/rows` の答えの行をまとめて点にし、点を、図の上の座標・目盛りの字・色・大きさに写す。
+//! 画面の計算: frame（[`Frame`]）の行を束ねた点の表（[`Merged`]）を、図の上の座標・目盛りの字・色・大きさに写す。
+//!
+//! 列ごとの振る舞い（座標・幅・目盛り・log の軸の下の端・字の書き方・カテゴリの並び）は、frame の列の記述（[`Field`]）と
+//! 手がかり（`primary`）から決める。[`Dim`] は、列の id（[`Dim::id`]）で列を引く仮の口（段 1-4 で画面を列で動かすまで）。
 //!
 //! 画面（egui）を持たない純な計算。描くのは `crates/app`。
-use std::collections::HashMap;
-
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
-use crate::dim::{Axis, Dim, Kind, Spacing};
+use crate::bridge::frame_of;
+use crate::dim::{Axis, Dim, Spacing};
+use crate::frame::{Decimals, Field, FieldType, Frame};
+use crate::points::{self, Merged, MergedColumn};
 use crate::rows::{Answer, NO_NAME};
+use crate::timeline::{self, Bars, Span};
 
-/// 行をまとめる時の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
+/// 使用量の frame（[`frame_of`]）の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。選んだ点の鍵と、時の窓の幅の下限が使う。
 pub const FRAME_SECONDS: i64 = 600;
 
-/// log の軸で、これより小さい金額（USD。0 と負も）を寄せる下の端。
+/// 使用量の frame の列の、log の軸の下の端（列の `floor`。値は [`frame_of`] の列の記述が持ち、ここは試験と説明のための写し）。
+/// 金額（USD）。
 pub const COST_FLOOR: f64 = 0.001;
 
-/// log の軸で、これより小さい 1 回あたりの金額（USD。0 と、回の数が 0 の点も）を寄せる下の端。安い model の 1 回は
-/// 0.001 ドルを下回るので、金額の下の端より 1 桁下げる。
+/// 1 回あたりの金額（USD）。安い model の 1 回は 0.001 ドルを下回るので、金額の下の端より 1 桁下げる。
 pub const PER_RESPONSE_FLOOR: f64 = 0.0001;
 
-/// log の軸で、これより小さい数（トークン・回の数。0 と負も）を寄せる下の端。
+/// 数（トークン・回の数）。`floor` の無い列の下の端と同じ。
 pub const COUNT_FLOOR: f64 = 1.0;
 
-/// log の軸で、これより小さい金額の内訳（USD。0 と負も）を寄せる下の端。額の最小の単位（100 万分の 1 ドル）。
-/// 入力の金額は 1 点で $0.0001 を下回ることが多い（31 日の行の中央が $0.00014）ので、金額の下の端より 3 桁下げる。
+/// 金額の内訳（USD）。額の最小の単位（100 万分の 1 ドル）。
 pub const MICRO_USD_FLOOR: f64 = 0.000_001;
-
-/// log の軸で、欄の値を寄せる下の端。欄を足した時に腕の書き忘れを compile が止めるよう、どの欄も名指して書く。
-pub fn floor(dim: Dim) -> f64 {
-    match dim {
-        Dim::Cost => COST_FLOOR,
-        Dim::CostPerResponse => PER_RESPONSE_FLOOR,
-        Dim::CacheReadCost | Dim::CacheWriteCost | Dim::OutputCost | Dim::InputCost => {
-            MICRO_USD_FLOOR
-        }
-        Dim::InputTokens
-        | Dim::OutputTokens
-        | Dim::CacheReadTokens
-        | Dim::CacheWriteTokens
-        | Dim::Turns
-        | Dim::MaxContext => COUNT_FLOOR,
-        // 時刻とカテゴリの欄は log の軸にならない（[`Axis::log`]）。
-        Dim::Time | Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => COUNT_FLOOR,
-    }
-}
 
 /// 点の半径の、下と上の限り（画面の点の単位）。
 pub const RADIUS_MIN: f32 = 2.5;
@@ -72,103 +56,9 @@ const RAMP: [[f32; 3]; 5] = [
     [255.0, 110.0, 70.0],
 ];
 
-/// まとめた行（図の点 1 つ）。名の欄は、答えの名の表への番号。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Point {
-    /// 時刻（UNIX の時刻。ミリ秒）。まとめた行のうち、遅い方。
-    pub t_ms: i64,
-    pub actor: u32,
-    pub model: u32,
-    pub role: u32,
-    pub key: u32,
-    pub agent: u32,
-    pub cost_micro_usd: i64,
-    pub input_tokens: i64,
-    pub output_tokens: i64,
-    pub cache_read_tokens: i64,
-    pub cache_write_tokens: i64,
-    /// 金額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。
-    pub cache_read_cost_micro_usd: i64,
-    pub cache_write_cost_micro_usd: i64,
-    pub output_cost_micro_usd: i64,
-    pub input_cost_micro_usd: i64,
-    pub turns: i64,
-    pub max_context: i64,
-}
-
-/// 答えの `i` 行目を、点にする。時刻を読めない行と、列の長さが足りない行は無い。
-fn point(answer: &Answer, i: usize) -> Option<Point> {
-    let rows = &answer.rows;
-    let t = OffsetDateTime::parse(rows.t.get(i)?, &Rfc3339).ok()?;
-    Some(Point {
-        t_ms: i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()?,
-        actor: *rows.actor.get(i)?,
-        model: *rows.model.get(i)?,
-        role: *rows.role.get(i)?,
-        key: *rows.key.get(i)?,
-        agent: *rows.agent.get(i)?,
-        cost_micro_usd: *rows.cost_micro_usd.get(i)?,
-        input_tokens: *rows.input_tokens.get(i)?,
-        output_tokens: *rows.output_tokens.get(i)?,
-        cache_read_tokens: *rows.cache_read_tokens.get(i)?,
-        cache_write_tokens: *rows.cache_write_tokens.get(i)?,
-        cache_read_cost_micro_usd: *rows.cache_read_cost_micro_usd.get(i)?,
-        cache_write_cost_micro_usd: *rows.cache_write_cost_micro_usd.get(i)?,
-        output_cost_micro_usd: *rows.output_cost_micro_usd.get(i)?,
-        input_cost_micro_usd: *rows.input_cost_micro_usd.get(i)?,
-        turns: *rows.turns.get(i)?,
-        max_context: *rows.max_context.get(i)?,
-    })
-}
-
-/// 行をまとめる。同じ席・同じ時の枠（[`FRAME_SECONDS`]）・同じモデル・同じ手伝いの種類の行を 1 つにし、数は足し、
-/// `maxContext` は大きい方、時刻は遅い方（役割と課題は、その遅い方の行の物）を取る。並びは、鍵が初めて出た順。
-/// 時刻を読めない行と、列の長さが足りない行は捨てる。
-///
-/// castlist は、同じアクター・同じ時・同じ種類の行を 2 つ以上持ちうる（まとめるのは読む側、と決めている）。
-pub fn merge(answer: &Answer) -> Vec<Point> {
-    let mut points: Vec<Point> = Vec::new();
-    // 鍵（席・時の枠・モデル・手伝いの種類）→ `points` の中の位置。
-    let mut seen: HashMap<(u32, i64, u32, u32), usize> = HashMap::new();
-    for i in 0..answer.rows.len() {
-        let Some(row) = point(answer, i) else {
-            continue;
-        };
-        let frame = row.t_ms.div_euclid(FRAME_SECONDS * 1000);
-        let at = *seen
-            .entry((row.actor, frame, row.model, row.agent))
-            .or_insert(points.len());
-        let Some(p) = points.get_mut(at) else {
-            points.push(row);
-            continue;
-        };
-        if row.t_ms > p.t_ms {
-            p.t_ms = row.t_ms;
-            p.role = row.role;
-            p.key = row.key;
-        }
-        p.cost_micro_usd = p.cost_micro_usd.saturating_add(row.cost_micro_usd);
-        p.input_tokens = p.input_tokens.saturating_add(row.input_tokens);
-        p.output_tokens = p.output_tokens.saturating_add(row.output_tokens);
-        p.cache_read_tokens = p.cache_read_tokens.saturating_add(row.cache_read_tokens);
-        p.cache_write_tokens = p.cache_write_tokens.saturating_add(row.cache_write_tokens);
-        p.cache_read_cost_micro_usd = p
-            .cache_read_cost_micro_usd
-            .saturating_add(row.cache_read_cost_micro_usd);
-        p.cache_write_cost_micro_usd = p
-            .cache_write_cost_micro_usd
-            .saturating_add(row.cache_write_cost_micro_usd);
-        p.output_cost_micro_usd = p
-            .output_cost_micro_usd
-            .saturating_add(row.output_cost_micro_usd);
-        p.input_cost_micro_usd = p
-            .input_cost_micro_usd
-            .saturating_add(row.input_cost_micro_usd);
-        p.turns = p.turns.saturating_add(row.turns);
-        p.max_context = p.max_context.max(row.max_context);
-    }
-    points
-}
+/// 主の量を、この倍の整数にして足す（カテゴリの並びと時の帯の棒。100 万分の 1 の単位。金額なら µ$）。
+/// 浮動小数の足し算の順で、同じ額の並びや棒が揺れないよう、点ごとに整数に丸めてから足す。
+const AMOUNT_SCALE: f64 = 1e6;
 
 /// 小数を `digits` 桁まで書き、終わりの 0（と `.`）は落とす。
 fn trimmed(x: f64, digits: usize) -> String {
@@ -266,27 +156,24 @@ pub fn radius(t: f32) -> f32 {
     RADIUS_MIN + (RADIUS_MAX - RADIUS_MIN) * unit(t).powf(1.6)
 }
 
-/// 点の、カテゴリの欄 1 つの、答えの名の表への番号。
-type Pick = fn(&Point) -> u32;
-
-/// カテゴリの欄 1 つの並び。
+/// カテゴリの列 1 本の並び。
 #[derive(Clone, Debug, Default)]
 struct Order {
     /// 並びの順の名。
     names: Vec<String>,
     /// 並びの順の名を小文字にした物（絞りが引く）。[`NO_NAME`] は無い（絞りの字に合わない）。
     lower: Vec<Option<String>>,
-    /// 答えの名の表の番号 → 並びの番号。
+    /// 名の表の番号 → 並びの番号。
     rank: Vec<u32>,
 }
 
 impl Order {
-    /// 名の表と、点ごとの（表の番号, 金額）から、並びを決める（金額の合計が大きい順。同じ額なら名の順）。
+    /// 名の表と、点ごとの（表の番号, 主の量の整数）から、並びを決める（合計が大きい順。同じなら名の順）。
     fn new(table: &[String], points: impl Iterator<Item = (u32, i64)>) -> Self {
         let mut totals = vec![0i64; table.len()];
-        for (n, cost) in points {
+        for (n, amount) in points {
             if let Some(total) = totals.get_mut(n as usize) {
-                *total = total.saturating_add(cost);
+                *total = total.saturating_add(amount);
             }
         }
         let mut order: Vec<usize> = (0..table.len()).collect();
@@ -319,14 +206,11 @@ impl Order {
     }
 }
 
-/// 絞りが見る欄（モデル・役割・課題・席・手伝いの種類）。
-const FILTERED: [Dim; 5] = [Dim::Model, Dim::Role, Dim::Key, Dim::Actor, Dim::Agent];
-
-/// 絞りの字に合う名（[`View::matcher`] で作る）。欄ごとに、並びの番号の名が合うか。
+/// 絞りの字に合う名（[`View::matcher`] で作る）。絞りが見る列（隠していない名の列）ごとに、並びの番号の名が合うか。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Matcher {
-    /// 無ければ、空の字（みな合う）。
-    hits: Option<[Vec<bool>; 5]>,
+    /// （列の番号, 並びの番号ごとに合うか）。無ければ、空の字（みな合う）。
+    hits: Option<Vec<(usize, Vec<bool>)>>,
 }
 
 impl Matcher {
@@ -337,15 +221,17 @@ impl Matcher {
 
     /// `view` の点 `i` が合うか（無い点は合わない）。名を引き直さず、点の名の番号で見る。
     pub fn hit(&self, view: &View, i: usize) -> bool {
-        let Some(p) = view.points.get(i) else {
+        if i >= view.len() {
             return false;
-        };
+        }
         let Some(hits) = &self.hits else {
             return true;
         };
-        FILTERED.iter().zip(hits).any(|(dim, hits)| {
-            view.order(*dim).is_some_and(|(order, of)| {
-                hits.get(order.of(of(p)) as usize).copied().unwrap_or(false)
+        hits.iter().any(|(column, hits)| {
+            view.order(*column).is_some_and(|(order, index)| {
+                hits.get(order.of(index[i]) as usize)
+                    .copied()
+                    .unwrap_or(false)
             })
         })
     }
@@ -506,142 +392,250 @@ fn months(lo: f64, hi: f64) -> Option<Vec<f64>> {
     }
 }
 
-/// 答え 1 つぶんの、図への写し。
+/// frame 1 つぶんの、図への写し。
 #[derive(Clone, Debug, Default)]
 pub struct View {
-    points: Vec<Point>,
-    /// カテゴリの欄の並び（モデル・役割・課題・席・手伝いの種類）。
-    models: Order,
-    roles: Order,
-    keys: Order,
-    actors: Order,
-    agents: Order,
-    /// 欄ごと・刻み方ごとの座標の幅（[`Dim::ALL`] と [`Spacing::ALL`] と同じ並び）。作る時に 1 度だけ量る
-    /// （点ごとの色と大きさが、何度も引く）。
-    ranges: [[(f64, f64); Spacing::ALL.len()]; Dim::ALL.len()],
+    /// 列の記述（frame の列と同じ並び）。
+    fields: Vec<Field>,
+    /// 束ねた点の表（列は [`View::fields`] と同じ並び）。
+    merged: Merged,
+    /// 主の量の列（手がかりの `primary`。数の列だけ）。無ければ、点の数を主の量にする。
+    primary: Option<usize>,
+    /// 列ごとの、カテゴリの並び（名の列だけ）。
+    orders: Vec<Option<Order>>,
+    /// 列ごと・刻み方ごとの座標の幅（[`Spacing::ALL`] と同じ並び）。作る時に 1 度だけ量る（点ごとの色と大きさが、何度も引く）。
+    ranges: Vec<[(f64, f64); Spacing::ALL.len()]>,
+    /// 欄（[`Dim::ALL`] の並び）ごとの、id の同じ列の番号。
+    dims: [Option<usize>; Dim::ALL.len()],
 }
 
 impl View {
-    /// 答えから作る（行をまとめ、カテゴリの並びを決め、欄ごとの幅を量る）。
+    /// 答えから作る（仮の橋 [`frame_of`] で使用量の frame にして、[`View::from_frame`]）。
     pub fn new(answer: &Answer) -> Self {
-        let points = merge(answer);
-        let order = |table: &[String], of: Pick| {
-            Order::new(table, points.iter().map(|p| (of(p), p.cost_micro_usd)))
-        };
-        let mut view = Self {
-            models: order(&answer.models, |p| p.model),
-            roles: order(&answer.roles, |p| p.role),
-            keys: order(&answer.keys, |p| p.key),
-            actors: order(&answer.actors, |p| p.actor),
-            agents: order(&answer.agents, |p| p.agent),
-            points,
-            ranges: Default::default(),
-        };
-        view.ranges =
-            Dim::ALL.map(|dim| Spacing::ALL.map(|spacing| view.measure(Axis::new(dim, spacing))));
-        view
+        Self::from_frame(&frame_of(answer))
     }
 
-    /// 点（まとめた行）。
-    pub fn points(&self) -> &[Point] {
-        &self.points
+    /// frame から作る（行を列の印のとおりに束ね（[`points::merge`]）、カテゴリの並びを決め、列ごとの幅を量る）。
+    pub fn from_frame(frame: &Frame) -> Self {
+        let merged = points::merge(frame);
+        let primary = frame
+            .hints
+            .primary
+            .filter(|c| matches!(merged.columns.get(*c), Some(MergedColumn::Number(_))));
+        let mut view = Self {
+            fields: frame.fields.clone(),
+            dims: Dim::ALL.map(|dim| merged.index(dim.id())),
+            merged,
+            primary,
+            orders: Vec::new(),
+            ranges: Vec::new(),
+        };
+        view.orders = view
+            .merged
+            .columns
+            .iter()
+            .map(|column| match column {
+                MergedColumn::Category { names, index } => Some(Order::new(
+                    names,
+                    index.iter().enumerate().map(|(i, n)| (*n, view.amount(i))),
+                )),
+                _ => None,
+            })
+            .collect();
+        view.ranges = (0..view.fields.len())
+            .map(|c| Spacing::ALL.map(|spacing| view.measure(c, spacing)))
+            .collect();
+        view
     }
 
     /// 点の数。
     pub fn len(&self) -> usize {
-        self.points.len()
+        self.merged.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.points.is_empty()
+        self.merged.is_empty()
     }
 
-    /// カテゴリの欄の並びと、点の、その欄の表の番号。カテゴリでない欄は無い。
-    fn order(&self, dim: Dim) -> Option<(&Order, Pick)> {
-        match dim {
-            Dim::Model => Some((&self.models, |p| p.model)),
-            Dim::Role => Some((&self.roles, |p| p.role)),
-            Dim::Key => Some((&self.keys, |p| p.key)),
-            Dim::Actor => Some((&self.actors, |p| p.actor)),
-            Dim::Agent => Some((&self.agents, |p| p.agent)),
+    /// 点 `i` の時刻（UNIX の時刻のミリ秒。束ねた行のうち遅い方）。無い点と、時刻の列の無い frame では無い。
+    pub fn t_ms(&self, i: usize) -> Option<i64> {
+        self.merged.t_ms.get(i).copied().flatten()
+    }
+
+    /// 時刻の列の、束ねる枠の長さ（ミリ秒）。時刻の列か枠が無ければ無い。
+    pub fn bucket_ms(&self) -> Option<i64> {
+        self.fields
+            .iter()
+            .find(|field| field.role == crate::frame::Role::Time)
+            .and_then(|field| field.bucket_ms)
+    }
+
+    /// 名 `name` の列の番号。
+    pub fn index(&self, name: &str) -> Option<usize> {
+        self.merged.index(name)
+    }
+
+    /// 欄 `dim` の列の番号（id（[`Dim::id`]）の同じ列）。frame に無ければ無い。
+    pub fn column(&self, dim: Dim) -> Option<usize> {
+        self.dims[dim as usize]
+    }
+
+    /// 点 `i` の、主の量の整数（[`AMOUNT_SCALE`] 倍に丸めた物。値の無い点は 0）。主の量の列が無ければ、1 点を 1 とする。
+    fn amount(&self, i: usize) -> i64 {
+        match self.primary {
+            // 図と棒の高さにするので、収まらない値は端に寄せてよい（`as` は寄せる）。
+            Some(c) => (self.number_at(c, i).unwrap_or(0.0) * AMOUNT_SCALE).round() as i64,
+            None => AMOUNT_SCALE as i64,
+        }
+    }
+
+    /// 期間を棒に分け、棒ごとに点の主の量を足す（[`timeline::bars`]。棒の値は主の量の 100 万分の 1。金額なら µ$）。
+    /// 時刻の無い点は数えない。
+    pub fn bars(&self, span: Span) -> Bars {
+        let points: Vec<timeline::Point> = (0..self.len())
+            .filter_map(|i| {
+                Some(timeline::Point {
+                    t_ms: self.t_ms(i)?,
+                    cost_micro_usd: self.amount(i),
+                })
+            })
+            .collect();
+        timeline::bars(span, &points)
+    }
+
+    /// 列 `column` の、点 `i` の数（数の列だけ）。
+    fn number_at(&self, column: usize, i: usize) -> Option<f64> {
+        match self.merged.columns.get(column)? {
+            MergedColumn::Number(values) => values.get(i).copied().flatten(),
             _ => None,
         }
     }
 
-    /// カテゴリの欄の名（図の上の並び: その期間の金額の合計が大きい順。同じ額なら名の順）。カテゴリでない欄は空。
-    pub fn categories(&self, dim: Dim) -> &[String] {
-        self.order(dim).map_or(&[], |(order, _)| &order.names)
+    /// 点 `i` の、数の欄の素の値（束ねた値。金額は USD）。数でない欄・無い点・値の無い点（回の数が 0 の 1 回あたりの金額）は無い。
+    pub fn number(&self, dim: Dim, i: usize) -> Option<f64> {
+        self.number_at(self.column(dim)?, i)
     }
 
-    /// 点 `i` の、数の欄の素の値（金額は USD）。数でない欄と、無い点は 0。
-    fn number(&self, dim: Dim, i: usize) -> f64 {
-        let Some(p) = self.points.get(i) else {
-            return 0.0;
-        };
-        // 図の座標にするので、大きな数の端数は落ちてよい。
-        match dim {
-            Dim::Cost => p.cost_micro_usd as f64 / 1e6,
-            // castlist の行の回の数は 1 以上で、点は行の和なので 0 にはならない。0 なら 0（log の軸では下の端に寄せる）。
-            Dim::CostPerResponse if p.turns > 0 => p.cost_micro_usd as f64 / 1e6 / p.turns as f64,
-            Dim::CostPerResponse => 0.0,
-            Dim::CacheReadCost => p.cache_read_cost_micro_usd as f64 / 1e6,
-            Dim::CacheWriteCost => p.cache_write_cost_micro_usd as f64 / 1e6,
-            Dim::OutputCost => p.output_cost_micro_usd as f64 / 1e6,
-            Dim::InputCost => p.input_cost_micro_usd as f64 / 1e6,
-            Dim::InputTokens => p.input_tokens as f64,
-            Dim::OutputTokens => p.output_tokens as f64,
-            Dim::CacheReadTokens => p.cache_read_tokens as f64,
-            Dim::CacheWriteTokens => p.cache_write_tokens as f64,
-            Dim::Turns => p.turns as f64,
-            Dim::MaxContext => p.max_context as f64,
-            // 数でない欄（欄を足した時に、数の欄の腕の書き忘れを compile が止めるよう、名指して書く）。
-            Dim::Time | Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => 0.0,
+    /// カテゴリの列の並びと、点ごとの名の表の番号。名の列でなければ無い。
+    fn order(&self, column: usize) -> Option<(&Order, &[u32])> {
+        let order = self.orders.get(column)?.as_ref()?;
+        match self.merged.columns.get(column)? {
+            MergedColumn::Category { index, .. } => Some((order, index)),
+            _ => None,
         }
     }
 
-    /// 点 `i` の、図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、刻み方が log の数（[`Axis::log`]）は log10
-    /// （欄の下の端（[`floor`]）より小さい値は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない）。無い点は 0。
-    /// 欄だけを渡すと、欄の既定の刻み方（[`Dim::spacing`]）。
+    /// 時刻の列か。
+    fn is_time(&self, column: usize) -> bool {
+        matches!(self.merged.columns.get(column), Some(MergedColumn::Time(_)))
+    }
+
+    /// 座標が値の log10 か（数の列で、刻み方が log の時だけ）。
+    fn is_log(&self, column: usize, spacing: Spacing) -> bool {
+        spacing == Spacing::Log
+            && matches!(
+                self.merged.columns.get(column),
+                Some(MergedColumn::Number(_))
+            )
+    }
+
+    /// 列の既定の刻み方（列の `log`）。
+    fn spacing_of(&self, column: usize) -> Spacing {
+        if self.fields.get(column).is_some_and(|field| field.log) {
+            Spacing::Log
+        } else {
+            Spacing::Linear
+        }
+    }
+
+    /// 通貨の印（`USD` は `$`、ほかの通貨は字の頭に通貨の名と空白）。通貨の列でなければ無い。
+    fn symbol(&self, column: usize) -> Option<String> {
+        let currency = self.fields.get(column)?.currency.as_deref()?;
+        Some(if currency == "USD" {
+            "$".to_owned()
+        } else {
+            format!("{currency} ")
+        })
+    }
+
+    /// 列の、log の軸の下の端（列の `floor`。無ければ 1）。
+    pub fn floor_of(&self, column: usize) -> f64 {
+        self.fields
+            .get(column)
+            .map_or(COUNT_FLOOR, |field| field.floor)
+    }
+
+    /// 欄の、log の軸の下の端（[`View::floor_of`]）。
+    pub fn floor(&self, dim: Dim) -> f64 {
+        self.column(dim).map_or(COUNT_FLOOR, |c| self.floor_of(c))
+    }
+
+    /// カテゴリの列の名（図の上の並び: 主の量の合計が大きい順。同じなら名の順）。カテゴリでない列は空。
+    pub fn categories_of(&self, column: usize) -> &[String] {
+        self.order(column).map_or(&[], |(order, _)| &order.names)
+    }
+
+    /// カテゴリの欄の名（[`View::categories_of`]）。
+    pub fn categories(&self, dim: Dim) -> &[String] {
+        self.column(dim).map_or(&[], |c| self.categories_of(c))
+    }
+
+    /// 点 `i` の、列 `column` の図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、刻み方が log の数は log10
+    /// （列の下の端（[`View::floor_of`]）より小さい値と、値の無い点は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない。
+    /// 値の無い点は 0）。無い点は 0。
+    pub fn value_of(&self, column: usize, spacing: Spacing, i: usize) -> f64 {
+        if i >= self.len() {
+            return 0.0;
+        }
+        if let Some((order, index)) = self.order(column) {
+            return f64::from(order.of(index[i]));
+        }
+        match self.merged.columns.get(column) {
+            Some(MergedColumn::Time(values)) => values[i].map_or(0.0, |t| t as f64 / 1000.0),
+            Some(MergedColumn::Number(values)) if spacing == Spacing::Log => {
+                let floor = self.floor_of(column);
+                values[i].unwrap_or(floor).max(floor).log10()
+            }
+            Some(MergedColumn::Number(values)) => values[i].unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+
+    /// 点 `i` の、図の上の座標（[`View::value_of`]）。欄だけを渡すと、欄の既定の刻み方（[`Dim::spacing`]）。frame に無い欄は 0。
     pub fn value(&self, axis: impl Into<Axis>, i: usize) -> f64 {
         let axis = axis.into();
-        let dim = axis.dim;
-        let Some(p) = self.points.get(i) else {
-            return 0.0;
-        };
-        if let Some((order, of)) = self.order(dim) {
-            return f64::from(order.of(of(p)));
-        }
-        if dim.kind() == Kind::Time {
-            return p.t_ms as f64 / 1000.0;
-        }
-        let x = self.number(dim, i);
-        if axis.log() {
-            x.max(floor(dim)).log10()
-        } else {
-            x
-        }
+        self.column(axis.dim)
+            .map_or(0.0, |c| self.value_of(c, axis.spacing, i))
     }
 
-    /// 欄の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
+    /// 列の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
     /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
     /// 等間隔の数も、0 からでなく、点のいちばん小さい値から（原点は、刻み方に依らず幅の下の端）。
-    pub fn range(&self, axis: impl Into<Axis>) -> (f64, f64) {
-        let axis = axis.into();
-        // `Dim::ALL`・`Spacing::ALL` は、書いた順（番号の順）に並ぶ。
-        self.ranges[axis.dim as usize][axis.spacing as usize]
+    pub fn range_of(&self, column: usize, spacing: Spacing) -> (f64, f64) {
+        // `Spacing::ALL` は、書いた順（番号の順）に並ぶ。
+        self.ranges
+            .get(column)
+            .map_or((0.0, 1.0), |ranges| ranges[spacing as usize])
     }
 
-    /// 欄の座標の幅を量る（どの点も見る）。
-    fn measure(&self, axis: Axis) -> (f64, f64) {
-        if let Some((order, _)) = self.order(axis.dim) {
+    /// 欄の座標の幅（[`View::range_of`]）。frame に無い欄は 0 から 1。
+    pub fn range(&self, axis: impl Into<Axis>) -> (f64, f64) {
+        let axis = axis.into();
+        self.column(axis.dim)
+            .map_or((0.0, 1.0), |c| self.range_of(c, axis.spacing))
+    }
+
+    /// 列の座標の幅を量る（どの点も見る）。
+    fn measure(&self, column: usize, spacing: Spacing) -> (f64, f64) {
+        if let Some((order, _)) = self.order(column) {
             return (-0.5, order.names.len().max(1) as f64 - 0.5);
         }
-        if self.points.is_empty() {
+        if self.is_empty() {
             return (0.0, 1.0);
         }
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for i in 0..self.points.len() {
-            let v = self.value(axis, i);
+        for i in 0..self.len() {
+            let v = self.value_of(column, spacing, i);
             lo = lo.min(v);
             hi = hi.max(v);
         }
@@ -652,15 +646,44 @@ impl View {
         }
     }
 
-    /// 点 `i` の、欄の幅の内の位置（0 が下、1 が上）。
-    fn position(&self, dim: Dim, i: usize) -> f32 {
-        let (lo, hi) = self.range(dim);
+    /// 点 `i` の、列の既定の刻み方での幅の内の位置（0 が下、1 が上）。
+    fn position(&self, column: usize, i: usize) -> f32 {
+        let spacing = self.spacing_of(column);
+        let (lo, hi) = self.range_of(column, spacing);
         // 0 から 1 の内の値。
-        ((self.value(dim, i) - lo) / (hi - lo)) as f32
+        ((self.value_of(column, spacing, i) - lo) / (hi - lo)) as f32
     }
 
-    /// 軸の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
-    /// 金額は `$1.2k` の形（負は `-$0.5`）、数は `12k`・`3.4M` の形（刻み方が log なら、座標の 10 の冪の値）。
+    /// 列の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
+    /// 数は `12k`・`3.4M` の形（刻み方が log なら座標の 10 の冪の値。等間隔なら刻み `step`（座標の幅）を書き分けられる
+    /// 細かさまで。[`stepped`]）。通貨の列は通貨の印を付ける（`$1.2k`。負は `-$0.5`）。
+    pub fn tick_of(&self, column: usize, spacing: Spacing, v: f64, step: f64) -> String {
+        if let Some((order, _)) = self.order(column) {
+            let n = v.round();
+            if (v - n).abs() > 0.01 || n < 0.0 {
+                return String::new();
+            }
+            // 0 から上の、丸めた番号。
+            return order.names.get(n as usize).cloned().unwrap_or_default();
+        }
+        if self.is_time(column) {
+            return clock(v).map_or_else(String::new, |(_, month, day, hour, minute)| {
+                format!("{month:02}-{day:02} {hour:02}:{minute:02}")
+            });
+        }
+        let text = if self.is_log(column, spacing) {
+            human(10f64.powf(v))
+        } else {
+            stepped(v, step)
+        };
+        match (self.symbol(column), text.strip_prefix('-')) {
+            (Some(symbol), Some(rest)) => format!("-{symbol}{rest}"),
+            (Some(symbol), None) => format!("{symbol}{text}"),
+            (None, _) => text,
+        }
+    }
+
+    /// 軸の目盛りの字（[`View::tick_of`]。刻みを見ない）。frame に無い欄は空。
     pub fn tick(&self, axis: impl Into<Axis>, v: f64) -> String {
         self.tick_by(axis, v, f64::NAN)
     }
@@ -669,46 +692,22 @@ impl View {
     /// log の数・時刻・カテゴリは、刻みを見ない。
     pub fn tick_by(&self, axis: impl Into<Axis>, v: f64, step: f64) -> String {
         let axis = axis.into();
-        let dim = axis.dim;
-        if let Some((order, _)) = self.order(dim) {
-            let n = v.round();
-            if (v - n).abs() > 0.01 || n < 0.0 {
-                return String::new();
-            }
-            // 0 から上の、丸めた番号。
-            return order.names.get(n as usize).cloned().unwrap_or_default();
-        }
-        if dim.kind() == Kind::Time {
-            return clock(v).map_or_else(String::new, |(_, month, day, hour, minute)| {
-                format!("{month:02}-{day:02} {hour:02}:{minute:02}")
-            });
-        }
-        let text = if axis.log() {
-            human(10f64.powf(v))
-        } else {
-            stepped(v, step)
-        };
-        match (dim.money(), text.strip_prefix('-')) {
-            (true, Some(rest)) => format!("-${rest}"),
-            (true, None) => format!("${text}"),
-            (false, _) => text,
-        }
+        self.column(axis.dim)
+            .map_or_else(String::new, |c| self.tick_of(c, axis.spacing, v, step))
     }
 
-    /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く欄だけが答える。
+    /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く列だけが答える。
     /// - カテゴリ: 番号ちょうどの所。
     /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
     ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
     ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
-    /// - 刻み方が log の数（[`Axis::log`]）: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
+    /// - 刻み方が log の数: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
     /// - 等間隔の数は `None`（図の既定の刻みに任せる）。
-    pub fn marks(&self, axis: impl Into<Axis>, lo: f64, hi: f64) -> Option<Vec<Mark>> {
-        let axis = axis.into();
-        let dim = axis.dim;
+    pub fn marks_of(&self, column: usize, spacing: Spacing, lo: f64, hi: f64) -> Option<Vec<Mark>> {
         if !(lo.is_finite() && hi.is_finite() && lo < hi) {
             return None;
         }
-        if let Some((order, _)) = self.order(dim) {
+        if let Some((order, _)) = self.order(column) {
             // 番号は 0 から、名の数の手前まで。
             let last = order.names.len().checked_sub(1)? as f64;
             let (first, last) = (lo.ceil().max(0.0), hi.floor().min(last));
@@ -724,10 +723,10 @@ impl View {
             }
             return Some(marks);
         }
-        if axis.log() {
+        if self.is_log(column, spacing) {
             return log_marks(lo, hi);
         }
-        if dim.kind() != Kind::Time {
+        if !self.is_time(column) {
             return None;
         }
         const HOUR: f64 = 3600.0;
@@ -769,16 +768,29 @@ impl View {
         (marks.len() <= MARKS_MAX).then_some(marks)
     }
 
-    /// 座標 `v` の目盛りに字を書くか（`lo`・`hi` は、いま見えている座標の幅）。[`View::marks`] が目盛りを答える log の欄は
-    /// [`log_label`]（[`Mark::label`] と同じ）、ほかの欄と、答えない幅（図の既定の刻みに任せた所）は、いつも書く。
+    /// 軸の目盛りを置く所（[`View::marks_of`]）。frame に無い欄は `None`。
+    pub fn marks(&self, axis: impl Into<Axis>, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+        let axis = axis.into();
+        self.marks_of(self.column(axis.dim)?, axis.spacing, lo, hi)
+    }
+
+    /// 座標 `v` の目盛りに字を書くか（`lo`・`hi` は、いま見えている座標の幅）。[`View::marks`] が目盛りを答える log の軸は
+    /// [`log_label`]（[`Mark::label`] と同じ）、ほかの軸と、答えない幅（図の既定の刻みに任せた所）は、いつも書く。
     /// 図の目盛りの字を決める所（[`Mark::label`] を運べない図）が呼ぶ。
     pub fn labelled(&self, axis: impl Into<Axis>, v: f64, lo: f64, hi: f64) -> bool {
-        !axis.into().log() || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
+        let axis = axis.into();
+        let log = self
+            .column(axis.dim)
+            .is_some_and(|c| self.is_log(c, axis.spacing));
+        !log || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
     }
 
     /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
     pub fn ends(&self, dim: Dim) -> (String, String) {
-        if let Some((order, _)) = self.order(dim) {
+        let Some(column) = self.column(dim) else {
+            return (String::new(), String::new());
+        };
+        if let Some((order, _)) = self.order(column) {
             let name = |n: Option<&String>| n.cloned().unwrap_or_default();
             return (name(order.names.first()), name(order.names.last()));
         }
@@ -786,62 +798,42 @@ impl View {
         (self.tick(dim, lo), self.tick(dim, hi))
     }
 
-    /// 点 `i` の、欄の中身の字（点に指を乗せた時に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）、
-    /// 金額は `$12.34`（1 セントより小さければ 4 桁まで）、金額の内訳は金額と同じで、0.0001 ドルより小さければ 6 桁まで、1 回あたりの金額は `$0.106`（0.001 ドルより小さければ 4 桁まで。
-    /// 回の数が 0 なら `—`）、数は 3 桁ごとに `,` を入れた字。無い点は空。
-    pub fn text(&self, dim: Dim, i: usize) -> String {
-        let Some(p) = self.points.get(i) else {
+    /// 点 `i` の、列 `column` の中身の字（点に指を乗せた時と表に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）。
+    /// 数は列の `decimals` で書く（数ならいつもその桁。幅なら `min` 桁から始め、0 でない値の大きさが `10^-桁` より小さい間は
+    /// 2 桁ずつ増やし、`max` 桁で止める）。`decimals` の無い `integer` の列は 3 桁ごとに `,` を入れた字、`number` の列は
+    /// 短い字（[`human`]）。通貨の列は、頭に通貨の印（`$12.34`）。値の無い点は `—`。無い点は空。
+    pub fn text_of(&self, column: usize, i: usize) -> String {
+        if i >= self.len() {
             return String::new();
-        };
-        if let Some((order, of)) = self.order(dim) {
-            let name = order.names.get(order.of(of(p)) as usize);
+        }
+        if let Some((order, index)) = self.order(column) {
+            let name = order.names.get(order.of(index[i]) as usize);
             return name.cloned().unwrap_or_default();
         }
-        match dim {
-            Dim::Time => clock(p.t_ms.div_euclid(1000) as f64).map_or_else(
-                String::new,
-                |(year, month, day, hour, minute)| {
+        match self.merged.columns.get(column) {
+            Some(MergedColumn::Time(values)) => values[i]
+                .and_then(|t| clock(t.div_euclid(1000) as f64))
+                .map_or_else(String::new, |(year, month, day, hour, minute)| {
                     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-                },
-            ),
-            Dim::Cost => {
-                let usd = self.number(dim, i);
-                if usd == 0.0 || usd.abs() >= 0.01 {
-                    format!("${usd:.2}")
-                } else {
-                    format!("${usd:.4}")
+                }),
+            Some(MergedColumn::Number(values)) => match (values[i], self.fields.get(column)) {
+                (Some(x), Some(field)) => {
+                    let text = written(field, x);
+                    match self.symbol(column) {
+                        Some(symbol) => format!("{symbol}{text}"),
+                        None => text,
+                    }
                 }
-            }
-            // 金額の内訳は、入力の額のように 1 点で $0.0001 を下回る物が多いので、そこまで下がれば 6 桁（1 µ$）まで。
-            Dim::CacheReadCost | Dim::CacheWriteCost | Dim::OutputCost | Dim::InputCost => {
-                let usd = self.number(dim, i);
-                if usd == 0.0 || usd.abs() >= 0.01 {
-                    format!("${usd:.2}")
-                } else if usd.abs() >= 0.0001 {
-                    format!("${usd:.4}")
-                } else {
-                    format!("${usd:.6}")
-                }
-            }
-            // 1 回あたりは小数 3 桁（callboard の「1 回あたり」と同じ桁。0.001 ドルより小さければ 4 桁）。回の数が 0 なら「—」。
-            Dim::CostPerResponse if p.turns <= 0 => "—".to_owned(),
-            Dim::CostPerResponse => {
-                let usd = self.number(dim, i);
-                if usd == 0.0 || usd.abs() >= 0.001 {
-                    format!("${usd:.3}")
-                } else {
-                    format!("${usd:.4}")
-                }
-            }
-            Dim::InputTokens => grouped(p.input_tokens),
-            Dim::OutputTokens => grouped(p.output_tokens),
-            Dim::CacheReadTokens => grouped(p.cache_read_tokens),
-            Dim::CacheWriteTokens => grouped(p.cache_write_tokens),
-            Dim::Turns => grouped(p.turns),
-            Dim::MaxContext => grouped(p.max_context),
-            // カテゴリの欄は、上で返した。
-            Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent => String::new(),
+                _ => "—".to_owned(),
+            },
+            _ => String::new(),
         }
+    }
+
+    /// 点 `i` の、欄の中身の字（[`View::text_of`]）。frame に無い欄は空。
+    pub fn text(&self, dim: Dim, i: usize) -> String {
+        self.column(dim)
+            .map_or_else(String::new, |c| self.text_of(c, i))
     }
 
     /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。
@@ -849,43 +841,84 @@ impl View {
         i < self.len() && self.matcher(needle).hit(self, i)
     }
 
-    /// 絞りの字 `needle` に合う名を、欄ごとに 1 度だけ引いておく。点が合うのは、モデル・役割・課題・席・手伝いの種類の名の
-    /// どれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。空の字は、みな合う。名の無い印
-    /// [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点をみな拾わない）。
+    /// 絞りの字 `needle` に合う名を、列ごとに 1 度だけ引いておく。点が合うのは、隠していない名の列（使用量の frame なら
+    /// モデル・役割・課題・席・手伝いの種類）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
+    /// 空の字は、みな合う。名の無い印 [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点を
+    /// みな拾わない）。隠した列（`hidden`。席の id など）の名には合わない。
     pub fn matcher(&self, needle: &str) -> Matcher {
         let needle = needle.trim().to_lowercase();
         if needle.is_empty() {
             return Matcher::default();
         }
-        let hits = |order: &Order| {
-            order
-                .lower
-                .iter()
-                .map(|name| name.as_deref().is_some_and(|name| name.contains(&needle)))
-                .collect()
-        };
-        Matcher {
-            hits: Some(FILTERED.map(|dim| self.order(dim).map_or_else(Vec::new, |(o, _)| hits(o)))),
+        let hits = self
+            .orders
+            .iter()
+            .enumerate()
+            .filter(|(c, _)| !self.fields[*c].hidden)
+            .filter_map(|(c, order)| {
+                let hits = order
+                    .as_ref()?
+                    .lower
+                    .iter()
+                    .map(|name| name.as_deref().is_some_and(|name| name.contains(&needle)))
+                    .collect();
+                Some((c, hits))
+            })
+            .collect();
+        Matcher { hits: Some(hits) }
+    }
+
+    /// 点 `i` の、列 `column` での色。カテゴリの列は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（列の既定の
+    /// 刻み方での、幅の内の位置）。
+    pub fn color_of(&self, column: usize, i: usize) -> Rgb {
+        match self.order(column) {
+            Some((order, index)) if i < self.len() => {
+                PALETTE[order.of(index[i]) as usize % PALETTE.len()]
+            }
+            _ => ramp(self.position(column, i)),
         }
     }
 
-    /// 点 `i` の色。カテゴリの欄は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（欄の幅の内の位置）。
+    /// 点 `i` の色（[`View::color_of`]）。frame に無い欄は、低い方の端の色。
     pub fn color(&self, dim: Dim, i: usize) -> Rgb {
-        match (self.order(dim), self.points.get(i)) {
-            (Some((order, of)), Some(p)) => PALETTE[order.of(of(p)) as usize % PALETTE.len()],
-            _ => ramp(self.position(dim, i)),
-        }
+        self.column(dim)
+            .map_or_else(|| ramp(0.0), |c| self.color_of(c, i))
     }
 
-    /// 点 `i` の半径（[`radius`]。欄の幅の内の位置）。
+    /// 点 `i` の、列 `column` での半径（[`radius`]。列の既定の刻み方での、幅の内の位置）。
+    pub fn radius_of(&self, column: usize, i: usize) -> f32 {
+        radius(self.position(column, i))
+    }
+
+    /// 点 `i` の半径（[`View::radius_of`]）。frame に無い欄は、下の限り。
     pub fn radius(&self, dim: Dim, i: usize) -> f32 {
-        radius(self.position(dim, i))
+        self.column(dim)
+            .map_or(RADIUS_MIN, |c| self.radius_of(c, i))
+    }
+}
+
+/// 数の列の値 `x` の字（通貨の印は付けない。決まりは [`View::text_of`]）。
+fn written(field: &Field, x: f64) -> String {
+    match field.decimals {
+        Some(Decimals::Fixed(digits)) => format!("{x:.digits$}", digits = usize::from(digits)),
+        Some(Decimals::Range { min, max }) => {
+            let mut digits = min;
+            // `10^-桁` は 1 ÷ 10^桁（10^桁 は丸めの無い整数で、割り算は正しく丸まる。0.01 などの字の値と同じ）。
+            while digits < max && x != 0.0 && x.abs() < 1.0 / 10f64.powi(i32::from(digits)) {
+                digits = (digits + 2).min(max);
+            }
+            format!("{x:.digits$}", digits = usize::from(digits))
+        }
+        // 整数の列の値は整数（2^53 を超えれば丸まる）。
+        None if field.kind == FieldType::Integer => grouped(x.round() as i64),
+        None => human(x),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bridge::legacy::{Point, merge};
     use crate::rows::Columns;
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
@@ -965,6 +998,36 @@ mod tests {
         let t =
             time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).unwrap();
         i64::try_from(t.unix_timestamp_nanos() / 1_000_000).unwrap()
+    }
+
+    /// 写しの点を、今の画面のまとめ方の点の形（名は答えの名の表の番号、額は µ$）にする（[`merge`] と比べる。名は表に 1 度ずつ）。
+    fn points_of(view: &View, a: &Answer) -> Vec<Point> {
+        let name = |table: &[String], dim: Dim, i: usize| {
+            u32::try_from(table.iter().position(|n| *n == view.text(dim, i)).unwrap()).unwrap()
+        };
+        let micro = |dim: Dim, i: usize| (view.number(dim, i).unwrap() * 1e6).round() as i64;
+        let count = |dim: Dim, i: usize| view.number(dim, i).unwrap() as i64;
+        (0..view.len())
+            .map(|i| Point {
+                t_ms: view.t_ms(i).unwrap(),
+                actor: name(&a.actors, Dim::Actor, i),
+                model: name(&a.models, Dim::Model, i),
+                role: name(&a.roles, Dim::Role, i),
+                key: name(&a.keys, Dim::Key, i),
+                agent: name(&a.agents, Dim::Agent, i),
+                cost_micro_usd: micro(Dim::Cost, i),
+                input_tokens: count(Dim::InputTokens, i),
+                output_tokens: count(Dim::OutputTokens, i),
+                cache_read_tokens: count(Dim::CacheReadTokens, i),
+                cache_write_tokens: count(Dim::CacheWriteTokens, i),
+                cache_read_cost_micro_usd: micro(Dim::CacheReadCost, i),
+                cache_write_cost_micro_usd: micro(Dim::CacheWriteCost, i),
+                output_cost_micro_usd: micro(Dim::OutputCost, i),
+                input_cost_micro_usd: micro(Dim::InputCost, i),
+                turns: count(Dim::Turns, i),
+                max_context: count(Dim::MaxContext, i),
+            })
+            .collect()
     }
 
     fn close(a: f64, b: f64) {
@@ -1071,7 +1134,7 @@ mod tests {
         );
         assert_eq!(FRAME_SECONDS, 600);
         // 画面の写しも、まとめた点を持つ。
-        assert_eq!(View::new(&a).points(), points);
+        assert_eq!(points_of(&View::new(&a), &a), points);
         assert_eq!(View::new(&a).len(), 5);
     }
 
@@ -1559,9 +1622,9 @@ mod tests {
             view.value(Axis::new(Dim::CacheReadCost, Spacing::Linear), 0),
             0.5,
         );
-        assert_eq!(floor(Dim::CacheReadCost), MICRO_USD_FLOOR);
-        assert_eq!(floor(Dim::Cost), COST_FLOOR);
-        assert_eq!(floor(Dim::CacheReadTokens), COUNT_FLOOR);
+        assert_eq!(view.floor(Dim::CacheReadCost), MICRO_USD_FLOOR);
+        assert_eq!(view.floor(Dim::Cost), COST_FLOOR);
+        assert_eq!(view.floor(Dim::CacheReadTokens), COUNT_FLOOR);
     }
 
     #[test]
@@ -2065,5 +2128,137 @@ mod tests {
         assert_eq!(hits(" HAIKU "), [false, true], "大文字・前後の空白");
         assert_eq!(hits("main"), [true, true], "手伝いの種類");
         assert!(!view.matcher("x").hit(&view, 99), "無い点は合わない");
+    }
+
+    /// docs の最小の frame（CI の回。手がかりも鍵も束ねの枠も無い）。
+    const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
+
+    /// 手で組んだ frame（使用量でない源）: 時の枠 1 時間・鍵は repo と隠した走り手の id・金額（USD・下の端 $0.01・小数 2〜6 桁）・
+    /// 回の数（整数）・1 回あたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
+    fn runs() -> Frame {
+        let v = serde_json::json!({
+            "protocol": "hexascope/1",
+            "source": {"name": "ci-runs"},
+            "from": "2026-12-01T09:00:00Z",
+            "to": "2026-12-01T12:00:00Z",
+            "fields": [
+                {"name": "time", "type": "datetime", "role": "time", "bucket": "PT1H"},
+                {"name": "repo", "type": "string", "role": "dimension", "key": true},
+                {"name": "runnerId", "type": "string", "role": "dimension", "key": true, "hidden": true},
+                {"name": "branch", "type": "string", "role": "dimension"},
+                {"name": "cost", "type": "number", "role": "measure", "currency": "USD", "log": true,
+                 "floor": 0.01, "decimals": {"min": 2, "max": 6}},
+                {"name": "runs", "type": "integer", "role": "measure", "unit": "{run}", "log": true},
+                {"name": "perRun", "type": "number", "role": "measure", "currency": "USD", "log": true,
+                 "floor": 0.001, "decimals": 3, "agg": {"ratio": ["cost", "runs"]}},
+                {"name": "minutes", "type": "number", "role": "measure", "unit": "min", "decimals": 1, "agg": "max"}
+            ],
+            "values": [
+                ["2026-12-01T09:10:00Z", "2026-12-01T09:40:00Z", "2026-12-01T10:05:00Z", "2026-12-01T10:30:00Z"],
+                ["a", "a", "b", "c"],
+                ["x1", "x1", "x1", "x1"],
+                ["main", "dev", "main", "main"],
+                [1.5, 0.5, 0.0000123, 3.0],
+                [3, 1, 0, 1000],
+                [null, null, null, null],
+                [12.3, 2.0, 1.0, null]
+            ],
+            "hints": {"primary": "cost"}
+        });
+        Frame::parse(&v.to_string()).unwrap()
+    }
+
+    #[test]
+    fn frame_から作る_最小の_frame_は行ごとに点_主の量が無ければ点の数の多い順_同じなら名の順() {
+        let view = View::from_frame(&Frame::parse(MINIMAL).unwrap());
+        assert_eq!(view.len(), 2);
+        let repo = view.index("repo").expect("repo の列");
+        let minutes = view.index("minutes").expect("minutes の列");
+        assert_eq!(
+            view.categories_of(repo),
+            ["uraitakahito/hexascope", "uraitakahito/roster"]
+        );
+        // log の列: 下の端は書かれていなければ 1。
+        assert_eq!(view.floor_of(minutes), 1.0);
+        close(view.value_of(minutes, Spacing::Log, 0), 12.5f64.log10());
+        close(view.value_of(minutes, Spacing::Linear, 1), 4.0);
+        assert_eq!(view.range_of(minutes, Spacing::Linear), (4.0, 12.5));
+        // 小数の桁の無い number の列は短い字。単位は字に付けない。
+        assert_eq!(view.text_of(minutes, 1), "4");
+        assert_eq!(view.tick_of(minutes, Spacing::Log, 3.0, f64::NAN), "1k");
+        // Dim は列の id で引く口: frame に在る id の列だけを引ける。
+        assert_eq!(view.column(Dim::Time), Some(0));
+        assert_eq!(view.column(Dim::Cost), None);
+        assert_eq!(view.text(Dim::Time, 0), "2026-12-01 09:00");
+        assert_eq!(view.t_ms(1), Some(ms("2026-12-01T09:30:00Z")));
+        assert_eq!(view.t_ms(2), None);
+    }
+
+    #[test]
+    fn frame_の列の記述で_値_幅_字_下の端_並びを決める() {
+        let view = View::from_frame(&runs());
+        // 1 時間の枠と鍵（repo・隠した id）で束ねる: a は 2 行が 1 点。
+        assert_eq!(view.len(), 3);
+        let at = |name: &str| view.index(name).unwrap();
+        let (repo, cost, runs, per, minutes) = (
+            at("repo"),
+            at("cost"),
+            at("runs"),
+            at("perRun"),
+            at("minutes"),
+        );
+        // カテゴリの並びは、主の量（金額）の合計が大きい順: c（$3）・a（$2）・b。
+        assert_eq!(view.categories_of(repo), ["c", "a", "b"]);
+        let order: Vec<f64> = (0..3)
+            .map(|i| view.value_of(repo, Spacing::Log, i))
+            .collect();
+        assert_eq!(order, [1.0, 2.0, 0.0]);
+        // 下の端は列の floor。log の軸では、それより小さい値を寄せる。等間隔では寄せない。
+        assert_eq!(view.floor_of(cost), 0.01);
+        close(view.value_of(cost, Spacing::Log, 0), 2f64.log10());
+        close(view.value_of(cost, Spacing::Log, 1), -2.0);
+        close(view.value_of(cost, Spacing::Linear, 1), 0.000_012_3);
+        assert_eq!(view.range_of(cost, Spacing::Linear), (0.000_012_3, 3.0));
+        // 字: 通貨 USD は `$`、小数は 2 桁から、値が小さい間は 2 桁ずつ 6 桁まで。
+        assert_eq!(view.text_of(cost, 0), "$2.00");
+        assert_eq!(view.text_of(cost, 1), "$0.000012");
+        assert_eq!(view.text_of(cost, 2), "$3.00");
+        // 小数の桁の無い integer の列は、3 桁ごとに区切る。
+        assert_eq!(view.text_of(runs, 0), "4");
+        assert_eq!(view.text_of(runs, 2), "1,000");
+        // 比: 束ねた後に割る。分母が 0 の点は値が無く、字は「—」、log の軸では下の端、等間隔では 0。
+        assert_eq!(view.text_of(per, 0), "$0.500");
+        assert_eq!(view.text_of(per, 1), "—");
+        assert_eq!(view.text_of(per, 2), "$0.003");
+        close(view.value_of(per, Spacing::Log, 1), -3.0);
+        assert_eq!(view.value_of(per, Spacing::Linear, 1), 0.0);
+        // いつも 1 桁（max でまとめる）。値の無い点は「—」。
+        assert_eq!(view.text_of(minutes, 0), "12.3");
+        assert_eq!(view.text_of(minutes, 2), "—");
+        // 目盛りの字: 通貨の印は符号の後。
+        assert_eq!(view.tick_of(cost, Spacing::Log, 0.0, f64::NAN), "$1");
+        assert_eq!(view.tick_of(cost, Spacing::Linear, -0.5, 0.5), "-$0.5");
+        // 名の列の字と、時刻（束ねた行の遅い方）。
+        assert_eq!(view.text_of(at("branch"), 0), "dev");
+        assert_eq!(view.text(Dim::Time, 0), "2026-12-01 09:40");
+        // Dim は id で列を引き、列の記述で書く（今の Dim::Cost の 4 桁の決まりでなく、この列の 6 桁）。
+        assert_eq!(view.column(Dim::Cost), Some(cost));
+        assert_eq!(view.text(Dim::Cost, 1), "$0.000012");
+        assert_eq!(view.floor(Dim::Cost), 0.01);
+    }
+
+    #[test]
+    fn frame_の絞りは隠した列を見ず_時の帯の棒は主の量を足す() {
+        let view = View::from_frame(&runs());
+        assert!(view.matches(0, "DEV"), "枝（latest の名の列）");
+        assert!(!view.matches(1, "dev"));
+        assert!(view.matches(2, "c"), "repo");
+        assert!(!view.matches(0, "x1"), "隠した列の名には合わない");
+        // 棒（1 時間ごと）: 主の量（金額）を 100 万分の 1 にして足す。
+        let span =
+            crate::timeline::Span::parse("2026-12-01T09:00:00Z", "2026-12-01T12:00:00Z").unwrap();
+        let bars = view.bars(span);
+        assert_eq!(bars.width_ms, 3_600_000);
+        assert_eq!(bars.cost_micro_usd, [2_000_000, 3_000_012, 0]);
     }
 }

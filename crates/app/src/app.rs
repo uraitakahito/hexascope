@@ -13,7 +13,7 @@ use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, v
 use hexascope_core::align::{self, Note};
 use hexascope_core::{
     AgentDocs, Answer, Axis, Bars, Cut, Dim, Eye, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing,
-    Span, Unit, View, Window, bars, ramp,
+    Span, Unit, View, Window, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
@@ -201,7 +201,7 @@ impl App {
         let span = Span::parse(&answer.from, &answer.to);
         self.strip.answered(span);
         self.loaded = Some(Loaded {
-            bars: span.map(|s| bars(s, view.points())).unwrap_or_default(),
+            bars: span.map(|s| view.bars(s)).unwrap_or_default(),
             view,
             rows: answer.rows.len(),
             cut: answer.truncated_by,
@@ -479,12 +479,14 @@ impl App {
             window: self.strip.window.map(|w| w.text()).unwrap_or_default(),
             playing: self.strip.playing,
             inside: loaded.map_or(0, |l| {
-                l.view
-                    .points()
-                    .iter()
+                (0..l.view.len())
                     .zip(&self.matched)
-                    .filter(|(p, matched)| {
-                        **matched && self.strip.window.is_none_or(|w| w.contains(p.t_ms))
+                    .filter(|(i, matched)| {
+                        **matched
+                            && self
+                                .strip
+                                .window
+                                .is_none_or(|w| l.view.t_ms(*i).is_some_and(|t| w.contains(t)))
                     })
                     .count()
             }),
@@ -1606,11 +1608,10 @@ fn scatter(
     let mut shapes = Vec::with_capacity(dots.order.len());
     // 窓の外の点（先に描くので、窓の内の点の下になる）。
     let mut faint = Vec::new();
-    let points = view.points();
     // 比の線は、log どうしをそろえた時だけ（点の下に描く）。
     if aligned && ax.log() && ay.log() {
         // 点の比（log10 の縦 − 横）の下と上。
-        let ks = (0..points.len())
+        let ks = (0..view.len())
             .map(|i| view.value(ay, i) - view.value(ax, i))
             .filter(|k| k.is_finite())
             .fold(None, |acc: Option<(f64, f64)>, k| {
@@ -1633,7 +1634,7 @@ fn scatter(
         if chosen_i == Some(i) {
             ring = Some((pos, radius));
         }
-        if !window.is_none_or(|w| w.contains(points[i].t_ms)) {
+        if !window.is_none_or(|w| view.t_ms(i).is_some_and(|t| w.contains(t))) {
             faint.push(egui::Shape::circle_filled(
                 pos,
                 radius,

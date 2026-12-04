@@ -467,10 +467,10 @@ pub struct Chosen {
 impl Chosen {
     /// 点 `i` の鍵。無い点は無い。
     pub fn of(view: &View, i: usize) -> Option<Self> {
-        let point = view.points().get(i)?;
+        let t_ms = view.t_ms(i)?;
         Some(Self {
             actor: view.text(Dim::Actor, i),
-            frame: frame(point.t_ms),
+            frame: frame(t_ms),
             model: view.text(Dim::Model, i),
             agent: view.text(Dim::Agent, i),
         })
@@ -480,7 +480,7 @@ impl Chosen {
     pub fn find(&self, view: &View) -> Option<usize> {
         (0..view.len()).find(|i| {
             // 枠の番号を先に比べ、名の字を作るのは、枠が同じ点だけ。
-            frame(view.points()[*i].t_ms) == self.frame
+            view.t_ms(*i).map(frame) == Some(self.frame)
                 && view.text(Dim::Actor, *i) == self.actor
                 && view.text(Dim::Model, *i) == self.model
                 && view.text(Dim::Agent, *i) == self.agent

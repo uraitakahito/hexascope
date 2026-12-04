@@ -1,7 +1,8 @@
 //! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする、仮の橋。
 //!
-//! 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。それまで、一般のまとめ方（[`crate::points::merge`]）を、
-//! 今の答えで試し、今の画面のまとめ方（[`crate::view::merge`]）と同じ点になることを確かめるのに使う。
+//! 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。それまで、画面の写し（[`crate::View::new`]）が、今の答えを
+//! この橋で frame にして、一般のまとめ方（[`crate::points::merge`]）の上で動く。試験は、段 1-3a までの画面のまとめ方の
+//! 写し（`legacy`。試験の時だけ）と同じ点になることを確かめる。
 use crate::frame::{
     Agg, Column, Decimals, Field, FieldType, Frame, Hints, Role, Slots, Source, Text, ViewName,
     timestamp,
@@ -127,10 +128,6 @@ pub fn frame_of(answer: &Answer) -> Frame {
     }
 }
 
-/// 使用量の表の、金額と回の数の列の番号（[`fields`] の並び）。
-const COST: usize = 7;
-const TURNS: usize = 17;
-
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
 /// 席は、id の列 `actorId`（鍵。画面には出さない）で束ね、名の列 `actor` は遅い行の名を見せる（出し手の違うアクターは
@@ -172,7 +169,7 @@ fn fields() -> Vec<Field> {
         log: true,
         ..base(name, FieldType::Integer, Role::Measure)
     };
-    vec![
+    let mut fields = vec![
         Field {
             bucket_ms: Some(BUCKET_MS),
             ..base("time", FieldType::Datetime, Role::Time)
@@ -187,14 +184,7 @@ fn fields() -> Vec<Field> {
         },
         key("agent"),
         usd("cost", 0.001, 2, 4),
-        Field {
-            // 金額 ÷ 回の数。
-            agg: Agg::Ratio {
-                numerator: COST,
-                denominator: TURNS,
-            },
-            ..usd("costPerResponse", 0.0001, 3, 4)
-        },
+        usd("costPerResponse", 0.0001, 3, 4),
         usd("cacheReadCost", 1e-6, 2, 6),
         usd("cacheWriteCost", 1e-6, 2, 6),
         usd("outputCost", 1e-6, 2, 6),
@@ -209,16 +199,136 @@ fn fields() -> Vec<Field> {
             log: false,
             ..count("maxContext", "{token}")
         },
-    ]
+    ];
+    // 1 回あたりの金額は、金額 ÷ 回の数（比の列は、分子と分母の列を名で引く）。
+    let at = |name: &str| fields.iter().position(|field| field.name == name);
+    if let (Some(per), Some(numerator), Some(denominator)) =
+        (at("costPerResponse"), at("cost"), at("turns"))
+    {
+        fields[per].agg = Agg::Ratio {
+            numerator,
+            denominator,
+        };
+    }
+    fields
+}
+
+/// 段 1-3a までの画面のまとめ方（`view::merge` と、決まった欄の点 `Point`）の写し。一般のまとめ方と画面の写しが、
+/// 今までと同じ点を作ることを比べる試験だけが使う（段 1-8 で、橋と一緒に消す）。
+#[cfg(test)]
+pub(crate) mod legacy {
+    use std::collections::HashMap;
+
+    use time::OffsetDateTime;
+    use time::format_description::well_known::Rfc3339;
+
+    use crate::rows::Answer;
+    use crate::view::FRAME_SECONDS;
+
+    /// まとめた行（図の点 1 つ）。名の欄は、答えの名の表への番号。
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Point {
+        /// 時刻（UNIX の時刻。ミリ秒）。まとめた行のうち、遅い方。
+        pub t_ms: i64,
+        pub actor: u32,
+        pub model: u32,
+        pub role: u32,
+        pub key: u32,
+        pub agent: u32,
+        pub cost_micro_usd: i64,
+        pub input_tokens: i64,
+        pub output_tokens: i64,
+        pub cache_read_tokens: i64,
+        pub cache_write_tokens: i64,
+        /// 金額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。
+        pub cache_read_cost_micro_usd: i64,
+        pub cache_write_cost_micro_usd: i64,
+        pub output_cost_micro_usd: i64,
+        pub input_cost_micro_usd: i64,
+        pub turns: i64,
+        pub max_context: i64,
+    }
+
+    /// 答えの `i` 行目を、点にする。時刻を読めない行と、列の長さが足りない行は無い。
+    fn point(answer: &Answer, i: usize) -> Option<Point> {
+        let rows = &answer.rows;
+        let t = OffsetDateTime::parse(rows.t.get(i)?, &Rfc3339).ok()?;
+        Some(Point {
+            t_ms: i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()?,
+            actor: *rows.actor.get(i)?,
+            model: *rows.model.get(i)?,
+            role: *rows.role.get(i)?,
+            key: *rows.key.get(i)?,
+            agent: *rows.agent.get(i)?,
+            cost_micro_usd: *rows.cost_micro_usd.get(i)?,
+            input_tokens: *rows.input_tokens.get(i)?,
+            output_tokens: *rows.output_tokens.get(i)?,
+            cache_read_tokens: *rows.cache_read_tokens.get(i)?,
+            cache_write_tokens: *rows.cache_write_tokens.get(i)?,
+            cache_read_cost_micro_usd: *rows.cache_read_cost_micro_usd.get(i)?,
+            cache_write_cost_micro_usd: *rows.cache_write_cost_micro_usd.get(i)?,
+            output_cost_micro_usd: *rows.output_cost_micro_usd.get(i)?,
+            input_cost_micro_usd: *rows.input_cost_micro_usd.get(i)?,
+            turns: *rows.turns.get(i)?,
+            max_context: *rows.max_context.get(i)?,
+        })
+    }
+
+    /// 行をまとめる。同じ席・同じ時の枠（[`FRAME_SECONDS`]）・同じモデル・同じ手伝いの種類の行を 1 つにし、数は足し、
+    /// `maxContext` は大きい方、時刻は遅い方（役割と課題は、その遅い方の行の物）を取る。並びは、鍵が初めて出た順。
+    /// 時刻を読めない行と、列の長さが足りない行は捨てる。
+    pub fn merge(answer: &Answer) -> Vec<Point> {
+        let mut points: Vec<Point> = Vec::new();
+        // 鍵（席・時の枠・モデル・手伝いの種類）→ `points` の中の位置。
+        let mut seen: HashMap<(u32, i64, u32, u32), usize> = HashMap::new();
+        for i in 0..answer.rows.len() {
+            let Some(row) = point(answer, i) else {
+                continue;
+            };
+            let frame = row.t_ms.div_euclid(FRAME_SECONDS * 1000);
+            let at = *seen
+                .entry((row.actor, frame, row.model, row.agent))
+                .or_insert(points.len());
+            let Some(p) = points.get_mut(at) else {
+                points.push(row);
+                continue;
+            };
+            if row.t_ms > p.t_ms {
+                p.t_ms = row.t_ms;
+                p.role = row.role;
+                p.key = row.key;
+            }
+            p.cost_micro_usd = p.cost_micro_usd.saturating_add(row.cost_micro_usd);
+            p.input_tokens = p.input_tokens.saturating_add(row.input_tokens);
+            p.output_tokens = p.output_tokens.saturating_add(row.output_tokens);
+            p.cache_read_tokens = p.cache_read_tokens.saturating_add(row.cache_read_tokens);
+            p.cache_write_tokens = p.cache_write_tokens.saturating_add(row.cache_write_tokens);
+            p.cache_read_cost_micro_usd = p
+                .cache_read_cost_micro_usd
+                .saturating_add(row.cache_read_cost_micro_usd);
+            p.cache_write_cost_micro_usd = p
+                .cache_write_cost_micro_usd
+                .saturating_add(row.cache_write_cost_micro_usd);
+            p.output_cost_micro_usd = p
+                .output_cost_micro_usd
+                .saturating_add(row.output_cost_micro_usd);
+            p.input_cost_micro_usd = p
+                .input_cost_micro_usd
+                .saturating_add(row.input_cost_micro_usd);
+            p.turns = p.turns.saturating_add(row.turns);
+            p.max_context = p.max_context.max(row.max_context);
+        }
+        points
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::legacy::{self, Point};
     use super::*;
     use crate::frame::{Column, Explain};
     use crate::points::{Merged, MergedColumn, merge};
     use crate::rows::{Cut, NO_NAME};
-    use crate::view::{self, Point};
 
     const EXAMPLE: &str = include_str!("../../../docs/src/protocol/example-usage.json");
 
@@ -314,7 +424,7 @@ mod tests {
 
     /// 一般のまとめ方（橋を通した frame）が、今の画面のまとめ方と、点ごと・列ごとに同じことを確かめる。
     fn same(a: &Answer) {
-        let points: Vec<Point> = view::merge(a);
+        let points: Vec<Point> = legacy::merge(a);
         let m = merge(&frame_of(a));
         assert_eq!(m.len(), points.len(), "{m:#?}\n{points:#?}");
         let names = |table: &[String], n: u32| table[n as usize].clone();
@@ -564,7 +674,7 @@ mod tests {
                 ..full
             },
         ]);
-        assert_eq!(view::merge(&a).len(), 5);
+        assert_eq!(legacy::merge(&a).len(), 5);
         same(&a);
     }
 
@@ -597,7 +707,7 @@ mod tests {
             },
         ]));
         let empty = Answer::default();
-        assert!(view::merge(&empty).is_empty());
+        assert!(legacy::merge(&empty).is_empty());
         assert!(merge(&frame_of(&empty)).is_empty());
         same(&empty);
     }
@@ -639,7 +749,7 @@ mod tests {
         }
         let a = answer(&rows);
         // 10:00〜10:10 の 8 つの鍵と、10:10〜10:20 の 8 つの鍵。
-        assert_eq!(view::merge(&a).len(), 16);
+        assert_eq!(legacy::merge(&a).len(), 16);
         same(&a);
     }
 
@@ -685,7 +795,7 @@ mod tests {
                 ..BASE
             },
         ]);
-        let points = view::merge(&a);
+        let points = legacy::merge(&a);
         assert_eq!(points.len(), 2);
         assert_eq!(a.roles[points[0].role as usize], "tpm");
         assert_eq!(a.keys[points[0].key as usize], "t-2");
@@ -713,7 +823,7 @@ mod tests {
         a.actors.push("se.1".to_owned());
         a.rows.actor[1] = 1;
         assert_eq!(a.actors, ["se.1", "se.1"]);
-        let points = view::merge(&a);
+        let points = legacy::merge(&a);
         assert_eq!(points.len(), 2);
         same(&a);
         let m = merge(&frame_of(&a));
