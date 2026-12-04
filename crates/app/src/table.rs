@@ -1,6 +1,7 @@
-//! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は 18（[`Dim::ALL`] の順）。
+//! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は、frame の隠していない列（[`View::choices`]
+//! の順。使用量の frame なら 18）。
 //!
-//! - 初めの並びは金額の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
+//! - 初めの並びは主の量（使用量の frame なら金額）の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
 //! - 行を押すと、その点を選ぶ（空間と右の盤と同じ選び）。図で点を選ぶと、表はその行まで巻いて、行を明るくする。
 //! - 上に、「しまう」の button と、絞りの字の欄（[`hexascope_core::View::matcher`]）と、点の数。表をしまっている間は、同じ 1 行を
 //!   中央の下のしまった帯に出す（button は「表を出す」。[`filter_row`]）。
@@ -9,7 +10,7 @@
 //! 並びから行を拾い直すだけ。描くのは見えている行だけ（egui_table）。
 use egui::{Align, Color32, FontId, RichText, Sense};
 use egui_table::{CellInfo, Column, HeaderCellInfo, HeaderRow, Table, TableDelegate};
-use hexascope_core::{Dim, View, Window};
+use hexascope_core::{Kind, View, Window};
 
 use crate::i18n::{self, t, t_args};
 use crate::state::Chosen;
@@ -82,26 +83,26 @@ pub(crate) fn filter_row(
 /// 行の高さ（画面の点の単位）。
 const ROW_HEIGHT: f32 = 20.0;
 
-/// 並べる欄と向き。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 並べる欄（列の id）と向き。
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Sort {
-    pub(crate) dim: Dim,
+    pub(crate) column: String,
     /// 大きい順（▼）か。
     pub(crate) descending: bool,
 }
 
 impl Default for Sort {
-    /// 金額の大きい順。
+    /// 金額の大きい順（答えの frame に金額の列が無ければ、答えが届いた時に主の量の列にする。[`Sheet::refresh`]）。
     fn default() -> Self {
         Self {
-            dim: Dim::Cost,
+            column: "cost".to_owned(),
             descending: true,
         }
     }
 }
 
 /// 行を拾い直す鍵（答え・窓・絞り・並び）。これが前と同じなら、行は替わらない。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Key {
     generation: u64,
     window: Option<Window>,
@@ -129,6 +130,7 @@ pub(crate) struct Sheet {
 
 impl Sheet {
     /// 行を、要る時だけ作り直す。`generation` は答えの数、`filtered` は絞りの版、`matched` は点ごとに絞りに合うか。
+    /// 並べる欄が答えの frame の選びに無ければ、主の量の列（無ければ初めの数の列・初めの列）の大きい順にする。
     pub(crate) fn refresh(
         &mut self,
         view: &View,
@@ -137,18 +139,39 @@ impl Sheet {
         filtered: u64,
         matched: &[bool],
     ) {
+        let choices = view.choices();
+        let id = |c: usize| view.fields()[c].name.clone();
+        if !choices
+            .iter()
+            .any(|c| view.fields()[*c].name == self.sort.column)
+            && let Some(c) = view
+                .primary()
+                .filter(|c| choices.contains(c))
+                .or_else(|| {
+                    choices
+                        .iter()
+                        .copied()
+                        .find(|c| view.kind(*c) == Some(Kind::Number))
+                })
+                .or(choices.first().copied())
+        {
+            self.sort = Sort {
+                column: id(c),
+                descending: view.kind(c) != Some(Kind::Category),
+            };
+        }
         let key = Key {
             generation,
             window,
             filtered,
-            sort: self.sort,
+            sort: self.sort.clone(),
         };
-        if self.listed == Some(key) {
+        if self.listed.as_ref() == Some(&key) {
             return;
         }
-        if self.ordered != Some((generation, self.sort)) {
-            self.order = sorted(view, self.sort);
-            self.ordered = Some((generation, self.sort));
+        if self.ordered.as_ref() != Some(&(generation, self.sort.clone())) {
+            self.order = sorted(view, &self.sort);
+            self.ordered = Some((generation, self.sort.clone()));
         }
         self.rows = self
             .order
@@ -162,17 +185,18 @@ impl Sheet {
         self.listed = Some(key);
     }
 
-    /// 欄の名を押した: その欄で並べる（同じ欄なら向きを替える。初めは、数と時刻は大きい順、名は名の順）。
-    fn sort_by(&mut self, dim: Dim) {
-        self.sort = if self.sort.dim == dim {
+    /// 欄の名を押した: その列で並べる（同じ列なら向きを替える。初めは、数と時刻は大きい順、名は名の順）。
+    fn sort_by(&mut self, view: &View, column: usize) {
+        let id = view.fields()[column].name.clone();
+        self.sort = if self.sort.column == id {
             Sort {
-                dim,
+                column: id,
                 descending: !self.sort.descending,
             }
         } else {
             Sort {
-                dim,
-                descending: !is_name(dim),
+                column: id,
+                descending: view.kind(column) != Some(Kind::Category),
             }
         };
     }
@@ -190,13 +214,21 @@ impl Sheet {
         let edited = shown.edited;
         let now = chosen.as_ref().map(|(_, i)| *i);
         let key = chosen.as_ref().map(|(key, _)| key);
+        let columns = view.choices();
         let mut table = Table::new()
             .id_salt("points")
             .num_rows(self.rows.len() as u64)
             .columns(
-                Dim::ALL
-                    .map(|dim| Column::new(if dim == Dim::Time { 128.0 } else { 108.0 }))
-                    .to_vec(),
+                columns
+                    .iter()
+                    .map(|c| {
+                        Column::new(if view.kind(*c) == Some(Kind::Time) {
+                            128.0
+                        } else {
+                            108.0
+                        })
+                    })
+                    .collect::<Vec<_>>(),
             )
             .headers([HeaderRow::new(22.0)]);
         // 選んだ点が替わったら（図で選んだ時。表の行を押した時は、もう `seen` にしてある）、その行まで巻く。
@@ -207,18 +239,21 @@ impl Sheet {
                 self.scrolls += 1;
             }
         }
+        let sorted = view.index(&self.sort.column);
         let mut cells = Cells {
             view,
+            columns: &columns,
             rows: &self.rows,
-            sort: self.sort,
+            sorted,
+            descending: self.sort.descending,
             chosen: now,
             pressed_header: None,
             pressed_row: None,
         };
         table.show(ui, &mut cells);
         let (header, row) = (cells.pressed_header, cells.pressed_row);
-        if let Some(dim) = header {
-            self.sort_by(dim);
+        if let Some(column) = header {
+            self.sort_by(view, column);
         }
         if let Some(i) = row
             && let Some(key) = Chosen::of(view, i)
@@ -235,30 +270,27 @@ impl Sheet {
     }
 }
 
-/// 名の欄（カテゴリ）か。
-fn is_name(dim: Dim) -> bool {
-    matches!(
-        dim,
-        Dim::Model | Dim::Role | Dim::Key | Dim::Actor | Dim::Agent
-    )
-}
-
 /// 全部の点を `sort` で並べた番号。数と時刻はその値、名は名の字で比べる。同じなら点の番号の順（並びが揺れない）。
-fn sorted(view: &View, sort: Sort) -> Vec<usize> {
+/// 並べる列が frame に無ければ、点の番号の順。
+fn sorted(view: &View, sort: &Sort) -> Vec<usize> {
     let mut order: Vec<usize> = (0..view.len()).collect();
-    if is_name(sort.dim) {
-        let names: Vec<String> = (0..view.len()).map(|i| view.text(sort.dim, i)).collect();
+    let Some(column) = view.index(&sort.column) else {
+        return order;
+    };
+    if view.kind(column) == Some(Kind::Category) {
+        let names: Vec<String> = (0..view.len()).map(|i| view.text(column, i)).collect();
         order.sort_by(|a, b| {
             let o = names[*a].cmp(&names[*b]);
             if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
         });
     } else {
-        // 時刻（ミリ秒）と数（束ねた値）を f64 で比べる。値の無い点（回の数が 0 の 1 回あたりの金額）は、いちばん小さい物とする。
+        // 時刻（ミリ秒）と数（束ねた値）を f64 で比べる。値の無い点（回の数が 0 の 1 回あたりの金額・時刻の無い点）は、
+        // いちばん小さい物とする。
         let value = |i: usize| {
-            if sort.dim == Dim::Time {
-                view.t_ms(i).map_or(f64::NEG_INFINITY, |t| t as f64)
+            if view.kind(column) == Some(Kind::Time) {
+                view.time(column, i).map_or(f64::NEG_INFINITY, |t| t as f64)
             } else {
-                view.number(sort.dim, i).unwrap_or(f64::NEG_INFINITY)
+                view.number(column, i).unwrap_or(f64::NEG_INFINITY)
             }
         };
         order.sort_by(|a, b| {
@@ -289,10 +321,14 @@ const CELL_MARGIN: f32 = 6.0;
 /// 表の升を描く物（egui_table の delegate）。
 struct Cells<'a> {
     view: &'a View,
+    /// 欄の列（表の欄の順）。
+    columns: &'a [usize],
     rows: &'a [usize],
-    sort: Sort,
+    /// 並べている列と、大きい順（▼）か。
+    sorted: Option<usize>,
+    descending: bool,
     chosen: Option<usize>,
-    pressed_header: Option<Dim>,
+    pressed_header: Option<usize>,
     pressed_row: Option<usize>,
 }
 
@@ -300,29 +336,26 @@ impl TableDelegate for Cells<'_> {
     // 欄の名と升の字は Painter で描き、部品の木には、欄ごとの「並べる: 名」と、行ごとの点の鍵の字だけを載せる
     // （同じ字の升がいくつも在っても、部品を名で引けるように）。
     fn header_cell_ui(&mut self, ui: &mut egui::Ui, cell: &HeaderCellInfo) {
-        let Some(dim) = Dim::ALL.get(cell.col_range.start).copied() else {
+        let Some(column) = self.columns.get(cell.col_range.start).copied() else {
             return;
         };
+        let name = i18n::label(self.view, column);
         let rect = ui.max_rect();
         let response = ui.interact(rect, ui.scope_id().with("sort"), Sense::click());
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::Role::Button,
                 true,
-                t_args("table-sort", &[("dim", i18n::dim(dim).into())]),
+                t_args("table-sort", &[("dim", name.clone().into())]),
             )
         });
         if response.clicked() {
-            self.pressed_header = Some(dim);
+            self.pressed_header = Some(column);
         }
-        let text = if self.sort.dim == dim {
-            format!(
-                "{} {}",
-                i18n::dim(dim),
-                if self.sort.descending { "▼" } else { "▲" }
-            )
+        let text = if self.sorted == Some(column) {
+            format!("{name} {}", if self.descending { "▼" } else { "▲" })
         } else {
-            i18n::dim(dim)
+            name
         };
         let color = if response.hovered() { ACCENT } else { FG };
         text_cell(ui, text, color);
@@ -363,15 +396,15 @@ impl TableDelegate for Cells<'_> {
     }
 
     fn cell_ui(&mut self, ui: &mut egui::Ui, cell: &CellInfo) {
-        let (Some(i), Some(dim)) = (
+        let (Some(i), Some(column)) = (
             usize::try_from(cell.row_nr)
                 .ok()
                 .and_then(|r| self.rows.get(r).copied()),
-            Dim::ALL.get(cell.col_nr).copied(),
+            self.columns.get(cell.col_nr).copied(),
         ) else {
             return;
         };
-        text_cell(ui, i18n::field(self.view, dim, i), FG);
+        text_cell(ui, i18n::field(self.view, column, i), FG);
     }
 
     fn default_row_height(&self) -> f32 {

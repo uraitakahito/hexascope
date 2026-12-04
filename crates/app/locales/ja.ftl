@@ -110,6 +110,7 @@ point-hover =
     cache 読み { $cache-read } ・ 書き { $cache-write }
     金額の内訳: cache 読み { $cost-cache-read } ・ 書き { $cost-cache-write } ・ 出力 { $cost-output } ・ 入力 { $cost-input }
     文脈 { $context }
+point-hover-line = { $name }: { $value }
 
 ## 空間
 
@@ -140,5 +141,6 @@ strip-play = ▶ 再生
 strip-stop = ■ 止める
 strip-canvas = 時の帯
 strip-bars = 棒: { $dim }・1 本 { $width }
+strip-bars-points = 棒: 点の数・1 本 { $width }
 strip-days = { $count } 日
 strip-hours = { $count } 時間

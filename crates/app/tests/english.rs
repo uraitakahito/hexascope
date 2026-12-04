@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 
 use hexascope_app::{App, Lang, Start, i18n, usage};
 use hexascope_core::Answer;
-use hexascope_core::Dim;
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -464,10 +463,13 @@ fn 欄の一覧は_時刻と名_金額_量の_3_列に並べ_巻かない() {
         .filter(|(_, rect)| rect.min.y > combo.max.y)
         .filter(|(name, _)| {
             i18n::set(Lang::En);
-            Dim::ALL.iter().any(|d| i18n::dim(*d) == *name)
+            usage()
+                .choices()
+                .into_iter()
+                .any(|c| i18n::label(usage(), c) == *name)
         })
         .collect();
-    assert_eq!(items.len(), Dim::ALL.len(), "{items:?}");
+    assert_eq!(items.len(), usage().choices().len(), "{items:?}");
     let column = |name: &str| {
         let x = items.iter().find(|(n, _)| n == name).unwrap().1.min.x;
         let mut xs: Vec<f32> = items.iter().map(|(_, r)| r.min.x).collect();

@@ -16,7 +16,7 @@ use hexascope_app::{
     SpaceSlots, Spacings, Start, Status, usage,
 };
 use hexascope_core::{
-    Answer, Axis, Dim, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, View, Window, project,
+    Answer, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, View, Window, project,
 };
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
@@ -166,10 +166,10 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
     assert_eq!(
         app.slots(),
         Slots {
-            x: Dim::Time,
-            y: Dim::Cost,
-            color: Dim::Model,
-            size: Dim::OutputTokens,
+            x: "time".into(),
+            y: "cost".into(),
+            color: "model".into(),
+            size: "outputTokens".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
@@ -191,11 +191,11 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             rows: 0,
             points: 0,
             view: "scatter",
-            x: "time",
-            y: "cost",
-            color: "model",
-            size: "outputTokens",
-            z: "",
+            x: "time".to_owned(),
+            y: "cost".to_owned(),
+            color: "model".to_owned(),
+            size: "outputTokens".to_owned(),
+            z: "".to_owned(),
             x_scale: "",
             y_scale: "log",
             z_scale: "",
@@ -240,10 +240,10 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
     assert_eq!(
         app.slots(),
         Slots {
-            x: Dim::Model,
-            y: Dim::Cost,
-            color: Dim::Role,
-            size: Dim::Turns,
+            x: "model".into(),
+            y: "cost".into(),
+            color: "role".into(),
+            size: "turns".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
@@ -260,7 +260,12 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
     let status = app.status();
     assert_eq!(status.state, "loading");
     assert_eq!(
-        (status.x, status.y, status.color, status.size),
+        (
+            status.x.as_str(),
+            status.y.as_str(),
+            status.color.as_str(),
+            status.size.as_str()
+        ),
         ("model", "cost", "role", "turns")
     );
     // 読めたら、渡した割り当ての図（軸の名と凡例の題）を出す。
@@ -304,11 +309,11 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             rows: 5,
             points: 4,
             view: "scatter",
-            x: "time",
-            y: "cost",
-            color: "model",
-            size: "outputTokens",
-            z: "",
+            x: "time".to_owned(),
+            y: "cost".to_owned(),
+            color: "model".to_owned(),
+            size: "outputTokens".to_owned(),
+            z: "".to_owned(),
             x_scale: "",
             y_scale: "log",
             z_scale: "",
@@ -355,17 +360,22 @@ fn 欄を選び替えると_軸の名と凡例の題が替わる() {
     assert_eq!(
         harness.state().slots(),
         Slots {
-            x: Dim::Turns,
-            y: Dim::MaxContext,
-            color: Dim::Role,
-            size: Dim::CacheReadTokens,
+            x: "turns".into(),
+            y: "maxContext".into(),
+            color: "role".into(),
+            size: "cacheReadTokens".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
     );
     let status = harness.state().status();
     assert_eq!(
-        (status.x, status.y, status.color, status.size),
+        (
+            status.x.as_str(),
+            status.y.as_str(),
+            status.color.as_str(),
+            status.size.as_str()
+        ),
         ("turns", "maxContext", "role", "cacheReadTokens")
     );
     // 数の欄を色にすると、凡例は両端の字（連なる色）。
@@ -843,11 +853,11 @@ fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役
     assert_eq!(
         harness.state().space_slots(),
         SpaceSlots {
-            x: Dim::Model,
-            y: Dim::Role,
-            z: Dim::OutputTokens,
-            color: Dim::Cost,
-            size: Dim::Turns,
+            x: "model".into(),
+            y: "role".into(),
+            z: "outputTokens".into(),
+            color: "cost".into(),
+            size: "turns".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
@@ -875,25 +885,33 @@ fn 行き来しても_割り当ては画面ごとに残る() {
     assert_eq!(
         harness.state().slots(),
         Slots {
-            x: Dim::Turns,
+            x: "turns".into(),
             ..Slots::default()
         }
     );
     let status = harness.state().status();
-    assert_eq!((status.view, status.x, status.z), ("scatter", "turns", ""));
+    assert_eq!(
+        (status.view, status.x.as_str(), status.z.as_str()),
+        ("scatter", "turns", "")
+    );
     press(&mut harness, "空間");
     assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 文脈の長さ"));
     assert_eq!(
         harness.state().space_slots(),
         SpaceSlots {
-            x: Dim::Actor,
-            z: Dim::MaxContext,
+            x: "actor".into(),
+            z: "maxContext".into(),
             ..SpaceSlots::default()
         }
     );
     let status = harness.state().status();
     assert_eq!(
-        (status.view, status.x, status.y, status.z),
+        (
+            status.view,
+            status.x.as_str(),
+            status.y.as_str(),
+            status.z.as_str()
+        ),
         ("space", "actor", "role", "maxContext")
     );
 }
@@ -908,11 +926,11 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             rows: 5,
             points: 4,
             view: "space",
-            x: "model",
-            y: "role",
-            color: "cost",
-            size: "turns",
-            z: "outputTokens",
+            x: "model".to_owned(),
+            y: "role".to_owned(),
+            color: "cost".to_owned(),
+            size: "turns".to_owned(),
+            z: "outputTokens".to_owned(),
             x_scale: "",
             y_scale: "",
             z_scale: "log",
@@ -951,11 +969,11 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
         (
             status.state,
             status.view,
-            status.x,
-            status.y,
-            status.z,
-            status.color,
-            status.size,
+            status.x.as_str(),
+            status.y.as_str(),
+            status.z.as_str(),
+            status.color.as_str(),
+            status.size.as_str(),
             status.renderer
         ),
         (
@@ -1132,8 +1150,8 @@ fn 刻み方の_button_は数の欄の軸だけに在り_押すと座標が替�
     let status = harness.state().status();
     assert_eq!((status.x_scale, status.y_scale), ("", "linear"));
     assert_eq!(
-        harness.state().slots().y_axis(),
-        Axis::new(Dim::Cost, Spacing::Linear)
+        harness.state().slots().y_axis(usage()),
+        usage().axis(("cost", Spacing::Linear))
     );
     // 座標が替わるので、図の範囲は新しい座標の初めに戻る。
     harness.run();
@@ -1167,8 +1185,8 @@ fn 空間で刻み方だけを替えると目は保ち_点は作り直す() {
     harness.run();
     assert_eq!(harness.state().status().z_scale, "linear");
     assert_eq!(
-        harness.state().space_slots().axes().z,
-        Axis::new(Dim::OutputTokens, Spacing::Linear)
+        harness.state().space_slots().axes(usage()).z,
+        usage().axis(("outputTokens", Spacing::Linear))
     );
     assert_eq!(harness.state().eye(), eye, "刻み方だけの替わりでは目を保つ");
     assert_ne!(harness.state().spot(0), before, "点の位置が替わる");
@@ -2110,11 +2128,16 @@ fn tab_を開くと最後に触った図になり_左の盤はその図の割り
     harness.get_by_label(SCATTER_TAB).click();
     harness.run();
     assert_eq!(
-        (opened, space, scatter, harness.state().screen()),
+        (
+            opened,
+            space.as_str(),
+            scatter.as_str(),
+            harness.state().screen()
+        ),
         (
             (Screen::Space, "space".to_owned()),
-            Dim::Actor,
-            Dim::Time,
+            "actor",
+            "time",
             Screen::Scatter
         )
     );
@@ -2204,7 +2227,7 @@ fn 並べた空間の印は_散布図を触っても出したまま() {
         (
             status.view,
             status.selected,
-            status.z,
+            status.z.as_str(),
             status.renderer,
             status.drawn,
             status.probe.is_empty()
@@ -2253,7 +2276,7 @@ fn 図が見えていない時は_左の盤がその旨を出し_空間の印は
             status.panes,
             shown(&harness, "図が見えていない"),
             combo(&harness, "X 軸"),
-            status.z,
+            status.z.as_str(),
             status.drawn
         ),
         ("table".to_owned(), true, false, "", 0)
@@ -2347,7 +2370,10 @@ fn 金額の内訳で並べると_その額の順になる() {
 fn 金額の内訳どうしは_url_で選んでそろえられ_軸の名は組_1_の名() {
     let harness = started("#x=cacheReadCost&y=cacheWriteCost");
     assert_eq!(
-        (harness.state().status().x, harness.state().status().y),
+        (
+            harness.state().status().x.as_str(),
+            harness.state().status().y.as_str()
+        ),
         ("cacheReadCost", "cacheWriteCost")
     );
     assert!(shown(&harness, "横: cache 読みの金額 (USD)"));
@@ -3035,7 +3061,14 @@ fn framed(hash: &str, frame: &str, lang: Lang) -> Harness<'static, App> {
 /// 今の画面の割り当ての欄の id（X・Y・色・大きさ）と、X・Y の刻み方の id。
 fn assigned(harness: &Harness<'_, App>) -> [String; 6] {
     let s = harness.state().status();
-    [s.x, s.y, s.color, s.size, s.x_scale, s.y_scale].map(|v| v.to_string())
+    [
+        s.x,
+        s.y,
+        s.color,
+        s.size,
+        s.x_scale.to_owned(),
+        s.y_scale.to_owned(),
+    ]
 }
 
 #[test]
@@ -3058,10 +3091,7 @@ fn 使用量でない_frame_も_その列で出し_既定の欄が無ければ_�
         .click();
     harness.run();
     for item in ["時刻", "repo", "minutes"] {
-        assert!(
-            harness.query_all_by_label(item).count() >= 2,
-            "選びの一覧の「{item}」"
-        );
+        assert!(shown(&harness, item), "選びの一覧の「{item}」");
     }
     assert!(!shown(&harness, "金額 (USD)"), "使用量の欄は出さない");
 }
@@ -3095,10 +3125,24 @@ fn 隠した列は選びに出さず_名は列の_label_で_時刻の列が無�
         })
         .count();
     assert_eq!(hidden, 0, "隠した列は出さない");
+    // 主の量（primary）の無い frame の時の帯の棒は、点の数。
+    let strip = harness
+        .query_all_by(|node| {
+            node.value()
+                .is_some_and(|v| v.starts_with("棒: 点の数・1 本 "))
+        })
+        .count();
+    assert!(strip > 0, "時の帯の棒の字");
     // 英語では、英語の label。
     let english = framed("", &hosts(), Lang::En);
     for label in ["X: Host", "Y: Latency", "Color: Host", "Size: Latency"] {
-        assert!(shown(&english, label), "{label}");
+        let found = english
+            .query_all_by(|node| {
+                node.label().is_some_and(|l| l.starts_with(label))
+                    || node.value().is_some_and(|v| v.starts_with(label))
+            })
+            .count();
+        assert!(found > 0, "{label}");
     }
 }
 

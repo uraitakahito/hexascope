@@ -121,6 +121,7 @@ point-hover =
     Cache read { $cache-read } · write { $cache-write }
     Cost: cache read { $cost-cache-read } · write { $cost-cache-write } · out { $cost-output } · in { $cost-input }
     Context { $context }
+point-hover-line = { $name }: { $value }
 
 ## 空間
 
@@ -154,6 +155,7 @@ strip-play = ▶ Play
 strip-stop = ■ Stop
 strip-canvas = Time strip
 strip-bars = Bars: { $dim } · { $width } each
+strip-bars-points = Bars: points · { $width } each
 strip-days = { $count ->
         [one] 1 day
        *[other] { $count } days

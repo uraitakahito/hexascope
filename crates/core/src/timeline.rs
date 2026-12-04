@@ -4,8 +4,6 @@
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::view::FRAME_SECONDS;
-
 /// 棒の数の上限。期間をこれより多くの棒に分けない（帯の 1 本が細くなりすぎる）。
 pub const BARS_MAX: usize = 400;
 
@@ -15,8 +13,9 @@ pub const BAR_HOURS: [i64; 5] = [1, 3, 6, 12, 24];
 /// 再生で、期間の初めから終わりまでを渡る時間（ミリ秒）。
 pub const PLAY_MS: i64 = 20_000;
 
-/// 窓の幅の下限（ミリ秒）。点の時の枠（10 分）より狭くしない。
-pub const WINDOW_MIN_MS: i64 = FRAME_SECONDS * 1000;
+/// 窓の幅の下限（ミリ秒。10 分）。画面の決まりで、frame の時刻の列の枠（`bucket`）には依らない（枠の無い frame・
+/// 時刻の列の無い frame でも同じ。使用量の frame の枠も 10 分）。
+pub const WINDOW_MIN_MS: i64 = 10 * 60 * 1000;
 
 /// 再生を、窓の無い所から始める時の窓の幅（ミリ秒。1 日）。
 pub const PLAY_WIDTH_MS: i64 = 24 * 3600 * 1000;
