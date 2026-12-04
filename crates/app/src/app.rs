@@ -213,6 +213,9 @@ impl App {
         self.refilter();
     }
 
+    /// 読めた frame を渡す（段 1-4 の試験を先に書くための仮の物）。
+    pub fn loaded_frame(&mut self, _frame: &hexascope_core::Frame) {}
+
     /// 絞りの字か答えが替わった: 点ごとに合うかを引き直す（名は欄ごとに 1 度だけ引く）。字が替わっても、絞りの決まりが
     /// 前と同じ（前後の空白だけ・合う名が同じ）なら、何もしない。空間は、見せる点を替えて送り直す（位置と色は作り直さない）。
     fn refilter(&mut self) {

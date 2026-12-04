@@ -84,7 +84,7 @@ fn start() -> Start {
     let hash = web_sys::window()
         .and_then(|window| window.location().hash().ok())
         .unwrap_or_default();
-    Start::parse(&hash)
+    Start::parse(&hash, crate::state::usage())
 }
 
 /// 初めの言語。`boot.js` が `<html lang>` に書いた物（`ja`・`en`）。読めなければ日本語。

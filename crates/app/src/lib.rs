@@ -33,7 +33,7 @@ pub use space::{Dots, EDGE, FILL, Renderer, Scene};
 pub use state::{
     Aligned, Aligns, Chosen, Config, Docs, Failure, Period, REFRESH_MS, Request, Screen, Slots,
     SpaceSlots, Spacings, Start, Status, hash_with_lang, letters, read, read_config, read_docs,
-    scale_id,
+    scale_id, usage,
 };
 
 // 試験（tests/）が使う。

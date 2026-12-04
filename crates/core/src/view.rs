@@ -7,7 +7,7 @@
 use time::OffsetDateTime;
 
 use crate::bridge::frame_of;
-use crate::dim::{Axis, Dim, Spacing};
+use crate::dim::{Axis, Dim, Kind, Spacing};
 use crate::frame::{Decimals, Field, FieldType, Frame};
 use crate::points::{self, Merged, MergedColumn};
 use crate::rows::{Answer, NO_NAME};
@@ -473,6 +473,18 @@ impl View {
     /// 名 `name` の列の番号。
     pub fn index(&self, name: &str) -> Option<usize> {
         self.merged.index(name)
+    }
+
+    /// 画面の欄の選びに出す列（隠していない列の番号。frame の並び）。
+    pub fn choices(&self) -> Vec<usize> {
+        // 段 1-4 の試験を先に書くための仮の物。
+        Vec::new()
+    }
+
+    /// 列の種類。無い列は無い。
+    pub fn kind(&self, _column: usize) -> Option<Kind> {
+        // 段 1-4 の試験を先に書くための仮の物。
+        None
     }
 
     /// 欄 `dim` の列の番号（id（[`Dim::id`]）の同じ列）。frame に無ければ無い。
@@ -2260,5 +2272,116 @@ mod tests {
         let bars = view.bars(span);
         assert_eq!(bars.width_ms, 3_600_000);
         assert_eq!(bars.cost_micro_usd, [2_000_000, 3_000_012, 0]);
+    }
+
+    /// 時刻の列が無く、隠した鍵の列（`hostId`）の在る frame（ホストごとの待ち時間）。a は id の違う 2 つのホスト。
+    fn hosts() -> Frame {
+        let v = serde_json::json!({
+            "protocol": "hexascope/1",
+            "source": {"name": "hosts"},
+            "from": "2026-12-01T00:00:00Z",
+            "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "host", "type": "string", "role": "dimension",
+                 "label": {"ja": "ホスト", "en": "Host"}},
+                {"name": "hostId", "type": "string", "role": "dimension", "key": true, "hidden": true},
+                {"name": "latency", "type": "number", "role": "measure", "unit": "ms", "agg": "max",
+                 "label": {"ja": "待ち時間", "en": "Latency"}},
+                {"name": "bytes", "type": "integer", "role": "measure", "unit": "By", "log": true},
+                {"name": "spend", "type": "number", "role": "measure", "currency": "USD"}
+            ],
+            "values": [
+                ["a", "a", "b"],
+                ["1", "2", "3"],
+                [12.0, 30.0, 7.5],
+                [100, 2000, 30],
+                [0.5, 1.0, 0.25]
+            ]
+        });
+        Frame::parse(&v.to_string()).unwrap()
+    }
+
+    #[test]
+    fn 欄の選びは隠していない列を_frame_の並びで_種類は列の値の形から() {
+        let view = View::from_frame(&hosts());
+        assert_eq!(
+            view.choices(),
+            [0, 2, 3, 4],
+            "隠した hostId は選びに出さない"
+        );
+        assert_eq!(
+            (0..5).map(|c| view.kind(c)).collect::<Vec<_>>(),
+            [
+                Some(Kind::Category),
+                Some(Kind::Category),
+                Some(Kind::Number),
+                Some(Kind::Number),
+                Some(Kind::Number)
+            ]
+        );
+        assert_eq!(view.kind(5), None, "無い列");
+        // 使用量の frame の欄の選びは、今までの 18 の欄（Dim::ALL の並び）。
+        let usage = View::new(&Answer::default());
+        let ids: Vec<&str> = usage
+            .choices()
+            .into_iter()
+            .map(|c| usage.fields[c].name.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "time",
+                "model",
+                "role",
+                "key",
+                "actor",
+                "agent",
+                "cost",
+                "costPerResponse",
+                "cacheReadCost",
+                "cacheWriteCost",
+                "outputCost",
+                "inputCost",
+                "inputTokens",
+                "outputTokens",
+                "cacheReadTokens",
+                "cacheWriteTokens",
+                "turns",
+                "maxContext",
+            ]
+        );
+        assert_eq!(usage.kind(0), Some(Kind::Time));
+    }
+
+    #[test]
+    fn 時刻の列の無い_frame_も点にし_点の時刻と束ねる枠は無い() {
+        let view = View::from_frame(&hosts());
+        // 隠した鍵（hostId）で束ねる: 行ごとに id が違うので、3 点。
+        assert_eq!(view.len(), 3);
+        assert_eq!(view.bucket_ms(), None);
+        assert!((0..view.len()).all(|i| view.t_ms(i).is_none()));
+        // 時刻が無くても、カテゴリと数の座標は在る（散布図に置ける）。主の量が無いので、点の数の多い順。
+        assert_eq!(view.categories_of(0), ["a", "b"]);
+        close(view.value_of(2, Spacing::Linear, 1), 30.0);
+        close(view.value_of(3, Spacing::Log, 1), 2000f64.log10());
+        // 時の帯の棒には、時刻の無い点を数えない。
+        let span =
+            crate::timeline::Span::parse("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z").unwrap();
+        assert!(view.bars(span).cost_micro_usd.iter().all(|v| *v == 0));
+    }
+
+    #[test]
+    fn 名の同じ_2_つの席は_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
+        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えの席の表に同じ名が 2 つ。橋は表の番号を、隠した id の列
+        // `actorId` にする）。段 1-3b から、席は id で束ねるので 2 点（名で束ねていた前の画面では 1 点）。名の列 `actor` の
+        // カテゴリ（凡例・軸の並び・色）は名で引くので 1 つ。
+        let mut a = answer(&[BASE, BASE]);
+        a.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
+        a.rows.actor = vec![0, 1];
+        let view = View::new(&a);
+        assert_eq!(view.len(), 2);
+        assert_eq!(view.categories(Dim::Actor), ["se.1"]);
+        assert_eq!(view.text(Dim::Actor, 0), view.text(Dim::Actor, 1));
+        assert_eq!(view.color(Dim::Actor, 0), view.color(Dim::Actor, 1));
     }
 }

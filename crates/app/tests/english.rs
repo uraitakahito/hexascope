@@ -12,7 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
-use hexascope_app::{App, Lang, Start, i18n};
+use hexascope_app::{App, Lang, Start, i18n, usage};
 use hexascope_core::Answer;
 use hexascope_core::Dim;
 
@@ -83,7 +83,7 @@ fn shown_with(mut app: App, json: Value, width: f32) -> Harness<'static, App> {
 
 fn english(hash: &str, json: Value, width: f32) -> Harness<'static, App> {
     shown_with(
-        App::starting(Start::parse(hash)).with_lang(Lang::En),
+        App::starting(Start::parse(hash, usage())).with_lang(Lang::En),
         json,
         width,
     )
@@ -108,7 +108,11 @@ fn anywhere(harness: &Harness<'_, App>, text: &str) -> bool {
 
 #[test]
 fn 上の帯の切り替えで_英語と日本語を行き来し_割り当てと選びは保つ() {
-    let mut harness = shown_with(App::starting(Start::parse("#color=role")), sample(), 1280.0);
+    let mut harness = shown_with(
+        App::starting(Start::parse("#color=role", usage())),
+        sample(),
+        1280.0,
+    );
     assert_eq!(harness.state().lang(), Lang::Ja);
     assert!(has(&harness, "読み直す"));
     assert_eq!(harness.state().status().lang, "ja");

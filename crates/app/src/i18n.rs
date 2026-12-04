@@ -175,6 +175,11 @@ pub fn dim(dim: Dim) -> String {
     }
 }
 
+/// 列 `column` の名（段 1-4 の試験を先に書くための仮の物）。
+pub fn label(_view: &View, _column: usize) -> String {
+    String::new()
+}
+
 /// 刻み方の名。
 pub fn spacing(spacing: Spacing) -> String {
     match spacing {
@@ -241,6 +246,34 @@ mod tests {
             Spacing::ALL.map(spacing),
             ["log", "等間隔"].map(str::to_owned)
         );
+    }
+
+    #[test]
+    fn 欄の名は_今の言語の_label_訳の_file_の名_ほかの言語の_label_列の_id_の順に引く() {
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "cost", "type": "number", "role": "measure"},
+                {"name": "minutes", "type": "number", "role": "measure"},
+                {"name": "host", "type": "string", "role": "dimension",
+                 "label": {"ja": "ホスト", "en": "Host"}},
+                {"name": "only", "type": "string", "role": "dimension", "label": {"ja": "だけ"}},
+                {"name": "turns", "type": "number", "role": "measure", "label": {"ja": "回"}}
+            ],
+            "values": [[1.0], [2.0], ["a"], ["b"], [3.0]]
+        });
+        let view = View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap());
+        let names = || (0..5).map(|c| label(&view, c)).collect::<Vec<_>>();
+        // 訳の file の名は、使用量の frame の id の列（今までの欄の名と同じ字）。
+        assert_eq!(names(), ["金額 (USD)", "minutes", "ホスト", "だけ", "回"]);
+        set(Lang::En);
+        assert_eq!(
+            names(),
+            ["Cost (USD)", "minutes", "Host", "だけ", "Turns"],
+            "英語の label が無ければ、訳の file の名、それも無ければ日本語の label"
+        );
+        set(Lang::Ja);
     }
 
     #[test]

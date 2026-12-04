@@ -12,11 +12,11 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    Aligns, App, Docs, Failure, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots,
-    SpaceSlots, Spacings, Start, Status,
+    Aligns, App, Docs, Failure, Lang, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots,
+    SpaceSlots, Spacings, Start, Status, usage,
 };
 use hexascope_core::{
-    Answer, Axis, Dim, Eye, Matrix, ORIGIN, Rect, Spacing, Span, Window, project,
+    Answer, Axis, Dim, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, View, Window, project,
 };
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
@@ -234,7 +234,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
 
 #[test]
 fn 初めの状態を渡すと_その期間で読み_その割り当てで出す() {
-    let start = Start::parse("#days=7&x=model&y=cost&color=role&size=turns");
+    let start = Start::parse("#days=7&x=model&y=cost&color=role&size=turns", usage());
     let mut app = App::starting(start);
     assert_eq!(app.period(), Period::Week);
     assert_eq!(
@@ -942,7 +942,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
         "空間では原点の印を書く"
     );
     // 初めの状態で空間を開く（まだ読んでいない）。x などは空間の割り当てに効く。
-    let mut app = App::starting(Start::parse("#view=space&x=role&z=turns"));
+    let mut app = App::starting(Start::parse("#view=space&x=role&z=turns", usage()));
     assert_eq!(app.screen(), Screen::Space);
     assert_eq!(app.slots(), Slots::default());
     assert!(app.poll(NOW).is_some());
@@ -1278,8 +1278,8 @@ impl Recorder {
 
 /// 描き手を渡して、空間で開き、見本の答えを読んだ画面。
 fn handed(recorder: &Recorder) -> Harness<'static, App> {
-    let mut app =
-        App::starting(Start::parse("#view=space")).with_renderer(Box::new(recorder.clone()));
+    let mut app = App::starting(Start::parse("#view=space", usage()))
+        .with_renderer(Box::new(recorder.clone()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     harness(app)
@@ -1453,7 +1453,7 @@ fn assert_near(actual: Option<Window>, expected: Window, slack: i64) {
 
 /// 初めの状態 `hash` で始め、見本の答えを読んだ画面。
 fn started(hash: &str) -> Harness<'static, App> {
-    let mut app = App::starting(Start::parse(hash));
+    let mut app = App::starting(Start::parse(hash, usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     harness(app)
@@ -1539,7 +1539,10 @@ fn 帯を_2_度押すと窓を外す() {
 
 #[test]
 fn esc_は窓が在れば窓を外し_選びは残す_窓が無ければ選びを外す() {
-    let mut app = App::starting(Start::parse(&format!("#view=space&window={NOV_28}")));
+    let mut app = App::starting(Start::parse(
+        &format!("#view=space&window={NOV_28}"),
+        usage(),
+    ));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -1567,7 +1570,10 @@ fn esc_は窓が在れば窓を外し_選びは残す_窓が無ければ選び�
 
 #[test]
 fn 窓の外の点は_指を乗せても当たらず_押しても選ばない_選んだ点は残す() {
-    let mut app = App::starting(Start::parse(&format!("#view=space&window={NOV_28}")));
+    let mut app = App::starting(Start::parse(
+        &format!("#view=space&window={NOV_28}"),
+        usage(),
+    ));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -1591,7 +1597,10 @@ fn 窓の外の点は_指を乗せても当たらず_押しても選ばない_�
 
 #[test]
 fn 窓の内の点の数と_空間の窓の内と外のいちばん手前の点の印() {
-    let mut app = App::starting(Start::parse(&format!("#view=space&window={NOV_28}")));
+    let mut app = App::starting(Start::parse(
+        &format!("#view=space&window={NOV_28}"),
+        usage(),
+    ));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -1677,7 +1686,7 @@ fn 再生は_始めた後の初めの_poll_では進まず_次から時刻の差
 #[test]
 fn 入口の_play_は_読むのにかかった時を数えず_期間の初めから始める() {
     let span = sample_span();
-    let mut app = App::starting(Start::parse("#play=1"));
+    let mut app = App::starting(Start::parse("#play=1", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     // 答えが届くまでに 3 秒かかった。
@@ -1698,7 +1707,7 @@ fn 入口の_play_は_読むのにかかった時を数えず_期間の初めか
 #[test]
 fn 再生の_1_歩は_250_ミリ秒より長い時を_250_ミリ秒として進む() {
     let span = sample_span();
-    let mut app = App::starting(Start::parse("#play=1"));
+    let mut app = App::starting(Start::parse("#play=1", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     app.poll(NOW + 10);
@@ -1729,7 +1738,7 @@ fn space_の鍵で再生し_もう_1_度で止める() {
 fn 入口の_window_と_play_は_初めの答えが届いた時に効く() {
     let start = win(day(10), day(12));
     // 窓: 答えの前は無く、届いたら効く。
-    let mut app = App::starting(Start::parse(&format!("#window={}", start.text())));
+    let mut app = App::starting(Start::parse(&format!("#window={}", start.text()), usage()));
     assert!(app.poll(NOW).is_some());
     let before = app.window();
     app.loaded(answer(sample()));
@@ -1737,15 +1746,19 @@ fn 入口の_window_と_play_は_初めの答えが届いた時に効く() {
     // 期間の外の窓は外す。
     let mut outside = App::starting(Start::parse(
         "#window=2025-01-01T00:00:00Z/2025-01-02T00:00:00Z",
+        usage(),
     ));
     assert!(outside.poll(NOW).is_some());
     outside.loaded(answer(sample()));
     // play=1: 窓が無ければ、期間の初めから 1 日の幅で再生する。窓が在れば、その窓から。
-    let mut play = App::starting(Start::parse("#play=1"));
+    let mut play = App::starting(Start::parse("#play=1", usage()));
     assert!(play.poll(NOW).is_some());
     let play_before = play.playing();
     play.loaded(answer(sample()));
-    let mut both = App::starting(Start::parse(&format!("#window={}&play=1", start.text())));
+    let mut both = App::starting(Start::parse(
+        &format!("#window={}&play=1", start.text()),
+        usage(),
+    ));
     assert!(both.poll(NOW).is_some());
     both.loaded(answer(sample()));
     let span = sample_span();
@@ -1838,7 +1851,10 @@ fn 狭い窓は_中を引くと動く() {
         to_ms: ms("2026-11-28T12:34:56Z"),
     };
     let start = win(span.from_ms + 100 * DAY, span.from_ms + 101 * DAY);
-    let mut app = App::starting(Start::parse(&format!("#days=365&window={}", start.text())));
+    let mut app = App::starting(Start::parse(
+        &format!("#days=365&window={}", start.text()),
+        usage(),
+    ));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(year));
     let mut harness = harness(app);
@@ -2076,7 +2092,7 @@ fn 上の帯の空間は_空間の_tab_を開き_最後に触った図にする(
         ("space".to_owned(), "space", true)
     );
     // #view=space で開くと、初めから空間の tab。
-    let mut app = App::starting(Start::parse("#view=space"));
+    let mut app = App::starting(Start::parse("#view=space", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     assert_eq!(app.status().panes, "space");
@@ -2377,7 +2393,7 @@ fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() 
 
 #[test]
 fn 行を押すと_その点を選び_右の盤に出す() {
-    let mut app = App::starting(Start::parse("#view=space"));
+    let mut app = App::starting(Start::parse("#view=space", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -2396,7 +2412,7 @@ fn 行を押すと_その点を選び_右の盤に出す() {
 
 #[test]
 fn 空間で点を選ぶと_表のその行を明るくする() {
-    let mut app = App::starting(Start::parse("#view=space"));
+    let mut app = App::starting(Start::parse("#view=space", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -2415,7 +2431,7 @@ fn 空間で点を選ぶと_表のその行を明るくする() {
 
 #[test]
 fn 絞りの字を打つと_合わない点は図と表から消え_指も当たらない() {
-    let mut app = App::starting(Start::parse("#view=space"));
+    let mut app = App::starting(Start::parse("#view=space", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -2541,7 +2557,7 @@ fn 散布図でも_窓の外と絞りで隠した点は押しても選ばず_選
 
 #[test]
 fn 行を押しても表は巻かず_図で選ぶと巻き_読み直しで同じ点なら巻かない() {
-    let mut app = App::starting(Start::parse("#view=space"));
+    let mut app = App::starting(Start::parse("#view=space", usage()));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(sample()));
     let mut harness = harness(app);
@@ -2762,6 +2778,7 @@ fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押�
     json["rows"]["inputTokens"] = json!([1, 1, 2, 3, 1]);
     let mut app = App::starting(Start::parse(
         "#x=inputTokens&y=outputTokens&xscale=linear&yscale=linear",
+        usage(),
     ));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(json));
@@ -2801,6 +2818,7 @@ fn 潰れたのが値段の付かない文脈の長さなら_値段の注は出�
     json["rows"]["maxContext"] = json!([61_000, 61_001, 61_002, 61_000, 61_001]);
     let mut app = App::starting(Start::parse(
         "#x=maxContext&y=outputTokens&xscale=linear&yscale=linear",
+        usage(),
     ));
     assert!(app.poll(NOW).is_some());
     app.loaded(answer(json));
@@ -2970,4 +2988,157 @@ fn 左の盤に点の種類の切り替えは無い() {
             "「{label}」の button は無い"
         );
     }
+}
+
+// ---- 使用量でない frame（画面は frame の列の一覧で動く） ----
+
+/// 例の最小の frame（`docs/src/protocol/example-minimal.json`。時刻・repo・minutes）。
+const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
+
+/// 時刻の列が無く、隠した鍵の列（`hostId`）と label の在る frame（ホストごとの待ち時間）。a は id の違う 2 つのホスト。
+fn hosts() -> String {
+    json!({
+        "protocol": "hexascope/1",
+        "source": {"name": "hosts"},
+        "from": "2026-11-21T12:34:56Z",
+        "to": "2026-11-28T12:34:56Z",
+        "asOf": "2026-11-28T12:34:56.789Z",
+        "fields": [
+            {"name": "host", "type": "string", "role": "dimension",
+             "label": {"ja": "ホスト", "en": "Host"}},
+            {"name": "hostId", "type": "string", "role": "dimension", "key": true, "hidden": true},
+            {"name": "latency", "type": "number", "role": "measure", "unit": "ms", "agg": "max",
+             "label": {"ja": "待ち時間", "en": "Latency"}},
+            {"name": "bytes", "type": "integer", "role": "measure", "unit": "By", "log": true},
+            {"name": "spend", "type": "number", "role": "measure", "currency": "USD"}
+        ],
+        "values": [
+            ["a", "a", "b"],
+            ["1", "2", "3"],
+            [12.0, 30.0, 7.5],
+            [100, 2000, 30],
+            [0.5, 1.0, 0.25]
+        ]
+    })
+    .to_string()
+}
+
+/// 入口の URL の `#` の引数 `hash`（frame `frame` の列で読む）で始めた画面に、その frame を渡して、枠に載せる。
+fn framed(hash: &str, frame: &str, lang: Lang) -> Harness<'static, App> {
+    let frame = Frame::parse(frame).unwrap();
+    let mut app = App::starting(Start::parse(hash, &View::from_frame(&frame))).with_lang(lang);
+    assert!(app.poll(NOW).is_some());
+    app.loaded_frame(&frame);
+    harness(app)
+}
+
+/// 今の画面の割り当ての欄の id（X・Y・色・大きさ）と、X・Y の刻み方の id。
+fn assigned(harness: &Harness<'_, App>) -> [String; 6] {
+    let s = harness.state().status();
+    [s.x, s.y, s.color, s.size, s.x_scale, s.y_scale].map(|v| v.to_string())
+}
+
+#[test]
+fn 使用量でない_frame_も_その列で出し_既定の欄が無ければ_時刻の列_初めの数_初めの名で埋める() {
+    let mut harness = framed("", MINIMAL, Lang::Ja);
+    let status = harness.state().status();
+    assert_eq!((status.state, status.rows, status.points), ("ready", 2, 2));
+    // 既定（時刻・金額・モデル・出力トークン）のうち、在るのは時刻だけ。金額と出力トークンは初めの数、モデルは初めの名。
+    assert_eq!(
+        assigned(&harness),
+        ["time", "minutes", "repo", "minutes", "", "log"].map(str::to_owned)
+    );
+    // 名: label が無ければ訳の file の名（時刻）、それも無ければ列の id。
+    for label in ["横: 時刻", "縦: minutes", "色: repo", "大きさ: minutes"] {
+        assert!(shown(&harness, label), "{label}");
+    }
+    // 欄の選びは、frame の列だけ。
+    harness
+        .get_by_role_and_label(Role::ComboBox, "X 軸")
+        .click();
+    harness.run();
+    for item in ["時刻", "repo", "minutes"] {
+        assert!(
+            harness.query_all_by_label(item).count() >= 2,
+            "選びの一覧の「{item}」"
+        );
+    }
+    assert!(!shown(&harness, "金額 (USD)"), "使用量の欄は出さない");
+}
+
+#[test]
+fn 隠した列は選びに出さず_名は列の_label_で_時刻の列が無ければ_x_は初めの名() {
+    let mut harness = framed("", &hosts(), Lang::Ja);
+    assert_eq!(
+        assigned(&harness),
+        ["host", "latency", "host", "latency", "", "linear"].map(str::to_owned)
+    );
+    for label in [
+        "横: ホスト",
+        "縦: 待ち時間",
+        "色: ホスト",
+        "大きさ: 待ち時間",
+    ] {
+        assert!(shown(&harness, label), "{label}");
+    }
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Y 軸")
+        .click();
+    harness.run();
+    for item in ["ホスト", "待ち時間", "bytes", "spend"] {
+        assert!(shown(&harness, item), "選びの一覧の「{item}」");
+    }
+    let hidden = harness
+        .query_all_by(|node| {
+            node.label().is_some_and(|l| l.contains("hostId"))
+                || node.value().is_some_and(|v| v.contains("hostId"))
+        })
+        .count();
+    assert_eq!(hidden, 0, "隠した列は出さない");
+    // 英語では、英語の label。
+    let english = framed("", &hosts(), Lang::En);
+    for label in ["X: Host", "Y: Latency", "Color: Host", "Size: Latency"] {
+        assert!(shown(&english, label), "{label}");
+    }
+}
+
+#[test]
+fn 入口の_url_の欄の_id_は_その_frame_の列の_id_で_無い_id_は既定の決め方で埋める() {
+    let harness = framed(
+        "#x=latency&y=bytes&color=spend&size=nope",
+        &hosts(),
+        Lang::Ja,
+    );
+    assert_eq!(
+        assigned(&harness),
+        ["latency", "bytes", "spend", "latency", "linear", "log"].map(str::to_owned)
+    );
+    assert!(shown(&harness, "縦: bytes"));
+    // 使用量の列の id（この frame に無い）は、既定の決め方。
+    let harness = framed("#x=cost&color=model&yscale=log", &hosts(), Lang::Ja);
+    assert_eq!(
+        assigned(&harness),
+        ["host", "latency", "host", "latency", "", "log"].map(str::to_owned)
+    );
+}
+
+#[test]
+fn 時刻の無い点は散布図に置いて選べ_時の窓が在れば窓の外() {
+    let mut harness = framed("", &hosts(), Lang::Ja);
+    let status = harness.state().status();
+    assert_eq!((status.points, status.inside), (3, 3));
+    let at = scatter_spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert!(!harness.state().status().selected.is_empty(), "選べる");
+    // 時の窓が在れば、時刻の無い点は窓の外（数えず、灰で描き、選ばない）。
+    let windowed = framed(
+        "#window=2026-11-27T00:00:00Z/2026-11-28T00:00:00Z",
+        &hosts(),
+        Lang::Ja,
+    );
+    let status = windowed.state().status();
+    assert_eq!(
+        (status.window.is_empty(), status.points, status.inside),
+        (false, 3, 0)
+    );
 }

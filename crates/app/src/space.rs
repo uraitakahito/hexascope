@@ -1099,6 +1099,39 @@ mod tests {
     }
 
     #[test]
+    fn 時刻の無い点の_gpu_の時刻は_どの窓より前で_窓が在れば窓の外に描く() {
+        // 時刻の列の無い frame（どの点も時刻が無い）と、使用量の答え（時刻の在る点）。
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "host", "type": "string", "role": "dimension"},
+                {"name": "latency", "type": "number", "role": "measure"}
+            ],
+            "values": [["a", "b"], [1.0, 2.0]]
+        });
+        let timeless = View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap());
+        let lens = Lens {
+            base_ms: 1_000,
+            window: None,
+        };
+        let edges = hexascope_core::space::EXTENT;
+        let dots = Dots::new(&timeless, SpaceSlots::default(), lens, &[], edges);
+        assert_eq!(dots.t, [f32::MIN; 2]);
+        // どの窓の始めの秒よりも前なので、GPU の窓の内外の決め（始めより前は外）で、窓が在れば窓の外に描く
+        // （CPU の決め（時刻の無い点は窓の外）と同じ）。
+        // 時刻の在る点は、期間の初めからの秒。
+        let dots = Dots::new(
+            &View::new(&answer()),
+            SpaceSlots::default(),
+            lens,
+            &[],
+            edges,
+        );
+        assert_eq!(dots.t[0], lens.seconds(1_793_491_200_000));
+    }
+
+    #[test]
     fn 描き手が無ければ_painter_在れば_gpu() {
         #[derive(Debug)]
         struct Nothing;
