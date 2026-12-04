@@ -2,29 +2,199 @@
 //!
 //! 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。それまで、一般のまとめ方（[`crate::points::merge`]）を、
 //! 今の答えで試し、今の画面のまとめ方（[`crate::view::merge`]）と同じ点になることを確かめるのに使う。
-use crate::frame::{Frame, Hints, Source, Text};
-use crate::rows::Answer;
+use crate::frame::{
+    Agg, Column, Decimals, Field, FieldType, Frame, Hints, Role, Slots, Source, Text, ViewName,
+    timestamp,
+};
+use crate::rows::{Answer, Cut};
+
+/// 時の枠の長さ（10 分。ミリ秒）。
+const BUCKET_MS: i64 = 10 * 60 * 1000;
 
 /// 今の答えを、castlist の使用量の frame（`docs/src/protocol/example-usage.json` と同じ列と手がかり）にする。
+/// 解説の結び（`hints.explain`）は、URL が server の設定から来るので持たない。
+///
+/// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
+/// USD に、数は `f64` にする。1 回あたりの金額（比の列）は値を持たない。列の長さが足りない行は、今の画面のまとめ方と同じく捨てる
+/// （どの列も、いちばん短い列の長さまで）。
 ///
 /// 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。
 pub fn frame_of(answer: &Answer) -> Frame {
+    let fields = fields();
+    let r = &answer.rows;
+    let n = [
+        r.t.len(),
+        r.actor.len(),
+        r.model.len(),
+        r.role.len(),
+        r.key.len(),
+        r.agent.len(),
+        r.cost_micro_usd.len(),
+        r.input_tokens.len(),
+        r.output_tokens.len(),
+        r.cache_read_tokens.len(),
+        r.cache_write_tokens.len(),
+        r.cache_read_cost_micro_usd.len(),
+        r.cache_write_cost_micro_usd.len(),
+        r.output_cost_micro_usd.len(),
+        r.input_cost_micro_usd.len(),
+        r.turns.len(),
+        r.max_context.len(),
+    ]
+    .into_iter()
+    .min()
+    .unwrap_or(0);
+    let names = |table: &[String], index: &[u32]| {
+        Column::Text(
+            index[..n]
+                .iter()
+                .map(|i| table.get(*i as usize).cloned())
+                .collect(),
+        )
+    };
+    let usd =
+        |micro: &[i64]| Column::Number(micro[..n].iter().map(|m| Some(*m as f64 / 1e6)).collect());
+    let count =
+        |values: &[i64]| Column::Number(values[..n].iter().map(|v| Some(*v as f64)).collect());
+    // `fields` と同じ並び。
+    let columns = vec![
+        Column::Time(r.t[..n].iter().map(|t| timestamp(t)).collect()),
+        names(&answer.models, &r.model),
+        names(&answer.roles, &r.role),
+        names(&answer.keys, &r.key),
+        names(&answer.actors, &r.actor),
+        names(&answer.agents, &r.agent),
+        usd(&r.cost_micro_usd),
+        Column::Number(vec![None; n]),
+        usd(&r.cache_read_cost_micro_usd),
+        usd(&r.cache_write_cost_micro_usd),
+        usd(&r.output_cost_micro_usd),
+        usd(&r.input_cost_micro_usd),
+        count(&r.input_tokens),
+        count(&r.output_tokens),
+        count(&r.cache_read_tokens),
+        count(&r.cache_write_tokens),
+        count(&r.turns),
+        count(&r.max_context),
+    ];
+    let at = |name: &str| fields.iter().position(|field| field.name == name);
+    let hints = Hints {
+        scatter: Slots {
+            x: at("time"),
+            y: at("cost"),
+            z: None,
+            color: at("model"),
+            size: at("outputTokens"),
+        },
+        space: Slots {
+            x: at("model"),
+            y: at("role"),
+            z: at("outputTokens"),
+            color: at("cost"),
+            size: at("turns"),
+        },
+        primary: at("cost"),
+        explain: None,
+        views: Some(vec![ViewName::Scatter, ViewName::Space]),
+    };
     Frame {
         source: Source {
-            name: String::new(),
-            title: Text::default(),
+            name: "castlist".to_owned(),
+            title: Text {
+                ja: Some("AI の使用量".to_owned()),
+                en: Some("AI usage".to_owned()),
+            },
         },
-        table: None,
+        table: Some("usage".to_owned()),
         from: answer.from.clone(),
         to: answer.to.clone(),
-        as_of: None,
-        fields: Vec::new(),
-        columns: Vec::new(),
+        as_of: answer.as_of.clone(),
+        fields,
+        columns,
         next: None,
-        truncated: false,
-        truncated_by: None,
-        hints: Hints::default(),
+        truncated: answer.truncated,
+        truncated_by: answer.truncated_by.map(|cut| {
+            match cut {
+                Cut::Pages => "pages",
+                Cut::Time => "time",
+            }
+            .to_owned()
+        }),
+        hints,
     }
+}
+
+/// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
+fn fields() -> Vec<Field> {
+    let base = |name: &str, kind: FieldType, role: Role| Field {
+        name: name.to_owned(),
+        kind,
+        role,
+        label: Text::default(),
+        description: Text::default(),
+        unit: None,
+        currency: None,
+        log: false,
+        floor: 1.0,
+        decimals: None,
+        bucket_ms: None,
+        key: false,
+        agg: if role == Role::Measure {
+            Agg::Sum
+        } else {
+            Agg::Latest
+        },
+    };
+    let key = |name: &str| Field {
+        key: true,
+        ..base(name, FieldType::String, Role::Dimension)
+    };
+    let usd = |name: &str, floor: f64, min: u8, max: u8| Field {
+        currency: Some("USD".to_owned()),
+        log: true,
+        floor,
+        decimals: Some(Decimals::Range { min, max }),
+        ..base(name, FieldType::Number, Role::Measure)
+    };
+    let count = |name: &str, unit: &str| Field {
+        unit: Some(unit.to_owned()),
+        log: true,
+        ..base(name, FieldType::Integer, Role::Measure)
+    };
+    vec![
+        Field {
+            bucket_ms: Some(BUCKET_MS),
+            ..base("time", FieldType::Datetime, Role::Time)
+        },
+        key("model"),
+        base("role", FieldType::String, Role::Dimension),
+        base("key", FieldType::String, Role::Dimension),
+        key("actor"),
+        key("agent"),
+        usd("cost", 0.001, 2, 4),
+        Field {
+            // 金額（6）÷ 回の数（16）。
+            agg: Agg::Ratio {
+                numerator: 6,
+                denominator: 16,
+            },
+            ..usd("costPerResponse", 0.0001, 3, 4)
+        },
+        usd("cacheReadCost", 1e-6, 2, 6),
+        usd("cacheWriteCost", 1e-6, 2, 6),
+        usd("outputCost", 1e-6, 2, 6),
+        usd("inputCost", 1e-6, 2, 6),
+        count("inputTokens", "{token}"),
+        count("outputTokens", "{token}"),
+        count("cacheReadTokens", "{token}"),
+        count("cacheWriteTokens", "{token}"),
+        count("turns", "{turn}"),
+        Field {
+            agg: Agg::Max,
+            log: false,
+            ..count("maxContext", "{token}")
+        },
+    ]
 }
 
 #[cfg(test)]

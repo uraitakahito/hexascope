@@ -61,12 +61,180 @@ impl Merged {
     }
 }
 
-/// frame の行を束ねて点にする。
+/// frame の行を束ねて点にする（決まりは、この file の頭）。
+///
+/// 列ごとのまとめ方（[`Agg`]）: `sum` は足し、`max`・`min` は大きい方・小さい方（どれも、値の無い行は見ず、みな無ければ無い）。
+/// `latest` は時刻の遅い行の値（同じ時刻なら先に来た行の値）。`median` は束ねが起きた点では無い。
+/// 比は、束ねた後の分子 ÷ 分母（分子か分母が無いか、分母が 0 なら無い）。名の列と、時刻の役でない時刻の列は、
+/// `latest` の行の値（鍵の列は、どの行も同じ値）。
 pub fn merge(frame: &Frame) -> Merged {
-    let _ = (frame, Agg::Sum, Role::Time, NO_NAME);
-    let _: Option<&Column> = None;
-    let _: HashMap<(), ()> = HashMap::new();
-    Merged::default()
+    let fields = &frame.fields;
+    let time = fields.iter().position(|field| field.role == Role::Time);
+    let times = time.and_then(|i| match frame.columns.get(i) {
+        Some(Column::Time(values)) => Some(values.as_slice()),
+        _ => None,
+    });
+    let bucket = time.and_then(|i| fields[i].bucket_ms).filter(|ms| *ms > 0);
+    // 名の列ごとの、名の表と、行ごとの番号。
+    let tables: Vec<Option<(Vec<String>, Vec<u32>)>> = frame
+        .columns
+        .iter()
+        .map(|column| match column {
+            Column::Text(values) => Some(table(values)),
+            _ => None,
+        })
+        .collect();
+    let keys: Vec<usize> = (0..fields.len()).filter(|i| fields[*i].key).collect();
+
+    // 点ごとの、束ねた行の番号（行の順）。並びは、鍵が初めて出た順。
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    // 鍵（枠の番号・鍵の列の値）→ `groups` の中の位置。
+    let mut seen: HashMap<(Option<i64>, Vec<Cell>), usize> = HashMap::new();
+    for row in 0..frame.rows() {
+        let t = times.map(|times| times[row]);
+        if t == Some(None) {
+            continue;
+        }
+        if bucket.is_none() && keys.is_empty() {
+            groups.push(vec![row]);
+            continue;
+        }
+        let at = bucket.zip(t.flatten()).map(|(ms, t)| t.div_euclid(ms));
+        let key = keys
+            .iter()
+            .map(|i| cell(&frame.columns[*i], tables[*i].as_ref(), row))
+            .collect();
+        let n = *seen.entry((at, key)).or_insert(groups.len());
+        match groups.get_mut(n) {
+            Some(group) => group.push(row),
+            None => groups.push(vec![row]),
+        }
+    }
+
+    let t_ms: Vec<Option<i64>> = groups
+        .iter()
+        .map(|group| times.and_then(|times| group.iter().filter_map(|r| times[*r]).max()))
+        .collect();
+    // 点ごとの、時刻の遅い行（同じ時刻なら先に来た行。時刻の列が無ければ初めの行）。
+    let latest: Vec<usize> = groups
+        .iter()
+        .map(|group| {
+            group.iter().copied().fold(group[0], |best, r| {
+                if times.is_some_and(|times| times[r] > times[best]) {
+                    r
+                } else {
+                    best
+                }
+            })
+        })
+        .collect();
+
+    let mut columns: Vec<MergedColumn> = fields
+        .iter()
+        .zip(&frame.columns)
+        .zip(tables)
+        .enumerate()
+        .map(|(i, ((field, column), table))| match column {
+            _ if Some(i) == time => MergedColumn::Time(t_ms.clone()),
+            Column::Time(values) => MergedColumn::Time(latest.iter().map(|r| values[*r]).collect()),
+            Column::Text(_) => {
+                let (names, index) = table.unwrap_or_default();
+                MergedColumn::Category {
+                    index: latest.iter().map(|r| index[*r]).collect(),
+                    names,
+                }
+            }
+            Column::Number(values) => MergedColumn::Number(
+                groups
+                    .iter()
+                    .zip(&latest)
+                    .map(|(group, last)| number(field.agg, values, group, *last))
+                    .collect(),
+            ),
+        })
+        .collect();
+    // 比は、束ねた後の分子と分母から出す（比の列は比の列を指さないので、どの順に出してもよい）。
+    for (i, field) in fields.iter().enumerate() {
+        let Agg::Ratio {
+            numerator,
+            denominator,
+        } = field.agg
+        else {
+            continue;
+        };
+        let values = match (&columns[numerator], &columns[denominator]) {
+            (MergedColumn::Number(n), MergedColumn::Number(d)) => n
+                .iter()
+                .zip(d)
+                .map(|(n, d)| match (n, d) {
+                    (Some(n), Some(d)) if *d != 0.0 => Some(n / d),
+                    _ => None,
+                })
+                .collect(),
+            _ => vec![None; groups.len()],
+        };
+        columns[i] = MergedColumn::Number(values);
+    }
+
+    Merged {
+        t_ms,
+        names: fields.iter().map(|field| field.name.clone()).collect(),
+        columns,
+    }
+}
+
+/// 束ねる鍵の列の、行 1 つの値（名は名の表の番号、数は bit の並び）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Cell {
+    None,
+    Name(u32),
+    Number(u64),
+    Time(i64),
+}
+
+/// 鍵の列 `column` の、`row` 行目の値。
+fn cell(column: &Column, table: Option<&(Vec<String>, Vec<u32>)>, row: usize) -> Cell {
+    match column {
+        Column::Text(_) => table.map_or(Cell::None, |(_, index)| Cell::Name(index[row])),
+        // -0 と 0 は同じ鍵にする（JSON の数に NaN は無い）。
+        Column::Number(values) => {
+            values[row].map_or(Cell::None, |n| Cell::Number((n + 0.0).to_bits()))
+        }
+        Column::Time(values) => values[row].map_or(Cell::None, Cell::Time),
+    }
+}
+
+/// 名の列の、名の表（行に初めて出た順。値の無い行は [`NO_NAME`]）と、行ごとの番号。
+fn table(values: &[Option<String>]) -> (Vec<String>, Vec<u32>) {
+    let mut names: Vec<String> = Vec::new();
+    let mut seen: HashMap<&str, u32> = HashMap::new();
+    let index = values
+        .iter()
+        .map(|value| {
+            let name = value.as_deref().unwrap_or(NO_NAME);
+            *seen.entry(name).or_insert_with(|| {
+                names.push(name.to_owned());
+                u32::try_from(names.len() - 1).unwrap_or(u32::MAX)
+            })
+        })
+        .collect();
+    (names, index)
+}
+
+/// 数の列の、点 1 つの値（`group` は束ねた行、`last` は時刻の遅い行）。比は後で出すので、ここでは無い。
+fn number(agg: Agg, values: &[Option<f64>], group: &[usize], last: usize) -> Option<f64> {
+    let present = || group.iter().filter_map(|r| values[*r]);
+    match agg {
+        Agg::Sum => present().reduce(|a, b| a + b),
+        Agg::Max => present().reduce(f64::max),
+        Agg::Min => present().reduce(f64::min),
+        Agg::Latest => values[last],
+        Agg::Median => match group {
+            [only] => values[*only],
+            _ => None,
+        },
+        Agg::Ratio { .. } => None,
+    }
 }
 
 #[cfg(test)]

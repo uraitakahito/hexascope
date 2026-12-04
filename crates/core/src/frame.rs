@@ -1046,7 +1046,7 @@ fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
 }
 
 /// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。
-fn timestamp(text: &str) -> Option<i64> {
+pub(crate) fn timestamp(text: &str) -> Option<i64> {
     let t = OffsetDateTime::parse(text, &Rfc3339).ok()?;
     // 1970 年より前も、切り下げる（`/` は 0 の側に丸める）。
     i64::try_from(t.unix_timestamp_nanos().div_euclid(1_000_000)).ok()
