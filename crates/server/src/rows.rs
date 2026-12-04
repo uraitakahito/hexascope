@@ -173,7 +173,7 @@ pub(crate) fn utc(t: OffsetDateTime) -> String {
     t.format(&Rfc3339).unwrap_or_default()
 }
 
-/// castlist・four-keys に渡す時刻。
+/// castlist に渡す時刻。
 pub(crate) fn smithy(t: OffsetDateTime) -> DateTime {
     DateTime::from_secs_and_nanos(t.unix_timestamp(), t.nanosecond())
 }

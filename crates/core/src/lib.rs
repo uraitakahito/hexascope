@@ -1,7 +1,6 @@
-//! hexascope の芯: `/api/rows`（castlist の使用量の行の中継）と `/api/four-keys`（four-keys の数の中継）の答えの形と、それを組む純な計算と、画面の計算。
+//! hexascope の芯: `/api/rows`（castlist の使用量の行の中継）の答えの形と、それを組む純な計算と、画面の計算。
 //!
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
-//! - [`four_keys`]: `/api/four-keys`（four-keys の変更と週の数の中継）の答えの形（[`FourKeys`]）。
 //! - [`agent_docs`]: 手伝いの種類の解説（roster の docs の `agents.json`）を確かめて、名で引く表にする（[`AgentDocs`]）。解説の文は持たない。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
@@ -15,7 +14,6 @@
 pub mod agent_docs;
 pub mod align;
 pub mod dim;
-pub mod four_keys;
 pub mod rows;
 pub mod space;
 pub mod timeline;
@@ -24,7 +22,6 @@ pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
 pub use dim::{Axis, Dim, Kind, Spacing, Unit};
-pub use four_keys::FourKeys;
 pub use rows::{Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{
     Axes, EDGE_MIN, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, edges, even_step, labels,

@@ -1,5 +1,5 @@
-# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows・
-# four-keys の数の中継 /api/four-keys）。data は持たない。
+# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows）。
+# data は持たない。
 # binary は hexascope-server（src/main.rs）。
 [package]
 name = "hexascope"
@@ -15,13 +15,11 @@ name = "hexascope-server"
 path = "src/main.rs"
 
 [dependencies]
-# castlist を呼ぶ client（castlist の定義から作った物）と、それに渡す HTTP の client（four-keys の client にも渡す）。
+# castlist を呼ぶ client（castlist の定義から作った物）と、それに渡す HTTP の client。
 # TLS の無い HTTP/1.1（hyper の作りの build_http）だけを使うので、features は default-client だけ（rustls・s2n は入れない）。
 castlist_client = { path = "../castlist-client" }
-# four-keys を呼ぶ client（four-keys の定義から作った物。/api/four-keys の中継）。
-four_keys_client = { path = "../four-keys-client" }
 aws-smithy-http-client = { version = "1.5.3", default-features = false, features = ["default-client"] }
-# castlist・four-keys に渡す・返す時刻の型。
+# castlist に渡す・返す時刻の型。
 aws-smithy-types = "1.9.4"
 # /api/rows の答えの形と、それを組む計算。
 hexascope-core = { path = "../core" }
