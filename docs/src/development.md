@@ -27,7 +27,8 @@ ci/gen.sh                                                          # castlist �
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
 ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djdk.net.hosts.file=/dev/null" ci/gen.sh --check   # 同じ物を、Smithy の CLI（JVM）が網に出られなくして（cache の揃った後に、Smithy の CLI が網に出ないか。CI の job model の 2 度目。gen.sh の curl は断たない）
-cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
+cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_1_度読んだ時の_memory_の山   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
+cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_frame_で_1_度返した時の_memory_の山   # 同じ行を /api/frame で返した時の memory の山（上と別々に流す）
 ```
 
 設定は環境変数 3 つ。形が違えば、訳を出して起きない。
@@ -46,7 +47,7 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`hexascope.js`・`hexascope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
 | `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/i18n.rs` 画面の字（訳の file を鍵で引く。下の「画面の字」）・`locales/<言語>.ftl` 訳の file・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す。開いた時と読み直しの時に、`/api/config` と、そこにある手伝いの種類の解説の JSON（roster の docs）を読んで渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
-| `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、受け渡しの frame（`src/frame.rs` 読んで確かめる・書く・`src/bridge.rs` 答えを castlist の使用量の frame にする翻訳。`/api/frame` が使う）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
+| `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、受け渡しの frame（`src/frame.rs` 読んで確かめる・書く・`src/bridge.rs` 答えを castlist の使用量の frame にする翻訳。`/api/frame` が使う・`src/points.rs` frame の行を列の印のとおりに束ねて点にする一般のまとめ方）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/core/src/space.rs` | 3D の空間の計算（芯の内）。目（向き・距離と、引いて回す・輪で寄る量の決まり）と、その行列（CPU の写しと GPU の shader が同じ物を使う）・点を画面の位置と深さに写す・指に近い点を選ぶ・欄の割り当てから点の 3D の位置を作る（カテゴリの欄は、点のまとめの鍵の字から決まる散らし）・軸の写しと目盛り・重なる目盛りの字の間引き・そろえた軸の箱の辺（`edges`。今の箱を越えない）と、刻みを決めた目盛り（`ticks_by`）。画面（`crates/app`）が呼ぶ |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
@@ -182,7 +183,7 @@ hexascope は自分の API の定義を持たない。castlist の定義（Smith
 | ブラウザ | 出した版の castlist と、同じ commit の hexascope（build した画面を埋め込んだ物）を、それぞれが自分で取った port（`127.0.0.1:0`）で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と画面と欄）・空間の画面の印（`data-view`・`data-z`・`data-renderer`）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
 | image | 空の image の中で起き、埋め込んだ画面が build した物（`/healthz` の `web` が `built`・wasm が本物）で、出した版の castlist の image に名で届いて `/api/rows` が答え、castlist を止めると 502 を返し、断るべき物を断り、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>`（CI の job `image`） |
 | 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`（CI の job `test`） |
-| memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
+| memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。`/api/frame` も同じ行で 1 度呼び、memory の山と答えの大きさ（縮めない物と gzip）を出す（2 つは別々に流す）。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
 
 ## 待たせない書き方
