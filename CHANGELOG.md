@@ -2,6 +2,17 @@
 
 版ごとに、画面と、呼ぶ先（castlist・four-keys）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.17.0
+
+four-keys の表示を外す版（t-uh32。Product Manager の決め: four-keys は hexascope で役に立っていないので表示をやめる）。使用量の点の画面（散布図・空間・時の帯・表と字の絞り・手伝いの解説）・欄・`/api/rows`・呼ぶ先の castlist の要る版（2.3.0 から）・口（8080）は 0.16.1 と同じ。呼ぶ先の four-keys は要らなくなった。
+
+- **画面から外した**: 点の種類「課題」（散布図・表・右の盤・callboard の課題の筋への link）・時の帯の下の週の数の行・左の盤の点の種類の切り替えと「記した物だけ」・`data-` の欄（`data-kind`・`data-four-keys`・`data-issues`・`data-issue`・`data-issue-link`・`data-issue-probe`・`data-weeks`・`data-recorded`・`data-inferred`）。URL の引数 `points=`・`recorded=` は、知らない名として読み飛ばす（前の link も使用量の点で開く）。
+- **口を 1 つ外した**: `GET /api/four-keys` は 404。
+- **`/api/config` の欄を 2 つ外した**: `fourKeys`・`callboardLink`（`agentDocs` だけが残る）。
+- **設定を 2 つ外した**: `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL`。読まないだけで、書いてあっても起きる。起きた時の行から `four_keys=…`・`callboard_link=…` が消えた（`hexascope <版> listen=… castlist=… agent_docs=…`）。
+- **呼ぶ側の crate `crates/four-keys-client/` と定義 `model/four-keys/` を外した**。e2e と `ci/smoke-image.sh` は four-keys を起こさない。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.17.0`。本の「動かす」の「版を上げる」）。起こす行の `-e HEXASCOPE_FOUR_KEYS_URL=…`・`-e HEXASCOPE_CALLBOARD_LINK_URL=…` は消す（残っても起きる）。data が無いので、写しも移行も要らない。
+
 ## 0.16.1
 
 初めの週のリードタイムとリードタイムの字を直す版（t-9gxu）。欄・`/api/rows`・URL の引数・設定・呼ぶ先の要る版（castlist 2.3.0・four-keys 0.1.1）・口（8080）は 0.16.0 と同じ。動かし方: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.16.1`。本の「動かす」の「版を上げる」）。
