@@ -1,0 +1,134 @@
+# 受け渡し（hexascope/1）
+
+hexascope は、どのデータ源（以下「源」）の行でも、同じ形で受け取って描く。この頁は、その形（以下「frame」）と、源に聞く道の決まりを定める。源を作る人向けの手引きは [源を作る](sources.md)。
+
+> [!IMPORTANT]
+> **hexascope はデータを持たない**（[概要](index.md) の頭の決まり）。値と、その意味（欄の名・単位・まとめ方）と、見せ方の手がかりは、源（持ち主）が frame に書いて渡す。hexascope は、開いている間だけ読んで描き、覚えない。
+
+- 版: `hexascope/1`（frame の `protocol` の欄）。決まりの変え方は、下の「版」。
+- 形を機械で確かめる JSON Schema: [`protocol/hexascope-1.schema.json`](protocol/hexascope-1.schema.json)。
+- 例: [`protocol/example-usage.json`](protocol/example-usage.json)（AI の使用量の行。hexascope の中の castlist の翻訳が出す形）。
+
+## 道
+
+源は、HTTP の `GET` を 1 つ持つ（道の path は源が決め、hexascope の設定に書く）。
+
+```text
+GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の名>]
+```
+
+- `from`・`to`: 時刻の窓 `[from, to)`（始めは含み、終わりは含まない）。hexascope は UTC のミリ秒にそろえて送る。源は、その窓に入る行を返す（どの時刻の列で窓に入れるかは源が決め、`time` の役の列に書く）。
+- `next`: 前の答えの `next`（頁の印）。中身は源が決め、hexascope は読まずにそのまま返す。
+- `table`: 源が表をいくつか持つ時の、表の名。無ければ源の既定の表。答えの frame の `table` で名乗る。
+- 答え: `200` と `Content-Type: application/json` の frame 1 つ。誤りは `2xx` でない答え（本文は問わない）。hexascope は `GET` しか送らず、`Origin` と browser から来た header は渡さない。
+- 守り（hexascope の側）: 1 回の問いの時間・読む全体の時間・頁の数・行の数・答えの大きさに上限を持ち、超えればそこまでで切る（`truncated`）か、その源だけを「読めない」にする。上限の数は [概要](index.md) の「上限」。
+
+## frame
+
+```json
+{
+  "protocol": "hexascope/1",
+  "source": {"name": "castlist", "title": {"ja": "AI の使用量", "en": "AI usage"}},
+  "table": "usage",
+  "from": "2026-12-01T00:00:00.000Z",
+  "to": "2026-12-05T00:00:00.000Z",
+  "asOf": "2026-12-05T06:00:00.123Z",
+  "fields": [
+    {"name": "time",  "type": "datetime", "role": "time", "bucket": "PT10M"},
+    {"name": "model", "type": "string",   "role": "dimension", "key": true},
+    {"name": "cost",  "type": "number",   "role": "measure", "currency": "USD", "agg": "sum"}
+  ],
+  "values": [
+    ["2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z"],
+    ["claude-opus-5-5", "claude-haiku-5-5"],
+    [1.2, 0.003]
+  ],
+  "next": null,
+  "truncated": false,
+  "hints": {"defaults": {"scatter": {"x": "time", "y": "cost", "color": "model"}}}
+}
+```
+
+| 欄 | 要るか | 中身 |
+|---|---|---|
+| `protocol` | 要る | `"hexascope/1"`。hexascope は、受ける版の一覧に無い frame を読まない（その源だけを「読めない」にする） |
+| `source` | 要る | `name`（英小文字・数字・`-`。設定の源の名と同じ）・`title`（見せる名。`ja`・`en`。どちらかが無ければ、ある方か `name`） |
+| `table` | 任意 | 表の名（英小文字・数字・`-`）。無ければ既定の表 |
+| `from`・`to` | 要る | 問いの窓（RFC 3339）。源がそろえた字でよい |
+| `asOf` | 任意 | 源が答えた時刻（RFC 3339）。画面の「◯◯ に読めた」に出す |
+| `fields` | 要る | 列の記述の並び（下の「列」）。並びは `values` と同じ |
+| `values` | 要る | 列ごとの値の配列の配列。どの列も同じ長さ。値の無い所は `null` |
+| `next` | 任意 | 次の頁の印（字）。無いか `null` なら、これが終わりの頁 |
+| `truncated`・`truncatedBy` | 任意 | 源が自分の上限で切ったか（`truncatedBy` は字。画面に出す訳の手がかり） |
+| `hints` | 任意 | 見せ方の手がかり（下の「手がかり」） |
+
+知らない欄は捨てる（下の「版」）。
+
+## 列
+
+```json
+{"name": "costPerResponse", "type": "number", "role": "measure", "currency": "USD",
+ "agg": {"ratio": ["cost", "turns"]},
+ "label": {"ja": "1 回あたりの金額 (USD)", "en": "Cost per response (USD)"}, "log": true}
+```
+
+| 欄 | 要るか | 中身 |
+|---|---|---|
+| `name` | 要る | 列の id（英字で始まり、英字・数字・`_`）。URL の `#x=…` などと `data-` の欄に書く字。frame の中で重ならない |
+| `type` | 要る | `datetime`（RFC 3339 の字）・`string`・`integer`・`number` |
+| `role` | 要る | `time`（時刻。1 つの frame に 1 つまで）・`dimension`（名の欄。色・カテゴリの軸）・`measure`（数の欄） |
+| `label` | 任意 | 見せる名（`ja`・`en`）。無ければ、画面の訳の file の名、それも無ければ `name` |
+| `description` | 任意 | 1 行の説明（`ja`・`en`）。吹き出しと右の盤に出す |
+| `unit` | 任意 | 単位（[UCUM](https://ucum.org/) の字。例 `h`・`min`・`{token}`・`{turn}`）。同じ単位の数の軸どうしは、1 単位の長さをそろえられる |
+| `currency` | 任意 | 金額の通貨（ISO 4217。例 `USD`）。UCUM に通貨は無いので、`unit` とは別に書く（両方は書かない）。目盛りと点の字に通貨の印を付ける |
+| `log` | 任意 | 既定で log の軸にするか（数の欄だけ。無ければ偽） |
+| `bucket` | 任意 | `time` の列だけ。点に束ねる時の枠（ISO 8601 の長さ。例 `PT10M`）。無ければ束ねない |
+| `key` | 任意 | `dimension` の列だけ。真なら、束ねる時の鍵（同じ鍵の行を 1 つの点にする） |
+| `agg` | 任意 | 束ねる時のまとめ方（下の「まとめ方」） |
+
+### まとめ方
+
+hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの点に束ねる（`bucket` も `key` も無ければ、行ごとに 1 点）。列ごとのまとめ方は `agg` で決める。
+
+| `agg` | 使える役 | 束ねた値 |
+|---|---|---|
+| `sum` | `measure` | 足す（無ければ、これ） |
+| `max`・`min` | `measure` | 大きい方・小さい方 |
+| `latest` | `dimension`・`measure` | 時刻の遅い行の値（`dimension` で `key` でない列は、無ければ、これ） |
+| `median` | `measure` | 束ねない数（中央値のような、足せない数）。束ねが起きた点では値を出さない（`null`）。足せない数を束ねるのは源の仕事 |
+| `{"ratio": ["<分子の列>", "<分母の列>"]}` | `measure` | 束ねた後に、分子 ÷ 分母で出す（分母が 0 なら `null`）。**値を持たない**（`values` のその列は `null` の並びでよく、送られても捨てる） |
+
+時刻の列は、束ねた点のうち遅い時刻を取る。
+
+## 手がかり
+
+見せ方の手がかりは、**初めの見え方だけ**を決める。見る人の選び（左の盤）と、入口の URL の `#` の引数が、いつも手がかりに勝つ。知らない語は捨てる。
+
+```json
+"hints": {
+  "defaults": {
+    "scatter": {"x": "time", "y": "cost", "color": "model", "size": "outputTokens"},
+    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "turns"}
+  },
+  "primary": "cost",
+  "explain": {"field": "agent", "docs": "https://uraitakahito.github.io/roster/agents.json"},
+  "views": ["scatter", "space"]
+}
+```
+
+| 欄 | 中身 |
+|---|---|
+| `defaults` | 画面ごとの初めの割り当て（`scatter`: `x`・`y`・`color`・`size`。`space`: `x`・`y`・`z`・`color`・`size`）。値は列の `name`。無い列・役の合わない列は捨て、hexascope の一般の決め方（時刻の列・初めの `measure`・初めの `dimension`）で埋める |
+| `primary` | 主の量（`measure` の列）。時の帯の棒と、カテゴリの並び（大きい順）に使う。無ければ点の数 |
+| `explain` | 名の欄に解説を結ぶ: `field`（`dimension` の列）・`docs`（解説の JSON の URL。形は [画面](ui.md) の「手伝いの種類の解説」）。**hexascope の設定で許した URL（`HEXASCOPE_AGENT_DOCS_URL`）と同じ時だけ使い、違えば捨てる**（ブラウザが読む先を源に決めさせない。CSP は変わらない） |
+| `views` | 出してよい画面（`scatter`・`space`）。無ければ両方。時の帯と表は、どの画面にも付く部品なので、ここには書かない |
+
+## 版
+
+- `hexascope/1` の中では、**任意の欄を足すだけ**にする。hexascope は知らない欄を捨てるので、古い hexascope も新しい源を読め、新しい hexascope も古い源を読める。
+- 欄の意味を替える・欄を要る物にする・答えの頭の形を替える（1 つの答えに frame をいくつも入れる など）時は、`hexascope/2` にする。hexascope は受ける版の一覧を持ち、受けない版の源だけを「読めない」にする。
+- 後の版で足す見込みの語（今は捨てる）: 列の `entity`（何の鍵か）と、手がかりの `joined`（源と源の結び）。
+
+## hexascope の中の翻訳
+
+castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。castlist の repo は変えない。
