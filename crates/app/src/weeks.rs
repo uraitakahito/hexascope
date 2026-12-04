@@ -189,7 +189,7 @@ mod tests {
         let all = pieces(&total(), false, false);
         assert_eq!(
             joined(&all),
-            "W47 デプロイ 5（推 2）・変更障害率 20%（推し量り 1）・リードタイム 0.5 時間"
+            "W47 デプロイ 5（推 2）・変更障害率 20%（推し量り 1）・リードタイム 30 分"
         );
         let marked: Vec<&str> = all
             .iter()
@@ -203,7 +203,7 @@ mod tests {
         let only = pieces(&total(), true, false);
         assert_eq!(
             joined(&only),
-            "W47 デプロイ 3・変更障害率 0%・リードタイム 0.5 時間"
+            "W47 デプロイ 3・変更障害率 0%・リードタイム 30 分"
         );
         assert!(only.iter().all(|(_, inferred)| !inferred));
     }
@@ -221,7 +221,7 @@ mod tests {
         i18n::set(Lang::En);
         assert_eq!(
             joined(&pieces(&total(), false, false)),
-            "W47 deploys 5 (inferred 2) · change failure rate 20% (inferred 1) · lead time 0.5 h"
+            "W47 deploys 5 (inferred 2) · change failure rate 20% (inferred 1) · lead time 30 min"
         );
         assert_eq!(
             joined(&pieces(&week, false, false)),
@@ -242,7 +242,7 @@ mod tests {
         i18n::set(Lang::En);
         assert_eq!(
             joined(&pieces(&at("2025-W48"), true, true)),
-            "2025-W48 deploys 3 · change failure rate 0% · lead time 0.5 h"
+            "2025-W48 deploys 3 · change failure rate 0% · lead time 30 min"
         );
         i18n::set(Lang::Ja);
     }

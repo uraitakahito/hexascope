@@ -88,7 +88,11 @@ issue-field-cost = 額 (USD)
 issue-field-repos = 触った repo の数
 issue-col-key = Key
 issue-col-repos = repo
-issue-hours = { $hours } 時間
+# 長さの字（リードタイム）。1 時間未満は分・48 時間未満は時間・その先は日（callboard と同じ決まり）。
+duration-under-minute = 1 分未満
+duration-minutes = { $n } 分
+duration-hours = { $n } 時間
+duration-days = { $n } 日
 issue-hover =
     { $key }
     変更 { $changes } ・ repo { $repos }

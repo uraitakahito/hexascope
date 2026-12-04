@@ -70,11 +70,30 @@ pub(crate) fn field_name(field: IssueField) -> String {
     }
 }
 
-/// リードタイム（時間）の字（`5 時間`。無ければ `—`）。
+/// リードタイム（時間）の字（[`duration`]。無ければ `—`）。
 pub(crate) fn hours(value: Option<f64>) -> String {
-    match value {
-        Some(h) => t_args("issue-hours", &[("hours", human(h).into())]),
-        None => "—".to_owned(),
+    value.map_or_else(|| "—".to_owned(), duration)
+}
+
+/// 長さ（時間）の字。丸めた後の値で単位を決める: 1 時間未満は分（「29 分」。0 分なら「1 分未満」）、48 時間未満は時間
+/// （「1.5 時間」。小数 1 桁）、その先は日（「3.6 日」。小数 1 桁）。callboard の Four Keys の頁と同じ決まり（docs/src/ui.md）。
+fn duration(hours: f64) -> String {
+    // 丸めた分・時間の 10 分の 1・日の 10 分の 1（`as` は f64 の大きな値を飽和させる）。数は字で渡す（`1,234` の形にしない）。
+    let round = |x: f64| x.max(0.0).round() as i64;
+    let tenths = |n: i64| format!("{}.{}", n / 10, n % 10);
+    let minutes = round(hours * 60.0);
+    let hour_tenths = round(hours * 10.0);
+    if minutes == 0 {
+        t("duration-under-minute")
+    } else if minutes < 60 {
+        t_args("duration-minutes", &[("n", minutes.to_string().into())])
+    } else if hour_tenths < 480 {
+        t_args("duration-hours", &[("n", tenths(hour_tenths).into())])
+    } else {
+        t_args(
+            "duration-days",
+            &[("n", tenths(round(hours / 24.0 * 10.0)).into())],
+        )
     }
 }
 
@@ -580,7 +599,7 @@ mod tests {
         i18n::set(Lang::Ja);
         assert_eq!(
             hover_text(&issue),
-            "t-1\n変更 2 ・ repo 2\nリードタイムの中央 5 時間\n額 $1.54"
+            "t-1\n変更 2 ・ repo 2\nリードタイムの中央 5.0 時間\n額 $1.54"
         );
         let early = Issue {
             lead_time_hours: None,
@@ -592,5 +611,43 @@ mod tests {
             "t-1\n2 changes · 2 repos\nMedian lead time —\nCost $1.54"
         );
         i18n::set(Lang::Ja);
+    }
+
+    /// 長さの字（日本語と英語）。
+    fn both(hours: f64) -> (String, String) {
+        i18n::set(Lang::Ja);
+        let ja = duration(hours);
+        i18n::set(Lang::En);
+        let en = duration(hours);
+        i18n::set(Lang::Ja);
+        (ja, en)
+    }
+
+    #[test]
+    fn 長さの字は_1_時間未満は分_48_時間未満は時間_その先は日で_境は丸めた後の値で決める() {
+        // callboard の `duration` の試験と同じ値の並び（docs/src/ui.md の決まり）。
+        let minute = 1.0 / 60.0;
+        for (h, ja, en) in [
+            // 1 分未満（丸めて 0 分）。
+            (0.0, "1 分未満", "under 1 min"),
+            (0.49 * minute, "1 分未満", "under 1 min"),
+            // 分に四捨五入。
+            (0.5 * minute, "1 分", "1 min"),
+            (0.476, "29 分", "29 min"),
+            (59.4 * minute, "59 分", "59 min"),
+            // 丸めて 60 分なら時間。
+            (59.6 * minute, "1.0 時間", "1.0 h"),
+            (1.0, "1.0 時間", "1.0 h"),
+            (1.5, "1.5 時間", "1.5 h"),
+            (47.94, "47.9 時間", "47.9 h"),
+            // 丸めて 48.0 時間なら日。
+            (47.95, "2.0 日", "2.0 d"),
+            (48.0, "2.0 日", "2.0 d"),
+            (86.4, "3.6 日", "3.6 d"),
+            (1000.0, "41.7 日", "41.7 d"),
+        ] {
+            assert_eq!(both(h), (ja.to_owned(), en.to_owned()), "{h}");
+        }
+        assert_eq!(hours(None), "—");
     }
 }

@@ -143,7 +143,7 @@ async fn 変更と週の数を写して返し_記した物だけの数を同じ_
 }
 
 #[tokio::test]
-async fn 三つの問いに同じ_from_to_を_utc_のミリ秒で渡し_host_は_127_0_0_1_で_記した物だけは_1_つにだけ付ける()
+async fn 三つの問いに_utc_のミリ秒の_from_to_を渡し_list_changes_の_from_だけ_4_週前に広げ_host_は_127_0_0_1_で_記した物だけは_1_つにだけ付ける()
  {
     let fake = start(board()).await;
     // ミリ秒より下の付いた、UTC でない時刻。
@@ -166,7 +166,14 @@ async fn 三つの問いに同じ_from_to_を_utc_のミリ秒で渡し_host_は
     for s in &seen {
         assert_eq!(s.method, "GET");
         let query = s.query();
-        assert_eq!(query["from"], "2026-11-23T00:00:00Z", "{}", s.uri);
+        // ListChanges は merge の時で切るので、窓の前に merge して窓の内にデプロイした変更も読むよう、from だけを
+        // 4 週前に広げる。GetMetrics の 2 つは問いの from のまま。答えの from・to は問いのまま（上）。
+        let from = if s.path() == "/api/changes" {
+            "2026-10-26T00:00:00Z"
+        } else {
+            "2026-11-23T00:00:00Z"
+        };
+        assert_eq!(query["from"], from, "{}", s.uri);
         assert_eq!(query["to"], "2026-12-07T00:00:00.123Z", "{}", s.uri);
         // repo を付けない（four-keys は、どの repo もみな返す）。推し量りの障害を復元時間に混ぜる印も付けない。
         assert!(!query.contains_key("repo"), "{}", s.uri);
@@ -390,6 +397,54 @@ async fn 変更の数が上限を超えれば_前から上限まで残して切�
     let (_, answer) = ok(&app, &path(FROM, TO)).await;
     assert_eq!(answer["truncated"], false);
     assert_eq!(answer["changes"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn 広げた分のうち_窓の前にデプロイした変更は捨ててから上限で切る() {
+    // 窓の前に merge し、窓の前にデプロイした変更（10）は、週にも課題の点にも使えないので答えに入れない。
+    // 窓の前に merge し、窓の内にデプロイした変更（11）は、初めの週のリードタイムに使うので残す。
+    let mut board = board();
+    board.changes.splice(
+        0..0,
+        [
+            change(
+                HEXASCOPE,
+                10,
+                None,
+                "2026-11-10T00:00:00Z",
+                Some("2026-11-11T00:00:00Z"),
+                Some(24.0),
+            ),
+            change(
+                HEXASCOPE,
+                11,
+                None,
+                "2026-11-20T00:00:00Z",
+                Some("2026-11-24T00:00:00Z"),
+                Some(96.0),
+            ),
+        ],
+    );
+    let fake = start(board).await;
+    let numbers = |answer: &Value| -> Vec<i64> {
+        answer["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["number"].as_i64().unwrap())
+            .collect()
+    };
+    let (_, answer) = ok(&fake.four_keys_app(), &path(FROM, TO)).await;
+    assert_eq!(numbers(&answer), [11, 54, 55, 120]);
+    assert_eq!(answer["truncated"], false);
+    // 上限は、捨てた後の数に掛かる（4 つなら切らない）。
+    let app = fake.four_keys_app_with(Config {
+        max_changes: 4,
+        ..Config::default()
+    });
+    let (_, answer) = ok(&app, &path(FROM, TO)).await;
+    assert_eq!(answer["truncated"], false);
+    assert_eq!(numbers(&answer), [11, 54, 55, 120]);
 }
 
 #[tokio::test]
