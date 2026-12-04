@@ -1,9 +1,8 @@
-//! 試験の道具: castlist・four-keys の代わりに、決めた答えを返す偽の server を process の中に立て、hexascope の Router を直に呼ぶ。
+//! 試験の道具: castlist の代わりに、決めた答えを返す偽の server を process の中に立て、hexascope の Router を直に呼ぶ。
 // 試験ごとに使う物が違う。
 #![allow(dead_code)]
 
 pub mod castlist;
-pub mod four_keys;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -49,7 +48,7 @@ impl Seen {
     }
 }
 
-/// 偽の castlist（か four-keys）。127.0.0.1 の空いた port で待ち、受けた要求を残す。落とすと止まる。
+/// 偽の castlist。127.0.0.1 の空いた port で待ち、受けた要求を残す。落とすと止まる。
 pub struct Fake {
     pub addr: SocketAddr,
     seen: Arc<Mutex<Vec<Seen>>>,
@@ -101,15 +100,6 @@ impl Fake {
     pub fn app_with(&self, config: hexascope::Config) -> Router {
         hexascope::app_with(&settings(&self.url()), config)
     }
-
-    /// この偽の four-keys に聞く hexascope の Router（castlist は、だれも待っていない所。つながない）。
-    pub fn four_keys_app_with(&self, config: hexascope::Config) -> Router {
-        hexascope::app_with(&four_keys_settings(Some(&self.url())), config)
-    }
-
-    pub fn four_keys_app(&self) -> Router {
-        self.four_keys_app_with(hexascope::Config::default())
-    }
 }
 
 /// だれも待っていない所（`127.0.0.1:1`）。
@@ -154,16 +144,6 @@ pub fn settings(castlist: &str) -> Settings {
         listen: "127.0.0.1:0".to_owned(),
         castlist: castlist.to_owned(),
         agent_docs: None,
-        four_keys: None,
-        callboard_link: hexascope::config::DEFAULT_CALLBOARD_LINK.to_owned(),
-    }
-}
-
-/// four-keys に聞く先を書いた設定（castlist は書くだけで、つながない）。
-pub fn four_keys_settings(four_keys: Option<&str>) -> Settings {
-    Settings {
-        four_keys: four_keys.map(str::to_owned),
-        ..settings("http://127.0.0.1:9")
     }
 }
 

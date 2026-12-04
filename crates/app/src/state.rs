@@ -1408,7 +1408,7 @@ mod tests {
 
     #[test]
     fn 設定の道の答えの_four_keys_と_callboard_の欄は形を問わず読み飛ばす() {
-        // 今の server の答え（four-keys の欄が在る）も、前の版の答え（無い）も、解説の URL だけを読む。
+        // 前の版の server の答え（four-keys・callboard の欄が在る。形が違っても）も、今の答え（無い）も、解説の URL だけを読む。
         for body in [
             &br#"{"agentDocs":null,"fourKeys":true,"callboardLink":"http://127.0.0.1:8803"}"#[..],
             br#"{"agentDocs":null,"fourKeys":"yes","callboardLink":3}"#,

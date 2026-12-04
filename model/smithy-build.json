@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "sources": ["castlist", "four-keys"],
+  "sources": ["castlist"],
   "maven": {
     "dependencies": [
       "software.amazon.smithy:smithy-aws-traits:1.74.1",
@@ -16,14 +16,6 @@
       "module": "castlist_client",
       "moduleVersion": "0.0.0",
       "moduleDescription": "castlist の定義（model/castlist/。castlist の release の tag から取った物）から smithy-rs が作った呼ぶ側の crate。ci/gen.sh で作り直す。手で直さない。",
-      "moduleAuthors": ["hexascope"],
-      "license": "MIT"
-    },
-    "rust-client-codegen::four-keys-client": {
-      "service": "dev.fourkeys#FourKeys",
-      "module": "four_keys_client",
-      "moduleVersion": "0.0.0",
-      "moduleDescription": "four-keys の定義（model/four-keys/。four-keys の release の tag から取った物）から smithy-rs が作った呼ぶ側の crate。ci/gen.sh で作り直す。手で直さない。",
       "moduleAuthors": ["hexascope"],
       "license": "MIT"
     }
