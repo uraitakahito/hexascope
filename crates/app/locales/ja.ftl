@@ -31,8 +31,6 @@ failure-castlist = サーバーが castlist に聞けません
 failure-busy = サーバーが混んでいるか、時間がかかりすぎました
 failure-status = サーバーの答えが { $status } でした
 failure-unreadable = サーバーの答えを読めません
-failure-four-keys-title = four-keys に届きません
-failure-four-keys = サーバーが four-keys に聞けません
 retry = もう 1 度
 center-loading = castlist の行を読んでいます…
 center-empty = この期間に、使用量の行は有りません。
@@ -66,58 +64,6 @@ legend-color = 色: { $dim }
 legend-size = 大きさ: { $dim }
 legend-more = ほか { $count }
 legend-range = { $low } 〜 { $high }
-
-## 点の種類と、課題の点（左の盤・散布図・表・右の盤）
-
-side-points = 点の種類
-points-usage = 使用量
-points-issues = 課題
-issues-off = four-keys の設定がありません
-issues-loading = four-keys を読んでいます
-issues-failed = four-keys を読めません（{ $text }）
-issues-space = 課題の点は散布図と表だけ（空間には出さない）
-issues-empty = この期間に、変更と額の両方が在る課題は有りません。
-issues-cut = 変更が多く、途中で切れています（課題の変更の数とリードタイムは、読めた変更だけの数）
-issues-unlinked = 結べなかった物: 額 { $cost-no-key }（Key の無い席）・{ $cost-no-changes }（変更の無い課題）・変更 { $changes-no-cost }（額の無い課題）・{ $changes-no-key }（Key の無い変更）
-issues-cost-note = 額は、額の内訳の有る行（castlist 2.3.0 から）だけ
-issues-no-lead = リードタイムの無い課題 { $count } は図に出さない（表に在る）
-issues-count = { $count } 課題
-issue-field-changes = 変更の数
-issue-field-lead-time = リードタイムの中央（時間）
-issue-field-cost = 額 (USD)
-issue-field-repos = 触った repo の数
-issue-col-key = Key
-issue-col-repos = repo
-# 長さの字（リードタイム）。1 時間未満は分・48 時間未満は時間・その先は日（callboard と同じ決まり）。
-duration-under-minute = 1 分未満
-duration-minutes = { $n } 分
-duration-hours = { $n } 時間
-duration-days = { $n } 日
-issue-hover =
-    { $key }
-    変更 { $changes } ・ repo { $repos }
-    リードタイムの中央 { $lead }
-    額 { $cost }
-issue-chosen = 選んだ課題
-issue-changes = 変更（{ $count }）
-issue-change = { $repo } #{ $number } ・ { $lead } ・ { $deployed }
-issue-not-deployed = まだデプロイしていない
-issue-link = callboard で課題の筋を見る ↗
-
-## 週の数の行（時の帯の下）と、左の盤の「記した物だけ」
-
-weeks-partial = （途中）
-weeks-deploys = デプロイ { $count }
-weeks-deploys-inferred = （推 { $count }）
-weeks-rate = 変更障害率 { $rate }
-weeks-rate-inferred = （推し量り { $count }）
-weeks-lead = リードタイム { $lead }
-weeks-sep = ・
-weeks-hover = { $week }（{ $monday } の月曜から 7 日。UTC）
-weeks-hover-partial = { $week }（{ $monday } の月曜から 7 日。UTC）。期間の端の週なので、途中までの数
-weeks-empty = この期間に、four-keys の週の数は有りません
-side-recorded = 記した物だけ
-side-recorded-note = 週の数の行だけに効く（課題の点は替わらない。変更の読みには記した物だけが無い）
 
 ## 欄の名と、名の無い印
 

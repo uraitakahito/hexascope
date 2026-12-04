@@ -166,18 +166,6 @@ fn 英語の画面に_名の無い印の日本語が残らない() {
 
 /// 英語の画面で、左の盤（と空間の右の盤）・上の帯の部品が、決めた所からはみ出さない。
 fn fits(harness: &Harness<'_, App>, width: f32, right_panel: bool, what: &str) {
-    fits_but(harness, width, right_panel, what, None);
-}
-
-/// [`fits`] と同じ。ただし、`skip`（横に送れる週の数の行）の高さの内に在る部品は見ない（行の内で切って描くので、
-/// 部品の枠は窓の外まで伸びうる。行は別に見る）。
-fn fits_but(
-    harness: &Harness<'_, App>,
-    width: f32,
-    right_panel: bool,
-    what: &str,
-    skip: Option<egui::Rect>,
-) {
     let central_right = if right_panel { width - SIDE } else { width };
     let mut top: Vec<(String, egui::Rect)> = Vec::new();
     for node in harness.query_all_by(|node| {
@@ -192,9 +180,6 @@ fn fits_but(
             .label()
             .or_else(|| node.accesskit_node().value())
             .unwrap_or_default();
-        if skip.is_some_and(|row| rect.min.y >= row.min.y - 0.5 && rect.max.y <= row.max.y + 0.5) {
-            continue;
-        }
         if rect.max.y <= TOP + 0.5 {
             top.push((name, rect));
             continue;
@@ -591,166 +576,6 @@ fn 英語の画面の右の盤の_docs_の要約と_link_は_盤の幅に収ま�
             rect.min.x >= width - SIDE && rect.max.x <= width - 4.0,
             "右の盤の「{:?}」が盤の内に無い（{rect:?}）",
             node.accesskit_node().label()
-        );
-    }
-}
-
-/// 英語の画面で、four-keys を読めて課題の点を出した画面（`width` × 800）。
-fn english_issues(width: f32) -> Harness<'static, App> {
-    let mut harness = english("", sample(), width);
-    let app = harness.state_mut();
-    app.configured(Some(hexascope_app::Config {
-        agent_docs: None,
-        four_keys: true,
-        callboard_link: Some("http://127.0.0.1:8803".to_owned()),
-    }));
-    assert!(app.four_keys_request().is_some());
-    let answer = serde_json::from_value(json!({
-        "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z", "asOf": "2026-11-28T12:35:00Z",
-        "truncated": true,
-        "changes": [
-            {"repo": "uraitakahito/a-long-repository-name", "number": 1234, "issueKey": "t-1",
-             "leadTimeHours": 2.0, "mergedAt": "2026-11-27T09:00:00Z", "deployedAt": "2026-11-27T11:00:00Z"},
-            {"repo": "uraitakahito/another-long-repository", "number": 5678, "issueKey": "t-1",
-             "leadTimeHours": null, "mergedAt": "2026-11-27T10:00:00Z", "deployedAt": null},
-            {"repo": "o/c", "number": 6, "issueKey": null, "leadTimeHours": 1.0,
-             "mergedAt": "2026-11-28T10:30:00Z", "deployedAt": "2026-11-28T11:30:00Z"},
-        ],
-        "weeks": [],
-    }))
-    .unwrap();
-    app.four_keys_loaded(Ok(answer));
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Tasks").click();
-    harness.run();
-    assert_eq!(harness.state().status().kind, "issues");
-    harness
-}
-
-#[test]
-fn 英語の課題の点の字は_左の盤と上の帯からはみ出さない() {
-    for width in [1280.0, 900.0] {
-        let harness = english_issues(width);
-        assert!(has(&harness, "Points"));
-        assert!(has(&harness, "X: Median lead time (h)"));
-        assert!(has(&harness, "Y: Cost (USD)"));
-        assert!(has(
-            &harness,
-            "Cost counts only rows with a cost breakdown (castlist 2.3.0 and later)"
-        ));
-        assert!(has(&harness, "Too many changes: the answer was cut"));
-        fits(&harness, width, false, &format!("課題の点・{width}"));
-    }
-}
-
-#[test]
-fn 英語の課題の右の盤の字と_callboard_への_link_は_盤の幅に収まる() {
-    let width = 1280.0;
-    let mut harness = english_issues(width);
-    let at = harness
-        .state()
-        .issue_spot("t-1")
-        .expect("t-1 が散布図に写る");
-    harness.hover_at(at);
-    harness.drag_at(at);
-    harness.drop_at(at);
-    harness.run();
-    assert_eq!(harness.state().status().issue, "t-1");
-    let link = harness.get_by_label("Open the task thread in callboard ↗");
-    assert_eq!(link.accesskit_node().role(), Role::Link);
-    assert!(has(&harness, "not deployed yet"));
-    let panel: Vec<(String, egui::Rect)> = harness
-        .query_all_by(|node| matches!(node.role(), Role::Label | Role::Link))
-        .map(|node| {
-            let name = node
-                .accesskit_node()
-                .label()
-                .or_else(|| node.accesskit_node().value())
-                .unwrap_or_default();
-            (name, node.rect())
-        })
-        .filter(|(_, rect)| rect.min.x >= width - SIDE && rect.min.y > TOP)
-        .collect();
-    assert!(
-        panel
-            .iter()
-            .any(|(n, _)| n.contains("a-long-repository-name"))
-    );
-    for (name, rect) in &panel {
-        assert!(
-            rect.max.x <= width - 4.0,
-            "右の盤の「{name}」が盤の端を越える（{rect:?}）"
-        );
-    }
-    fits(&harness, width, true, "課題の右の盤");
-}
-
-/// 英語の画面で、four-keys の 14 週の数を読んだ画面（`width` × 800。点は使用量のまま）。W47 の o/a は、デプロイ 3
-/// （記した物 1）・推し量りの障害 1。行の答えも、four-keys の答えと同じ 90 日の期間（期間が違えば週の行を出さない）。
-fn english_weeks(width: f32) -> Harness<'static, App> {
-    let mut rows = sample();
-    rows["from"] = json!("2026-08-30T12:34:56Z");
-    let mut harness = english("#days=90", rows, width);
-    let app = harness.state_mut();
-    app.configured(Some(hexascope_app::Config {
-        agent_docs: None,
-        four_keys: true,
-        callboard_link: None,
-    }));
-    assert!(app.four_keys_request().is_some());
-    let weeks: Vec<Value> = (35..=48)
-        .map(|n| {
-            json!({
-                "repo": "uraitakahito/a-long-repository-name", "week": format!("2026-W{n}"),
-                "monday": format!("2026-{}", ["08-24", "08-31", "09-07", "09-14", "09-21", "09-28", "10-05",
-                    "10-12", "10-19", "10-26", "11-02", "11-09", "11-16", "11-23"][n - 35]),
-                "deployments": 3, "failedDeployments": 1, "inferredFailedDeployments": 1,
-                "recordedDeployments": 1, "recordedFailedDeployments": 0,
-            })
-        })
-        .collect();
-    let answer = serde_json::from_value(json!({
-        "from": "2026-08-30T12:34:56Z", "to": "2026-11-28T12:34:56Z", "asOf": "2026-11-28T12:35:00Z",
-        "truncated": false, "changes": [], "weeks": weeks,
-    }))
-    .unwrap();
-    app.four_keys_loaded(Ok(answer));
-    harness.run();
-    harness
-}
-
-#[test]
-fn 英語の週の数の行は_1_行で窓に収まり_いちばん新しい週が見え_左の盤の記した物だけもはみ出さない() {
-    for width in [1280.0, 900.0] {
-        let harness = english_weeks(width);
-        assert_eq!(harness.state().status().weeks, 14);
-        let row = harness.state().weeks_row().expect("週の数の行");
-        assert!(
-            row.min.x >= SIDE - 0.5 && row.max.x <= width + 0.5,
-            "{width}: {row:?}"
-        );
-        assert!(row.max.y <= 800.5, "{width}: {row:?}");
-        let newest = "W48 (partial) deploys 3 (inferred 2) · change failure rate 33% (inferred 1) · lead time —";
-        let rect = harness.get_by_label(newest).rect();
-        assert!(
-            rect.min.x >= row.min.x - 0.5 && rect.max.x <= row.max.x + 0.5,
-            "{width}: いちばん新しい週が行の内に見える（{rect:?}・{row:?}）"
-        );
-        // どの週の字も 1 行（折り返さず、行の高さの内）。
-        for node in harness.query_all_by_label_contains("deploys") {
-            let r = node.rect();
-            assert!(
-                r.min.y >= row.min.y - 0.5 && r.max.y <= row.max.y + 0.5,
-                "{width}: 週の字が行の高さを越える（{r:?}・{row:?}）"
-            );
-        }
-        assert!(has(&harness, "Recorded only"));
-        fits_but(
-            &harness,
-            width,
-            false,
-            &format!("週の数の行・{width}"),
-            Some(row),
         );
     }
 }
