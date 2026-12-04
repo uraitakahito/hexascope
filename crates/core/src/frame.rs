@@ -1072,24 +1072,11 @@ mod tests {
         Frame::parse(&v.to_string())
     }
 
+    const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
+
     /// 源を作る手引き（docs/src/sources.md）の、いちばん小さい frame。
     fn minimal() -> Value {
-        json!({
-          "protocol": "hexascope/1",
-          "source": {"name": "ci-runs", "title": {"ja": "CI の回", "en": "CI runs"}},
-          "from": "2026-12-01T00:00:00.000Z",
-          "to": "2026-12-08T00:00:00.000Z",
-          "fields": [
-            {"name": "time", "type": "datetime", "role": "time"},
-            {"name": "repo", "type": "string", "role": "dimension"},
-            {"name": "minutes", "type": "number", "role": "measure", "unit": "min", "log": true}
-          ],
-          "values": [
-            ["2026-12-01T09:00:00.000Z", "2026-12-01T09:30:00.000Z"],
-            ["uraitakahito/hexascope", "uraitakahito/roster"],
-            [12.5, 4.0]
-          ]
-        })
+        serde_json::from_str(MINIMAL).unwrap()
     }
 
     /// 小さい frame の列を 1 つ足した物（誤りの試験の台）。
@@ -1273,6 +1260,85 @@ mod tests {
             Column::Number(vec![Some(12.5), Some(4.0)])
         );
         assert_eq!(frame.hints, Hints::default());
+    }
+
+    #[test]
+    fn 手引きの頁の小さい_frame_は_file_と同じ() {
+        let page = include_str!("../../../docs/src/sources.md");
+        let start = page.find("```json\n").unwrap() + "```json\n".len();
+        let end = start + page[start..].find("```").unwrap();
+        let shown: Value = serde_json::from_str(&page[start..end]).unwrap();
+        assert_eq!(shown, minimal());
+    }
+
+    #[test]
+    fn 版が_null_なら版が無いのと同じ() {
+        let mut v = minimal();
+        v["protocol"] = Value::Null;
+        let e = err(v);
+        assert_eq!(e, FrameError::Protocol(None));
+        assert!(e.to_string().contains("版"), "{e}");
+    }
+
+    #[test]
+    fn 知らない語の列は_ほかの欄を見ずに捨てる() {
+        for word in [
+            json!({"type": "boolean", "role": "measure"}),
+            json!({"type": "number", "role": "label"}),
+            json!({"type": "number", "role": "measure", "agg": "count"}),
+        ] {
+            let mut field = json!({
+                "name": "b", "decimals": 20, "unit": "min", "currency": "USD", "floor": -1,
+                "log": "yes", "key": true, "bucket": "nope", "label": 3, "description": [1]
+            });
+            for (k, val) in word.as_object().unwrap() {
+                field[k] = val.clone();
+            }
+            let frame = read(with_field(field.clone(), json!([1, 2])))
+                .unwrap_or_else(|e| panic!("{field}: {e}"));
+            assert_eq!(frame.fields.len(), 3, "{field}");
+            assert_eq!(frame.index("b"), None, "{field}");
+        }
+    }
+
+    #[test]
+    fn 小数の無い数の_decimals_を読む() {
+        for (decimals, want) in [
+            (json!(2.0), Decimals::Fixed(2)),
+            (
+                json!({"min": 2.0, "max": 6.0}),
+                Decimals::Range { min: 2, max: 6 },
+            ),
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["decimals"] = decimals.clone();
+            assert_eq!(
+                read(v).unwrap().fields[2].decimals,
+                Some(want),
+                "{decimals}"
+            );
+        }
+        for decimals in [json!(12.5), json!(13.0), json!({"min": 6.0, "max": 2.0})] {
+            let mut v = minimal();
+            v["fields"][2]["decimals"] = decimals.clone();
+            assert_eq!(err(v), FrameError::Decimals("minutes".into()), "{decimals}");
+        }
+    }
+
+    #[test]
+    fn 暦の長さも_0_なら読めない() {
+        for text in ["P0Y", "P0M", "P0W", "P0Y0M", "P0MT0S"] {
+            assert_eq!(length(text), None, "{text}");
+        }
+        assert_eq!(length("P0Y1M"), Some(Length::Calendar));
+    }
+
+    #[test]
+    fn _1970_年より前の時刻は_ミリ秒を切り下げる() {
+        let mut v = minimal();
+        v["values"][0] = json!(["1969-12-31T23:59:59.9995Z", "1969-12-31T23:59:58.500Z"]);
+        let frame = read(v).unwrap();
+        assert_eq!(frame.columns[0], Column::Time(vec![Some(-1), Some(-1500)]));
     }
 
     #[test]
