@@ -881,11 +881,60 @@ impl View {
     pub fn radius(&self, dim: Dim, i: usize) -> f32 {
         radius(self.position(dim, i))
     }
+    // 段 1-3b の試験を先に書くための、仮の口（まだ frame の列で動かない）。
+    pub fn from_frame(_frame: &crate::frame::Frame) -> Self {
+        Self::default()
+    }
+
+    pub fn index(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    pub fn column(&self, _dim: Dim) -> Option<usize> {
+        None
+    }
+
+    pub fn t_ms(&self, _i: usize) -> Option<i64> {
+        None
+    }
+
+    pub fn floor(&self, _dim: Dim) -> f64 {
+        f64::NAN
+    }
+
+    pub fn floor_of(&self, _column: usize) -> f64 {
+        f64::NAN
+    }
+
+    pub fn categories_of(&self, _column: usize) -> &[String] {
+        &[]
+    }
+
+    pub fn value_of(&self, _column: usize, _spacing: Spacing, _i: usize) -> f64 {
+        f64::NAN
+    }
+
+    pub fn range_of(&self, _column: usize, _spacing: Spacing) -> (f64, f64) {
+        (f64::NAN, f64::NAN)
+    }
+
+    pub fn tick_of(&self, _column: usize, _spacing: Spacing, _v: f64, _step: f64) -> String {
+        String::new()
+    }
+
+    pub fn text_of(&self, _column: usize, _i: usize) -> String {
+        String::new()
+    }
+
+    pub fn bars(&self, _span: crate::timeline::Span) -> crate::timeline::Bars {
+        crate::timeline::Bars::default()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Frame;
     use crate::rows::Columns;
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
@@ -2065,5 +2114,137 @@ mod tests {
         assert_eq!(hits(" HAIKU "), [false, true], "大文字・前後の空白");
         assert_eq!(hits("main"), [true, true], "手伝いの種類");
         assert!(!view.matcher("x").hit(&view, 99), "無い点は合わない");
+    }
+
+    /// docs の最小の frame（CI の回。手がかりも鍵も束ねの枠も無い）。
+    const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
+
+    /// 手で組んだ frame（使用量でない源）: 時の枠 1 時間・鍵は repo と隠した走り手の id・金額（USD・下の端 $0.01・小数 2〜6 桁）・
+    /// 回の数（整数）・1 回あたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
+    fn runs() -> Frame {
+        let v = serde_json::json!({
+            "protocol": "hexascope/1",
+            "source": {"name": "ci-runs"},
+            "from": "2026-12-01T09:00:00Z",
+            "to": "2026-12-01T12:00:00Z",
+            "fields": [
+                {"name": "time", "type": "datetime", "role": "time", "bucket": "PT1H"},
+                {"name": "repo", "type": "string", "role": "dimension", "key": true},
+                {"name": "runnerId", "type": "string", "role": "dimension", "key": true, "hidden": true},
+                {"name": "branch", "type": "string", "role": "dimension"},
+                {"name": "cost", "type": "number", "role": "measure", "currency": "USD", "log": true,
+                 "floor": 0.01, "decimals": {"min": 2, "max": 6}},
+                {"name": "runs", "type": "integer", "role": "measure", "unit": "{run}", "log": true},
+                {"name": "perRun", "type": "number", "role": "measure", "currency": "USD", "log": true,
+                 "floor": 0.001, "decimals": 3, "agg": {"ratio": ["cost", "runs"]}},
+                {"name": "minutes", "type": "number", "role": "measure", "unit": "min", "decimals": 1, "agg": "max"}
+            ],
+            "values": [
+                ["2026-12-01T09:10:00Z", "2026-12-01T09:40:00Z", "2026-12-01T10:05:00Z", "2026-12-01T10:30:00Z"],
+                ["a", "a", "b", "c"],
+                ["x1", "x1", "x1", "x1"],
+                ["main", "dev", "main", "main"],
+                [1.5, 0.5, 0.0000123, 3.0],
+                [3, 1, 0, 1000],
+                [null, null, null, null],
+                [12.3, 2.0, 1.0, null]
+            ],
+            "hints": {"primary": "cost"}
+        });
+        Frame::parse(&v.to_string()).unwrap()
+    }
+
+    #[test]
+    fn frame_から作る_最小の_frame_は行ごとに点_主の量が無ければ点の数の多い順_同じなら名の順() {
+        let view = View::from_frame(&Frame::parse(MINIMAL).unwrap());
+        assert_eq!(view.len(), 2);
+        let repo = view.index("repo").expect("repo の列");
+        let minutes = view.index("minutes").expect("minutes の列");
+        assert_eq!(
+            view.categories_of(repo),
+            ["uraitakahito/hexascope", "uraitakahito/roster"]
+        );
+        // log の列: 下の端は書かれていなければ 1。
+        assert_eq!(view.floor_of(minutes), 1.0);
+        close(view.value_of(minutes, Spacing::Log, 0), 12.5f64.log10());
+        close(view.value_of(minutes, Spacing::Linear, 1), 4.0);
+        assert_eq!(view.range_of(minutes, Spacing::Linear), (4.0, 12.5));
+        // 小数の桁の無い number の列は短い字。単位は字に付けない。
+        assert_eq!(view.text_of(minutes, 1), "4");
+        assert_eq!(view.tick_of(minutes, Spacing::Log, 3.0, f64::NAN), "1k");
+        // Dim は列の id で引く口: frame に在る id の列だけを引ける。
+        assert_eq!(view.column(Dim::Time), Some(0));
+        assert_eq!(view.column(Dim::Cost), None);
+        assert_eq!(view.text(Dim::Time, 0), "2026-12-01 09:00");
+        assert_eq!(view.t_ms(1), Some(ms("2026-12-01T09:30:00Z")));
+        assert_eq!(view.t_ms(2), None);
+    }
+
+    #[test]
+    fn frame_の列の記述で_値_幅_字_下の端_並びを決める() {
+        let view = View::from_frame(&runs());
+        // 1 時間の枠と鍵（repo・隠した id）で束ねる: a は 2 行が 1 点。
+        assert_eq!(view.len(), 3);
+        let at = |name: &str| view.index(name).unwrap();
+        let (repo, cost, runs, per, minutes) = (
+            at("repo"),
+            at("cost"),
+            at("runs"),
+            at("perRun"),
+            at("minutes"),
+        );
+        // カテゴリの並びは、主の量（金額）の合計が大きい順: c（$3）・a（$2）・b。
+        assert_eq!(view.categories_of(repo), ["c", "a", "b"]);
+        let order: Vec<f64> = (0..3)
+            .map(|i| view.value_of(repo, Spacing::Log, i))
+            .collect();
+        assert_eq!(order, [1.0, 2.0, 0.0]);
+        // 下の端は列の floor。log の軸では、それより小さい値を寄せる。等間隔では寄せない。
+        assert_eq!(view.floor_of(cost), 0.01);
+        close(view.value_of(cost, Spacing::Log, 0), 2f64.log10());
+        close(view.value_of(cost, Spacing::Log, 1), -2.0);
+        close(view.value_of(cost, Spacing::Linear, 1), 0.000_012_3);
+        assert_eq!(view.range_of(cost, Spacing::Linear), (0.000_012_3, 3.0));
+        // 字: 通貨 USD は `$`、小数は 2 桁から、値が小さい間は 2 桁ずつ 6 桁まで。
+        assert_eq!(view.text_of(cost, 0), "$2.00");
+        assert_eq!(view.text_of(cost, 1), "$0.000012");
+        assert_eq!(view.text_of(cost, 2), "$3.00");
+        // 小数の桁の無い integer の列は、3 桁ごとに区切る。
+        assert_eq!(view.text_of(runs, 0), "4");
+        assert_eq!(view.text_of(runs, 2), "1,000");
+        // 比: 束ねた後に割る。分母が 0 の点は値が無く、字は「—」、log の軸では下の端、等間隔では 0。
+        assert_eq!(view.text_of(per, 0), "$0.500");
+        assert_eq!(view.text_of(per, 1), "—");
+        assert_eq!(view.text_of(per, 2), "$0.003");
+        close(view.value_of(per, Spacing::Log, 1), -3.0);
+        assert_eq!(view.value_of(per, Spacing::Linear, 1), 0.0);
+        // いつも 1 桁（max でまとめる）。値の無い点は「—」。
+        assert_eq!(view.text_of(minutes, 0), "12.3");
+        assert_eq!(view.text_of(minutes, 2), "—");
+        // 目盛りの字: 通貨の印は符号の後。
+        assert_eq!(view.tick_of(cost, Spacing::Log, 0.0, f64::NAN), "$1");
+        assert_eq!(view.tick_of(cost, Spacing::Linear, -0.5, 0.5), "-$0.5");
+        // 名の列の字と、時刻（束ねた行の遅い方）。
+        assert_eq!(view.text_of(at("branch"), 0), "dev");
+        assert_eq!(view.text(Dim::Time, 0), "2026-12-01 09:40");
+        // Dim は id で列を引き、列の記述で書く（今の Dim::Cost の 4 桁の決まりでなく、この列の 6 桁）。
+        assert_eq!(view.column(Dim::Cost), Some(cost));
+        assert_eq!(view.text(Dim::Cost, 1), "$0.000012");
+        assert_eq!(view.floor(Dim::Cost), 0.01);
+    }
+
+    #[test]
+    fn frame_の絞りは隠した列を見ず_時の帯の棒は主の量を足す() {
+        let view = View::from_frame(&runs());
+        assert!(view.matches(0, "DEV"), "枝（latest の名の列）");
+        assert!(!view.matches(1, "dev"));
+        assert!(view.matches(2, "c"), "repo");
+        assert!(!view.matches(0, "x1"), "隠した列の名には合わない");
+        // 棒（1 時間ごと）: 主の量（金額）を 100 万分の 1 にして足す。
+        let span =
+            crate::timeline::Span::parse("2026-12-01T09:00:00Z", "2026-12-01T12:00:00Z").unwrap();
+        let bars = view.bars(span);
+        assert_eq!(bars.width_ms, 3_600_000);
+        assert_eq!(bars.cost_micro_usd, [2_000_000, 3_000_012, 0]);
     }
 }
