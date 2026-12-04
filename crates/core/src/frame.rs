@@ -9,7 +9,7 @@
 //!   0 から 12 の桁でない `decimals`・時刻の列でない `bucket`・読めない `bucket`・`dimension` でない `key`・役に合わない `agg`・
 //!   形の崩れた比・無い列か `measure` でない列か自分か比の列を指す比・数の役（`measure`）の列が数の型でない・
 //!   `fields` と `values` の数の違い・列の長さの違い・列の型に合わない値。知っている欄の値の JSON の型が違う時も誤り。
-//! - 列ごと捨てる（frame は読む）: `type`・`role`・`agg` に知らない語のある列（後の版で足す語）と、捨てた列を指す比の列。
+//! - 列ごと捨てる（frame は読む）: `type`・`role`・`agg` に知らない語のある列（後の版で足す語）と、捨てた列を指す比の列。知らない語の列は、名と values の長さのほかは見ない。
 //!   捨てた列は [`Frame::fields`] にも [`Frame::columns`] にも残さない（列の番号は、残した列の中の位置）。
 //! - 捨てる: 知らない欄（後の版で足す欄）と、手がかり（`hints`）のうち、知らない語・無い列・役の合わない列を指す物。
 //!   `bucket` の暦の長さ（週・月・年）は、決めるまで受けず、`bucket` の無い列として読む。
@@ -420,7 +420,7 @@ impl Frame {
         let Value::Object(top) = top else {
             return Err(FrameError::NotObject);
         };
-        match top.get("protocol") {
+        match get(&top, "protocol") {
             Some(Value::String(seen)) if seen == PROTOCOL => {}
             Some(Value::String(seen)) => return Err(FrameError::Protocol(Some(seen.clone()))),
             Some(seen) => return Err(FrameError::Protocol(Some(seen.to_string()))),
@@ -548,8 +548,10 @@ pub fn length(text: &str) -> Option<Length> {
     if date.iter().chain(&time).all(Option::is_none) {
         return None;
     }
+    // 暦の長さも、みな 0 なら、0 の長さと同じく読まない。
     if date[..3].iter().any(Option::is_some) {
-        return Some(Length::Calendar);
+        let zero = date.iter().chain(&time).all(|n| n.unwrap_or(0) == 0);
+        return (!zero).then_some(Length::Calendar);
     }
     let ms = [
         (date[3], 86_400_000),
@@ -632,7 +634,16 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
             "measure" => Some(Role::Measure),
             _ => None,
         };
+        // 知らない語のある列は、ほかの欄を見ずに捨てる（後の版の語の列は、ほかの欄の意味も違いうる）。
+        let (Some(kind), Some(role)) = (kind, role) else {
+            drafts.push(Draft::dropped(name));
+            continue;
+        };
         let agg = agg_word(get(obj, "agg"), &name)?;
+        if matches!(agg, AggWord::Unknown) {
+            drafts.push(Draft::dropped(name));
+            continue;
+        }
         let unit = string(obj, "unit", &format!("{at}.unit"))?;
         let currency = string(obj, "currency", &format!("{at}.currency"))?;
         if unit.is_some() && currency.is_some() {
@@ -660,15 +671,6 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
         let bucket = string(obj, "bucket", &format!("{at}.bucket"))?;
         let label = text(obj, "label", &format!("{at}.label"))?;
         let description = text(obj, "description", &format!("{at}.description"))?;
-
-        let (Some(kind), Some(role)) = (kind, role) else {
-            drafts.push(Draft::dropped(name));
-            continue;
-        };
-        if matches!(agg, AggWord::Unknown) {
-            drafts.push(Draft::dropped(name));
-            continue;
-        }
         match role {
             Role::Time if time => return Err(FrameError::SecondTime(name)),
             Role::Time if kind != FieldType::Datetime => {
@@ -787,13 +789,14 @@ fn agg_word(value: Option<&Value>, name: &str) -> Result<AggWord, FrameError> {
     })
 }
 
-/// `decimals` の値（0 から 12 の整数か、`{"min": m, "max": M}` で `m` ≤ `M`）。
+/// `decimals` の値（0 から 12 の小数の無い数か、`{"min": m, "max": M}` で `m` ≤ `M`）。
 fn decimals(value: &Value) -> Option<Decimals> {
     let digits = |value: Option<&Value>| {
-        value?
-            .as_u64()
-            .filter(|&n| n <= 12)
-            .and_then(|n| u8::try_from(n).ok())
+        // 2.0 のような、小数の無い数も読む。
+        let n = value?
+            .as_f64()
+            .filter(|n| n.fract() == 0.0 && (0.0..=12.0).contains(n))?;
+        u8::try_from(n as i64).ok()
     };
     match value {
         Value::Object(obj) => {
@@ -1045,7 +1048,8 @@ fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
 /// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。
 fn timestamp(text: &str) -> Option<i64> {
     let t = OffsetDateTime::parse(text, &Rfc3339).ok()?;
-    i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
+    // 1970 年より前も、切り下げる（`/` は 0 の側に丸める）。
+    i64::try_from(t.unix_timestamp_nanos().div_euclid(1_000_000)).ok()
 }
 
 /// 源と表の名（英小文字・数字で始まり、英小文字・数字・`-`）。
