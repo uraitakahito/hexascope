@@ -143,8 +143,7 @@ impl Server {
 #[test]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）と、four-keys に聞く先（無ければ -）と、
-    // callboard への link の頭が出る。
+    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）が出る。
     assert!(
         server
             .line
@@ -155,9 +154,7 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .ends_with(
-                " castlist=http://127.0.0.1:9 agent_docs=- four_keys=- callboard_link=http://127.0.0.1:8803"
-            ),
+            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=-"),
         "{}",
         server.line
     );
@@ -341,19 +338,24 @@ fn 引数を付けると_使い方を出して_2_で終わる() {
 }
 
 #[test]
-fn four_keys_に聞く先か_callboard_の_link_が読めない値なら_訳を出して起きない() {
-    for (name, value) in [
+fn 前の版の_four_keys_と_callboard_の設定は_読まずに起きる() {
+    // 前の版が読んだ名は、読めない値を書いても読まない（前の起こし方の行のままでも起きる）。起きた時の行にも出さない。
+    let mut child = command(&[
+        ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+        CASTLIST,
         ("HEXASCOPE_FOUR_KEYS_URL", "https://127.0.0.1:8807"),
         ("HEXASCOPE_CALLBOARD_LINK_URL", "http://Callboard.box:8803"),
-    ] {
-        let (code, out) = refuses(&[("HEXASCOPE_LISTEN", "127.0.0.1:0"), CASTLIST, (name, value)]);
-        assert_eq!(code, Some(1), "{name}: {out}");
-        assert!(out.contains("ERROR"), "{out}");
-        assert!(
-            out.contains(&format!("{name} は http://<host>:<port> の形")),
-            "{out}"
-        );
-        assert!(out.contains(value), "{out}");
-        assert!(!out.contains(" listen="), "{out}");
-    }
+    ])
+    .stdout(Stdio::piped())
+    .spawn()
+    .expect("hexascope-server を起こす");
+    let mut out = String::new();
+    BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut out)
+        .expect("stdout を読む");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(out.contains(" listen=127.0.0.1:"), "{out}");
+    assert!(!out.contains("four_keys="), "{out}");
+    assert!(!out.contains("callboard_link="), "{out}");
 }
