@@ -4,7 +4,7 @@
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::view::{FRAME_SECONDS, Point};
+use crate::view::FRAME_SECONDS;
 
 /// 棒の数の上限。期間をこれより多くの棒に分けない（帯の 1 本が細くなりすぎる）。
 pub const BARS_MAX: usize = 400;
@@ -26,6 +26,15 @@ pub const PLAY_WIDTH_MS: i64 = 24 * 3600 * 1000;
 pub struct Span {
     pub from_ms: i64,
     pub to_ms: i64,
+}
+
+/// 棒に足す点 1 つ（[`crate::View::bars`] が、束ねた点から作る）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Point {
+    /// 時刻（UNIX の時刻。ミリ秒）。
+    pub t_ms: i64,
+    /// 主の量の 100 万分の 1 の整数（使用量の frame なら金額の µ$。主の量の無い frame は、1 点が 1,000,000）。
+    pub cost_micro_usd: i64,
 }
 
 /// 期間を分けた棒。`cost_micro_usd[k]` は、`[start_ms + k * width_ms, start_ms + (k + 1) * width_ms)` の点の額の合計。
@@ -279,7 +288,6 @@ mod tests {
         Point {
             t_ms,
             cost_micro_usd: cost,
-            ..Point::default()
         }
     }
 

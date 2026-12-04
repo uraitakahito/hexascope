@@ -413,12 +413,14 @@ fn mix(mut x: u64) -> u64 {
 
 /// 点 `i` の、軸 `axis`（0・1・2）でのカテゴリの散らし（番号の単位。±[`SPREAD`] / 2 の内）。無い点・無い軸は 0。
 ///
-/// 点のまとめの鍵の字（席の名・10 分の枠・モデル名・手伝いの種類の名。表への番号でなく名そのもの）と軸の印から決まる。
+/// 点のまとめの鍵の字（席の名・時刻の列の束ねの枠（使用量の frame は 10 分）・モデル名・手伝いの種類の名。表への番号でなく
+/// 名そのもの）と軸の印から決まる。席は、隠した鍵の id（`actorId`）でなく名で引く（橋の id は答えの中の番号で、読み直しで
+/// 替わりうるため。段 1-4 で、列の鍵で引くように替える）。
 /// 点の並びの位置や表の番号には因らないので、読み直しで行が増えても、散らし（番号の周りのずれ）は替わらない。
 /// ただし箱の中の位置そのものは、答えに依って動きうる（カテゴリの並びは金額の大きい順で、順が入れ替われば帯ごと動き、
 /// 名が増えれば軸の幅が替わる。数の欄は、新しい最大の値で幅が替わる）。
 pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
-    let Some(p) = view.points().get(i) else {
+    let Some(t_ms) = view.t_ms(i) else {
         return 0.0;
     };
     let Ok(axis) = u8::try_from(axis) else {
@@ -427,7 +429,8 @@ pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
     if axis >= 3 {
         return 0.0;
     }
-    let frame = p.t_ms.div_euclid(crate::view::FRAME_SECONDS * 1000);
+    // 時刻の列の束ねの枠の番号（枠の無い frame では時刻そのもの）。
+    let frame = view.bucket_ms().map_or(t_ms, |ms| t_ms.div_euclid(ms));
     let (actor, model, agent) = (
         view.text(Dim::Actor, i),
         view.text(Dim::Model, i),
@@ -1376,7 +1379,7 @@ mod tests {
     fn key_of(view: &View, i: usize) -> (String, i64, String, String) {
         (
             view.text(Dim::Actor, i),
-            view.points()[i].t_ms,
+            view.t_ms(i).unwrap(),
             view.text(Dim::Model, i),
             view.text(Dim::Agent, i),
         )

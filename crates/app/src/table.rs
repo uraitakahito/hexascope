@@ -150,14 +150,13 @@ impl Sheet {
             self.order = sorted(view, self.sort);
             self.ordered = Some((generation, self.sort));
         }
-        let points = view.points();
         self.rows = self
             .order
             .iter()
             .copied()
             .filter(|i| {
                 matched.get(*i).copied().unwrap_or(false)
-                    && window.is_none_or(|w| w.contains(points[*i].t_ms))
+                    && window.is_none_or(|w| view.t_ms(*i).is_some_and(|t| w.contains(t)))
             })
             .collect();
         self.listed = Some(key);
@@ -246,55 +245,24 @@ fn is_name(dim: Dim) -> bool {
 
 /// 全部の点を `sort` で並べた番号。数と時刻はその値、名は名の字で比べる。同じなら点の番号の順（並びが揺れない）。
 fn sorted(view: &View, sort: Sort) -> Vec<usize> {
-    let points = view.points();
-    let mut order: Vec<usize> = (0..points.len()).collect();
+    let mut order: Vec<usize> = (0..view.len()).collect();
     if is_name(sort.dim) {
-        let names: Vec<String> = (0..points.len()).map(|i| view.text(sort.dim, i)).collect();
+        let names: Vec<String> = (0..view.len()).map(|i| view.text(sort.dim, i)).collect();
         order.sort_by(|a, b| {
             let o = names[*a].cmp(&names[*b]);
             if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
         });
-    } else if sort.dim == Dim::CostPerResponse {
-        // 割った値（f64）で比べる。回の数が 0 の点（値が無い）は、いちばん小さい物とする。
-        let per = |i: usize| {
-            let p = &points[i];
-            if p.turns > 0 {
-                p.cost_micro_usd as f64 / p.turns as f64
-            } else {
-                f64::NEG_INFINITY
-            }
-        };
-        order.sort_by(|a, b| {
-            let o = per(*a).total_cmp(&per(*b));
-            if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
-        });
     } else {
+        // 時刻（ミリ秒）と数（束ねた値）を f64 で比べる。値の無い点（回の数が 0 の 1 回あたりの金額）は、いちばん小さい物とする。
         let value = |i: usize| {
-            let p = &points[i];
-            match sort.dim {
-                Dim::Time => p.t_ms,
-                Dim::Cost => p.cost_micro_usd,
-                Dim::InputTokens => p.input_tokens,
-                Dim::OutputTokens => p.output_tokens,
-                Dim::CacheReadTokens => p.cache_read_tokens,
-                Dim::CacheWriteTokens => p.cache_write_tokens,
-                Dim::CacheReadCost => p.cache_read_cost_micro_usd,
-                Dim::CacheWriteCost => p.cache_write_cost_micro_usd,
-                Dim::OutputCost => p.output_cost_micro_usd,
-                Dim::InputCost => p.input_cost_micro_usd,
-                Dim::Turns => p.turns,
-                Dim::MaxContext => p.max_context,
-                // 名の欄と 1 回あたりの金額は、上で並べた（欄を足した時に、腕の書き忘れを compile が止めるよう、名指して書く）。
-                Dim::Model
-                | Dim::Role
-                | Dim::Key
-                | Dim::Actor
-                | Dim::Agent
-                | Dim::CostPerResponse => 0,
+            if sort.dim == Dim::Time {
+                view.t_ms(i).map_or(f64::NEG_INFINITY, |t| t as f64)
+            } else {
+                view.number(sort.dim, i).unwrap_or(f64::NEG_INFINITY)
             }
         };
         order.sort_by(|a, b| {
-            let o = value(*a).cmp(&value(*b));
+            let o = value(*a).total_cmp(&value(*b));
             if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
         });
     }

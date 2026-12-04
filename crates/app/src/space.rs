@@ -150,7 +150,9 @@ impl Dots {
             shown: (0..n)
                 .map(|i| matched.get(i).copied().unwrap_or(true))
                 .collect(),
-            t: view.points().iter().map(|p| lens.seconds(p.t_ms)).collect(),
+            t: (0..n)
+                .map(|i| lens.seconds(view.t_ms(i).unwrap_or_default()))
+                .collect(),
             at: positions_in(view, slots.axes(), edges),
             radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
             fill: (0..n)
@@ -514,8 +516,7 @@ impl Room {
         let eye = self.eye;
         self.last = Some((area, m));
         // 点 `i` が時の窓の内か。
-        let points = view.points();
-        let inside = |i: usize| points.get(i).is_some_and(|p| lens.inside(p.t_ms));
+        let inside = |i: usize| view.t_ms(i).is_some_and(|t| lens.inside(t));
         // 点 `i` を指で選べるか（窓の内で、絞りに合う）。
         let hit = |i: usize| inside(i) && dots.shown.get(i).copied().unwrap_or(false);
         let window = lens.window;
