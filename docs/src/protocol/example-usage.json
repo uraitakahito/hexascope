@@ -1,0 +1,284 @@
+{
+  "protocol": "hexascope/1",
+  "source": {
+    "name": "castlist",
+    "title": {
+      "ja": "AI の使用量",
+      "en": "AI usage"
+    }
+  },
+  "table": "usage",
+  "from": "2026-12-04T00:00:00.000Z",
+  "to": "2026-12-05T00:00:00.000Z",
+  "asOf": "2026-12-04T20:00:00.123Z",
+  "fields": [
+    {
+      "name": "time",
+      "type": "datetime",
+      "role": "time",
+      "bucket": "PT10M"
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "role": "dimension",
+      "key": true
+    },
+    {
+      "name": "role",
+      "type": "string",
+      "role": "dimension",
+      "agg": "latest"
+    },
+    {
+      "name": "key",
+      "type": "string",
+      "role": "dimension",
+      "agg": "latest"
+    },
+    {
+      "name": "actor",
+      "type": "string",
+      "role": "dimension",
+      "key": true
+    },
+    {
+      "name": "agent",
+      "type": "string",
+      "role": "dimension",
+      "key": true
+    },
+    {
+      "name": "cost",
+      "type": "number",
+      "role": "measure",
+      "currency": "USD",
+      "agg": "sum",
+      "log": true,
+      "floor": 0.001,
+      "decimals": {
+        "min": 2,
+        "max": 4
+      }
+    },
+    {
+      "name": "costPerResponse",
+      "type": "number",
+      "role": "measure",
+      "currency": "USD",
+      "agg": {
+        "ratio": [
+          "cost",
+          "turns"
+        ]
+      },
+      "log": true,
+      "floor": 0.0001,
+      "decimals": {
+        "min": 3,
+        "max": 4
+      }
+    },
+    {
+      "name": "cacheReadCost",
+      "type": "number",
+      "role": "measure",
+      "currency": "USD",
+      "agg": "sum",
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "name": "cacheWriteCost",
+      "type": "number",
+      "role": "measure",
+      "currency": "USD",
+      "agg": "sum",
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "name": "outputCost",
+      "type": "number",
+      "role": "measure",
+      "currency": "USD",
+      "agg": "sum",
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "name": "inputCost",
+      "type": "number",
+      "role": "measure",
+      "currency": "USD",
+      "agg": "sum",
+      "log": true,
+      "floor": 1e-06,
+      "decimals": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "name": "inputTokens",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": "sum",
+      "log": true
+    },
+    {
+      "name": "outputTokens",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": "sum",
+      "log": true
+    },
+    {
+      "name": "cacheReadTokens",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": "sum",
+      "log": true
+    },
+    {
+      "name": "cacheWriteTokens",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": "sum",
+      "log": true
+    },
+    {
+      "name": "turns",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{turn}",
+      "agg": "sum",
+      "log": true
+    },
+    {
+      "name": "maxContext",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": "max"
+    }
+  ],
+  "values": [
+    [
+      "2026-12-04T10:03:00.000Z",
+      "2026-12-04T10:07:30.000Z"
+    ],
+    [
+      "claude-opus-5-5",
+      "claude-haiku-5-5"
+    ],
+    [
+      "software-engineer",
+      "software-engineer"
+    ],
+    [
+      "t-uh32",
+      "t-uh32"
+    ],
+    [
+      "t-uh32-swe.1",
+      "t-uh32-swe.1"
+    ],
+    [
+      "main",
+      "Explore"
+    ],
+    [
+      1.25,
+      0.0031
+    ],
+    [
+      null,
+      null
+    ],
+    [
+      0.9,
+      0.001
+    ],
+    [
+      0.2,
+      0.0011
+    ],
+    [
+      0.1,
+      0.0005
+    ],
+    [
+      0.05,
+      0.0005
+    ],
+    [
+      1200,
+      800
+    ],
+    [
+      4100,
+      350
+    ],
+    [
+      180000,
+      9000
+    ],
+    [
+      20000,
+      1500
+    ],
+    [
+      5,
+      2
+    ],
+    [
+      182000,
+      11000
+    ]
+  ],
+  "next": null,
+  "truncated": false,
+  "hints": {
+    "defaults": {
+      "scatter": {
+        "x": "time",
+        "y": "cost",
+        "color": "model",
+        "size": "outputTokens"
+      },
+      "space": {
+        "x": "model",
+        "y": "role",
+        "z": "outputTokens",
+        "color": "cost",
+        "size": "turns"
+      }
+    },
+    "primary": "cost",
+    "explain": {
+      "field": "agent",
+      "docs": "https://uraitakahito.github.io/roster/agents.json"
+    },
+    "views": [
+      "scatter",
+      "space"
+    ]
+  }
+}
