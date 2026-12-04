@@ -14,6 +14,5 @@ publish.workspace = true
 serde = { version = "1", features = ["derive"] }
 # 期間の窓の時刻（server と同じ版）。parsing は、画面の計算が、行の時刻（RFC 3339）を読むため。
 time = { version = "0.3", features = ["formatting", "parsing"] }
-
-[dev-dependencies]
+# 受け渡しの frame（hexascope/1）を、知らない欄を捨てながら、欄ごとに確かめて読む（server と画面と同じ版）。
 serde_json = "1"

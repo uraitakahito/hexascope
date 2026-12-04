@@ -13,7 +13,12 @@
 //!   捨てた列は [`Frame::fields`] にも [`Frame::columns`] にも残さない（列の番号は、残した列の中の位置）。
 //! - 捨てる: 知らない欄（後の版で足す欄）と、手がかり（`hints`）のうち、知らない語・無い列・役の合わない列を指す物。
 //!   `bucket` の暦の長さ（週・月・年）は、決めるまで受けず、`bucket` の無い列として読む。
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+
+use serde_json::{Map, Value};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 /// 受ける版。
 pub const PROTOCOL: &str = "hexascope/1";
@@ -169,6 +174,22 @@ pub enum Column {
     Number(Vec<Option<f64>>),
 }
 
+impl Column {
+    /// 行の数。
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Time(v) => v.len(),
+            Self::Text(v) => v.len(),
+            Self::Number(v) => v.len(),
+        }
+    }
+
+    /// 行が無いか。
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 /// 見せ方の手がかり（初めの見え方だけを決める）。無い列・役の合わない列・知らない語は捨ててある。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hints {
@@ -211,8 +232,7 @@ pub struct Explain {
 impl Explain {
     /// 解説の URL が、hexascope の設定で許した URL と同じか（字がそのまま同じ時だけ。設定が無ければ使わない）。
     pub fn allowed(&self, configured: Option<&str>) -> bool {
-        let _ = configured;
-        false
+        configured == Some(self.docs.as_str())
     }
 }
 
@@ -228,8 +248,6 @@ pub enum ViewName {
 /// frame を読めない訳。どれも、その源だけを「読めない」にする。`at` は欄の在り処（`fields[2].log` など）、`field` は列の名。
 #[derive(Debug, Clone, PartialEq)]
 pub enum FrameError {
-    /// まだ読めない（試験を先に置くための仮の物）。
-    NotImplemented,
     /// JSON として読めない。
     Json(String),
     /// 頭が JSON の object でない。
@@ -332,7 +350,6 @@ pub enum FrameError {
 impl fmt::Display for FrameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotImplemented => write!(f, "まだ読めない"),
             Self::Json(e) => write!(f, "JSON として読めない: {e}"),
             Self::NotObject => write!(f, "frame が JSON の object でない"),
             Self::Protocol(Some(seen)) => {
@@ -340,7 +357,7 @@ impl fmt::Display for FrameError {
             }
             Self::Protocol(None) => write!(f, "frame に版（protocol）が無い"),
             Self::Missing(at) => write!(f, "要る欄 {at} が無い"),
-            Self::Type { at, want } => write!(f, "{at} が{want}でない"),
+            Self::Type { at, want } => write!(f, "{at} の値の型が違う（要るのは {want}）"),
             Self::Timestamp { at, value } => write!(f, "{at} が RFC 3339 の時刻でない: {value}"),
             Self::Slug { at, value } => {
                 write!(f, "{at} が英小文字・数字・- の名でない: {value:?}")
@@ -385,7 +402,10 @@ impl fmt::Display for FrameError {
                 )
             }
             Self::Value { field, row, want } => {
-                write!(f, "列 {field} の {row} 行目の値が{want}でない")
+                write!(
+                    f,
+                    "列 {field} の {row} 行目の値の型が違う（要るのは {want}）"
+                )
             }
         }
     }
@@ -396,8 +416,101 @@ impl std::error::Error for FrameError {}
 impl Frame {
     /// 答えの本文（JSON）を読み、確かめる。
     pub fn parse(body: &str) -> Result<Self, FrameError> {
-        let _ = body;
-        Err(FrameError::NotImplemented)
+        let top: Value = serde_json::from_str(body).map_err(|e| FrameError::Json(e.to_string()))?;
+        let Value::Object(top) = top else {
+            return Err(FrameError::NotObject);
+        };
+        match top.get("protocol") {
+            Some(Value::String(seen)) if seen == PROTOCOL => {}
+            Some(Value::String(seen)) => return Err(FrameError::Protocol(Some(seen.clone()))),
+            Some(seen) => return Err(FrameError::Protocol(Some(seen.to_string()))),
+            None => return Err(FrameError::Protocol(None)),
+        }
+
+        let source = object(&top, "source", "source")?
+            .ok_or_else(|| FrameError::Missing("source".into()))?;
+        let name = required(source, "name", "source.name")?;
+        if !slug(&name) {
+            return Err(FrameError::Slug {
+                at: "source.name".into(),
+                value: name,
+            });
+        }
+        let title = text(source, "title", "source.title")?;
+        let table = string(&top, "table", "table")?;
+        if let Some(table) = &table
+            && !slug(table)
+        {
+            return Err(FrameError::Slug {
+                at: "table".into(),
+                value: table.clone(),
+            });
+        }
+        let from = required(&top, "from", "from")?;
+        let to = required(&top, "to", "to")?;
+        let as_of = string(&top, "asOf", "asOf")?;
+        for (at, value) in [
+            ("from", Some(&from)),
+            ("to", Some(&to)),
+            ("asOf", as_of.as_ref()),
+        ] {
+            if let Some(value) = value {
+                timestamp(value).ok_or_else(|| FrameError::Timestamp {
+                    at: at.into(),
+                    value: value.clone(),
+                })?;
+            }
+        }
+
+        let fields = array(&top, "fields")?;
+        let values = array(&top, "values")?;
+        let drafts = drafts(fields)?;
+        if drafts.len() != values.len() {
+            return Err(FrameError::Count {
+                fields: drafts.len(),
+                values: values.len(),
+            });
+        }
+        let mut lists = Vec::with_capacity(values.len());
+        for (i, (draft, list)) in drafts.iter().zip(values).enumerate() {
+            let Value::Array(list) = list else {
+                return Err(FrameError::Type {
+                    at: format!("values[{i}]"),
+                    want: "配列",
+                });
+            };
+            if let Some(first) = lists.first().map(|first: &&Vec<Value>| first.len())
+                && list.len() != first
+            {
+                return Err(FrameError::Length {
+                    field: draft.field.name.clone(),
+                    len: list.len(),
+                    want: first,
+                });
+            }
+            lists.push(list);
+        }
+        let (fields, kept) = resolve(drafts)?;
+        let columns = fields
+            .iter()
+            .zip(kept.iter().map(|&i| lists[i]))
+            .map(|(field, list)| column(field, list))
+            .collect::<Result<Vec<_>, _>>()?;
+        let hints = hints(top.get("hints"), &fields);
+
+        Ok(Self {
+            source: Source { name, title },
+            table,
+            from,
+            to,
+            as_of,
+            fields,
+            columns,
+            next: string(&top, "next", "next")?,
+            truncated: boolean(&top, "truncated", "truncated")?,
+            truncated_by: string(&top, "truncatedBy", "truncatedBy")?,
+            hints,
+        })
     }
 
     /// 名の列の番号。
@@ -407,7 +520,7 @@ impl Frame {
 
     /// 行の数（どの列も同じ）。
     pub fn rows(&self) -> usize {
-        0
+        self.columns.first().map_or(0, Column::len)
     }
 }
 
@@ -422,8 +535,529 @@ pub enum Length {
 
 /// ISO 8601 の長さ（`PnYnMnWnDTnHnMnS` の整数だけ）を読む。字の崩れた物と、0 の長さは読めない（`None`）。
 pub fn length(text: &str) -> Option<Length> {
-    let _ = text;
-    None
+    let rest = text.strip_prefix('P')?;
+    let (date, time) = match rest.split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (rest, None),
+    };
+    let date = parts(date, &['Y', 'M', 'W', 'D'])?;
+    let time = match time {
+        Some(time) => parts(time, &['H', 'M', 'S']).filter(|p| p.iter().any(Option::is_some))?,
+        None => vec![None; 3],
+    };
+    if date.iter().chain(&time).all(Option::is_none) {
+        return None;
+    }
+    if date[..3].iter().any(Option::is_some) {
+        return Some(Length::Calendar);
+    }
+    let ms = [
+        (date[3], 86_400_000),
+        (time[0], 3_600_000),
+        (time[1], 60_000),
+        (time[2], 1000),
+    ]
+    .into_iter()
+    .try_fold(0_i64, |sum, (n, unit)| {
+        sum.checked_add(n.unwrap_or(0).checked_mul(unit)?)
+    })?;
+    (ms > 0).then_some(Length::Fixed(ms))
+}
+
+/// 長さの日付か時刻の側（`1D`・`2H30M` など）を、単位ごとの数にする。単位は `units` の順にしか並べない。
+fn parts(text: &str, units: &[char]) -> Option<Vec<Option<i64>>> {
+    let mut found = vec![None; units.len()];
+    let mut from = 0;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .filter(|&end| end > 0)?;
+        let n = rest[..end].parse().ok()?;
+        let unit = rest[end..].chars().next()?;
+        let k = from + units[from..].iter().position(|&u| u == unit)?;
+        found[k] = Some(n);
+        from = k + 1;
+        rest = &rest[end + unit.len_utf8()..];
+    }
+    Some(found)
+}
+
+type Object = Map<String, Value>;
+
+/// 列の記述を読んだ途中の物（比の名を番号にする前）。
+struct Draft {
+    field: Field,
+    /// 比の分子と分母の名。
+    ratio: Option<(String, String)>,
+    /// `type`・`role`・`agg` の語をみな知っているか（知らなければ、列ごと捨てる）。
+    known: bool,
+}
+
+/// `agg` の語。
+enum AggWord {
+    Absent,
+    Named(&'static str, Agg),
+    Ratio(String, String),
+    Unknown,
+}
+
+/// 列の記述をみな読み、1 つずつ確かめる。
+fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
+    let mut names = HashSet::new();
+    let mut time = false;
+    let mut drafts = Vec::with_capacity(fields.len());
+    for (i, value) in fields.iter().enumerate() {
+        let at = format!("fields[{i}]");
+        let Value::Object(obj) = value else {
+            return Err(FrameError::Type { at, want: "object" });
+        };
+        let name = required(obj, "name", &format!("{at}.name"))?;
+        if !field_name(&name) {
+            return Err(FrameError::FieldName(name));
+        }
+        if !names.insert(name.clone()) {
+            return Err(FrameError::DuplicateField(name));
+        }
+        let kind = match required(obj, "type", &format!("{at}.type"))?.as_str() {
+            "datetime" => Some(FieldType::Datetime),
+            "string" => Some(FieldType::String),
+            "integer" => Some(FieldType::Integer),
+            "number" => Some(FieldType::Number),
+            _ => None,
+        };
+        let role = match required(obj, "role", &format!("{at}.role"))?.as_str() {
+            "time" => Some(Role::Time),
+            "dimension" => Some(Role::Dimension),
+            "measure" => Some(Role::Measure),
+            _ => None,
+        };
+        let agg = agg_word(get(obj, "agg"), &name)?;
+        let unit = string(obj, "unit", &format!("{at}.unit"))?;
+        let currency = string(obj, "currency", &format!("{at}.currency"))?;
+        if unit.is_some() && currency.is_some() {
+            return Err(FrameError::UnitAndCurrency(name));
+        }
+        let floor = match get(obj, "floor") {
+            None => 1.0,
+            Some(Value::Number(n)) => n
+                .as_f64()
+                .filter(|f| f.is_finite() && *f > 0.0)
+                .ok_or_else(|| FrameError::Floor(name.clone()))?,
+            Some(_) => {
+                return Err(FrameError::Type {
+                    at: format!("{at}.floor"),
+                    want: "数",
+                });
+            }
+        };
+        let decimals = match get(obj, "decimals") {
+            None => None,
+            Some(value) => Some(decimals(value).ok_or_else(|| FrameError::Decimals(name.clone()))?),
+        };
+        let log = boolean(obj, "log", &format!("{at}.log"))?;
+        let key = boolean(obj, "key", &format!("{at}.key"))?;
+        let bucket = string(obj, "bucket", &format!("{at}.bucket"))?;
+        let label = text(obj, "label", &format!("{at}.label"))?;
+        let description = text(obj, "description", &format!("{at}.description"))?;
+
+        let (Some(kind), Some(role)) = (kind, role) else {
+            drafts.push(Draft::dropped(name));
+            continue;
+        };
+        if matches!(agg, AggWord::Unknown) {
+            drafts.push(Draft::dropped(name));
+            continue;
+        }
+        match role {
+            Role::Time if time => return Err(FrameError::SecondTime(name)),
+            Role::Time if kind != FieldType::Datetime => {
+                return Err(FrameError::TimeNotDatetime(name));
+            }
+            Role::Time => time = true,
+            Role::Measure if !matches!(kind, FieldType::Integer | FieldType::Number) => {
+                return Err(FrameError::MeasureNotNumber(name));
+            }
+            _ => {}
+        }
+        let bucket_ms = match bucket {
+            None => None,
+            Some(_) if role != Role::Time => return Err(FrameError::BucketNotTime(name)),
+            Some(value) => match length(&value) {
+                Some(Length::Fixed(ms)) => Some(ms),
+                Some(Length::Calendar) => None,
+                None => return Err(FrameError::Bucket { field: name, value }),
+            },
+        };
+        if key && role != Role::Dimension {
+            return Err(FrameError::KeyNotDimension(name));
+        }
+        let (agg, ratio) = match (agg, role) {
+            (AggWord::Absent, Role::Measure) => (Agg::Sum, None),
+            (AggWord::Absent, _) => (Agg::Latest, None),
+            (AggWord::Named(_, agg), Role::Measure) => (agg, None),
+            (AggWord::Named(_, Agg::Latest), Role::Dimension) => (Agg::Latest, None),
+            (AggWord::Named(word, _), _) => {
+                return Err(FrameError::AggRole {
+                    field: name,
+                    agg: word,
+                });
+            }
+            (AggWord::Ratio(num, den), Role::Measure) => (Agg::Latest, Some((num, den))),
+            (AggWord::Ratio(..), _) => {
+                return Err(FrameError::AggRole {
+                    field: name,
+                    agg: "ratio",
+                });
+            }
+            (AggWord::Unknown, _) => unreachable!("知らない agg の列は上で捨てた"),
+        };
+        drafts.push(Draft {
+            field: Field {
+                name,
+                kind,
+                role,
+                label,
+                description,
+                unit,
+                currency,
+                log,
+                floor,
+                decimals,
+                bucket_ms,
+                key,
+                agg,
+            },
+            ratio,
+            known: true,
+        });
+    }
+    Ok(drafts)
+}
+
+impl Draft {
+    /// 知らない語のある列（名と、values の長さだけを確かめ、後で捨てる）。
+    fn dropped(name: String) -> Self {
+        Self {
+            field: Field {
+                name,
+                kind: FieldType::String,
+                role: Role::Dimension,
+                label: Text::default(),
+                description: Text::default(),
+                unit: None,
+                currency: None,
+                log: false,
+                floor: 1.0,
+                decimals: None,
+                bucket_ms: None,
+                key: false,
+                agg: Agg::Latest,
+            },
+            ratio: None,
+            known: false,
+        }
+    }
+}
+
+/// `agg` の値を語にする。知らない名と、`ratio` でない object は、後の版の語として捨てる側に回す。
+fn agg_word(value: Option<&Value>, name: &str) -> Result<AggWord, FrameError> {
+    let bad = || FrameError::BadAgg(name.into());
+    Ok(match value {
+        None => AggWord::Absent,
+        Some(Value::String(word)) => match word.as_str() {
+            "sum" => AggWord::Named("sum", Agg::Sum),
+            "max" => AggWord::Named("max", Agg::Max),
+            "min" => AggWord::Named("min", Agg::Min),
+            "latest" => AggWord::Named("latest", Agg::Latest),
+            "median" => AggWord::Named("median", Agg::Median),
+            _ => AggWord::Unknown,
+        },
+        Some(Value::Object(obj)) => match obj.get("ratio") {
+            None => AggWord::Unknown,
+            Some(Value::Array(pair)) => match &pair[..] {
+                [Value::String(num), Value::String(den)] => {
+                    AggWord::Ratio(num.clone(), den.clone())
+                }
+                _ => return Err(bad()),
+            },
+            Some(_) => return Err(bad()),
+        },
+        Some(_) => return Err(bad()),
+    })
+}
+
+/// `decimals` の値（0 から 12 の整数か、`{"min": m, "max": M}` で `m` ≤ `M`）。
+fn decimals(value: &Value) -> Option<Decimals> {
+    let digits = |value: Option<&Value>| {
+        value?
+            .as_u64()
+            .filter(|&n| n <= 12)
+            .and_then(|n| u8::try_from(n).ok())
+    };
+    match value {
+        Value::Object(obj) => {
+            let (min, max) = (digits(obj.get("min"))?, digits(obj.get("max"))?);
+            (min <= max).then_some(Decimals::Range { min, max })
+        }
+        _ => digits(Some(value)).map(Decimals::Fixed),
+    }
+}
+
+/// 比の名を、残す列の中の番号にし、捨てる列を除く。返すのは、残す列と、その元の位置。
+fn resolve(mut drafts: Vec<Draft>) -> Result<(Vec<Field>, Vec<usize>), FrameError> {
+    let by_name: HashMap<String, usize> = drafts
+        .iter()
+        .enumerate()
+        .map(|(i, draft)| (draft.field.name.clone(), i))
+        .collect();
+    for i in 0..drafts.len() {
+        let Some((num, den)) = drafts[i].ratio.clone() else {
+            continue;
+        };
+        for to in [&num, &den] {
+            let fit = by_name.get(to).copied().filter(|&j| {
+                let target = &drafts[j];
+                j != i
+                    && target.ratio.is_none()
+                    && (!target.known || target.field.role == Role::Measure)
+            });
+            let Some(j) = fit else {
+                let field = drafts[i].field.name.clone();
+                return Err(FrameError::Ratio {
+                    field,
+                    to: to.clone(),
+                });
+            };
+            if !drafts[j].known {
+                drafts[i].known = false;
+            }
+        }
+    }
+    let kept: Vec<usize> = (0..drafts.len()).filter(|&i| drafts[i].known).collect();
+    let index: HashMap<String, usize> = kept
+        .iter()
+        .enumerate()
+        .map(|(new, &old)| (drafts[old].field.name.clone(), new))
+        .collect();
+    let mut fields = Vec::with_capacity(kept.len());
+    for &old in &kept {
+        let draft = &mut drafts[old];
+        if let Some((num, den)) = draft.ratio.take() {
+            draft.field.agg = Agg::Ratio {
+                numerator: index[&num],
+                denominator: index[&den],
+            };
+        }
+        fields.push(draft.field.clone());
+    }
+    Ok((fields, kept))
+}
+
+/// 列の値を、型に合わせて読む。比の列は、送られた値を捨てる。
+fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
+    if matches!(field.agg, Agg::Ratio { .. }) {
+        return Ok(Column::Number(vec![None; list.len()]));
+    }
+    let want = match field.kind {
+        FieldType::Datetime => "RFC 3339 の時刻",
+        FieldType::String => "字",
+        FieldType::Integer => "整数",
+        FieldType::Number => "数",
+    };
+    let wrong = |row| FrameError::Value {
+        field: field.name.clone(),
+        row,
+        want,
+    };
+    let cells = list.iter().enumerate().filter(|(_, v)| !v.is_null());
+    Ok(match field.kind {
+        FieldType::Datetime => {
+            let mut out = vec![None; list.len()];
+            for (row, value) in cells {
+                out[row] = Some(
+                    value
+                        .as_str()
+                        .and_then(timestamp)
+                        .ok_or_else(|| wrong(row))?,
+                );
+            }
+            Column::Time(out)
+        }
+        FieldType::String => {
+            let mut out = vec![None; list.len()];
+            for (row, value) in cells {
+                out[row] = Some(value.as_str().ok_or_else(|| wrong(row))?.to_owned());
+            }
+            Column::Text(out)
+        }
+        FieldType::Integer | FieldType::Number => {
+            let integer = field.kind == FieldType::Integer;
+            let mut out = vec![None; list.len()];
+            for (row, value) in cells {
+                let n = value
+                    .as_f64()
+                    .filter(|n| !integer || n.fract() == 0.0)
+                    .ok_or_else(|| wrong(row))?;
+                out[row] = Some(n);
+            }
+            Column::Number(out)
+        }
+    })
+}
+
+/// 手がかりを読む。形の違う物・知らない語・無い列・役の合わない列は捨てる。
+fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
+    let Some(Value::Object(obj)) = value else {
+        return Hints::default();
+    };
+    let find = |value: Option<&Value>, role: Option<Role>| {
+        let name = value?.as_str()?;
+        let i = fields.iter().position(|f| f.name == name)?;
+        role.is_none_or(|role| fields[i].role == role).then_some(i)
+    };
+    let slots = |screen: &str, space: bool| {
+        let mut slots = Slots::default();
+        let Some(Value::Object(defaults)) = obj.get("defaults") else {
+            return slots;
+        };
+        let Some(Value::Object(chosen)) = defaults.get(screen) else {
+            return slots;
+        };
+        for (slot, value) in chosen {
+            let value = Some(value);
+            match slot.as_str() {
+                "x" => slots.x = find(value, None),
+                "y" => slots.y = find(value, None),
+                "z" if space => slots.z = find(value, None),
+                "color" => slots.color = find(value, None),
+                "size" => slots.size = find(value, Some(Role::Measure)),
+                _ => {}
+            }
+        }
+        slots
+    };
+    let explain = match obj.get("explain") {
+        Some(Value::Object(explain)) => find(explain.get("field"), Some(Role::Dimension))
+            .zip(explain.get("docs").and_then(Value::as_str))
+            .map(|(field, docs)| Explain {
+                field,
+                docs: docs.to_owned(),
+            }),
+        _ => None,
+    };
+    let views = match obj.get("views") {
+        Some(Value::Array(names)) => {
+            let mut views = Vec::new();
+            for name in names {
+                let view = match name.as_str() {
+                    Some("scatter") => ViewName::Scatter,
+                    Some("space") => ViewName::Space,
+                    _ => continue,
+                };
+                if !views.contains(&view) {
+                    views.push(view);
+                }
+            }
+            // みな捨てたなら、書かれなかったのと同じ（両方）。
+            (!views.is_empty()).then_some(views)
+        }
+        _ => None,
+    };
+    Hints {
+        scatter: slots("scatter", false),
+        space: slots("space", true),
+        primary: find(obj.get("primary"), Some(Role::Measure)),
+        explain,
+        views,
+    }
+}
+
+/// 欄の値（無いか `null` なら無い）。
+fn get<'a>(obj: &'a Object, key: &str) -> Option<&'a Value> {
+    obj.get(key).filter(|v| !v.is_null())
+}
+
+/// 字の欄（任意）。
+fn string(obj: &Object, key: &str, at: &str) -> Result<Option<String>, FrameError> {
+    match get(obj, key) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(FrameError::Type {
+            at: at.into(),
+            want: "字",
+        }),
+    }
+}
+
+/// 字の欄（要る）。
+fn required(obj: &Object, key: &str, at: &str) -> Result<String, FrameError> {
+    string(obj, key, at)?.ok_or_else(|| FrameError::Missing(at.into()))
+}
+
+/// 真偽の欄（無ければ偽）。
+fn boolean(obj: &Object, key: &str, at: &str) -> Result<bool, FrameError> {
+    match get(obj, key) {
+        None => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(FrameError::Type {
+            at: at.into(),
+            want: "真偽",
+        }),
+    }
+}
+
+/// object の欄（任意）。
+fn object<'a>(obj: &'a Object, key: &str, at: &str) -> Result<Option<&'a Object>, FrameError> {
+    match get(obj, key) {
+        None => Ok(None),
+        Some(Value::Object(o)) => Ok(Some(o)),
+        Some(_) => Err(FrameError::Type {
+            at: at.into(),
+            want: "object",
+        }),
+    }
+}
+
+/// 配列の欄（頭の、要る欄）。
+fn array<'a>(obj: &'a Object, key: &str) -> Result<&'a Vec<Value>, FrameError> {
+    match get(obj, key) {
+        None => Err(FrameError::Missing(key.into())),
+        Some(Value::Array(list)) => Ok(list),
+        Some(_) => Err(FrameError::Type {
+            at: key.into(),
+            want: "配列",
+        }),
+    }
+}
+
+/// 見せる字の欄（任意。`ja`・`en`）。
+fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
+    let Some(text) = object(obj, key, at)? else {
+        return Ok(Text::default());
+    };
+    Ok(Text {
+        ja: string(text, "ja", &format!("{at}.ja"))?,
+        en: string(text, "en", &format!("{at}.en"))?,
+    })
+}
+
+/// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。
+fn timestamp(text: &str) -> Option<i64> {
+    let t = OffsetDateTime::parse(text, &Rfc3339).ok()?;
+    i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()
+}
+
+/// 源と表の名（英小文字・数字で始まり、英小文字・数字・`-`）。
+fn slug(name: &str) -> bool {
+    let lower = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    name.starts_with(lower) && name.chars().all(|c| lower(c) || c == '-')
+}
+
+/// 列の名（英字で始まり、英字・数字・`_`）。
+fn field_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 #[cfg(test)]
