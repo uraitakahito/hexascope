@@ -10,7 +10,7 @@
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
 # crates/app/src・crates/app/locales・crates/server/web-src・e2e/tests）
-# 生成した crate（crates/castlist-client・crates/four-keys-client）と、build した画面（crates/server/web。git は無視）は見ない。
+# 生成した crate（crates/castlist-client）と、build した画面（crates/server/web。git は無視）は見ない。
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
