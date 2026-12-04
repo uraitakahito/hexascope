@@ -1,0 +1,1950 @@
+//! 受け渡しの frame（`hexascope/1`。`docs/src/protocol.md`）を読み、確かめて、型のある値にする純な計算。
+//!
+//! 源（データの持ち主）が返す JSON の frame 1 つを、[`Frame::parse`] で読む。外に触らず、async でもない。
+//! server（源に聞く側）と、画面（WebAssembly）の両方が使う。
+//!
+//! 誤り（[`FrameError`]。その源だけを「読めない」にする）と、捨てる物を分ける:
+//! - 誤り: JSON の object でない・版が `hexascope/1` でない・要る欄の欠け・名の字の誤り・同じ列の名・
+//!   時刻の役の列が 2 つ以上・時刻の役の列が `datetime` でない・`unit` と `currency` の両方・正でない `floor`・
+//!   0 から 12 の桁でない `decimals`・時刻の列でない `bucket`・読めない `bucket`・`dimension` でない `key`・役に合わない `agg`・
+//!   形の崩れた比・無い列か `measure` でない列か自分か比の列を指す比・数の役（`measure`）の列が数の型でない・
+//!   `fields` と `values` の数の違い・列の長さの違い・列の型に合わない値。知っている欄の値の JSON の型が違う時も誤り。
+//! - 列ごと捨てる（frame は読む）: `type`・`role`・`agg` に知らない語のある列（後の版で足す語）と、捨てた列を指す比の列。知らない語の列は、名と values の長さのほかは見ない。
+//!   捨てた列は [`Frame::fields`] にも [`Frame::columns`] にも残さない（列の番号は、残した列の中の位置）。
+//! - 捨てる: 知らない欄（後の版で足す欄）と、手がかり（`hints`）のうち、知らない語・無い列・役の合わない列を指す物。
+//!   `bucket` の暦の長さ（週・月・年）は、決めるまで受けず、`bucket` の無い列として読む。
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use serde_json::{Map, Value};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+/// 受ける版。
+pub const PROTOCOL: &str = "hexascope/1";
+
+/// 読んで確かめた frame。列の記述（[`Frame::fields`]）と値（[`Frame::columns`]）は同じ並び。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    /// 答えた源。
+    pub source: Source,
+    /// 表の名（英小文字・数字・`-`）。無ければ源の既定の表。
+    pub table: Option<String>,
+    /// 問いの窓の始め（RFC 3339。源がそろえた字のまま）。
+    pub from: String,
+    /// 問いの窓の終わり（RFC 3339。源がそろえた字のまま）。
+    pub to: String,
+    /// 源が答えた時刻（RFC 3339）。
+    pub as_of: Option<String>,
+    /// 列の記述。
+    pub fields: Vec<Field>,
+    /// 列ごとの値。どの列も同じ長さ。
+    pub columns: Vec<Column>,
+    /// 次の頁の印。無ければ、これが終わりの頁。
+    pub next: Option<String>,
+    /// 源が自分の上限で切ったか。
+    pub truncated: bool,
+    /// 切った訳の手がかり。
+    pub truncated_by: Option<String>,
+    /// 見せ方の手がかり（無い列などを捨てた後）。
+    pub hints: Hints,
+}
+
+/// 答えた源の名と、見せる名。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Source {
+    /// 源の名（英小文字・数字・`-`。設定の源の名と同じ）。
+    pub name: String,
+    /// 見せる名。
+    pub title: Text,
+}
+
+/// 見せる字の日本語と英語。どちらも無いことがある（無ければ、画面が名などで埋める）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Text {
+    /// 日本語。
+    pub ja: Option<String>,
+    /// 英語。
+    pub en: Option<String>,
+}
+
+/// 列の型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldType {
+    /// 時刻（RFC 3339 の字）。
+    Datetime,
+    /// 字。
+    String,
+    /// 整数。
+    Integer,
+    /// 数。
+    Number,
+}
+
+/// 列の役。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// 時刻（1 つの frame に 1 つまで）。
+    Time,
+    /// 名の欄（色・カテゴリの軸）。
+    Dimension,
+    /// 数の欄。
+    Measure,
+}
+
+/// 束ねる時のまとめ方。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Agg {
+    /// 足す（`measure` の既定）。
+    Sum,
+    /// 大きい方。
+    Max,
+    /// 小さい方。
+    Min,
+    /// 時刻の遅い行の値（`dimension` の既定。時刻の列と、鍵の列も、これにしておく）。
+    Latest,
+    /// 束ねない数。束ねが起きた点では値を出さない。
+    Median,
+    /// 束ねた後に、分子 ÷ 分母で出す。番号は [`Frame::fields`] の中の位置。この列は値を持たない。
+    Ratio {
+        /// 分子の列の番号。
+        numerator: usize,
+        /// 分母の列の番号。
+        denominator: usize,
+    },
+}
+
+/// 列の記述。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    /// 列の id（英字で始まり、英字・数字・`_`）。
+    pub name: String,
+    /// 型。
+    pub kind: FieldType,
+    /// 役。
+    pub role: Role,
+    /// 見せる名。
+    pub label: Text,
+    /// 1 行の説明。
+    pub description: Text,
+    /// 単位（UCUM の字）。
+    pub unit: Option<String>,
+    /// 金額の通貨（ISO 4217）。`unit` と両方は持たない。
+    pub currency: Option<String>,
+    /// 既定で log の軸にするか。
+    pub log: bool,
+    /// log の軸の下の端（正の数。無ければ 1）。
+    pub floor: f64,
+    /// 点と表の字の小数の桁。無ければ型の既定。
+    pub decimals: Option<Decimals>,
+    /// 時刻の列を束ねる枠の長さ（ミリ秒。UTC の 1970-01-01 から数える）。時刻の列だけが持つ。
+    pub bucket_ms: Option<i64>,
+    /// 束ねる時の鍵か（`dimension` の列だけ）。
+    pub key: bool,
+    /// まとめ方（書かれなければ役の既定）。
+    pub agg: Agg,
+}
+
+/// 小数の桁（0 から 12）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decimals {
+    /// いつも、この桁。
+    Fixed(u8),
+    /// `min` 桁から始め、値が小さい間は 2 桁ずつ増やし、`max` 桁で止める（`min` ≤ `max`）。
+    Range {
+        /// 始めの桁。
+        min: u8,
+        /// 止める桁。
+        max: u8,
+    },
+}
+
+/// 列ごとの値。値の無い所は `None`。
+///
+/// 数は、`integer` の列も `number` の列も `f64` で持つ。画面の計算（座標・足し算・比）はみな `f64` で、
+/// 整数の列を別に持っても、使う所で `f64` に移すだけになるため。`integer` の列は、読む時に整数の値であることを確かめる
+/// （2^53 を超える整数は丸まる。使用量の数はそこまで大きくならない）。
+#[derive(Debug, Clone, PartialEq)]
+pub enum Column {
+    /// 時刻（`datetime`）。UNIX の時刻のミリ秒。
+    Time(Vec<Option<i64>>),
+    /// 字（`string`）。
+    Text(Vec<Option<String>>),
+    /// 数（`integer`・`number`）。比の列は、送られた値を捨て、みな `None`。
+    Number(Vec<Option<f64>>),
+}
+
+impl Column {
+    /// 行の数。
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Time(v) => v.len(),
+            Self::Text(v) => v.len(),
+            Self::Number(v) => v.len(),
+        }
+    }
+
+    /// 行が無いか。
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// 見せ方の手がかり（初めの見え方だけを決める）。無い列・役の合わない列・知らない語は捨ててある。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hints {
+    /// 散布図の初めの割り当て（`z` は使わない）。
+    pub scatter: Slots,
+    /// 空間の初めの割り当て。
+    pub space: Slots,
+    /// 主の量（`measure` の列の番号）。
+    pub primary: Option<usize>,
+    /// 名の欄に結ぶ解説。
+    pub explain: Option<Explain>,
+    /// 出してよい画面。無ければ両方。
+    pub views: Option<Vec<ViewName>>,
+}
+
+/// 画面の割り当ての場所ごとの、列の番号。`size` は `measure` の列だけ。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Slots {
+    /// 横。
+    pub x: Option<usize>,
+    /// 縦。
+    pub y: Option<usize>,
+    /// 奥（空間だけ）。
+    pub z: Option<usize>,
+    /// 色。
+    pub color: Option<usize>,
+    /// 大きさ。
+    pub size: Option<usize>,
+}
+
+/// 名の欄（`dimension` の列）に結ぶ解説。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Explain {
+    /// 名の欄の列の番号。
+    pub field: usize,
+    /// 解説の JSON の URL（源が書いたまま）。
+    pub docs: String,
+}
+
+impl Explain {
+    /// 解説の URL が、hexascope の設定で許した URL と同じか（字がそのまま同じ時だけ。設定が無ければ使わない）。
+    pub fn allowed(&self, configured: Option<&str>) -> bool {
+        configured == Some(self.docs.as_str())
+    }
+}
+
+/// 出してよい画面の名。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewName {
+    /// 散布図。
+    Scatter,
+    /// 空間。
+    Space,
+}
+
+/// frame を読めない訳。どれも、その源だけを「読めない」にする。`at` は欄の在り処（`fields[2].log` など）、`field` は列の名。
+#[derive(Debug, Clone, PartialEq)]
+pub enum FrameError {
+    /// JSON として読めない。
+    Json(String),
+    /// 頭が JSON の object でない。
+    NotObject,
+    /// 版が `hexascope/1` でない（見えた版。無ければ `None`）。
+    Protocol(Option<String>),
+    /// 要る欄が無い。
+    Missing(String),
+    /// 知っている欄の値の JSON の型が違う。
+    Type {
+        /// 欄の在り処。
+        at: String,
+        /// 欲しい型。
+        want: &'static str,
+    },
+    /// RFC 3339 の時刻として読めない。
+    Timestamp {
+        /// 欄の在り処。
+        at: String,
+        /// 見えた字。
+        value: String,
+    },
+    /// 源・表の名が、英小文字・数字・`-` でない。
+    Slug {
+        /// 欄の在り処。
+        at: String,
+        /// 見えた字。
+        value: String,
+    },
+    /// 列の名が、英字で始まる英字・数字・`_` でない。
+    FieldName(String),
+    /// 同じ名の列が 2 つある。
+    DuplicateField(String),
+    /// 時刻の役の列が 2 つ目（その列の名）。
+    SecondTime(String),
+    /// 時刻の役の列が `datetime` でない。
+    TimeNotDatetime(String),
+    /// 数の役の列が `integer`・`number` でない。
+    MeasureNotNumber(String),
+    /// `unit` と `currency` の両方がある。
+    UnitAndCurrency(String),
+    /// `floor` が正の数でない。
+    Floor(String),
+    /// `decimals` が 0 から 12 の桁でないか、`min` が `max` より大きい。
+    Decimals(String),
+    /// 時刻の列でない列に `bucket` がある。
+    BucketNotTime(String),
+    /// `bucket` を長さとして読めない。
+    Bucket {
+        /// 列の名。
+        field: String,
+        /// 見えた字。
+        value: String,
+    },
+    /// `dimension` でない列に、真の `key` がある。
+    KeyNotDimension(String),
+    /// `agg` の形が崩れている（字でも object でもない・比が 2 つの名の並びでない）。
+    BadAgg(String),
+    /// `agg` が、列の役に使えない。
+    AggRole {
+        /// 列の名。
+        field: String,
+        /// まとめ方の名。
+        agg: &'static str,
+    },
+    /// 比の分子・分母が、無い列か、`measure` でない列か、自分か、比の列を指す。
+    Ratio {
+        /// 比の列の名。
+        field: String,
+        /// 指した列の名。
+        to: String,
+    },
+    /// `fields` と `values` の数が違う。
+    Count {
+        /// 列の記述の数。
+        fields: usize,
+        /// 値の配列の数。
+        values: usize,
+    },
+    /// 列の長さが、初めの列と違う。
+    Length {
+        /// 列の名。
+        field: String,
+        /// その列の長さ。
+        len: usize,
+        /// 初めの列の長さ。
+        want: usize,
+    },
+    /// 値が、列の型に合わない。
+    Value {
+        /// 列の名。
+        field: String,
+        /// 行の番号（0 から）。
+        row: usize,
+        /// 欲しい値。
+        want: &'static str,
+    },
+}
+
+impl fmt::Display for FrameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Json(e) => write!(f, "JSON として読めない: {e}"),
+            Self::NotObject => write!(f, "frame が JSON の object でない"),
+            Self::Protocol(Some(seen)) => {
+                write!(f, "受けない版の frame（{seen}。受けるのは {PROTOCOL}）")
+            }
+            Self::Protocol(None) => write!(f, "frame に版（protocol）が無い"),
+            Self::Missing(at) => write!(f, "要る欄 {at} が無い"),
+            Self::Type { at, want } => write!(f, "{at} の値の型が違う（要るのは {want}）"),
+            Self::Timestamp { at, value } => write!(f, "{at} が RFC 3339 の時刻でない: {value}"),
+            Self::Slug { at, value } => {
+                write!(f, "{at} が英小文字・数字・- の名でない: {value:?}")
+            }
+            Self::FieldName(name) => {
+                write!(
+                    f,
+                    "列の名が、英字で始まる英字・数字・_ の字でない: {name:?}"
+                )
+            }
+            Self::DuplicateField(name) => write!(f, "同じ名の列が 2 つある: {name}"),
+            Self::SecondTime(name) => write!(f, "時刻の役の列が 2 つある（2 つ目は {name}）"),
+            Self::TimeNotDatetime(name) => write!(f, "時刻の役の列 {name} が datetime でない"),
+            Self::MeasureNotNumber(name) => {
+                write!(f, "数の役の列 {name} が integer・number でない")
+            }
+            Self::UnitAndCurrency(name) => write!(f, "列 {name} に unit と currency の両方がある"),
+            Self::Floor(name) => write!(f, "列 {name} の floor が正の数でない"),
+            Self::Decimals(name) => write!(f, "列 {name} の decimals が 0 から 12 の桁でない"),
+            Self::BucketNotTime(name) => write!(f, "時刻の役でない列 {name} に bucket がある"),
+            Self::Bucket { field, value } => {
+                write!(f, "列 {field} の bucket を長さとして読めない: {value:?}")
+            }
+            Self::KeyNotDimension(name) => {
+                write!(f, "名の欄でない列 {name} が鍵（key）になっている")
+            }
+            Self::BadAgg(name) => write!(f, "列 {name} の agg の形が崩れている"),
+            Self::AggRole { field, agg } => {
+                write!(f, "列 {field} の役に、まとめ方 {agg} は使えない")
+            }
+            Self::Ratio { field, to } => write!(
+                f,
+                "比の列 {field} が、比にできない列を指す: {to}（数の役の、比でない、ほかの列だけを指せる）"
+            ),
+            Self::Count { fields, values } => {
+                write!(f, "列の記述が {fields} つなのに、値の列が {values} つある")
+            }
+            Self::Length { field, len, want } => {
+                write!(
+                    f,
+                    "列 {field} の長さ {len} が、ほかの列の長さ {want} と違う"
+                )
+            }
+            Self::Value { field, row, want } => {
+                write!(
+                    f,
+                    "列 {field} の {row} 行目の値の型が違う（要るのは {want}）"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for FrameError {}
+
+impl Frame {
+    /// 答えの本文（JSON）を読み、確かめる。
+    pub fn parse(body: &str) -> Result<Self, FrameError> {
+        let top: Value = serde_json::from_str(body).map_err(|e| FrameError::Json(e.to_string()))?;
+        let Value::Object(top) = top else {
+            return Err(FrameError::NotObject);
+        };
+        match get(&top, "protocol") {
+            Some(Value::String(seen)) if seen == PROTOCOL => {}
+            Some(Value::String(seen)) => return Err(FrameError::Protocol(Some(seen.clone()))),
+            Some(seen) => return Err(FrameError::Protocol(Some(seen.to_string()))),
+            None => return Err(FrameError::Protocol(None)),
+        }
+
+        let source = object(&top, "source", "source")?
+            .ok_or_else(|| FrameError::Missing("source".into()))?;
+        let name = required(source, "name", "source.name")?;
+        if !slug(&name) {
+            return Err(FrameError::Slug {
+                at: "source.name".into(),
+                value: name,
+            });
+        }
+        let title = text(source, "title", "source.title")?;
+        let table = string(&top, "table", "table")?;
+        if let Some(table) = &table
+            && !slug(table)
+        {
+            return Err(FrameError::Slug {
+                at: "table".into(),
+                value: table.clone(),
+            });
+        }
+        let from = required(&top, "from", "from")?;
+        let to = required(&top, "to", "to")?;
+        let as_of = string(&top, "asOf", "asOf")?;
+        for (at, value) in [
+            ("from", Some(&from)),
+            ("to", Some(&to)),
+            ("asOf", as_of.as_ref()),
+        ] {
+            if let Some(value) = value {
+                timestamp(value).ok_or_else(|| FrameError::Timestamp {
+                    at: at.into(),
+                    value: value.clone(),
+                })?;
+            }
+        }
+
+        let fields = array(&top, "fields")?;
+        let values = array(&top, "values")?;
+        let drafts = drafts(fields)?;
+        if drafts.len() != values.len() {
+            return Err(FrameError::Count {
+                fields: drafts.len(),
+                values: values.len(),
+            });
+        }
+        let mut lists = Vec::with_capacity(values.len());
+        for (i, (draft, list)) in drafts.iter().zip(values).enumerate() {
+            let Value::Array(list) = list else {
+                return Err(FrameError::Type {
+                    at: format!("values[{i}]"),
+                    want: "配列",
+                });
+            };
+            if let Some(first) = lists.first().map(|first: &&Vec<Value>| first.len())
+                && list.len() != first
+            {
+                return Err(FrameError::Length {
+                    field: draft.field.name.clone(),
+                    len: list.len(),
+                    want: first,
+                });
+            }
+            lists.push(list);
+        }
+        let (fields, kept) = resolve(drafts)?;
+        let columns = fields
+            .iter()
+            .zip(kept.iter().map(|&i| lists[i]))
+            .map(|(field, list)| column(field, list))
+            .collect::<Result<Vec<_>, _>>()?;
+        let hints = hints(top.get("hints"), &fields);
+
+        Ok(Self {
+            source: Source { name, title },
+            table,
+            from,
+            to,
+            as_of,
+            fields,
+            columns,
+            next: string(&top, "next", "next")?,
+            truncated: boolean(&top, "truncated", "truncated")?,
+            truncated_by: string(&top, "truncatedBy", "truncatedBy")?,
+            hints,
+        })
+    }
+
+    /// 名の列の番号。
+    pub fn index(&self, name: &str) -> Option<usize> {
+        self.fields.iter().position(|field| field.name == name)
+    }
+
+    /// 行の数（どの列も同じ）。
+    pub fn rows(&self) -> usize {
+        self.columns.first().map_or(0, Column::len)
+    }
+}
+
+/// 読めた ISO 8601 の長さ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Length {
+    /// 決まった長さ（日・時・分・秒だけ。ミリ秒）。
+    Fixed(i64),
+    /// 暦の長さ（年・月・週を含む）。今は受けない。
+    Calendar,
+}
+
+/// ISO 8601 の長さ（`PnYnMnWnDTnHnMnS` の整数だけ）を読む。字の崩れた物と、0 の長さは読めない（`None`）。
+pub fn length(text: &str) -> Option<Length> {
+    let rest = text.strip_prefix('P')?;
+    let (date, time) = match rest.split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (rest, None),
+    };
+    let date = parts(date, &['Y', 'M', 'W', 'D'])?;
+    let time = match time {
+        Some(time) => parts(time, &['H', 'M', 'S']).filter(|p| p.iter().any(Option::is_some))?,
+        None => vec![None; 3],
+    };
+    if date.iter().chain(&time).all(Option::is_none) {
+        return None;
+    }
+    // 暦の長さも、みな 0 なら、0 の長さと同じく読まない。
+    if date[..3].iter().any(Option::is_some) {
+        let zero = date.iter().chain(&time).all(|n| n.unwrap_or(0) == 0);
+        return (!zero).then_some(Length::Calendar);
+    }
+    let ms = [
+        (date[3], 86_400_000),
+        (time[0], 3_600_000),
+        (time[1], 60_000),
+        (time[2], 1000),
+    ]
+    .into_iter()
+    .try_fold(0_i64, |sum, (n, unit)| {
+        sum.checked_add(n.unwrap_or(0).checked_mul(unit)?)
+    })?;
+    (ms > 0).then_some(Length::Fixed(ms))
+}
+
+/// 長さの日付か時刻の側（`1D`・`2H30M` など）を、単位ごとの数にする。単位は `units` の順にしか並べない。
+fn parts(text: &str, units: &[char]) -> Option<Vec<Option<i64>>> {
+    let mut found = vec![None; units.len()];
+    let mut from = 0;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .filter(|&end| end > 0)?;
+        let n = rest[..end].parse().ok()?;
+        let unit = rest[end..].chars().next()?;
+        let k = from + units[from..].iter().position(|&u| u == unit)?;
+        found[k] = Some(n);
+        from = k + 1;
+        rest = &rest[end + unit.len_utf8()..];
+    }
+    Some(found)
+}
+
+type Object = Map<String, Value>;
+
+/// 列の記述を読んだ途中の物（比の名を番号にする前）。
+struct Draft {
+    field: Field,
+    /// 比の分子と分母の名。
+    ratio: Option<(String, String)>,
+    /// `type`・`role`・`agg` の語をみな知っているか（知らなければ、列ごと捨てる）。
+    known: bool,
+}
+
+/// `agg` の語。
+enum AggWord {
+    Absent,
+    Named(&'static str, Agg),
+    Ratio(String, String),
+    Unknown,
+}
+
+/// 列の記述をみな読み、1 つずつ確かめる。
+fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
+    let mut names = HashSet::new();
+    let mut time = false;
+    let mut drafts = Vec::with_capacity(fields.len());
+    for (i, value) in fields.iter().enumerate() {
+        let at = format!("fields[{i}]");
+        let Value::Object(obj) = value else {
+            return Err(FrameError::Type { at, want: "object" });
+        };
+        let name = required(obj, "name", &format!("{at}.name"))?;
+        if !field_name(&name) {
+            return Err(FrameError::FieldName(name));
+        }
+        if !names.insert(name.clone()) {
+            return Err(FrameError::DuplicateField(name));
+        }
+        let kind = match required(obj, "type", &format!("{at}.type"))?.as_str() {
+            "datetime" => Some(FieldType::Datetime),
+            "string" => Some(FieldType::String),
+            "integer" => Some(FieldType::Integer),
+            "number" => Some(FieldType::Number),
+            _ => None,
+        };
+        let role = match required(obj, "role", &format!("{at}.role"))?.as_str() {
+            "time" => Some(Role::Time),
+            "dimension" => Some(Role::Dimension),
+            "measure" => Some(Role::Measure),
+            _ => None,
+        };
+        // 知らない語のある列は、ほかの欄を見ずに捨てる（後の版の語の列は、ほかの欄の意味も違いうる）。
+        let (Some(kind), Some(role)) = (kind, role) else {
+            drafts.push(Draft::dropped(name));
+            continue;
+        };
+        let agg = agg_word(get(obj, "agg"), &name)?;
+        if matches!(agg, AggWord::Unknown) {
+            drafts.push(Draft::dropped(name));
+            continue;
+        }
+        let unit = string(obj, "unit", &format!("{at}.unit"))?;
+        let currency = string(obj, "currency", &format!("{at}.currency"))?;
+        if unit.is_some() && currency.is_some() {
+            return Err(FrameError::UnitAndCurrency(name));
+        }
+        let floor = match get(obj, "floor") {
+            None => 1.0,
+            Some(Value::Number(n)) => n
+                .as_f64()
+                .filter(|f| f.is_finite() && *f > 0.0)
+                .ok_or_else(|| FrameError::Floor(name.clone()))?,
+            Some(_) => {
+                return Err(FrameError::Type {
+                    at: format!("{at}.floor"),
+                    want: "数",
+                });
+            }
+        };
+        let decimals = match get(obj, "decimals") {
+            None => None,
+            Some(value) => Some(decimals(value).ok_or_else(|| FrameError::Decimals(name.clone()))?),
+        };
+        let log = boolean(obj, "log", &format!("{at}.log"))?;
+        let key = boolean(obj, "key", &format!("{at}.key"))?;
+        let bucket = string(obj, "bucket", &format!("{at}.bucket"))?;
+        let label = text(obj, "label", &format!("{at}.label"))?;
+        let description = text(obj, "description", &format!("{at}.description"))?;
+        match role {
+            Role::Time if time => return Err(FrameError::SecondTime(name)),
+            Role::Time if kind != FieldType::Datetime => {
+                return Err(FrameError::TimeNotDatetime(name));
+            }
+            Role::Time => time = true,
+            Role::Measure if !matches!(kind, FieldType::Integer | FieldType::Number) => {
+                return Err(FrameError::MeasureNotNumber(name));
+            }
+            _ => {}
+        }
+        let bucket_ms = match bucket {
+            None => None,
+            Some(_) if role != Role::Time => return Err(FrameError::BucketNotTime(name)),
+            Some(value) => match length(&value) {
+                Some(Length::Fixed(ms)) => Some(ms),
+                Some(Length::Calendar) => None,
+                None => return Err(FrameError::Bucket { field: name, value }),
+            },
+        };
+        if key && role != Role::Dimension {
+            return Err(FrameError::KeyNotDimension(name));
+        }
+        let (agg, ratio) = match (agg, role) {
+            (AggWord::Absent, Role::Measure) => (Agg::Sum, None),
+            (AggWord::Absent, _) => (Agg::Latest, None),
+            (AggWord::Named(_, agg), Role::Measure) => (agg, None),
+            (AggWord::Named(_, Agg::Latest), Role::Dimension) => (Agg::Latest, None),
+            (AggWord::Named(word, _), _) => {
+                return Err(FrameError::AggRole {
+                    field: name,
+                    agg: word,
+                });
+            }
+            (AggWord::Ratio(num, den), Role::Measure) => (Agg::Latest, Some((num, den))),
+            (AggWord::Ratio(..), _) => {
+                return Err(FrameError::AggRole {
+                    field: name,
+                    agg: "ratio",
+                });
+            }
+            (AggWord::Unknown, _) => unreachable!("知らない agg の列は上で捨てた"),
+        };
+        drafts.push(Draft {
+            field: Field {
+                name,
+                kind,
+                role,
+                label,
+                description,
+                unit,
+                currency,
+                log,
+                floor,
+                decimals,
+                bucket_ms,
+                key,
+                agg,
+            },
+            ratio,
+            known: true,
+        });
+    }
+    Ok(drafts)
+}
+
+impl Draft {
+    /// 知らない語のある列（名と、values の長さだけを確かめ、後で捨てる）。
+    fn dropped(name: String) -> Self {
+        Self {
+            field: Field {
+                name,
+                kind: FieldType::String,
+                role: Role::Dimension,
+                label: Text::default(),
+                description: Text::default(),
+                unit: None,
+                currency: None,
+                log: false,
+                floor: 1.0,
+                decimals: None,
+                bucket_ms: None,
+                key: false,
+                agg: Agg::Latest,
+            },
+            ratio: None,
+            known: false,
+        }
+    }
+}
+
+/// `agg` の値を語にする。知らない名と、`ratio` でない object は、後の版の語として捨てる側に回す。
+fn agg_word(value: Option<&Value>, name: &str) -> Result<AggWord, FrameError> {
+    let bad = || FrameError::BadAgg(name.into());
+    Ok(match value {
+        None => AggWord::Absent,
+        Some(Value::String(word)) => match word.as_str() {
+            "sum" => AggWord::Named("sum", Agg::Sum),
+            "max" => AggWord::Named("max", Agg::Max),
+            "min" => AggWord::Named("min", Agg::Min),
+            "latest" => AggWord::Named("latest", Agg::Latest),
+            "median" => AggWord::Named("median", Agg::Median),
+            _ => AggWord::Unknown,
+        },
+        Some(Value::Object(obj)) => match obj.get("ratio") {
+            None => AggWord::Unknown,
+            Some(Value::Array(pair)) => match &pair[..] {
+                [Value::String(num), Value::String(den)] => {
+                    AggWord::Ratio(num.clone(), den.clone())
+                }
+                _ => return Err(bad()),
+            },
+            Some(_) => return Err(bad()),
+        },
+        Some(_) => return Err(bad()),
+    })
+}
+
+/// `decimals` の値（0 から 12 の小数の無い数か、`{"min": m, "max": M}` で `m` ≤ `M`）。
+fn decimals(value: &Value) -> Option<Decimals> {
+    let digits = |value: Option<&Value>| {
+        // 2.0 のような、小数の無い数も読む。
+        let n = value?
+            .as_f64()
+            .filter(|n| n.fract() == 0.0 && (0.0..=12.0).contains(n))?;
+        u8::try_from(n as i64).ok()
+    };
+    match value {
+        Value::Object(obj) => {
+            let (min, max) = (digits(obj.get("min"))?, digits(obj.get("max"))?);
+            (min <= max).then_some(Decimals::Range { min, max })
+        }
+        _ => digits(Some(value)).map(Decimals::Fixed),
+    }
+}
+
+/// 比の名を、残す列の中の番号にし、捨てる列を除く。返すのは、残す列と、その元の位置。
+fn resolve(mut drafts: Vec<Draft>) -> Result<(Vec<Field>, Vec<usize>), FrameError> {
+    let by_name: HashMap<String, usize> = drafts
+        .iter()
+        .enumerate()
+        .map(|(i, draft)| (draft.field.name.clone(), i))
+        .collect();
+    for i in 0..drafts.len() {
+        let Some((num, den)) = drafts[i].ratio.clone() else {
+            continue;
+        };
+        for to in [&num, &den] {
+            let fit = by_name.get(to).copied().filter(|&j| {
+                let target = &drafts[j];
+                j != i
+                    && target.ratio.is_none()
+                    && (!target.known || target.field.role == Role::Measure)
+            });
+            let Some(j) = fit else {
+                let field = drafts[i].field.name.clone();
+                return Err(FrameError::Ratio {
+                    field,
+                    to: to.clone(),
+                });
+            };
+            if !drafts[j].known {
+                drafts[i].known = false;
+            }
+        }
+    }
+    let kept: Vec<usize> = (0..drafts.len()).filter(|&i| drafts[i].known).collect();
+    let index: HashMap<String, usize> = kept
+        .iter()
+        .enumerate()
+        .map(|(new, &old)| (drafts[old].field.name.clone(), new))
+        .collect();
+    let mut fields = Vec::with_capacity(kept.len());
+    for &old in &kept {
+        let draft = &mut drafts[old];
+        if let Some((num, den)) = draft.ratio.take() {
+            draft.field.agg = Agg::Ratio {
+                numerator: index[&num],
+                denominator: index[&den],
+            };
+        }
+        fields.push(draft.field.clone());
+    }
+    Ok((fields, kept))
+}
+
+/// 列の値を、型に合わせて読む。比の列は、送られた値を捨てる。
+fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
+    if matches!(field.agg, Agg::Ratio { .. }) {
+        return Ok(Column::Number(vec![None; list.len()]));
+    }
+    let want = match field.kind {
+        FieldType::Datetime => "RFC 3339 の時刻",
+        FieldType::String => "字",
+        FieldType::Integer => "整数",
+        FieldType::Number => "数",
+    };
+    let wrong = |row| FrameError::Value {
+        field: field.name.clone(),
+        row,
+        want,
+    };
+    let cells = list.iter().enumerate().filter(|(_, v)| !v.is_null());
+    Ok(match field.kind {
+        FieldType::Datetime => {
+            let mut out = vec![None; list.len()];
+            for (row, value) in cells {
+                out[row] = Some(
+                    value
+                        .as_str()
+                        .and_then(timestamp)
+                        .ok_or_else(|| wrong(row))?,
+                );
+            }
+            Column::Time(out)
+        }
+        FieldType::String => {
+            let mut out = vec![None; list.len()];
+            for (row, value) in cells {
+                out[row] = Some(value.as_str().ok_or_else(|| wrong(row))?.to_owned());
+            }
+            Column::Text(out)
+        }
+        FieldType::Integer | FieldType::Number => {
+            let integer = field.kind == FieldType::Integer;
+            let mut out = vec![None; list.len()];
+            for (row, value) in cells {
+                let n = value
+                    .as_f64()
+                    .filter(|n| !integer || n.fract() == 0.0)
+                    .ok_or_else(|| wrong(row))?;
+                out[row] = Some(n);
+            }
+            Column::Number(out)
+        }
+    })
+}
+
+/// 手がかりを読む。形の違う物・知らない語・無い列・役の合わない列は捨てる。
+fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
+    let Some(Value::Object(obj)) = value else {
+        return Hints::default();
+    };
+    let find = |value: Option<&Value>, role: Option<Role>| {
+        let name = value?.as_str()?;
+        let i = fields.iter().position(|f| f.name == name)?;
+        role.is_none_or(|role| fields[i].role == role).then_some(i)
+    };
+    let slots = |screen: &str, space: bool| {
+        let mut slots = Slots::default();
+        let Some(Value::Object(defaults)) = obj.get("defaults") else {
+            return slots;
+        };
+        let Some(Value::Object(chosen)) = defaults.get(screen) else {
+            return slots;
+        };
+        for (slot, value) in chosen {
+            let value = Some(value);
+            match slot.as_str() {
+                "x" => slots.x = find(value, None),
+                "y" => slots.y = find(value, None),
+                "z" if space => slots.z = find(value, None),
+                "color" => slots.color = find(value, None),
+                "size" => slots.size = find(value, Some(Role::Measure)),
+                _ => {}
+            }
+        }
+        slots
+    };
+    let explain = match obj.get("explain") {
+        Some(Value::Object(explain)) => find(explain.get("field"), Some(Role::Dimension))
+            .zip(explain.get("docs").and_then(Value::as_str))
+            .map(|(field, docs)| Explain {
+                field,
+                docs: docs.to_owned(),
+            }),
+        _ => None,
+    };
+    let views = match obj.get("views") {
+        Some(Value::Array(names)) => {
+            let mut views = Vec::new();
+            for name in names {
+                let view = match name.as_str() {
+                    Some("scatter") => ViewName::Scatter,
+                    Some("space") => ViewName::Space,
+                    _ => continue,
+                };
+                if !views.contains(&view) {
+                    views.push(view);
+                }
+            }
+            // みな捨てたなら、書かれなかったのと同じ（両方）。
+            (!views.is_empty()).then_some(views)
+        }
+        _ => None,
+    };
+    Hints {
+        scatter: slots("scatter", false),
+        space: slots("space", true),
+        primary: find(obj.get("primary"), Some(Role::Measure)),
+        explain,
+        views,
+    }
+}
+
+/// 欄の値（無いか `null` なら無い）。
+fn get<'a>(obj: &'a Object, key: &str) -> Option<&'a Value> {
+    obj.get(key).filter(|v| !v.is_null())
+}
+
+/// 字の欄（任意）。
+fn string(obj: &Object, key: &str, at: &str) -> Result<Option<String>, FrameError> {
+    match get(obj, key) {
+        None => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(FrameError::Type {
+            at: at.into(),
+            want: "字",
+        }),
+    }
+}
+
+/// 字の欄（要る）。
+fn required(obj: &Object, key: &str, at: &str) -> Result<String, FrameError> {
+    string(obj, key, at)?.ok_or_else(|| FrameError::Missing(at.into()))
+}
+
+/// 真偽の欄（無ければ偽）。
+fn boolean(obj: &Object, key: &str, at: &str) -> Result<bool, FrameError> {
+    match get(obj, key) {
+        None => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(FrameError::Type {
+            at: at.into(),
+            want: "真偽",
+        }),
+    }
+}
+
+/// object の欄（任意）。
+fn object<'a>(obj: &'a Object, key: &str, at: &str) -> Result<Option<&'a Object>, FrameError> {
+    match get(obj, key) {
+        None => Ok(None),
+        Some(Value::Object(o)) => Ok(Some(o)),
+        Some(_) => Err(FrameError::Type {
+            at: at.into(),
+            want: "object",
+        }),
+    }
+}
+
+/// 配列の欄（頭の、要る欄）。
+fn array<'a>(obj: &'a Object, key: &str) -> Result<&'a Vec<Value>, FrameError> {
+    match get(obj, key) {
+        None => Err(FrameError::Missing(key.into())),
+        Some(Value::Array(list)) => Ok(list),
+        Some(_) => Err(FrameError::Type {
+            at: key.into(),
+            want: "配列",
+        }),
+    }
+}
+
+/// 見せる字の欄（任意。`ja`・`en`）。
+fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
+    let Some(text) = object(obj, key, at)? else {
+        return Ok(Text::default());
+    };
+    Ok(Text {
+        ja: string(text, "ja", &format!("{at}.ja"))?,
+        en: string(text, "en", &format!("{at}.en"))?,
+    })
+}
+
+/// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。
+fn timestamp(text: &str) -> Option<i64> {
+    let t = OffsetDateTime::parse(text, &Rfc3339).ok()?;
+    // 1970 年より前も、切り下げる（`/` は 0 の側に丸める）。
+    i64::try_from(t.unix_timestamp_nanos().div_euclid(1_000_000)).ok()
+}
+
+/// 源と表の名（英小文字・数字で始まり、英小文字・数字・`-`）。
+fn slug(name: &str) -> bool {
+    let lower = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    name.starts_with(lower) && name.chars().all(|c| lower(c) || c == '-')
+}
+
+/// 列の名（英字で始まり、英字・数字・`_`）。
+fn field_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const EXAMPLE: &str = include_str!("../../../docs/src/protocol/example-usage.json");
+    const DOCS: &str = "https://uraitakahito.github.io/roster/agents.json";
+
+    fn read(v: Value) -> Result<Frame, FrameError> {
+        Frame::parse(&v.to_string())
+    }
+
+    const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
+
+    /// 源を作る手引き（docs/src/sources.md）の、いちばん小さい frame。
+    fn minimal() -> Value {
+        serde_json::from_str(MINIMAL).unwrap()
+    }
+
+    /// 小さい frame の列を 1 つ足した物（誤りの試験の台）。
+    fn with_field(field: Value, values: Value) -> Value {
+        let mut v = minimal();
+        v["fields"].as_array_mut().unwrap().push(field);
+        v["values"].as_array_mut().unwrap().push(values);
+        v
+    }
+
+    fn err(v: Value) -> FrameError {
+        match read(v) {
+            Ok(frame) => panic!("読めてしまった: {frame:?}"),
+            Err(e) => e,
+        }
+    }
+
+    #[test]
+    fn 例の使用量の_frame_を読める() {
+        let frame = Frame::parse(EXAMPLE).unwrap();
+        assert_eq!(frame.source.name, "castlist");
+        assert_eq!(frame.source.title.ja.as_deref(), Some("AI の使用量"));
+        assert_eq!(frame.source.title.en.as_deref(), Some("AI usage"));
+        assert_eq!(frame.table.as_deref(), Some("usage"));
+        assert_eq!(frame.from, "2026-12-04T00:00:00.000Z");
+        assert_eq!(frame.to, "2026-12-05T00:00:00.000Z");
+        assert_eq!(frame.as_of.as_deref(), Some("2026-12-04T20:00:00.123Z"));
+        assert_eq!(frame.next, None);
+        assert!(!frame.truncated);
+        let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "time",
+                "model",
+                "role",
+                "key",
+                "actor",
+                "agent",
+                "cost",
+                "costPerResponse",
+                "cacheReadCost",
+                "cacheWriteCost",
+                "outputCost",
+                "inputCost",
+                "inputTokens",
+                "outputTokens",
+                "cacheReadTokens",
+                "cacheWriteTokens",
+                "turns",
+                "maxContext",
+            ]
+        );
+        assert_eq!(frame.columns.len(), 18);
+        assert_eq!(frame.rows(), 2);
+        let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
+
+        let time = at("time");
+        assert_eq!((time.kind, time.role), (FieldType::Datetime, Role::Time));
+        assert_eq!(time.bucket_ms, Some(10 * 60 * 1000));
+        for name in ["model", "actor", "agent"] {
+            assert!(at(name).key, "{name}");
+            assert_eq!(at(name).role, Role::Dimension, "{name}");
+        }
+        for name in ["role", "key"] {
+            assert!(!at(name).key, "{name}");
+            assert_eq!(at(name).agg, Agg::Latest, "{name}");
+        }
+        assert_eq!(at("maxContext").agg, Agg::Max);
+        assert_eq!(at("maxContext").unit.as_deref(), Some("{token}"));
+        assert!(!at("maxContext").log);
+        let cost = at("cost");
+        assert_eq!(
+            (cost.kind, cost.role, cost.agg),
+            (FieldType::Number, Role::Measure, Agg::Sum)
+        );
+        assert_eq!(cost.currency.as_deref(), Some("USD"));
+        assert!(cost.log);
+        assert_eq!(cost.label, Text::default());
+        assert_eq!(cost.floor, 0.001);
+        assert_eq!(cost.decimals, Some(Decimals::Range { min: 2, max: 4 }));
+        let per = at("costPerResponse");
+        assert_eq!(
+            (per.floor, per.decimals),
+            (0.0001, Some(Decimals::Range { min: 3, max: 4 }))
+        );
+        for name in ["cacheReadCost", "cacheWriteCost", "outputCost", "inputCost"] {
+            assert_eq!(at(name).floor, 0.000_001, "{name}");
+            assert_eq!(
+                at(name).decimals,
+                Some(Decimals::Range { min: 2, max: 6 }),
+                "{name}"
+            );
+        }
+        assert_eq!((at("turns").floor, at("turns").decimals), (1.0, None));
+        assert_eq!(at("turns").kind, FieldType::Integer);
+        assert_eq!(
+            at("costPerResponse").agg,
+            Agg::Ratio {
+                numerator: frame.index("cost").unwrap(),
+                denominator: frame.index("turns").unwrap(),
+            }
+        );
+
+        let column = |name: &str| &frame.columns[frame.index(name).unwrap()];
+        assert_eq!(column("costPerResponse"), &Column::Number(vec![None, None]));
+        assert_eq!(
+            column("time"),
+            &Column::Time(vec![Some(1_796_378_580_000), Some(1_796_378_850_000)])
+        );
+        assert_eq!(
+            column("model"),
+            &Column::Text(vec![
+                Some("claude-opus-5-5".into()),
+                Some("claude-haiku-5-5".into())
+            ])
+        );
+        assert_eq!(
+            column("maxContext"),
+            &Column::Number(vec![Some(182_000.0), Some(11_000.0)])
+        );
+
+        let i = |name: &str| frame.index(name);
+        assert_eq!(
+            frame.hints.scatter,
+            Slots {
+                x: i("time"),
+                y: i("cost"),
+                z: None,
+                color: i("model"),
+                size: i("outputTokens")
+            }
+        );
+        assert_eq!(
+            frame.hints.space,
+            Slots {
+                x: i("model"),
+                y: i("role"),
+                z: i("outputTokens"),
+                color: i("cost"),
+                size: i("turns"),
+            }
+        );
+        assert_eq!(frame.hints.primary, i("cost"));
+        assert_eq!(
+            frame.hints.explain,
+            Some(Explain {
+                field: i("agent").unwrap(),
+                docs: DOCS.into()
+            })
+        );
+        assert_eq!(
+            frame.hints.views,
+            Some(vec![ViewName::Scatter, ViewName::Space])
+        );
+    }
+
+    #[test]
+    fn 手引きの小さい_frame_を読め_まとめ方は役の既定() {
+        let frame = read(minimal()).unwrap();
+        assert_eq!(frame.source.name, "ci-runs");
+        assert_eq!(frame.source.title.ja.as_deref(), Some("CI の回"));
+        assert_eq!(frame.table, None);
+        assert_eq!(frame.as_of, None);
+        assert_eq!(frame.rows(), 2);
+        let [time, repo, minutes] = &frame.fields[..] else {
+            panic!("列が 3 つでない: {:?}", frame.fields);
+        };
+        assert_eq!((time.role, time.bucket_ms), (Role::Time, None));
+        assert_eq!(
+            (repo.role, repo.key, repo.agg),
+            (Role::Dimension, false, Agg::Latest)
+        );
+        assert_eq!((minutes.role, minutes.agg), (Role::Measure, Agg::Sum));
+        assert_eq!(minutes.unit.as_deref(), Some("min"));
+        assert!(minutes.log);
+        assert_eq!(minutes.label, Text::default());
+        assert_eq!((minutes.floor, minutes.decimals), (1.0, None));
+        assert_eq!(
+            frame.columns[2],
+            Column::Number(vec![Some(12.5), Some(4.0)])
+        );
+        assert_eq!(frame.hints, Hints::default());
+    }
+
+    #[test]
+    fn 手引きの頁の小さい_frame_は_file_と同じ() {
+        let page = include_str!("../../../docs/src/sources.md");
+        let start = page.find("```json\n").unwrap() + "```json\n".len();
+        let end = start + page[start..].find("```").unwrap();
+        let shown: Value = serde_json::from_str(&page[start..end]).unwrap();
+        assert_eq!(shown, minimal());
+    }
+
+    #[test]
+    fn 版が_null_なら版が無いのと同じ() {
+        let mut v = minimal();
+        v["protocol"] = Value::Null;
+        let e = err(v);
+        assert_eq!(e, FrameError::Protocol(None));
+        assert!(e.to_string().contains("版"), "{e}");
+    }
+
+    #[test]
+    fn 知らない語の列は_ほかの欄を見ずに捨てる() {
+        for word in [
+            json!({"type": "boolean", "role": "measure"}),
+            json!({"type": "number", "role": "label"}),
+            json!({"type": "number", "role": "measure", "agg": "count"}),
+        ] {
+            let mut field = json!({
+                "name": "b", "decimals": 20, "unit": "min", "currency": "USD", "floor": -1,
+                "log": "yes", "key": true, "bucket": "nope", "label": 3, "description": [1]
+            });
+            for (k, val) in word.as_object().unwrap() {
+                field[k] = val.clone();
+            }
+            let frame = read(with_field(field.clone(), json!([1, 2])))
+                .unwrap_or_else(|e| panic!("{field}: {e}"));
+            assert_eq!(frame.fields.len(), 3, "{field}");
+            assert_eq!(frame.index("b"), None, "{field}");
+        }
+    }
+
+    #[test]
+    fn 小数の無い数の_decimals_を読む() {
+        for (decimals, want) in [
+            (json!(2.0), Decimals::Fixed(2)),
+            (
+                json!({"min": 2.0, "max": 6.0}),
+                Decimals::Range { min: 2, max: 6 },
+            ),
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["decimals"] = decimals.clone();
+            assert_eq!(
+                read(v).unwrap().fields[2].decimals,
+                Some(want),
+                "{decimals}"
+            );
+        }
+        for decimals in [json!(12.5), json!(13.0), json!({"min": 6.0, "max": 2.0})] {
+            let mut v = minimal();
+            v["fields"][2]["decimals"] = decimals.clone();
+            assert_eq!(err(v), FrameError::Decimals("minutes".into()), "{decimals}");
+        }
+    }
+
+    #[test]
+    fn 暦の長さも_0_なら読めない() {
+        for text in ["P0Y", "P0M", "P0W", "P0Y0M", "P0MT0S"] {
+            assert_eq!(length(text), None, "{text}");
+        }
+        assert_eq!(length("P0Y1M"), Some(Length::Calendar));
+    }
+
+    #[test]
+    fn _1970_年より前の時刻は_ミリ秒を切り下げる() {
+        let mut v = minimal();
+        v["values"][0] = json!(["1969-12-31T23:59:59.9995Z", "1969-12-31T23:59:58.500Z"]);
+        let frame = read(v).unwrap();
+        assert_eq!(frame.columns[0], Column::Time(vec![Some(-1), Some(-1500)]));
+    }
+
+    #[test]
+    fn 知らない欄は捨てて読む() {
+        let mut v = minimal();
+        v["entity"] = json!("later");
+        v["source"]["icon"] = json!("x");
+        v["fields"][1]["entity"] = json!({"of": "repo"});
+        v["hints"] = json!({"joined": [1, 2], "defaults": {"table": {"x": "time"}}});
+        let frame = read(v).unwrap();
+        assert_eq!(frame.fields.len(), 3);
+        assert_eq!(frame.hints, Hints::default());
+    }
+
+    #[test]
+    fn 値の無い所は_どの型の列でも_null_でよい() {
+        let mut v = with_field(
+            json!({"name": "n", "type": "integer", "role": "measure"}),
+            json!([null, 3]),
+        );
+        v["values"][0][0] = Value::Null;
+        v["values"][1][1] = Value::Null;
+        v["values"][2][0] = Value::Null;
+        let frame = read(v).unwrap();
+        assert_eq!(
+            frame.columns[0],
+            Column::Time(vec![None, Some(1_796_117_400_000)])
+        );
+        assert_eq!(
+            frame.columns[1],
+            Column::Text(vec![Some("uraitakahito/hexascope".into()), None])
+        );
+        assert_eq!(frame.columns[2], Column::Number(vec![None, Some(4.0)]));
+        assert_eq!(frame.columns[3], Column::Number(vec![None, Some(3.0)]));
+    }
+
+    #[test]
+    fn 整数の列は_小数の無い数を読み_小数のある数は誤り() {
+        let field = json!({"name": "n", "type": "integer", "role": "measure"});
+        let frame = read(with_field(field.clone(), json!([7, 4.0]))).unwrap();
+        assert_eq!(frame.columns[3], Column::Number(vec![Some(7.0), Some(4.0)]));
+        assert!(matches!(
+            err(with_field(field, json!([7, 4.5]))),
+            FrameError::Value { ref field, row: 1, .. } if field == "n"
+        ));
+    }
+
+    #[test]
+    fn 比の列は_送られた値を捨てる() {
+        let field = json!({"name": "per", "type": "number", "role": "measure", "agg": {"ratio": ["minutes", "minutes2"]}});
+        let mut v = with_field(
+            json!({"name": "minutes2", "type": "number", "role": "measure"}),
+            json!([1, 2]),
+        );
+        v["fields"].as_array_mut().unwrap().push(field);
+        v["values"].as_array_mut().unwrap().push(json!([3.5, "字"]));
+        let frame = read(v).unwrap();
+        assert_eq!(frame.columns[4], Column::Number(vec![None, None]));
+        assert_eq!(
+            frame.fields[4].agg,
+            Agg::Ratio {
+                numerator: 2,
+                denominator: 3
+            }
+        );
+    }
+
+    #[test]
+    fn 手がかりの_無い列_役の合わない列_知らない語は捨てる() {
+        let mut v = minimal();
+        v["hints"] = json!({
+            "defaults": {
+                "scatter": {"x": "time", "y": "nothing", "z": "minutes", "color": "repo", "size": "repo", "shape": "repo"},
+                "space": {"x": 3, "y": "minutes", "size": "minutes"}
+            },
+            "primary": "repo",
+            "explain": {"field": "minutes", "docs": DOCS},
+            "views": ["table", "space", "space"]
+        });
+        let frame = read(v).unwrap();
+        assert_eq!(
+            frame.hints.scatter,
+            Slots {
+                x: Some(0),
+                color: Some(1),
+                ..Slots::default()
+            }
+        );
+        assert_eq!(
+            frame.hints.space,
+            Slots {
+                y: Some(2),
+                size: Some(2),
+                ..Slots::default()
+            }
+        );
+        assert_eq!(frame.hints.primary, None);
+        assert_eq!(frame.hints.explain, None);
+        assert_eq!(frame.hints.views, Some(vec![ViewName::Space]));
+    }
+
+    #[test]
+    fn 手がかりの形が違っても捨てて読む() {
+        for hints in [
+            json!("scatter"),
+            json!({"defaults": [1], "primary": 3, "explain": "agent", "views": "scatter"}),
+            json!({"explain": {"field": "repo"}}),
+            json!({"views": [1, "nope"]}),
+        ] {
+            let mut v = minimal();
+            v["hints"] = hints.clone();
+            let frame = read(v).unwrap_or_else(|e| panic!("{hints}: {e}"));
+            assert_eq!(frame.hints, Hints::default(), "{hints}");
+        }
+    }
+
+    #[test]
+    fn 解説の_url_は設定と同じ字の時だけ使う() {
+        let explain = Explain {
+            field: 0,
+            docs: DOCS.into(),
+        };
+        assert!(explain.allowed(Some(DOCS)));
+        assert!(!explain.allowed(Some("https://uraitakahito.github.io/roster/agents.json?x")));
+        assert!(!explain.allowed(Some("https://example.com/agents.json")));
+        assert!(!explain.allowed(None));
+    }
+
+    #[test]
+    fn 長さは日_時_分_秒を読み_暦の長さは分けて返す() {
+        let fixed = [
+            ("PT10M", 600_000),
+            ("PT1H", 3_600_000),
+            ("P1D", 86_400_000),
+            ("PT30S", 30_000),
+            ("P1DT2H3M4S", 93_784_000),
+            ("PT90M", 5_400_000),
+        ];
+        for (text, ms) in fixed {
+            assert_eq!(length(text), Some(Length::Fixed(ms)), "{text}");
+        }
+        for text in ["P1W", "P1M", "P2Y", "P1Y2M3D", "P1MT10M"] {
+            assert_eq!(length(text), Some(Length::Calendar), "{text}");
+        }
+        for text in [
+            "", "P", "PT", "PT0S", "P0D", "10M", "PT1.5S", "PT-1M", "P1DT", "PT1M1H", "PT1H1H",
+            "pt10m", "PT10", "P1H", "P1D1Y", "PTM", "P1DT1D",
+        ] {
+            assert_eq!(length(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn 本文と頭の誤り() {
+        assert!(matches!(
+            Frame::parse("not json").unwrap_err(),
+            FrameError::Json(_)
+        ));
+        assert!(matches!(
+            Frame::parse("[1]").unwrap_err(),
+            FrameError::NotObject
+        ));
+
+        let mut v = minimal();
+        v["protocol"] = json!("hexascope/2");
+        let e = err(v);
+        assert_eq!(e, FrameError::Protocol(Some("hexascope/2".into())));
+        assert!(e.to_string().contains("hexascope/2"), "{e}");
+
+        let mut v = minimal();
+        v.as_object_mut().unwrap().remove("protocol");
+        assert_eq!(err(v), FrameError::Protocol(None));
+
+        let mut v = minimal();
+        v["protocol"] = json!(1);
+        assert_eq!(err(v), FrameError::Protocol(Some("1".into())));
+    }
+
+    #[test]
+    fn 要る欄の欠け() {
+        for at in ["source.name", "from", "to", "fields", "values"] {
+            let mut v = minimal();
+            match at.split_once('.') {
+                Some((outer, key)) => v[outer].as_object_mut().unwrap().remove(key),
+                None => v.as_object_mut().unwrap().remove(at),
+            };
+            assert_eq!(err(v), FrameError::Missing(at.into()), "{at}");
+        }
+        let mut v = minimal();
+        v.as_object_mut().unwrap().remove("source");
+        assert_eq!(err(v), FrameError::Missing("source".into()));
+        let mut v = minimal();
+        v["fields"][0].as_object_mut().unwrap().remove("type");
+        assert_eq!(err(v), FrameError::Missing("fields[0].type".into()));
+    }
+
+    #[test]
+    fn 知っている欄の_json_の型の違い() {
+        let cases: [(&str, Value, &str); 7] = [
+            ("from", json!(1), "from"),
+            ("next", json!(3), "next"),
+            ("truncated", json!("yes"), "truncated"),
+            ("truncatedBy", json!(false), "truncatedBy"),
+            ("fields", json!({}), "fields"),
+            ("values", json!("x"), "values"),
+            ("source", json!("castlist"), "source"),
+        ];
+        for (key, value, at) in cases {
+            let mut v = minimal();
+            v[key] = value;
+            assert!(
+                matches!(err(v), FrameError::Type { at: ref got, .. } if got == at),
+                "{key}"
+            );
+        }
+        let mut v = minimal();
+        v["fields"][2]["log"] = json!("true");
+        assert!(matches!(err(v), FrameError::Type { ref at, .. } if at == "fields[2].log"));
+        let mut v = minimal();
+        v["fields"][2]["label"] = json!({"ja": 1});
+        assert!(matches!(err(v), FrameError::Type { ref at, .. } if at == "fields[2].label.ja"));
+        let mut v = minimal();
+        v["from"] = json!("2026-12-01");
+        assert!(matches!(err(v), FrameError::Timestamp { ref at, .. } if at == "from"));
+    }
+
+    #[test]
+    fn 源と表の名の字の誤り() {
+        for name in ["CI", "ci_runs", "", "-ci", "ci runs"] {
+            let mut v = minimal();
+            v["source"]["name"] = json!(name);
+            assert_eq!(
+                err(v),
+                FrameError::Slug {
+                    at: "source.name".into(),
+                    value: name.into()
+                },
+                "{name}"
+            );
+            let mut v = minimal();
+            v["table"] = json!(name);
+            assert_eq!(
+                err(v),
+                FrameError::Slug {
+                    at: "table".into(),
+                    value: name.into()
+                },
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn 列の名の誤りと重なり() {
+        for name in ["1st", "_x", "a-b", "", "名"] {
+            assert_eq!(
+                err(with_field(
+                    json!({"name": name, "type": "number", "role": "measure"}),
+                    json!([1, 2])
+                )),
+                FrameError::FieldName(name.into()),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            err(with_field(
+                json!({"name": "repo", "type": "string", "role": "dimension"}),
+                json!(["a", "b"])
+            )),
+            FrameError::DuplicateField("repo".into())
+        );
+    }
+
+    #[test]
+    fn 知らない型_役_まとめ方の列は捨て_ほかの列で読む() {
+        for field in [
+            json!({"name": "b", "type": "boolean", "role": "dimension"}),
+            json!({"name": "b", "type": "string", "role": "label"}),
+            json!({"name": "b", "type": "number", "role": "measure", "agg": "count"}),
+            json!({"name": "b", "type": "number", "role": "measure", "agg": {"quantile": 0.9}}),
+        ] {
+            let mut v = minimal();
+            v["fields"].as_array_mut().unwrap().insert(1, field.clone());
+            v["values"]
+                .as_array_mut()
+                .unwrap()
+                .insert(1, json!([true, {"x": 1}]));
+            v["hints"] = json!({"defaults": {"scatter": {"x": "b", "y": "minutes", "color": "repo"}}, "primary": "minutes"});
+            let frame = read(v).unwrap_or_else(|e| panic!("{field}: {e}"));
+            let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
+            assert_eq!(names, ["time", "repo", "minutes"], "{field}");
+            assert_eq!(frame.columns.len(), 3, "{field}");
+            assert_eq!(
+                frame.columns[2],
+                Column::Number(vec![Some(12.5), Some(4.0)]),
+                "{field}"
+            );
+            // 列の番号は、残した列の中の位置。
+            assert_eq!(
+                frame.hints.scatter,
+                Slots {
+                    y: Some(2),
+                    color: Some(1),
+                    ..Slots::default()
+                },
+                "{field}"
+            );
+            assert_eq!(frame.hints.primary, Some(2), "{field}");
+        }
+    }
+
+    #[test]
+    fn 捨てた列を指す比の列も捨てる() {
+        let mut v = with_field(
+            json!({"name": "runs", "type": "count", "role": "measure"}),
+            json!([1, 2]),
+        );
+        v["fields"].as_array_mut().unwrap().push(
+            json!({"name": "per", "type": "number", "role": "measure", "agg": {"ratio": ["minutes", "runs"]}}),
+        );
+        v["values"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!([null, null]));
+        v["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "minutes2", "type": "number", "role": "measure", "agg": "max"}));
+        v["values"].as_array_mut().unwrap().push(json!([1, 2]));
+        let frame = read(v).unwrap();
+        let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["time", "repo", "minutes", "minutes2"]);
+        assert_eq!(frame.columns[3], Column::Number(vec![Some(1.0), Some(2.0)]));
+    }
+
+    #[test]
+    fn 捨てる列でも_名と_values_の長さは確かめる() {
+        assert_eq!(
+            err(with_field(
+                json!({"name": "repo", "type": "boolean", "role": "dimension"}),
+                json!([1, 2])
+            )),
+            FrameError::DuplicateField("repo".into())
+        );
+        assert_eq!(
+            err(with_field(
+                json!({"name": "b", "type": "boolean", "role": "dimension"}),
+                json!([1])
+            )),
+            FrameError::Length {
+                field: "b".into(),
+                len: 1,
+                want: 2
+            }
+        );
+    }
+
+    #[test]
+    fn 時刻の役の列の誤り() {
+        assert_eq!(
+            err(with_field(
+                json!({"name": "end", "type": "datetime", "role": "time"}),
+                json!([null, null])
+            )),
+            FrameError::SecondTime("end".into())
+        );
+        let mut v = minimal();
+        v["fields"][0]["type"] = json!("string");
+        assert_eq!(err(v), FrameError::TimeNotDatetime("time".into()));
+    }
+
+    #[test]
+    fn 単位と通貨の両方は誤り() {
+        let mut v = minimal();
+        v["fields"][2]["currency"] = json!("USD");
+        assert_eq!(err(v), FrameError::UnitAndCurrency("minutes".into()));
+    }
+
+    #[test]
+    fn 正でない_floor_と_桁の外の_decimals_は誤り() {
+        for floor in [json!(0), json!(-1), json!(0.0)] {
+            let mut v = minimal();
+            v["fields"][2]["floor"] = floor.clone();
+            assert_eq!(err(v), FrameError::Floor("minutes".into()), "{floor}");
+        }
+        let mut v = minimal();
+        v["fields"][2]["floor"] = json!("1");
+        assert!(matches!(err(v), FrameError::Type { ref at, .. } if at == "fields[2].floor"));
+        for decimals in [
+            json!(13),
+            json!(-1),
+            json!(1.5),
+            json!("2"),
+            json!({"min": 4, "max": 2}),
+            json!({"min": 2}),
+            json!({"min": 0, "max": 13}),
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["decimals"] = decimals.clone();
+            assert_eq!(err(v), FrameError::Decimals("minutes".into()), "{decimals}");
+        }
+        for (decimals, want) in [
+            (json!(0), Decimals::Fixed(0)),
+            (json!(12), Decimals::Fixed(12)),
+            (
+                json!({"min": 3, "max": 3}),
+                Decimals::Range { min: 3, max: 3 },
+            ),
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["decimals"] = decimals.clone();
+            assert_eq!(
+                read(v).unwrap().fields[2].decimals,
+                Some(want),
+                "{decimals}"
+            );
+        }
+    }
+
+    #[test]
+    fn 束ねる枠の誤り() {
+        let mut v = minimal();
+        v["fields"][2]["bucket"] = json!("PT10M");
+        assert_eq!(err(v), FrameError::BucketNotTime("minutes".into()));
+        for bucket in ["10m", "PT0S", "PT1.5S"] {
+            let mut v = minimal();
+            v["fields"][0]["bucket"] = json!(bucket);
+            assert_eq!(
+                err(v),
+                FrameError::Bucket {
+                    field: "time".into(),
+                    value: bucket.into()
+                },
+                "{bucket}"
+            );
+        }
+        // 暦の長さは、決めるまで受けず、bucket の無い列として読む。
+        for bucket in ["P1W", "P1M", "P1Y"] {
+            let mut v = minimal();
+            v["fields"][0]["bucket"] = json!(bucket);
+            assert_eq!(read(v).unwrap().fields[0].bucket_ms, None, "{bucket}");
+        }
+        let mut v = minimal();
+        v["fields"][0]["bucket"] = json!("P1D");
+        assert_eq!(read(v).unwrap().fields[0].bucket_ms, Some(86_400_000));
+    }
+
+    #[test]
+    fn 名の欄でない鍵は誤り() {
+        let mut v = minimal();
+        v["fields"][2]["key"] = json!(true);
+        assert_eq!(err(v), FrameError::KeyNotDimension("minutes".into()));
+        let mut v = minimal();
+        v["fields"][0]["key"] = json!(true);
+        assert_eq!(err(v), FrameError::KeyNotDimension("time".into()));
+        // 偽の鍵は、どの役でも書いてよい。
+        let mut v = minimal();
+        v["fields"][2]["key"] = json!(false);
+        assert!(read(v).is_ok());
+    }
+
+    #[test]
+    fn 役に合わないまとめ方と形の崩れたまとめ方() {
+        for (i, agg) in [
+            (1, json!("sum")),
+            (1, json!("max")),
+            (1, json!("min")),
+            (1, json!("median")),
+            (1, json!({"ratio": ["minutes", "minutes"]})),
+            (0, json!("latest")),
+            (0, json!("sum")),
+        ] {
+            let mut v = minimal();
+            v["fields"][i]["agg"] = agg.clone();
+            assert!(matches!(err(v), FrameError::AggRole { .. }), "{i} {agg}");
+        }
+        for agg in [
+            json!(3),
+            json!(["sum"]),
+            json!({"ratio": ["minutes"]}),
+            json!({"ratio": ["minutes", 1]}),
+            json!({"ratio": "minutes"}),
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["agg"] = agg.clone();
+            assert_eq!(err(v), FrameError::BadAgg("minutes".into()), "{agg}");
+        }
+        // measure は、どのまとめ方も使え、名の欄は latest を使える。
+        for agg in ["sum", "max", "min", "latest", "median"] {
+            let mut v = minimal();
+            v["fields"][2]["agg"] = json!(agg);
+            assert!(read(v).is_ok(), "{agg}");
+        }
+        let mut v = minimal();
+        v["fields"][1]["agg"] = json!("latest");
+        assert!(read(v).is_ok());
+    }
+
+    #[test]
+    fn 比の誤り() {
+        let ratio = |num: &str, den: &str| {
+            with_field(
+                json!({"name": "per", "type": "number", "role": "measure", "agg": {"ratio": [num, den]}}),
+                json!([null, null]),
+            )
+        };
+        for (num, den) in [
+            ("nothing", "minutes"),
+            ("minutes", "nothing"),
+            ("repo", "minutes"),
+            ("minutes", "time"),
+            ("per", "minutes"),
+            ("minutes", "per"),
+        ] {
+            assert!(
+                matches!(err(ratio(num, den)), FrameError::Ratio { ref field, .. } if field == "per"),
+                "{num} {den}"
+            );
+        }
+        // 比を指す比も読まない（値を持たない列で割れない）。
+        let mut v = ratio("minutes", "minutes");
+        v["fields"].as_array_mut().unwrap().push(
+            json!({"name": "per2", "type": "number", "role": "measure", "agg": {"ratio": ["per", "minutes"]}}),
+        );
+        v["values"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!([null, null]));
+        assert!(matches!(err(v), FrameError::Ratio { ref field, .. } if field == "per2"));
+    }
+
+    #[test]
+    fn 数の役の列は数の型() {
+        assert_eq!(
+            err(with_field(
+                json!({"name": "s", "type": "string", "role": "measure"}),
+                json!(["a", "b"])
+            )),
+            FrameError::MeasureNotNumber("s".into())
+        );
+    }
+
+    #[test]
+    fn 列の数と長さの違い() {
+        let mut v = minimal();
+        v["values"].as_array_mut().unwrap().pop();
+        assert_eq!(
+            err(v),
+            FrameError::Count {
+                fields: 3,
+                values: 2
+            }
+        );
+        let mut v = minimal();
+        v["values"][1].as_array_mut().unwrap().pop();
+        assert_eq!(
+            err(v),
+            FrameError::Length {
+                field: "repo".into(),
+                len: 1,
+                want: 2
+            }
+        );
+        let mut v = minimal();
+        v["values"][2] = json!(12.5);
+        assert!(matches!(err(v), FrameError::Type { ref at, .. } if at == "values[2]"));
+    }
+
+    #[test]
+    fn 列の型に合わない値() {
+        for (i, value) in [
+            (0, json!("2026-12-01 09:00")),
+            (0, json!(1_764_581_400_000_i64)),
+            (1, json!(3)),
+            (2, json!("12.5")),
+            (2, json!(true)),
+        ] {
+            let mut v = minimal();
+            v["values"][i][1] = value.clone();
+            let name = ["time", "repo", "minutes"][i];
+            assert!(
+                matches!(err(v), FrameError::Value { ref field, row: 1, .. } if field == name),
+                "{i} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn 誤りの字は日本語で訳を言う() {
+        let e = FrameError::Count {
+            fields: 3,
+            values: 2,
+        };
+        assert!(
+            e.to_string().contains('3') && e.to_string().contains('2'),
+            "{e}"
+        );
+        let e = FrameError::Value {
+            field: "minutes".into(),
+            row: 1,
+            want: "数",
+        };
+        assert!(e.to_string().contains("minutes"), "{e}");
+    }
+}

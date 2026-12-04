@@ -2,6 +2,7 @@
 //!
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
 //! - [`agent_docs`]: 手伝いの種類の解説（roster の docs の `agents.json`）を確かめて、名で引く表にする（[`AgentDocs`]）。解説の文は持たない。
+//! - [`frame`]: 受け渡しの frame（`hexascope/1`。どの源の行も同じ形で受ける）を読んで確かめ、型のある列にする（[`Frame`]）。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
 //! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）と、その単位（[`Unit`]）。
@@ -14,6 +15,7 @@
 pub mod agent_docs;
 pub mod align;
 pub mod dim;
+pub mod frame;
 pub mod rows;
 pub mod space;
 pub mod timeline;
@@ -22,6 +24,7 @@ pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
 pub use dim::{Axis, Dim, Kind, Spacing, Unit};
+pub use frame::{Frame, FrameError};
 pub use rows::{Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, key, role};
 pub use space::{
     Axes, EDGE_MIN, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, edges, even_step, labels,
