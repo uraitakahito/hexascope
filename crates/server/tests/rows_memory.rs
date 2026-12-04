@@ -424,10 +424,11 @@ async fn 上限ちょうどの行を_frame_で_1_度返した時の_memory_の�
     println!("  かかった時間: {took:.2?}");
     println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
     println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
-    // 答えの列と frame を同時に持つ間が山（`/api/rows` の 200 MiB より上に置く。測った数で詰める）。
+    // 答えの列と frame を同時に持つ間が山。8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める
+    // （2026-12-05 に測った山は 94.8 MiB。review-21）。
     assert!(
-        mib(peak) < 400.0,
-        "memory の山が 400 MiB を越えた: {:.1} MiB",
+        mib(peak) < 150.0,
+        "memory の山が 150 MiB を越えた: {:.1} MiB",
         mib(peak)
     );
 }
