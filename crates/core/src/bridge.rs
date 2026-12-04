@@ -15,7 +15,9 @@ const BUCKET_MS: i64 = 10 * 60 * 1000;
 /// 解説の結び（`hints.explain`）は、URL が server の設定から来るので持たない。
 ///
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
-/// USD に、数は `f64` にする。1 回あたりの金額（比の列）は値を持たない。列の長さが足りない行は、今の画面のまとめ方と同じく捨てる
+/// USD に、数は `f64` にする。席の id（`actorId`）は、答えの席の名の表の番号を字にした物（答えはアクターの id を持たず、
+/// 番号をアクターの id ごとに振るので、同じ答えの中では id と 1 対 1）。1 回あたりの金額（比の列）は値を持たない
+/// （束ねた点の比は、回の数が 0 なら無い。今の画面は、その点を下の端に置き「—」と書くので、写す側で無い値をそう見せる）。列の長さが足りない行は、今の画面のまとめ方と同じく捨てる
 /// （どの列も、いちばん短い列の長さまで）。
 ///
 /// 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。
@@ -63,6 +65,7 @@ pub fn frame_of(answer: &Answer) -> Frame {
         names(&answer.roles, &r.role),
         names(&answer.keys, &r.key),
         names(&answer.actors, &r.actor),
+        Column::Text(r.actor[..n].iter().map(|i| Some(i.to_string())).collect()),
         names(&answer.agents, &r.agent),
         usd(&r.cost_micro_usd),
         Column::Number(vec![None; n]),
@@ -124,7 +127,14 @@ pub fn frame_of(answer: &Answer) -> Frame {
     }
 }
 
+/// 使用量の表の、金額と回の数の列の番号（[`fields`] の並び）。
+const COST: usize = 7;
+const TURNS: usize = 17;
+
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
+///
+/// 席は、id の列 `actorId`（鍵。画面には出さない）で束ね、名の列 `actor` は遅い行の名を見せる（出し手の違うアクターは
+/// 同じ名を持ちうるので、名で束ねると、今の画面のまとめ方と違う点になる）。
 fn fields() -> Vec<Field> {
     let base = |name: &str, kind: FieldType, role: Role| Field {
         name: name.to_owned(),
@@ -170,14 +180,18 @@ fn fields() -> Vec<Field> {
         key("model"),
         base("role", FieldType::String, Role::Dimension),
         base("key", FieldType::String, Role::Dimension),
-        key("actor"),
+        base("actor", FieldType::String, Role::Dimension),
+        Field {
+            hidden: true,
+            ..key("actorId")
+        },
         key("agent"),
         usd("cost", 0.001, 2, 4),
         Field {
-            // 金額（6）÷ 回の数（16）。
+            // 金額 ÷ 回の数。
             agg: Agg::Ratio {
-                numerator: 6,
-                denominator: 16,
+                numerator: COST,
+                denominator: TURNS,
             },
             ..usd("costPerResponse", 0.0001, 3, 4)
         },

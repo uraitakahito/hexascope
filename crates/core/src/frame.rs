@@ -670,6 +670,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
         };
         let log = boolean(obj, "log", &format!("{at}.log"))?;
         let key = boolean(obj, "key", &format!("{at}.key"))?;
+        let hidden = boolean(obj, "hidden", &format!("{at}.hidden"))?;
         let bucket = string(obj, "bucket", &format!("{at}.bucket"))?;
         let label = text(obj, "label", &format!("{at}.label"))?;
         let description = text(obj, "description", &format!("{at}.description"))?;
@@ -730,7 +731,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 decimals,
                 bucket_ms,
                 key,
-                hidden: false,
+                hidden,
                 agg,
             },
             ratio,
