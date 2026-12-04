@@ -25,7 +25,8 @@ mdbook build docs                                                  # この本�
 shellcheck ci/*.sh                                                 # ci/ の script の書き方
 ci/gen.sh                                                          # castlist の定義を tag から取り直し、呼ぶ側の crate を作り直す
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
-JAVA_TOOL_OPTIONS=-Djdk.net.hosts.file=/dev/null ci/gen.sh --check  # 同じ物を、Smithy の CLI（JVM）が網に出られなくして（cache の揃った後に網に出ないか。CI の job model の 2 度目）
+ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
+JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djdk.net.hosts.file=/dev/null" ci/gen.sh --check   # 同じ物を、Smithy の CLI（JVM）が網に出られなくして（cache の揃った後に、Smithy の CLI が網に出ないか。CI の job model の 2 度目。gen.sh の curl は断たない）
 cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
 ```
 
@@ -153,7 +154,8 @@ hexascope は自分の API の定義を持たない。castlist の定義（Smith
 - 取る版は `ci/gen.sh` の頭（`CASTLIST_TAG` と、file ごとの digest）に固めてある。`ci/gen.sh` は、取った file の digest が合わなければ何も替えない。
 - 生成した crate（`crates/castlist-client/`）は repo に入れ、**手で直さない**。workspace の member だが、既定の命令（`default-members`）の外で、clippy は掛けない（server の crate が引くので `cargo clippy` も見るが、`ci/gen.sh` が `lib.rs` の頭に `#![allow(clippy::all)]` を足す）。中の protocol の試験は `cargo test --locked -p castlist_client` で流す。fmt は生成器が `rust-toolchain.toml` の rustfmt で整えた物を、`cargo fmt --all --check` が見る。
 - 生成器の版は `model/smithy-build.json`（Maven の物）と `ci/gen.sh`（Smithy の CLI と digest）に書く。CLI と trait の package の版は揃える。`smithy-build.json` に名指した Maven の物は、公開から 2 日たっていなければ `ci/gen.sh` が断る。
-- `ci/gen.sh` が要る物: `curl`・`unzip`・`jq`・`shasum` か `sha256sum`・`rustfmt`（Smithy の CLI は JRE を同梱しているので、Java は要らない）。CI の job `model` が `ci/gen.sh --check` を流す。
+- `ci/gen.sh` が要る物: `curl`・`unzip`・`jq`・`shasum` か（`sha256sum` と `sha1sum`）・`rustfmt`（Smithy の CLI は JRE を同梱しているので、Java は要らない）。CI の job `model` が `ci/gen.sh --check` を流す。
+- 生成器とその依存の jar は、`model/smithy-lock.json`（`smithy lock` が書く一覧と sha1）のとおりに `ci/gen.sh` が取って確かめ、Smithy の CLI に classpath で渡す（Smithy の CLI に Maven で依存を解かせない。callboard などと同じ）。Maven で解かせると、smithy-rs の `codegen-client` の POM が版を `unspecified`（無い版）と書く `kotlin-stdlib-jdk8` の POM を、cache が揃っていても毎回 Maven Central に聞き、網の一時の失敗で落ちる（AI-73）。`smithy-build.json` の Maven の物を替えたら、`ci/gen.sh --lock` で一覧を作り直し、一緒に commit する。CI の job `model` は、2 度目を Smithy の CLI（JVM）が網に出られなくして流し、cache の揃った後に Smithy の CLI が網に出ないことを見る（gen.sh の curl は断たない）。
 
 ### castlist の版を上げる時
 
