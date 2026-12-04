@@ -17,7 +17,8 @@ pub struct FourKeys {
     pub as_of: String,
     /// 変更の数が上限を超え、後ろを切った。
     pub truncated: bool,
-    /// merge した変更（`ListChanges` の順。merge した順）。
+    /// merge した変更（`ListChanges` の順。merge した順）。中継は `ListChanges` の from を `from` の 4 週前に広げて読むので、
+    /// `from` より前に merge した変更も在る（週のリードタイムには入れ、課題の点には入れない）。
     pub changes: Vec<Change>,
     /// repo ごと・ISO の週（UTC）ごとの数（`GetMetrics` の順）。
     pub weeks: Vec<Week>,

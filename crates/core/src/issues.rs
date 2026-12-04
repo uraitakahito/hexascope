@@ -1,10 +1,12 @@
 //! 課題の点と週の数の計算（画面が `/api/rows` と `/api/four-keys` の 2 つの答えから組む。外に触らない）。
 //!
 //! - [`issues`]: 課題の Key で、`/api/rows` の行の額と、four-keys の変更を結ぶ。点 1 つが課題の Key 1 つで、変更と額の
-//!   両方がある課題だけを点にする。結べなかった額と変更は数える（[`Unlinked`]）。
+//!   両方がある課題だけを点にする。結べなかった額と変更は数える（[`Unlinked`]）。変更は merge の時が答えの期間
+//!   `[from, to)` の内の物だけ（中継が `ListChanges` の from を広げて読んだ、窓の前の merge は除く）。
 //! - [`issue_key`]: 席の課題の名（名の表 `keys` の値。`tpm.subject`、無ければ `tpm.key`）を、課題の Key にする
 //!   （`.` の前で切る。`CAPTURE-509.staff` → `CAPTURE-509`）。切るのはこの計算の中だけで、`/api/rows` の名の表は変えない。
-//! - [`weeks`]: repo ごと・ISO の週（UTC）ごとの数を、週ごとに足す（[`WeekTotal`]）。
+//! - [`weeks`]: repo ごと・ISO の週（UTC）ごとの数を、週ごとに足す（[`WeekTotal`]）。リードタイムは、その週に
+//!   デプロイした変更（デプロイの時が答えの期間の内。窓の前に merge した変更も入る）の中央。
 use std::collections::{BTreeMap, BTreeSet};
 
 use time::format_description::well_known::Rfc3339;
@@ -100,7 +102,8 @@ pub struct Numbers {
     pub inferred_failed_deployments: i64,
     /// 変更障害率（障害 ÷ デプロイ。0〜1）。デプロイが 0 なら無い。
     pub change_failure_rate: Option<f64>,
-    /// その週にデプロイした変更（`deployedAt` がその週）のリードタイム（時間）の中央。無ければ無い。
+    /// その週にデプロイした変更（`deployedAt` がその週で、答えの期間 `[from, to)` の内）のリードタイム（時間）の中央。
+    /// 窓の前に merge した変更も入る。無ければ無い。
     pub lead_time_hours: Option<f64>,
 }
 
@@ -127,6 +130,7 @@ pub fn median(values: impl IntoIterator<Item = f64>) -> Option<f64> {
 /// 課題の点（課題の Key で、行の額と変更を結ぶ）。
 pub fn issues(rows: &Answer, four_keys: &FourKeys) -> Issues {
     let mut unlinked = Unlinked::default();
+    let span = span(four_keys);
 
     // 課題の Key → 額。
     let mut costs: BTreeMap<&str, i64> = BTreeMap::new();
@@ -145,9 +149,13 @@ pub fn issues(rows: &Answer, four_keys: &FourKeys) -> Issues {
         }
     }
 
-    // 課題の Key → 変更（答えの順）。
+    // 課題の Key → 変更（答えの順）。merge の時が期間の外の変更（広げて読んだ分）は、点にも結べなかった数にも入れない。
     let mut changes: BTreeMap<&str, Vec<&Change>> = BTreeMap::new();
-    for change in &four_keys.changes {
+    for change in four_keys
+        .changes
+        .iter()
+        .filter(|c| inside(&c.merged_at, span))
+    {
         match change.issue_key.as_deref().filter(|key| !key.is_empty()) {
             Some(key) => changes.entry(key).or_default().push(change),
             None => unlinked.changes_without_key = unlinked.changes_without_key.saturating_add(1),
@@ -189,8 +197,8 @@ pub fn issues(rows: &Answer, four_keys: &FourKeys) -> Issues {
 
 /// 週ごとに、repo を足した数（月曜の順）。
 pub fn weeks(four_keys: &FourKeys) -> Vec<WeekTotal> {
-    let from = OffsetDateTime::parse(&four_keys.from, &Rfc3339).ok();
-    let to = OffsetDateTime::parse(&four_keys.to, &Rfc3339).ok();
+    let span = span(four_keys);
+    let (from, to) = span;
 
     // 月曜（`2026-11-30`。字の順が日の順）→ 週。
     let mut totals: BTreeMap<&str, WeekTotal> = BTreeMap::new();
@@ -217,12 +225,16 @@ pub fn weeks(four_keys: &FourKeys) -> Vec<WeekTotal> {
         only.failed_deployments += i64::from(week.recorded_failed_deployments);
     }
 
-    // 月曜 → その週にデプロイした変更のリードタイム。
+    // 月曜 → その週にデプロイした変更のリードタイム。週の数（`GetMetrics`）は期間の内のデプロイを数えるので、デプロイの時が
+    // 期間の外の変更は入れない（期間が週の途中から始まる時の、from より前のデプロイ）。
     let mut leads: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for change in &four_keys.changes {
         let (Some(deployed_at), Some(lead)) = (&change.deployed_at, change.lead_time_hours) else {
             continue;
         };
+        if !inside(deployed_at, span) {
+            continue;
+        }
         if let Some(monday) = monday_of(deployed_at) {
             leads.entry(monday).or_default().push(lead);
         }
@@ -242,6 +254,20 @@ pub fn weeks(four_keys: &FourKeys) -> Vec<WeekTotal> {
             total
         })
         .collect()
+}
+
+/// 答えの期間（`from`・`to`）。読めなければ無い。
+fn span(four_keys: &FourKeys) -> (Option<OffsetDateTime>, Option<OffsetDateTime>) {
+    let parse = |t: &str| OffsetDateTime::parse(t, &Rfc3339).ok();
+    (parse(&four_keys.from), parse(&four_keys.to))
+}
+
+/// 時刻（RFC 3339）が、期間 `[from, to)` の外とは言えないか（時刻か期間の端が読めなければ、外とは言えないので内）。
+fn inside(t: &str, (from, to): (Option<OffsetDateTime>, Option<OffsetDateTime>)) -> bool {
+    let Ok(t) = OffsetDateTime::parse(t, &Rfc3339) else {
+        return true;
+    };
+    from.is_none_or(|from| from <= t) && to.is_none_or(|to| t < to)
 }
 
 /// 障害 ÷ デプロイ。デプロイが 0 なら無い。

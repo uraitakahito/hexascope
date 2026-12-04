@@ -5,14 +5,16 @@
 //!
 //! - 聞く先の設定（`HEXASCOPE_FOUR_KEYS_URL`）が無ければ 404。
 //! - 引数の読み方は `/api/rows` と同じ（UTC のミリ秒にそろえる。期間は 366 日まで）。`from >= to` なら呼ばずに空の答え。
-//! - `ListChanges`・`GetMetrics`（既定）・`GetMetrics`（`recordedOnly=true`）の 3 つを、同じ `from`・`to` で並べて読む。
+//! - `ListChanges`・`GetMetrics`（既定）・`GetMetrics`（`recordedOnly=true`）の 3 つを、同じ `to` で並べて読む。`from` は
+//!   `GetMetrics` の 2 つには問いのまま、`ListChanges` には [`CHANGES_BEFORE`] 前に広げて渡す（`ListChanges` は merge の時で
+//!   切るので、窓の前に merge して窓の内にデプロイした変更も、週のリードタイムに入れるため）。答えの `from`・`to` は問いのまま。
 //!   期間は窓に分けない（中央値と段は足せないので、1 度で聞く）。どれか 1 つでも聞けなければ 502（何も返さない）。
 //!   1 つが落ちれば、残りの答えは待たずに落とす（[`tokio::try_join!`]。席をすぐ空ける）。
 //! - `/api/rows` の読む順（castlist の `Queue`）は使わない。別に、同時に読める問いを [`FOUR_KEYS_RUNNING`] に限り、
 //!   順を待てるのは [`FOUR_KEYS_WAIT`] まで（過ぎれば 503）。1 回の問いは [`FOUR_KEYS_TIMEOUT`] で切る（送り直さない）。
 //!   待つ長さと問いの長さを足しても、道の時間切れ（[`crate::REQUEST_TIMEOUT`] の 5 秒）より短い。
 //! - `ListChanges` は頁送りも件数の上限も無いので、答えの変更の数を [`MAX_CHANGES`] までにし、越えた分は後ろを切って
-//!   切れた印（`truncated`）を付ける。
+//!   切れた印（`truncated`）を付ける。上限は、広げた `from` から読んだ変更の数に掛かる。
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -49,6 +51,10 @@ pub const FOUR_KEYS_RUNNING: usize = 2;
 
 /// 答えに入れる変更の数の上限（`ListChanges` は頁送りも件数の上限も無い）。越えた分は切り、切れた印を付ける。
 pub const MAX_CHANGES: usize = 20_000;
+
+/// `ListChanges` の `from` を、問いの `from` より前に広げる長さ（4 週）。これより長く待ってデプロイした変更は、週の
+/// リードタイムに入らない。
+pub const CHANGES_BEFORE: time::Duration = time::Duration::weeks(4);
 
 /// 中継の道が持つ物。
 #[derive(Debug)]
@@ -157,10 +163,11 @@ async fn read(
     max_changes: usize,
     answer: &mut FourKeys,
 ) -> Result<(), Failed> {
+    let changes_from = smithy(from - CHANGES_BEFORE);
     let (from, to) = (smithy(from), smithy(to));
     // 最初の誤りで残りの問いを落とす（遅い答えを待たずに 502 にし、席を空ける）。
     let (changes, metrics, recorded) = tokio::try_join!(
-        api.changes(from, to),
+        api.changes(changes_from, to),
         api.metrics(from, to, false),
         api.metrics(from, to, true),
     )?;

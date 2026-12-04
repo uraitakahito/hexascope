@@ -87,7 +87,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 
 ## `/api/four-keys`
 
-`GET /api/four-keys?from=<RFC 3339>&to=<RFC 3339>`。four-keys の `ListChanges`（`GET /api/changes`）・`GetMetrics`（`GET /api/metrics`。既定と `recordedOnly=true` の 2 度）の 3 つを、聞かれるたびに同じ `from`・`to` で並べて読み、画面が使う欄だけを写して返す。hexascope は何も覚えない。four-keys には `GET` しか送らず、`repo` を付けない（どの repo もみな読む）。課題で束ねる・週を足すなどの計算はしない（画面の側でする）。
+`GET /api/four-keys?from=<RFC 3339>&to=<RFC 3339>`。four-keys の `ListChanges`（`GET /api/changes`）・`GetMetrics`（`GET /api/metrics`。既定と `recordedOnly=true` の 2 度）の 3 つを、聞かれるたびに同じ `to` で並べて読み、画面が使う欄だけを写して返す。`from` は、`GetMetrics` の 2 度には問いのまま、`ListChanges` には問いの `from` の 4 週前を渡す（`ListChanges` は merge の時で切るので、窓の前に merge して窓の内にデプロイした変更も、週のリードタイムに入れるため。0.16.1 から。t-9gxu）。答えの `from`・`to` は問いのまま。hexascope は何も覚えない。four-keys には `GET` しか送らず、`repo` を付けない（どの repo もみな読む）。課題で束ねる・週を足すなどの計算はしない（画面の側でする）。
 
 ```json
 {
@@ -104,7 +104,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 }
 ```
 
-- `changes` は `ListChanges` の順（merge した順）。`issueKey`・`leadTimeHours`・`deployedAt` は、four-keys に無ければ `null`。
+- `changes` は `ListChanges` の順（merge した順）。`from` の 4 週前からの変更なので、`mergedAt` が `from` より前の変更も在る（画面は、週のリードタイムにだけ使い、課題の点には入れない。[画面](ui.md) の「課題の点と週の数（計算）」）。`issueKey`・`leadTimeHours`・`deployedAt` は、four-keys に無ければ `null`。
 - `weeks` は既定の `GetMetrics` の repo ごと・ISO の週（UTC）ごとの数で、`recordedDeployments`・`recordedFailedDeployments` は `recordedOnly=true` の答えの同じ repo・週の値（無ければ 0）。推し量ったデプロイの数は、おおむね `deployments − recordedDeployments`（`--deploy container` の repo は同じ版の起こし直しを数えないので、ずれうる。four-keys の「[数え方](https://uraitakahito.github.io/four-keys/metrics.html)」。画面の計算は、repo ごとに引いて負なら 0。[画面](ui.md) の「課題の点と週の数（計算）」）。
 - `asOf` は hexascope が four-keys を読み終えた時刻（UTC。秒の下は 9 桁まで）。four-keys の答えは、数がいつの取り込みまでの物かを持たないので、数の新しさではない（数の新しさは callboard で見る）。
 - 聞く先（`HEXASCOPE_FOUR_KEYS_URL`）が無ければ 404 `NotFound`（`code` は `errors.fourKeys.notConfigured`）。
@@ -116,7 +116,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 | four-keys への 1 回の問い | 4 秒（送り直さない） | 502 `BadGateway` |
 | 同時に four-keys を読む問い | 2 つ（`/api/rows` の並びとは別） | 後の問いは待つ |
 | 読む順を待つ長さ | 0.5 秒 | 503 `Unavailable` |
-| 答えの変更の数 | 20,000（`ListChanges` は頁送りも件数の上限も無い） | 4 秒の内に読めた時、前から 20,000 までを、`truncated: true` を付けて 200 で返す（週の数は切らない）。上限が抑えるのは答えの大きさだけで、読む時間は抑えない（読みきれなければ 502） |
+| 答えの変更の数 | 20,000（`ListChanges` は頁送りも件数の上限も無い。上限は、4 週前に広げた `from` から読んだ変更の数に掛かる） | 4 秒の内に読めた時、前から 20,000 までを、`truncated: true` を付けて 200 で返す（週の数は切らない）。上限が抑えるのは答えの大きさだけで、読む時間は抑えない（読みきれなければ 502） |
 | 1 つの問い合わせ | 5 秒（ほかの道と同じ。待つ 0.5 秒と問いの 4 秒は、この内に収まる） | 503 `Unavailable` |
 
 答えは `application/json` で、`Cache-Control: no-store` を付ける。

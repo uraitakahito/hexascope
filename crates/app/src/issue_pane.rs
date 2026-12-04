@@ -75,9 +75,26 @@ pub(crate) fn hours(value: Option<f64>) -> String {
     value.map_or_else(|| "—".to_owned(), duration)
 }
 
-/// 長さ（時間）の字。
+/// 長さ（時間）の字。丸めた後の値で単位を決める: 1 時間未満は分（「29 分」。0 分なら「1 分未満」）、48 時間未満は時間
+/// （「1.5 時間」。小数 1 桁）、その先は日（「3.6 日」。小数 1 桁）。callboard の Four Keys の頁と同じ決まり（docs/src/ui.md）。
 fn duration(hours: f64) -> String {
-    t_args("issue-hours", &[("hours", human(hours).into())])
+    // 丸めた分・時間の 10 分の 1・日の 10 分の 1（`as` は f64 の大きな値を飽和させる）。数は字で渡す（`1,234` の形にしない）。
+    let round = |x: f64| x.max(0.0).round() as i64;
+    let tenths = |n: i64| format!("{}.{}", n / 10, n % 10);
+    let minutes = round(hours * 60.0);
+    let hour_tenths = round(hours * 10.0);
+    if minutes == 0 {
+        t("duration-under-minute")
+    } else if minutes < 60 {
+        t_args("duration-minutes", &[("n", minutes.to_string().into())])
+    } else if hour_tenths < 480 {
+        t_args("duration-hours", &[("n", tenths(hour_tenths).into())])
+    } else {
+        t_args(
+            "duration-days",
+            &[("n", tenths(round(hours / 24.0 * 10.0)).into())],
+        )
+    }
 }
 
 /// 額（100 万分の 1 ドル）の字（`$1.54`）。

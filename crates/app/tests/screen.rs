@@ -3195,11 +3195,11 @@ fn 課題の点を押すと右の盤に中身と変更の一覧と_callboard_の
     assert_eq!(harness.state().status().issue, "t-1");
     assert!(shown(&harness, ISSUE_CHOSEN));
     for text in [
-        "5 時間",
+        "5.0 時間",
         "$1.54",
         "o/a, o/b",
-        "o/a #1 ・ 2 時間 ・ 2026-11-27 11:00 UTC",
-        "o/b #2 ・ 8 時間 ・ 2026-11-27 18:00 UTC",
+        "o/a #1 ・ 2.0 時間 ・ 2026-11-27 11:00 UTC",
+        "o/b #2 ・ 8.0 時間 ・ 2026-11-27 18:00 UTC",
     ] {
         assert!(shown(&harness, text), "{text}");
     }
@@ -3214,7 +3214,7 @@ fn 課題の点を押すと右の盤に中身と変更の一覧と_callboard_の
     click_at(&mut harness, at);
     assert_eq!(harness.state().status().issue, "t-2");
     assert!(shown(&harness, "o/a #4 ・ — ・ まだデプロイしていない"));
-    assert!(shown(&harness, "18 時間"));
+    assert!(shown(&harness, "18.0 時間"));
     // Esc で外す（使用量の点の選びには触らない）。
     harness.key_press(egui::Key::Escape);
     harness.run();
@@ -3369,7 +3369,7 @@ const W44: &str = "W44（途中） デプロイ 1・変更障害率 0%・リー�
 const W45: &str = "W45 デプロイ 0・変更障害率 —・リードタイム —";
 const W47: &str = "W47 デプロイ 5（推 2）・変更障害率 20%（推し量り 1）・リードタイム —";
 const W47_RECORDED: &str = "W47 デプロイ 3・変更障害率 0%・リードタイム —";
-const W48: &str = "W48（途中） デプロイ 2・変更障害率 0%・リードタイム 2 時間";
+const W48: &str = "W48（途中） デプロイ 2・変更障害率 0%・リードタイム 2.0 時間";
 const RECORDED: &str = "記した物だけ";
 const RECORDED_NOTE: &str =
     "週の数の行だけに効く（課題の点は替わらない。変更の読みには記した物だけが無い）";

@@ -105,7 +105,11 @@ issue-field-cost = Cost (USD)
 issue-field-repos = Repos touched
 issue-col-key = Key
 issue-col-repos = Repos
-issue-hours = { $hours } h
+# Durations (lead time): minutes under 1 hour, hours under 48 hours, days beyond (the same rule as callboard).
+duration-under-minute = under 1 min
+duration-minutes = { $n } min
+duration-hours = { $n } h
+duration-days = { $n } d
 issue-hover =
     { $key }
     { $changes ->
