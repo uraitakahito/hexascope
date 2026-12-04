@@ -10,11 +10,10 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 
 今あるのは:
 
-- 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り・four-keys を読めた時は点の種類「課題」と時の帯の下の週の数の行（[画面](ui.md)）。
+- 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
 - `GET /api/rows`（castlist の使用量の行の中継。下の「`/api/rows`」）。
-- `GET /api/four-keys`（four-keys の変更と週の数の中継。下の「`/api/four-keys`」）。
 - `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
 - 手伝いの種類の解説（点の吹き出しと右の盤。[画面](ui.md) の「手伝いの種類の解説」）。解説の文は roster の docs の頁「[手伝いの種類](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
@@ -85,45 +84,9 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - `from`・`to` は、UTC のミリ秒にそろえてから castlist に聞く（ミリ秒より下は切る。castlist が比べる細かさと同じ）。答えの `from`・`to` も、そろえた後の字。
 - 答えは `application/json` で、`Cache-Control: no-store` を付ける。`Accept-Encoding: gzip` の問いには、gzip で返す。
 
-## `/api/four-keys`
-
-`GET /api/four-keys?from=<RFC 3339>&to=<RFC 3339>`。four-keys の `ListChanges`（`GET /api/changes`）・`GetMetrics`（`GET /api/metrics`。既定と `recordedOnly=true` の 2 度）の 3 つを、聞かれるたびに同じ `to` で並べて読み、画面が使う欄だけを写して返す。`from` は、`GetMetrics` の 2 度には問いのまま、`ListChanges` には問いの `from` の 4 週前を渡す（`ListChanges` は merge の時で切るので、窓の前に merge して窓の内にデプロイした変更も、週のリードタイムに入れるため。0.16.1 から。t-9gxu）。答えの `from`・`to` は問いのまま。hexascope は何も覚えない。four-keys には `GET` しか送らず、`repo` を付けない（どの repo もみな読む）。課題で束ねる・週を足すなどの計算はしない（画面の側でする）。
-
-```json
-{
-  "from": "2026-11-23T00:00:00Z", "to": "2026-12-07T00:00:00Z", "asOf": "2026-12-04T06:00:00.123456789Z", "truncated": false,
-  "changes": [
-    {"repo": "uraitakahito/hexascope", "number": 54, "issueKey": "t-fz5e", "leadTimeHours": 4.5,
-     "mergedAt": "2026-11-24T01:00:00Z", "deployedAt": "2026-11-24T03:30:00Z"}
-  ],
-  "weeks": [
-    {"repo": "uraitakahito/hexascope", "week": "2026-W48", "monday": "2026-11-23",
-     "deployments": 5, "failedDeployments": 2, "inferredFailedDeployments": 1,
-     "recordedDeployments": 4, "recordedFailedDeployments": 1}
-  ]
-}
-```
-
-- `changes` は `ListChanges` の順（merge した順）。`from` の 4 週前からの変更なので、`mergedAt` が `from` より前の変更も在る（画面は、週のリードタイムにだけ使い、課題の点には入れない。[画面](ui.md) の「課題の点と週の数（計算）」）。`issueKey`・`leadTimeHours`・`deployedAt` は、four-keys に無ければ `null`。
-- `weeks` は既定の `GetMetrics` の repo ごと・ISO の週（UTC）ごとの数で、`recordedDeployments`・`recordedFailedDeployments` は `recordedOnly=true` の答えの同じ repo・週の値（無ければ 0）。推し量ったデプロイの数は、おおむね `deployments − recordedDeployments`（`--deploy container` の repo は同じ版の起こし直しを数えないので、ずれうる。four-keys の「[数え方](https://uraitakahito.github.io/four-keys/metrics.html)」。画面の計算は、repo ごとに引いて負なら 0。[画面](ui.md) の「課題の点と週の数（計算）」）。
-- `asOf` は hexascope が four-keys を読み終えた時刻（UTC。秒の下は 9 桁まで）。four-keys の答えは、数がいつの取り込みまでの物かを持たないので、数の新しさではない（数の新しさは callboard で見る）。
-- 聞く先（`HEXASCOPE_FOUR_KEYS_URL`）が無ければ 404 `NotFound`（`code` は `errors.fourKeys.notConfigured`）。
-- 引数の読み方と誤り（400 `ValidationException`）は `/api/rows` と同じ（UTC のミリ秒にそろえる・366 日まで）。期間は窓に分けない（中央値は足せないので 1 度で聞く）。`from >= to` なら、four-keys を呼ばずに空の答え。
-- 3 つのどれかに聞けなければ（つながらない・答えない・2xx でない・読めない答え）502 `BadGateway`。何も返さない。1 つが落ちれば、残りの答えは待たない。
-
-| 上限 | 数 | 当たった時 |
-|---|---|---|
-| four-keys への 1 回の問い | 4 秒（送り直さない） | 502 `BadGateway` |
-| 同時に four-keys を読む問い | 2 つ（`/api/rows` の並びとは別） | 後の問いは待つ |
-| 読む順を待つ長さ | 0.5 秒 | 503 `Unavailable` |
-| 答えの変更の数 | 20,000（`ListChanges` は頁送りも件数の上限も無い。4 週前に広げて読んだ分のうち、デプロイも `from` より前（かデプロイ前）の変更は、週にも課題の点にも使えないので先に捨て、上限は残りの数に掛かる） | 4 秒の内に読めた時、前から 20,000 までを、`truncated: true` を付けて 200 で返す（週の数は切らない）。上限が抑えるのは答えの大きさだけで、読む時間は抑えない（読みきれなければ 502） |
-| 1 つの問い合わせ | 5 秒（ほかの道と同じ。待つ 0.5 秒と問いの 4 秒は、この内に収まる） | 503 `Unavailable` |
-
-答えは `application/json` で、`Cache-Control: no-store` を付ける。
-
 ## `/api/config`
 
-`GET /api/config`。画面に渡す設定を返す: `{"agentDocs": "<手伝いの種類の解説の JSON の URL>", "fourKeys": <bool>, "callboardLink": "<callboard への link の頭>"}`。`agentDocs` は環境変数 `HEXASCOPE_AGENT_DOCS_URL`（無ければ `null`）、`fourKeys` は four-keys に聞く先（`HEXASCOPE_FOUR_KEYS_URL`）が在るか（聞く先の字は出さない）、`callboardLink` は `HEXASCOPE_CALLBOARD_LINK_URL`（既定 `http://127.0.0.1:8803`。後ろの `/` は無い）。hexascope は解説を中継も保存もしない。画面が、この URL（roster の docs の `agents.json`。GitHub Pages は `Access-Control-Allow-Origin: *` を返す）をブラウザから直に読む。画面は、`fourKeys` が真の時だけ `/api/four-keys` を読んで点の種類「課題」を選べ、`callboardLink` を課題の筋への link の頭にする（[画面](ui.md) の「課題の点」）。`application/json` で、`Cache-Control: no-store`。
+`GET /api/config`。画面に渡す設定を返す: `{"agentDocs": "<手伝いの種類の解説の JSON の URL>"}`（環境変数 `HEXASCOPE_AGENT_DOCS_URL`。無ければ `null`）。hexascope は解説を中継も保存もしない。画面が、この URL（roster の docs の `agents.json`。GitHub Pages は `Access-Control-Allow-Origin: *` を返す）をブラウザから直に読む。`application/json` で、`Cache-Control: no-store`。
 
 ## 守り
 
