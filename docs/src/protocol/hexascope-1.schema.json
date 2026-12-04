@@ -128,6 +128,9 @@
           "key": {
             "type": "boolean"
           },
+          "hidden": {
+            "type": "boolean"
+          },
           "agg": {
             "oneOf": [
               {

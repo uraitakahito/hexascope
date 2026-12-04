@@ -40,7 +40,14 @@
       "name": "actor",
       "type": "string",
       "role": "dimension",
-      "key": true
+      "agg": "latest"
+    },
+    {
+      "name": "actorId",
+      "type": "string",
+      "role": "dimension",
+      "key": true,
+      "hidden": true
     },
     {
       "name": "agent",
@@ -199,6 +206,10 @@
     [
       "t-uh32-swe.1",
       "t-uh32-swe.1"
+    ],
+    [
+      "actor-7f3a",
+      "actor-7f3a"
     ],
     [
       "main",
