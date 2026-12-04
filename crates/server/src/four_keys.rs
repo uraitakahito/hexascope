@@ -14,7 +14,7 @@
 //!   順を待てるのは [`FOUR_KEYS_WAIT`] まで（過ぎれば 503）。1 回の問いは [`FOUR_KEYS_TIMEOUT`] で切る（送り直さない）。
 //!   待つ長さと問いの長さを足しても、道の時間切れ（[`crate::REQUEST_TIMEOUT`] の 5 秒）より短い。
 //! - `ListChanges` は頁送りも件数の上限も無いので、答えの変更の数を [`MAX_CHANGES`] までにし、越えた分は後ろを切って
-//!   切れた印（`truncated`）を付ける。上限は、広げた `from` から読んだ変更の数に掛かる。
+//!   切れた印（`truncated`）を付ける。広げた分のうち、デプロイも `from` より前（かデプロイ前）の変更は先に捨て、上限は残りの数に掛かる。
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -172,19 +172,30 @@ async fn read(
         api.metrics(from, to, true),
     )?;
 
-    answer.truncated = changes.changes.len() > max_changes;
+    // 広げた分（merge が from より前）のうち、デプロイも from より前（かデプロイ前）の変更は、週にも課題の点にも使えない。
+    // 上限で切る前に捨てる（merge の順に並ぶので、捨てないと、使えない古い変更が窓の内の新しい変更を押し出す）。
+    let usable: Vec<_> = changes
+        .changes
+        .iter()
+        .filter(|c| {
+            c.merged_at.secs() >= from.secs()
+                || c.deployed_at
+                    .as_ref()
+                    .is_some_and(|d| d.secs() >= from.secs())
+        })
+        .collect();
+    answer.truncated = usable.len() > max_changes;
     if answer.truncated {
         tracing::warn!(
-            changes = changes.changes.len(),
+            changes = usable.len(),
             max = max_changes,
             from = answer.from,
             to = answer.to,
             "変更を上限で切った"
         );
     }
-    answer.changes = changes
-        .changes
-        .iter()
+    answer.changes = usable
+        .into_iter()
         .take(max_changes)
         .map(|c| {
             Ok(Change {
