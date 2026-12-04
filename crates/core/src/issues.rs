@@ -555,6 +555,82 @@ mod tests {
     }
 
     #[test]
+    fn 窓の前に_merge_して初めの週にデプロイした変更は_週の中央に入り_課題の点には入らない() {
+        // 中継は ListChanges の from を窓の 4 週前に広げるので、窓の前に merge した変更も答えに在る。
+        let early = |number, key, lead, merged_at: &str, deployed_at: &str| Change {
+            merged_at: merged_at.to_owned(),
+            ..change("o/a", number, Some(key), Some(lead), Some(deployed_at))
+        };
+        // 初めの週（W48）の水曜 0 時から。
+        let fk = four_keys(
+            "2026-11-25T00:00:00Z",
+            "2026-12-07T00:00:00Z",
+            vec![
+                // 窓の前（W46）に merge し、初めの週の窓の内にデプロイした変更。
+                early(
+                    1,
+                    "AI-1",
+                    200.0,
+                    "2026-11-15T00:00:00Z",
+                    "2026-11-26T00:00:00Z",
+                ),
+                // 窓の内に merge し、初めの週にデプロイした変更。
+                early(
+                    2,
+                    "AI-2",
+                    2.0,
+                    "2026-11-25T01:00:00Z",
+                    "2026-11-25T03:00:00Z",
+                ),
+                early(
+                    3,
+                    "AI-2",
+                    4.0,
+                    "2026-11-25T02:00:00Z",
+                    "2026-11-25T06:00:00Z",
+                ),
+                // 窓の前に merge し、同じ週の窓の前（from より前）にデプロイした変更。週の数（GetMetrics）は from から
+                // 数えるので、週の中央にも入れない。
+                early(
+                    4,
+                    "AI-1",
+                    500.0,
+                    "2026-11-01T00:00:00Z",
+                    "2026-11-24T23:00:00Z",
+                ),
+            ],
+            vec![week("o/a", "2026-W48", "2026-11-23", [3, 0, 0, 3, 0])],
+        );
+        let got = weeks(&fk);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].all.lead_time_hours, Some(4.0));
+        assert_eq!(got[0].recorded.lead_time_hours, Some(4.0));
+
+        // 課題の点は、merge の時が答えの from〜to の内の変更だけ（AI-1 の変更は窓の前の merge だけなので、点も無い）。
+        let rows = answer(&["AI-1", "AI-2"], &[(0, 10), (1, 20)]);
+        let got = issues(&rows, &fk);
+        assert_eq!(
+            got.points
+                .iter()
+                .map(|p| p.key.as_str())
+                .collect::<Vec<_>>(),
+            ["AI-2"]
+        );
+        assert_eq!(got.points[0].changes, 2);
+        assert_eq!(got.points[0].lead_time_hours, Some(3.0));
+        // 窓の前の変更は、結べなかった数にも入れない（AI-1 の額は、変更の無い課題の額）。
+        assert_eq!(
+            got.unlinked,
+            Unlinked {
+                cost_without_key_micro_usd: 0,
+                cost_without_changes_micro_usd: 10,
+                changes_without_cost: 0,
+                changes_without_key: 0,
+            }
+        );
+    }
+
+    #[test]
     fn 端の週は途中_期間が月曜_0_時から月曜_0_時なら途中は無い() {
         let rows = vec![
             week("o/a", "2026-W47", "2026-11-16", [1, 0, 0, 1, 0]),
