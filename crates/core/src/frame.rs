@@ -141,6 +141,8 @@ pub struct Field {
     pub bucket_ms: Option<i64>,
     /// 束ねる時の鍵か（`dimension` の列だけ）。
     pub key: bool,
+    /// 画面の欄の選び・絞り・表に出さないか（束ねと結びの鍵には使う。名で重なりうる物の id など）。
+    pub hidden: bool,
     /// まとめ方（書かれなければ役の既定）。
     pub agg: Agg,
 }
@@ -728,6 +730,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 decimals,
                 bucket_ms,
                 key,
+                hidden: false,
                 agg,
             },
             ratio,
@@ -754,6 +757,7 @@ impl Draft {
                 decimals: None,
                 bucket_ms: None,
                 key: false,
+                hidden: false,
                 agg: Agg::Latest,
             },
             ratio: None,
@@ -1119,6 +1123,7 @@ mod tests {
                 "role",
                 "key",
                 "actor",
+                "actorId",
                 "agent",
                 "cost",
                 "costPerResponse",
@@ -1134,18 +1139,21 @@ mod tests {
                 "maxContext",
             ]
         );
-        assert_eq!(frame.columns.len(), 18);
+        assert_eq!(frame.columns.len(), 19);
         assert_eq!(frame.rows(), 2);
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
 
         let time = at("time");
         assert_eq!((time.kind, time.role), (FieldType::Datetime, Role::Time));
         assert_eq!(time.bucket_ms, Some(10 * 60 * 1000));
-        for name in ["model", "actor", "agent"] {
+        for name in ["model", "actorId", "agent"] {
             assert!(at(name).key, "{name}");
             assert_eq!(at(name).role, Role::Dimension, "{name}");
         }
-        for name in ["role", "key"] {
+        // 席は id で束ね（画面には出さない）、名は遅い行の物を見せる。
+        assert!(at("actorId").hidden);
+        assert!(!at("actor").hidden);
+        for name in ["role", "key", "actor"] {
             assert!(!at(name).key, "{name}");
             assert_eq!(at(name).agg, Agg::Latest, "{name}");
         }
@@ -1788,6 +1796,27 @@ mod tests {
         let mut v = minimal();
         v["fields"][0]["bucket"] = json!("P1D");
         assert_eq!(read(v).unwrap().fields[0].bucket_ms, Some(86_400_000));
+    }
+
+    #[test]
+    fn 隠す列を読む_無ければ隠さない() {
+        let mut v = minimal();
+        v["fields"][1]["hidden"] = json!(true);
+        v["fields"][1]["key"] = json!(true);
+        let frame = read(v).unwrap();
+        assert!(frame.fields[1].hidden);
+        assert!(frame.fields[1].key);
+        assert!(!frame.fields[0].hidden);
+        assert!(!frame.fields[2].hidden);
+        let mut v = minimal();
+        v["fields"][1]["hidden"] = json!("yes");
+        assert_eq!(
+            err(v),
+            FrameError::Type {
+                at: "fields[1].hidden".into(),
+                want: "真偽",
+            }
+        );
     }
 
     #[test]

@@ -139,6 +139,7 @@ fn fields() -> Vec<Field> {
         decimals: None,
         bucket_ms: None,
         key: false,
+        hidden: false,
         agg: if role == Role::Measure {
             Agg::Sum
         } else {
@@ -359,7 +360,7 @@ mod tests {
         assert_eq!(
             example.hints.explain,
             Some(Explain {
-                field: 5,
+                field: example.index("agent").unwrap(),
                 docs: "https://uraitakahito.github.io/roster/agents.json".to_owned(),
             })
         );
@@ -427,6 +428,14 @@ mod tests {
         assert_eq!(
             col("actor"),
             &Column::Text(vec![Some("se.1".to_owned()), Some("se.1".to_owned())])
+        );
+        // 席の id は、答えの席の名の表の番号（答えは席の番号を id ごとに振る）を字にした物。
+        assert_eq!(
+            frame.index("actorId").map(|i| &frame.columns[i]),
+            Some(&Column::Text(vec![
+                Some("0".to_owned()),
+                Some("0".to_owned())
+            ]))
         );
         assert_eq!(col("cost"), &Column::Number(vec![Some(1.25), Some(0.0)]));
         assert_eq!(
@@ -669,6 +678,38 @@ mod tests {
         same(&a);
         let m = merge(&frame_of(&a));
         assert_eq!(numbers(&m, "costPerResponse"), [None, None]);
+    }
+
+    #[test]
+    fn 今のまとめ方と同じ_同じ名の別の席は別の点() {
+        let mut a = answer(&[
+            R { cost: 100, ..BASE },
+            R {
+                t: "2026-11-22T10:06:00Z",
+                cost: 200,
+                ..BASE
+            },
+            R {
+                t: "2026-11-22T10:07:00Z",
+                cost: 400,
+                ..BASE
+            },
+        ]);
+        // 出し手の違う 2 つのアクターが、同じ名 se.1 を持つ（答えは id ごとに番号を振る）。
+        a.actors.push("se.1".to_owned());
+        a.rows.actor[1] = 1;
+        assert_eq!(a.actors, ["se.1", "se.1"]);
+        let points = view::merge(&a);
+        assert_eq!(points.len(), 2);
+        same(&a);
+        let m = merge(&frame_of(&a));
+        assert_eq!(numbers(&m, "cost"), [Some(0.0005), Some(0.0002)]);
+        // 席の名の列は鍵でなく、遅い行の名を見せる。id の列は画面に出さない。
+        let frame = frame_of(&a);
+        let actor = &frame.fields[frame.index("actor").unwrap()];
+        assert!(!actor.key && !actor.hidden);
+        let id = &frame.fields[frame.index("actorId").unwrap()];
+        assert!(id.key && id.hidden);
     }
 
     #[test]
