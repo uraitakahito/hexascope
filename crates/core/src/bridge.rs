@@ -223,7 +223,8 @@ fn fields() -> Vec<Field> {
         },
         count("totalInputTokens", "{token}"),
         Field {
-            kind: FieldType::Number,
+            // 型は整数: 比の値（トークンの平均）は小数を持つが、字は整数に丸めて位取りする（最大の total input tokens と
+            // 同じ形・細かさで見比べる）。値は送らない列なので、型は字の形だけに効く。
             log: false,
             ..count("totalInputTokensPerRequest", "{token}")
         },

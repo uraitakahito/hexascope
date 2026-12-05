@@ -211,7 +211,7 @@
     },
     {
       "name": "totalInputTokensPerRequest",
-      "type": "number",
+      "type": "integer",
       "role": "measure",
       "unit": "{token}",
       "agg": {
