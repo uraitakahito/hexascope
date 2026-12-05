@@ -49,6 +49,21 @@ hexascope に、新しいデータ源（以下「源」）を見せたい人向�
 
 見せる名は `label`（`ja`・`en`）に書く。意味は源が持つ（hexascope はデータも意味も持たない）。
 
+### 用語集と結ぶ
+
+列の意味を用語集の項で説明しているなら、列に `term`（項の画面の絶対 URL）を書く。1 行の説明は `description`。
+
+```json
+{"name": "turns", "type": "integer", "role": "measure", "unit": "{request}",
+ "label": {"ja": "API リクエストの数"},
+ "description": {"ja": "行にまとめた API リクエストの数"},
+ "term": "http://127.0.0.1:8808/glossary/castlist.api-request"}
+```
+
+- 結びを持つのは源（データの持ち主）。hexascope は、源も用語集の道具も知らずに、列の `term` を link にするだけ（新しい tab で開き、先を読まない）。
+- 受けるのは、scheme が小文字の `http://` か `https://` の絶対 URL で、利用者の名（`@`）・空白・制御の字を含まない物。受けない物は `term` だけを捨てる（列は読む）。
+- 用語集を持たない源は、書かない。画面は、`term` の無い列に「用語なし」と出す。
+
 ## 手がかりの書き方
 
 ```json

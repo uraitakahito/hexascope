@@ -110,6 +110,11 @@
             },
             "additionalProperties": true
           },
+          "term": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://[^/?#@\\s]+([/?#][^\\s]*)?$"
+          },
           "unit": {
             "type": "string",
             "minLength": 1

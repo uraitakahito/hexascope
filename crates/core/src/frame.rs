@@ -657,6 +657,9 @@ impl Serialize for FieldOut<'_> {
         if !field.description.is_empty() {
             map.serialize_entry("description", &TextOut(&field.description))?;
         }
+        if let Some(term) = &field.term {
+            map.serialize_entry("term", &term.url)?;
+        }
         if let Some(unit) = &field.unit {
             map.serialize_entry("unit", unit)?;
         }
@@ -1045,6 +1048,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
         let bucket = string(obj, "bucket", &format!("{at}.bucket"))?;
         let label = text(obj, "label", &format!("{at}.label"))?;
         let description = text(obj, "description", &format!("{at}.description"))?;
+        let term = string(obj, "term", &format!("{at}.term"))?.and_then(|url| term(&url));
         match role {
             Role::Time if time => return Err(FrameError::SecondTime(name)),
             Role::Time if kind != FieldType::Datetime => {
@@ -1095,7 +1099,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 role,
                 label,
                 description,
-                term: None,
+                term,
                 unit,
                 currency,
                 log,
@@ -1421,6 +1425,29 @@ fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
     Ok(Text {
         ja: string(text, "ja", &format!("{at}.ja"))?,
         en: string(text, "en", &format!("{at}.en"))?,
+    })
+}
+
+/// 列の `term` を、受ける形の時だけ読む（受けなければ `None`。列も frame も読む）。
+///
+/// 受けるのは、scheme が小文字の `http://` か `https://` で、host の在る絶対 URL。利用者の名（`@`）・空白・制御の字を含む物は
+/// 受けない（`https://127.0.0.1:8808@evil.example/` は、見せる host と開く先が違うため）。host は、`//` の後から、最初の
+/// `/`・`?`・`#` の前まで（port を含む）。画面は URL を新しい tab で開くだけで、先を読まない。
+fn term(url: &str) -> Option<Term> {
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    if host.is_empty() || host.contains('@') {
+        return None;
+    }
+    Some(Term {
+        url: url.to_owned(),
+        host: host.to_owned(),
     })
 }
 
