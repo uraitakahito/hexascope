@@ -4,7 +4,7 @@
 
 ## 次の版
 
-呼ぶ先の castlist の client を 3.0.0 の定義で作り直した版（t-m4kv の段 5）。画面・欄の id・設定は 0.20.0 と同じ。
+呼ぶ先の castlist の client を 3.0.0 の定義で作り直した版（t-m4kv の段 5）。画面・欄の id・設定は 0.21.0 と同じ。
 
 - **呼ぶ先の castlist**: castlist 3.0.0 の定義（`ci/gen.sh`・`ci/upstream.env`）で client を作り直した。答えの前の名（`turns`・`maxContext`）を読む道を外し、新しい名（`apiRequestCount`・`peakTotalInputTokens`）だけを読む。**castlist 2.5.0 から要る**（2.4.0 までの castlist の答えには新しい名が無く、この版は 0 で読む）。
 
