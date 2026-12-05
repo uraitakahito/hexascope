@@ -1034,6 +1034,30 @@ mod tests {
     }
 
     #[test]
+    fn 読み直しで選んだ点を引き直すと_data_selected_の字も今の答えの名にする() {
+        // 同じ席の id（actorId）のまま、席の名が替わった答え（review-27）。
+        let mut before = answer();
+        before.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        let mut after = before.clone();
+        after.actors[1] = "tpm.renamed".to_owned();
+        let view = View::from_frame(&hexascope_core::usage_frame(&before, None));
+        let mut room = Room::new(SpaceSlots::default());
+        let chosen = Chosen::of(&view, 1).unwrap();
+        assert!(chosen.text().starts_with("tpm.1|"), "{}", chosen.text());
+        room.chosen = Some((chosen, 1));
+        room.answered(&View::from_frame(&hexascope_core::usage_frame(
+            &after, None,
+        )));
+        let (chosen, i) = room.chosen.clone().expect("同じ id の点を選んだまま");
+        assert_eq!(i, 1);
+        assert!(
+            chosen.text().starts_with("tpm.renamed|"),
+            "{}",
+            chosen.text()
+        );
+    }
+
+    #[test]
     fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
         let view = View::from_frame(&hexascope_core::usage_frame(&answer(), None));
         let mut room = Room::new(SpaceSlots::default());

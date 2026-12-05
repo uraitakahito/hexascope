@@ -1020,6 +1020,32 @@ mod tests {
     use super::*;
     use crate::rows::{Answer, Columns};
 
+    #[test]
+    fn 鍵は見せる字でなく値そのもので作り_数や時刻の鍵の列でも束ねた別の点は別の鍵() {
+        // 数の鍵の列の 1.2 と 1.4 は、桁 0 の見せる字ではどちらも 1。時刻の鍵の列の 2 つは、同じ分の中で秒が違う（review-27）。
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "pid", "type": "number", "role": "dimension", "key": true, "decimals": 0},
+                {"name": "seen", "type": "datetime", "role": "dimension", "key": true},
+                {"name": "load", "type": "number", "role": "measure"}
+            ],
+            "values": [
+                [1.2, 1.4, 1.2],
+                ["2026-12-01T10:00:01Z", "2026-12-01T10:00:01Z", "2026-12-01T10:00:02Z"],
+                [1.0, 2.0, 3.0]
+            ]
+        });
+        let view = View::from_frame(&crate::Frame::parse(&frame.to_string()).unwrap());
+        assert_eq!(view.len(), 3, "points.rs は 3 点に分ける");
+        assert_eq!(view.text("pid", 0), view.text("pid", 1), "見せる字は同じ");
+        assert_eq!(view.text("seen", 0), view.text("seen", 2), "見せる字は同じ");
+        let keys: Vec<_> = (0..3).map(|i| view.key(i).unwrap()).collect();
+        assert_ne!(keys[0], keys[1], "数の鍵の列");
+        assert_ne!(keys[0], keys[2], "時刻の鍵の列");
+    }
+
     /// まとめた点の、決まった欄の形（名は答えの名の表への番号、額は µ$）。写しの点を、これにして比べる（[`merge`]）。
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     struct Point {
