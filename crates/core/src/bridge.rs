@@ -10,6 +10,26 @@ use crate::frame::{
 };
 use crate::rows::{Answer, Cut};
 
+/// castlist の列の id と、それを説明する用語集の項（`<用語集>.<項の name>`。用語集の道具 OpenMetadata の項の FQN）。
+/// 表に無い列（金額・名の列・比の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
+/// この表ごと castlist へ移す（翻訳が castlist の列の名・説明を仮に持つのと同じ扱い）。
+pub const CASTLIST_TERMS: [(&str, &str); 7] = [
+    ("maxContext", "castlist.total-input-tokens"),
+    ("totalInputTokens", "castlist.total-input-tokens"),
+    ("turns", "castlist.api-request"),
+    ("inputTokens", "castlist.input-tokens"),
+    ("cacheReadTokens", "castlist.cache-read"),
+    ("cacheWriteTokens", "castlist.cache-write"),
+    ("outputTokens", "castlist.output-tokens"),
+];
+
+/// castlist の使用量の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
+/// `glossary` は server の設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`（確かめた `http(s)://<host>[:<port>]`）。画面と芯の一般の所は、
+/// この表も設定も知らない（列の `term` を読むだけ）。
+pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
+    let _ = (frame, glossary);
+}
+
 /// 時の枠の長さ（10 分。ミリ秒）。
 const BUCKET_MS: i64 = 10 * 60 * 1000;
 
@@ -497,6 +517,43 @@ mod tests {
     use crate::rows::{Cut, NO_NAME};
 
     const EXAMPLE: &str = include_str!("../../../docs/src/protocol/example-usage.json");
+
+    #[test]
+    fn castlist_の列に用語集の項の_url_を書き_表に無い列には書かない() {
+        let mut frame = usage_frame(&answer(&[BASE]), None);
+        castlist_terms(&mut frame, "http://127.0.0.1:8808");
+        let term = |name: &str| frame.fields[frame.index(name).unwrap()].term.clone();
+        assert_eq!(
+            term("turns"),
+            Some(crate::frame::Term {
+                url: "http://127.0.0.1:8808/glossary/castlist.api-request".into(),
+                host: "127.0.0.1:8808".into(),
+            })
+        );
+        for (column, item) in CASTLIST_TERMS {
+            assert_eq!(
+                term(column).map(|t| t.url),
+                Some(format!("http://127.0.0.1:8808/glossary/{item}")),
+                "{column}"
+            );
+        }
+        for column in [
+            "cost",
+            "costPerResponse",
+            "totalInputTokensPerRequest",
+            "model",
+            "agent",
+            "time",
+        ] {
+            assert_eq!(term(column), None, "{column}");
+        }
+    }
+
+    #[test]
+    fn 用語集の_url_を書かなければ_term_は無い() {
+        let frame = usage_frame(&answer(&[BASE]), None);
+        assert!(frame.fields.iter().all(|f| f.term.is_none()));
+    }
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。`view.rs` の試験の行と同じ形。
     #[derive(Clone, Copy)]

@@ -29,7 +29,9 @@ use axum::response::{IntoResponse, Response};
 use castlist_client::types::Usage;
 use hexascope_core::bridge::{EVENTS, USAGE};
 use hexascope_core::frame::slug;
-use hexascope_core::{Actor, Answer, Builder, Costs, Cut, Meta, Row, usage_frame, windows};
+use hexascope_core::{
+    Actor, Answer, Builder, Costs, Cut, Meta, Row, castlist_terms, usage_frame, windows,
+};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
@@ -148,6 +150,8 @@ pub(crate) struct Relay {
     pub(crate) events_max_rows: usize,
     /// 手伝いの種類の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
     agent_docs: Option<String>,
+    /// castlist の列を説明する用語集の道具の URL（設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`）。列の `term` を書く。
+    castlist_glossary: Option<String>,
     /// 外の源（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
     sources: Sources,
 }
@@ -164,6 +168,7 @@ impl Relay {
             events_max_pages: config.events_max_pages,
             events_max_rows: config.events_max_rows,
             agent_docs: settings.agent_docs.clone(),
+            castlist_glossary: settings.castlist_glossary.clone(),
             sources: Sources::new(settings, config),
         }
     }
@@ -268,7 +273,10 @@ async fn usage(relay: &Relay, params: &Params) -> Response {
         Ok(read) => read,
         Err(refused) => return *refused,
     };
-    let frame = usage_frame(&answer, relay.agent_docs.as_deref());
+    let mut frame = usage_frame(&answer, relay.agent_docs.as_deref());
+    if let Some(glossary) = &relay.castlist_glossary {
+        castlist_terms(&mut frame, glossary);
+    }
     drop(answer);
     let body = serde_json::to_vec(&frame).expect("frame は JSON にできる");
     // 読む順は、frame を JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。
