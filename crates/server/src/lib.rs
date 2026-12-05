@@ -4,7 +4,7 @@
 //! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:
 //! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
 //! `?table=events` なら castlist の出来事の表。`events.rs`。castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外の源の frame の中継。`sources.rs`）と、`/api/sources`（源の一覧。
-//! `sources.rs`）と、`/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
+//! `sources.rs`）と、`/api/config`（画面に渡す設定。agent type の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
@@ -40,7 +40,7 @@ pub use crate::rows::{
 /// JavaScript の `eval`（`'unsafe-eval'`）と inline の script・style は許さない。
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
-/// 画面の応答に付ける CSP（設定から組む）。手伝いの種類の解説の JSON の URL（[`config::parse_docs_url`] で確かめた字）があれば、
+/// 画面の応答に付ける CSP（設定から組む）。agent type の解説の JSON の URL（[`config::parse_docs_url`] で確かめた字）があれば、
 /// その URL だけを `connect-src` に足す（画面が直に読むため。path が `/` で終わらないので、その URL だけに当たる）。無ければ [`CSP`]。
 pub fn csp(agent_docs: Option<&str>) -> String {
     match agent_docs {

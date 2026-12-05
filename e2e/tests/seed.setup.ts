@@ -5,14 +5,14 @@
 //   other.1  tpm. のラベルは無い（役割も課題も「（無し）」）
 // モデルは 2 つ（claude-opus-5-5・claude-haiku-5）。使用量の行（PutUsage）は 8 つ。時刻は「今」から決める:
 //   直近（2 時間前の時（UTC）の内。h = その時の初め）
-//     u-se-1        se.1    Opus   本体     h+02 分  ┐ 同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類。
-//     u-se-2        se.1    Opus   本体     h+07 分  ┘ 画面で 1 点にまとまる
-//     u-se-explore  se.1    Opus   Explore  h+03 分    手伝いの種類が違うので、別の点
-//     u-se-later    se.1    Opus   本体     h+25 分    10 分の枠が違うので、別の点
-//     u-tpm-1       tpm.1   Opus   本体     h+02 分
-//     u-other-1     other.1 Haiku  本体     h+02 分
-//   10 日前   u-tpm-old    tpm.1   Haiku  本体    31 日の内で、7 日の外
-//   40 日前   u-other-out  other.1 Haiku  本体    31 日の外（初めの画面には出ない）で、90 日の内
+//     u-se-1        se.1    Opus   main     h+02 分  ┐ 同じ席・同じ 10 分の枠・同じモデル・同じ agent type。
+//     u-se-2        se.1    Opus   main     h+07 分  ┘ 画面で 1 点にまとまる
+//     u-se-explore  se.1    Opus   Explore  h+03 分    agent type が違うので、別の点
+//     u-se-later    se.1    Opus   main     h+25 分    10 分の枠が違うので、別の点
+//     u-tpm-1       tpm.1   Opus   main     h+02 分
+//     u-other-1     other.1 Haiku  main     h+02 分
+//   10 日前   u-tpm-old    tpm.1   Haiku  main    31 日の内で、7 日の外
+//   40 日前   u-other-out  other.1 Haiku  main    31 日の外（初めの画面には出ない）で、90 日の内
 // 画面が数える数（helpers.ts の SAMPLE）: 7 日 = 6 行・5 点、31 日 = 7 行・6 点、90 日 = 8 行・7 点。
 import { expect, test as setup, type APIRequestContext } from '@playwright/test';
 import { CASTLIST, DOWN, HEXASCOPE } from './helpers';

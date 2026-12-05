@@ -678,7 +678,7 @@ fn unescape(text: &str) -> Option<String> {
 /// そのものなので、表の並びにも因らない）。使用量の frame では、席は隠した id の列（`actorId`）で引くので、名の同じ 2 つの
 /// 席も別の点。
 ///
-/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `席|枠の初めの時刻|モデル|手伝いの種類` の形
+/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `席|枠の初めの時刻|モデル|agent type` の形
 /// （使用量の frame の id の列。無い列は空の名。読み直しで引き直す時に作り直す）。
 #[derive(Clone, Debug)]
 pub struct Chosen {
@@ -716,7 +716,7 @@ impl Chosen {
         (0..view.len()).find(|i| view.key(*i).as_ref() == Some(&self.key))
     }
 
-    /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|手伝いの種類`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
+    /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
     /// 点は空）。`data-selected` に書く。
     pub fn text(&self) -> String {
         self.text.clone()
@@ -866,7 +866,7 @@ pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
     }
 }
 
-/// 手伝いの種類の解説（roster の docs の `agents.json`）の、読みの状態。hexascope は解説を持たず、開いている間だけ持つ。
+/// agent type の解説（roster の docs の `agents.json`）の、読みの状態。hexascope は解説を持たず、開いている間だけ持つ。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Docs {
     /// 設定が無い（`/api/config` の `agentDocs` が `null`）か、まだ読み始めていない。解説を出さない。
@@ -999,7 +999,7 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
 /// 画面に渡す設定（`/api/config` の答え）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
-    /// 手伝いの種類の解説の JSON の URL（無ければ解説を出さない）。
+    /// agent type の解説の JSON の URL（無ければ解説を出さない）。
     pub agent_docs: Option<String>,
 }
 
@@ -1074,7 +1074,7 @@ pub struct Status {
     pub as_of: String,
     /// 画面の言語の id（`ja`・`en`）。
     pub lang: &'static str,
-    /// 手伝いの種類の解説の読みの状態（[`Docs::id`]）。
+    /// agent type の解説の読みの状態（[`Docs::id`]）。
     pub docs: &'static str,
     /// 今の源の名（`data-source`。castlist か、外の源の名）。
     pub source: String,
@@ -1818,7 +1818,7 @@ mod tests {
         assert_eq!(start.space, SpaceSlots::default());
     }
 
-    /// 席・時刻・モデル・手伝いの種類の、行 1 つの答え。
+    /// 席・時刻・モデル・agent type の、行 1 つの答え。
     fn one(actor: &str, t: &str, model: &str, agent: &str) -> Answer {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
@@ -1836,7 +1836,7 @@ mod tests {
     }
 
     #[test]
-    fn 選んだ点の鍵は_席と_10_分の枠と_モデルと手伝いの種類の名で決まり_1_つの字にできる() {
+    fn 選んだ点の鍵は_席と_10_分の枠と_モデルと_agent_type_の名で決まり_1_つの字にできる() {
         let view = usage_view(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
         // 時刻は、10 分の枠の初め（UTC）。
         assert_eq!(
@@ -1863,7 +1863,7 @@ mod tests {
         }
     }
 
-    /// 席・モデル・手伝いの種類の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（席が違う）の frame。
+    /// 席・モデル・agent type の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（席が違う）の frame。
     fn keyed(time: Option<Option<&str>>) -> View {
         let mut fields = Vec::new();
         let mut values = Vec::new();
@@ -1965,7 +1965,7 @@ mod tests {
 
     #[test]
     fn 名の同じ_2_つの席は_鍵の_id_の列で別の点として選ぶ() {
-        // 2 行とも名は se.1 で、時刻・モデル・手伝いの種類も同じ。castlist のアクターの id だけが違う。
+        // 2 行とも名は se.1 で、時刻・モデル・agent type も同じ。castlist のアクターの id だけが違う。
         let mut answer = one("se.1", "2026-11-27T10:01:00Z", "m", "main");
         answer.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
         answer.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];

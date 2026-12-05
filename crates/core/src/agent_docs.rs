@@ -1,4 +1,4 @@
-//! 手伝いの種類の解説（roster の docs の `agents.json`）を読み、確かめる純な計算。
+//! agent type の解説（roster の docs の `agents.json`）を読み、確かめる純な計算。
 //!
 //! hexascope は解説の文を持たない（データを持たない決まり）。画面が、設定の URL（`HEXASCOPE_AGENT_DOCS_URL`）から JSON を直に
 //! 読み、ここで確かめてから、点の吹き出しと右の盤に出す。覚えない（開き直し・読み直しで取り直す）。

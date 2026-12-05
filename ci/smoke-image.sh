@@ -118,7 +118,7 @@ for lic in hexascope-server.third-party.txt musl-COPYRIGHT ..%2Fhexascope-server
   test "$(code "$url/licenses/$lic")" = 404 || ng "/licenses/$lic が 404 でない"
 done
 
-# 画面に渡す設定（/api/config）: JSON で、手伝いの種類の解説の JSON の URL だけを返す（ここでは設定しないので null）。
+# 画面に渡す設定（/api/config）: JSON で、agent type の解説の JSON の URL だけを返す（ここでは設定しないので null）。
 curl -fsS -D "$tmp/config-head.txt" -o "$tmp/config.json" "$url/api/config"
 tr -d '\r' <"$tmp/config-head.txt" | grep -qix 'content-type: application/json' || ng "/api/config の型が application/json でない"
 jq -e '. == {"agentDocs": null}' "$tmp/config.json" >/dev/null || ng "/api/config が agentDocs（null）だけの形でない: $(cat "$tmp/config.json")"

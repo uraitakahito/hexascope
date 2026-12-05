@@ -64,7 +64,7 @@ test('#window で開くと、窓の外の点は灰で描き、窓の内の点は
 
 test('窓の外の灰の点は、重なった窓の内の点を消さない（GPU の深さ）', async ({ page }) => {
   const problems = collectProblems(page);
-  // X・Y はリクエスト数（見本の点はどれも 1 か 2）、Z は出力トークン、大きさは手伝いの種類（Explore が大きい）。10 日前の
+  // X・Y はリクエスト数（見本の点はどれも 1 か 2）、Z は出力トークン、大きさは agent type（Explore が大きい）。10 日前の
   // 1 点（u-tpm-old。出力 400）だけが窓の内。上から見下ろすと、Z が目の向きに近くなり、窓の外の大きな灰の点
   // （u-se-explore。出力 500）と、出力 400 の灰の点（u-tpm-1・u-other-1。同じ所）が、窓の内の点に重なる。
   const now = Date.now();

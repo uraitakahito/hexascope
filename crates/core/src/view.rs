@@ -952,7 +952,7 @@ impl View {
     }
 
     /// 絞りの字 `needle` に合う名を、列ごとに 1 度だけ引いておく。点が合うのは、隠していない名の列（使用量の frame なら
-    /// モデル・役割・課題・席・手伝いの種類）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
+    /// モデル・役割・課題・席・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
     /// 空の字は、みな合う。名の無い印 [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点を
     /// みな拾わない）。隠した列（`hidden`。席の id など）の名には合わない。
     pub fn matcher(&self, needle: &str) -> Matcher {
@@ -1277,7 +1277,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ席_時の枠_モデル_手伝いの種類の行をまとめ_数は足し_文脈は大きい方_時刻は遅い方() {
+    fn 同じ席_時の枠_モデル_agent_type_の行をまとめ_数は足し_文脈は大きい方_時刻は遅い方() {
         let full = R {
             cost: 100,
             input: 1,
@@ -1310,7 +1310,7 @@ mod tests {
                 t: "2026-11-22T10:10:00Z",
                 ..full
             },
-            // 3〜5: 席・モデル・手伝いの種類のどれかが違えば、同じ枠でも別の点。
+            // 3〜5: 席・モデル・agent type のどれかが違えば、同じ枠でも別の点。
             R {
                 t: "2026-11-22T10:05:00Z",
                 actor: "se.2",
@@ -2307,7 +2307,7 @@ mod tests {
         assert!(view.matches(opus, "swe.1"), "席");
         assert!(view.matches(opus, "software"), "役割");
         assert!(view.matches(opus, "ai-46"), "課題");
-        assert!(view.matches(haiku, "explore"), "手伝いの種類");
+        assert!(view.matches(haiku, "explore"), "agent type");
         assert!(!view.matches(opus, "explore"));
         assert!(!view.matches(opus, "nothing"));
         assert!(!view.matches(99, ""), "無い点は合わない");
@@ -2350,7 +2350,7 @@ mod tests {
         assert_eq!(hits("（無し）"), [false, false]);
         assert_eq!(hits("七"), [true, false], "日本語の名");
         assert_eq!(hits(" HAIKU "), [false, true], "大文字・前後の空白");
-        assert_eq!(hits("main"), [true, true], "手伝いの種類");
+        assert_eq!(hits("main"), [true, true], "agent type");
         assert!(!view.matcher("x").hit(&view, 99), "無い点は合わない");
     }
 

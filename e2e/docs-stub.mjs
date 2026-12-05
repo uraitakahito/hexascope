@@ -1,4 +1,4 @@
-// roster の docs（GitHub Pages）の代わり: 手伝いの種類の解説の JSON（/agents.json）を、GitHub Pages と同じく
+// roster の docs（GitHub Pages）の代わり: agent type の解説の JSON（/agents.json）を、GitHub Pages と同じく
 // access-control-allow-origin: * を付けて返す。127.0.0.1:0 で待ち受け、取った port を起きた行（listen=127.0.0.1:<port>）で知らせる
 // （playwright.config.ts の webServer の wait が読む。hexascope-server・castlist-server と同じ形）。
 // /hits は、/agents.json を読まれた回数を返す（画面がブラウザから直に読んだことを、試験が確かめる）。

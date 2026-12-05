@@ -12,7 +12,7 @@ export const HEXASCOPE = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_PORT}`;
 /** castlist に届かない hexascope（だれも待ち受けていない port に向けて起こした物）。 */
 export const DOWN = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOWN_PORT}`;
 
-/** 手伝いの種類の解説の JSON の URL を設定した hexascope（castlist は上と同じ。playwright.config.ts の 5 つ目）。 */
+/** agent type の解説の JSON の URL を設定した hexascope（castlist は上と同じ。playwright.config.ts の 5 つ目）。 */
 export const WITH_DOCS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_PORT}`;
 
 /** roster の docs の代わり（e2e/docs-stub.mjs）。 */
@@ -56,7 +56,7 @@ export const STUB = {
 
 /**
  * 見本の行（tests/seed.setup.ts が置く）を、画面が数えた時の数。
- * 置くのは 8 行: 直近の 6 行（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、1 点にまとまる）と、
+ * 置くのは 8 行: 直近の 6 行（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ agent type で、1 点にまとまる）と、
  * 10 日前の 1 行と、40 日前の 1 行。
  */
 export const SAMPLE = {

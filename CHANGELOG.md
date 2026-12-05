@@ -37,6 +37,8 @@
 - **大きさの凡例の注**: 大きさの欄が束ねた点で足さない欄（最大の total input tokens など）なら「点の中の最大（足した値ではない）」、空間では「遠い点ほど小さく描く」を、凡例の下に薄字で出す。
 - **欄の説明**: 源が frame の列に書いた説明（`description`）を、左の盤の欄の選びと大きさの凡例の名に指を乗せた時に出す。castlist の翻訳は、リクエスト数・1 リクエストあたりの金額・最大の total input tokens などに説明を書く。
 - **欄を 2 つ足した（castlist 2.4.0 から）**: total input tokens の和（`totalInputTokens`。castlist が行ごとに出した和を足す）と、1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`。和 ÷ リクエスト数の比。hexascope は値を持たない）。2.3.x の castlist では、2 つの欄は空になるだけ。呼ぶ側の crate（`crates/castlist-client`）と e2e・image の試験の相手を castlist 2.4.0 に留め直した。
+- **欄の名「手伝いの種類」を「agent type」に替えた**（t-6j58。Product Manager の言葉: 「手伝いの種類を英語も日本語もagent typeに変更する計画を立ててください。」）: Claude Code の subagent の種類を、Claude Code の名（hooks の `agent_type`・写しの `agentType`）のまま、日本語の画面でも訳さずに agent type と書く（英語の画面はもとから Agent type）。表の絞りの案内の字と、本・注・試験の「手伝い」「本体」も subagent・main にした。列の名 `agent`・訳の鍵 `dim-agent` は替えていない。
+- **agent type の解説の link も、opener を渡さずに開く**（t-6j58。t-4c67 の用語の link と揃えた）: 右の盤の「docs で読む ↗」「解説の頁 ↗」を、egui の link の開き方（`window.open(url, "_blank")`。opener を渡す）でなく、用語の項の link と同じ入口の開き方（`noopener,noreferrer`）で新しい tab に開く。link の上に指を乗せると URL を出す。
 
 ## 0.18.0
 
