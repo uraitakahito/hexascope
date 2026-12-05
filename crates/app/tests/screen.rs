@@ -213,6 +213,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             align: String::new(),
             align_note: "none",
             selected: String::new(),
+            terms: String::new(),
             renderer: "",
             drawn: 0,
             probe: String::new(),
@@ -341,6 +342,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             align: String::new(),
             align_note: "none",
             selected: String::new(),
+            terms: String::new(),
             renderer: "",
             drawn: 0,
             probe: String::new(),
@@ -981,6 +983,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             align: String::new(),
             align_note: "none",
             selected: String::new(),
+            terms: String::new(),
             renderer: "painter",
             drawn: 4,
             probe: opened.state().status().probe.clone(),
@@ -4000,4 +4003,93 @@ fn 外の源に届いたが答えを読めない時は_届かない時と別の�
         &harness,
         "e2e の答えを読めません（サーバーが e2e の答えを断りました（形・型・大きさ・問いとの照らしのどれか））。出しているのは、2026-11-28 12:30 UTC に読めた行です。"
     ));
+/// 見本の答えの欄 `field` に、用語の項 `url`（host は `host`）を結んだ物（使用量の翻訳はまだ term を書かないので、試験が足す）。
+fn with_term(mut frame: Frame, field: &str, url: &str, host: &str) -> Frame {
+    let i = frame
+        .index(field)
+        .unwrap_or_else(|| panic!("欄 {field} が在る"));
+    frame.fields[i].term = Some(hexascope_core::frame::Term {
+        url: url.into(),
+        host: host.into(),
+    });
+    frame
+}
+
+const TERM_URL: &str = "http://127.0.0.1:8808/glossary/castlist.output-tokens";
+const TERM_OPEN: &str = "用語集で読む ↗";
+const TERM_NONE: &str = "用語なし";
+
+#[test]
+fn 欄の説明を押すと_用語集の_link_と_host_を出し_押すと開く_url_を積む() {
+    // 散布図の既定の大きさの欄は出力トークン（outputTokens）。
+    let mut harness = loaded(with_term(
+        answer(sample()),
+        "outputTokens",
+        TERM_URL,
+        "127.0.0.1:8808",
+    ));
+    assert!(!shown(&harness, TERM_OPEN), "押す前は出さない");
+    press(&mut harness, "大きさ の説明");
+    assert!(shown(&harness, TERM_OPEN));
+    assert!(
+        shown(&harness, "127.0.0.1:8808"),
+        "開く前に host を字で見せる"
+    );
+    let link = harness.get_by_label(TERM_OPEN);
+    assert_eq!(link.accesskit_node().role(), Role::Link);
+    assert!(
+        harness.state_mut().take_opens().is_empty(),
+        "押すまでは積まない"
+    );
+    press(&mut harness, TERM_OPEN);
+    assert_eq!(harness.state_mut().take_opens(), vec![TERM_URL.to_owned()]);
+    assert!(
+        harness.state_mut().take_opens().is_empty(),
+        "取り出した後は空"
+    );
+}
+
+#[test]
+fn 用語の無い欄の説明は_用語なしと出し_link_は出さない() {
+    let mut harness = loaded(with_term(
+        answer(sample()),
+        "outputTokens",
+        TERM_URL,
+        "127.0.0.1:8808",
+    ));
+    // 色の既定はモデル（term は無い）。
+    press(&mut harness, "色 の説明");
+    assert!(shown(&harness, TERM_NONE));
+    assert!(!shown(&harness, TERM_OPEN));
+}
+
+#[test]
+fn 右の盤は_用語の在る欄の値の下に_用語集の_link_を出す() {
+    let mut harness = space(with_term(
+        answer(sample()),
+        "outputTokens",
+        TERM_URL,
+        "127.0.0.1:8808",
+    ));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    // 用語の在る欄（出力トークン）の 1 つだけに link が出る。
+    assert_eq!(harness.query_all_by_label(TERM_OPEN).count(), 1);
+    press(&mut harness, TERM_OPEN);
+    assert_eq!(harness.state_mut().take_opens(), vec![TERM_URL.to_owned()]);
+}
+
+#[test]
+fn data_の欄の_terms_に_割り当ての欄の用語の項を書く() {
+    let harness = loaded(with_term(
+        answer(sample()),
+        "outputTokens",
+        TERM_URL,
+        "127.0.0.1:8808",
+    ));
+    assert_eq!(harness.state().status().terms, format!("size={TERM_URL}"));
+    // 用語の無い答えでは空。
+    let plain = loaded(answer(sample()));
+    assert_eq!(plain.state().status().terms, "");
 }

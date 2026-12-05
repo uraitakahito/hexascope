@@ -223,6 +223,8 @@ pub struct App {
     polled_at: Option<i64>,
     /// 最後の枚で、散布図の指の下に在った点。
     hovered: Option<usize>,
+    /// 押された用語の項の link の URL（[`App::take_opens`] で入口が取り出して開く）。
+    opens: Vec<String>,
     /// 最後に描いた散布図の、図の座標と画面の写し。
     plotted: Option<egui_plot::PlotTransform>,
     /// 最後に描いた散布図で、選んだ点の枠を描いた所。
@@ -256,6 +258,12 @@ impl App {
     /// 初めの画面（期間は 31 日・既定の割り当て・まだ何も読んでいない）。
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 押された用語の項の link の URL を取り出す（取り出した後は空）。ブラウザの入口が毎枚呼び、新しい tab で開く
+    /// （開く側は opener を渡さない）。画面は URL の先を読まない。
+    pub fn take_opens(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.opens)
     }
 
     /// 入口の URL の `#` から後ろの字（[`Start::parse`]）で、初めの状態（期間・画面・欄の割り当てなど）を決めて始める画面
@@ -749,6 +757,7 @@ impl App {
             align: letters(&aligned.on),
             align_note: aligned.note.id(),
             selected: self.room.selected(),
+            terms: String::new(),
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
             probe: match (seen, self.room.probe) {
