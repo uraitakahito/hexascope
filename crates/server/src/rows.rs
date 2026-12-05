@@ -1,5 +1,6 @@
 //! `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）を、受け渡しの frame（`hexascope/1`。
-//! 表 `usage`）にして返す、castlist の翻訳。
+//! 表 `usage`）にして返す、castlist の翻訳。`&table=events` なら、castlist の出来事（`ListEvents`）を表 `events` にして返す
+//! （`events.rs`）。
 //!
 //! 聞かれるたびに castlist を読み（[`collect`]）、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にしてから、翻訳
 //! （[`hexascope_core::usage_frame`]）に通して返す。何も覚えない（控えも cache も持たない）。
@@ -7,12 +8,14 @@
 //! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
 //!   頁を受けたら、その場で列に移し、元の行は持たない。
 //! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さない（frame に入らない）。
-//! - castlist を読むのは 1 度に 1 つ（[`Queue`]）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
+//! - castlist を読むのは 1 度に 1 つ（[`Queue`]。使用量の表と出来事の表で 1 つ）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を
+//!   超えたら、すぐ断る。
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
 //!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
+//! - castlist を読み終えたら、表・頁の数・行の数・並んで待った長さ・読んだ長さを記録に 1 行残す（[`logged`]。castlist への重さを測る）。
 //!
-//! 引数 `source` が castlist でない名なら、ここでは読まず、外の源の中継（`sources.rs`）に渡す。
+//! 引数 `source` が castlist でない名なら、ここでは読まず、外の源の中継（`sources.rs`）に渡す。castlist の知らない表は 404。
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +27,8 @@ use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use castlist_client::types::Usage;
+use hexascope_core::bridge::{EVENTS, USAGE};
+use hexascope_core::frame::slug;
 use hexascope_core::{Actor, Answer, Builder, Costs, Cut, Meta, Row, usage_frame, windows};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
@@ -61,16 +66,21 @@ pub const MAX_WAITING: usize = 4;
 /// 1 度に聞ける期間の上限（日）。うるう年の 1 年。越える問いは 400（窓は多くて 12 個）。
 pub const MAX_RANGE_DAYS: i64 = 366;
 
-/// 出来事の表（`?table=events`）の 1 頁の数。
+/// 出来事の表（`?table=events`）の 1 頁の数。castlist の `ListEvents` が受ける上限（`maxResults` は 1〜1000。既定は 100 なので、
+/// 必ず付けて聞く）。頁ごとに castlist は検索を 1 度走らせるので、大きい頁で聞く回数を減らす。
 pub const EVENTS_PAGE_SIZE: i32 = 1000;
 
-/// 出来事の表で、1 つの問いで読む頁の上限。
+/// 出来事の表で、1 つの問いで読む頁の上限。castlist に投げる検索の数を、1 つの問いで 20 までに抑える（出来事の表は、使用量の表に
+/// 結ぶ相手で、使用量の 100 頁より小さくてよい）。越える分は読まず、切れた印（`truncatedBy: "pages"`）を付ける。
 pub const EVENTS_MAX_PAGES: usize = 20;
 
-/// 出来事の表の行の上限。
+/// 出来事の表の行の上限（[`EVENTS_PAGE_SIZE`] × [`EVENTS_MAX_PAGES`]）。castlist が頁をどう切っても、答えと memory をここで抑える
+/// （頁ごとに、残りの数までしか頼まない）。越える分が在れば、切れた印（`truncatedBy: "pages"`。画面が読む訳の語）を付ける。
 pub const EVENTS_MAX_ROWS: usize = 20_000;
 
-/// 出来事の表を読む全体（並んで待つ時間も含む）にかけてよい長さ。
+/// 出来事の表を読む全体（並んで待つ時間と、どの頁も合わせて）にかけてよい長さ。使用量の枠（[`UPSTREAM_BUDGET`]）とは別に、
+/// 短く持つ: castlist を読む順は使用量と分け合うので、出来事の表が順を握る長さを抑え、後ろに並んだ使用量の問いに、自分の枠の
+/// 2/3（10 秒）を残す。越えれば、そこまでの行に切れた印（`truncatedBy: "time"`）を付ける。
 pub const EVENTS_BUDGET: Duration = Duration::from_secs(5);
 
 /// 読む順を待つのを、断った訳。
@@ -125,10 +135,17 @@ impl Queue {
 /// frame の道が持つ物。
 #[derive(Debug)]
 pub(crate) struct Relay {
-    castlist: Castlist,
-    queue: Queue,
+    pub(crate) castlist: Castlist,
+    /// castlist を読む順（使用量の表と出来事の表で 1 つ）。
+    pub(crate) queue: Queue,
     budget: Duration,
     max_pages: usize,
+    /// 出来事の表を読む全体にかけてよい長さ（[`EVENTS_BUDGET`]）。
+    pub(crate) events_budget: Duration,
+    /// 出来事の表の頁の上限（[`EVENTS_MAX_PAGES`]）。
+    pub(crate) events_max_pages: usize,
+    /// 出来事の表の行の上限（[`EVENTS_MAX_ROWS`]）。
+    pub(crate) events_max_rows: usize,
     /// 手伝いの種類の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
     agent_docs: Option<String>,
     /// 外の源（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
@@ -143,13 +160,17 @@ impl Relay {
             queue: Queue::new(MAX_WAITING),
             budget: config.upstream_budget,
             max_pages: config.max_pages,
+            events_budget: config.events_budget,
+            events_max_pages: config.events_max_pages,
+            events_max_rows: config.events_max_rows,
             agent_docs: settings.agent_docs.clone(),
             sources: Sources::new(settings, config),
         }
     }
 }
 
-/// 引数。`source` が無いか `castlist` なら castlist の翻訳、ほかは外の源の中継（`table`・`next` は外の源にだけ渡す）。
+/// 引数。`source` が無いか `castlist` なら castlist の翻訳（`table` は表を選ぶ。無ければ使用量）、ほかは外の源の中継（`table`・
+/// `next` を源に渡す）。castlist の翻訳は `next` を読まない（1 度の答えで読み切る）。
 #[derive(Debug, Deserialize)]
 pub(crate) struct Params {
     from: Option<String>,
@@ -159,11 +180,11 @@ pub(crate) struct Params {
     pub(crate) next: Option<String>,
 }
 
-fn invalid(message: &Text) -> Response {
+pub(crate) fn invalid(message: &Text) -> Response {
     reply(StatusCode::BAD_REQUEST, "ValidationException", message)
 }
 
-fn unavailable(key: &'static str) -> Response {
+pub(crate) fn unavailable(key: &'static str) -> Response {
     tracing::info!(reason = key, path = PATH, "refused");
     reply(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -172,7 +193,7 @@ fn unavailable(key: &'static str) -> Response {
     )
 }
 
-fn bad_gateway() -> Response {
+pub(crate) fn bad_gateway() -> Response {
     reply(
         StatusCode::BAD_GATEWAY,
         "BadGateway",
@@ -206,7 +227,7 @@ pub(crate) fn smithy(t: OffsetDateTime) -> DateTime {
 }
 
 /// castlist の答えの時刻を、RFC 3339 の字にする。字にできない時刻（年が 4 桁に収まらない）は、読めない答え。
-fn text(t: &DateTime) -> Result<String, Failed> {
+pub(crate) fn text(t: &DateTime) -> Result<String, Failed> {
     t.fmt(Format::DateTime).map_err(|e| {
         tracing::warn!(upstream = "castlist", error = %e, "呼ぶ先の答えの時刻を読めない");
         Failed
@@ -227,7 +248,23 @@ pub(crate) async fn frame(
             return relay.sources.relay(name, &params).await;
         }
     }
-    let (answer, turn) = match collect(&relay, &params).await {
+    match params.table.as_deref() {
+        None | Some(USAGE) => usage(&relay, &params).await,
+        Some(EVENTS) => crate::events::frame(&relay, &params).await,
+        // 形の悪い名は、外の源の中継と同じ 400。
+        Some(table) if !slug(table) => invalid(&Text::new("errors.source.table")),
+        // 知らない表は、知らない源と同じ形の 404（castlist に聞かない）。
+        Some(_) => reply(
+            StatusCode::NOT_FOUND,
+            "NotFound",
+            &Text::new("errors.table.unknown"),
+        ),
+    }
+}
+
+/// 使用量の表（`table` が無いか `usage`）。
+async fn usage(relay: &Relay, params: &Params) -> Response {
+    let (answer, turn) = match collect(relay, params).await {
         Ok(read) => read,
         Err(refused) => return *refused,
     };
@@ -238,6 +275,38 @@ pub(crate) async fn frame(
     drop(frame);
     drop(turn);
     json(body)
+}
+
+/// castlist を読み終えた時の記録の 1 行（`castlist を読んだ`）: 表・答えの返った頁の数・frame の行の数・並んで待った長さ・
+/// castlist を読んだ長さ（ms）・期間・切れた訳（無ければ `-`）。8804 の castlist への重さは、この行で測る。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn logged(
+    table: &str,
+    pages: usize,
+    rows: usize,
+    wait: Duration,
+    read: Duration,
+    from: &str,
+    to: &str,
+    cut: Option<Cut>,
+) {
+    let cut = match cut {
+        None => "-",
+        Some(Cut::Pages) => "pages",
+        Some(Cut::Time) => "time",
+    };
+    tracing::info!(
+        table = %table,
+        pages,
+        rows,
+        wait_ms = wait.as_millis() as u64,
+        read_ms = read.as_millis() as u64,
+        from = %from,
+        to = %to,
+        truncated_by = %cut,
+        path = PATH,
+        "castlist を読んだ"
+    );
 }
 
 /// JSON の答え（控えさせない）。`Accept-Encoding: gzip` の問いには、縮める層が gzip にする。
@@ -276,7 +345,8 @@ async fn collect<'a>(
     params: &Params,
 ) -> Result<(Answer, Option<Turn<'a>>), Box<Response>> {
     // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
-    let deadline = Instant::now() + relay.budget;
+    let started = Instant::now();
+    let deadline = started + relay.budget;
     let (from, to) = window(params)?;
 
     let windows = windows(from, to);
@@ -297,12 +367,23 @@ async fn collect<'a>(
         }
     };
     if turn.is_some() {
+        let entered = Instant::now();
         if read(relay, &windows, deadline, &mut builder, &mut meta)
             .await
             .is_err()
         {
             return Err(Box::new(bad_gateway()));
         }
+        logged(
+            USAGE,
+            meta.castlist_calls as usize,
+            builder.len(),
+            entered - started,
+            entered.elapsed(),
+            &meta.from,
+            &meta.to,
+            meta.cut,
+        );
         // 1 頁も読めずに期限が来た（並んで待つ内に期限を使った）。行が無いのでなく、読めなかったので、
         // 「途中まで」の空の答えにしない。
         if meta.cut == Some(Cut::Time) && meta.castlist_calls == 0 {

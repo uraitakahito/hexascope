@@ -1,4 +1,4 @@
-//! 外の源（設定 `HEXASCOPE_SOURCES`）: 源の一覧の道 `GET /api/sources` と、`GET /api/frame?source=<名>` の中継。
+//! 外の源（設定 `HEXASCOPE_SOURCES`）: 源の一覧の道 `GET /api/sources`（castlist の表の一覧も）と、`GET /api/frame?source=<名>` の中継。
 //!
 //! 外の源は、受け渡しの frame（`hexascope/1`）をそのまま返す物。hexascope は、聞かれるたびに源を 1 度 `GET` し、返った本文を
 //! [`Frame::parse`] で確かめてから、字を変えずに画面に返す。何も覚えない（控えも cache も持たない）。
@@ -18,6 +18,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
+use hexascope_core::bridge::TABLES;
 use hexascope_core::frame::{Frame, slug};
 use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper_util::rt::TokioIo;
@@ -35,10 +36,22 @@ pub(crate) const PATH: &str = "/api/sources";
 
 /// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "builtin" | "external"}, …]}`。castlist が先で、外の源は
 /// 設定に書いた順。聞く先の URL は出さない（画面は源を直に読まないので要らず、中の host と port を外に見せない）。
+/// castlist だけが表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）を持つ。外の源の表は
+/// hexascope が知らないので書かない。
 pub(crate) fn list(settings: &Settings) -> Response {
+    let tables: Vec<_> = TABLES
+        .iter()
+        .map(|table| {
+            serde_json::json!({
+                "name": table.name,
+                "label": {"ja": table.ja, "en": table.en},
+            })
+        })
+        .collect();
     let sources: Vec<_> = std::iter::once(serde_json::json!({
         "name": CASTLIST_SOURCE,
         "kind": "builtin",
+        "tables": tables,
     }))
     .chain(settings.sources.iter().map(|source| {
         serde_json::json!({

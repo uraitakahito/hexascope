@@ -426,7 +426,14 @@ async fn 表の名_usage_は今の使用量の_frame_知らない表は_404_形�
     )
     .await;
     assert_eq!(plain.table.as_deref(), Some("usage"));
-    assert_eq!(plain, usage);
+    // asOf は、偽の castlist が問いごとに進める。ほかは同じ。
+    assert_eq!(
+        Frame {
+            as_of: usage.as_of.clone(),
+            ..plain
+        },
+        usage
+    );
     // source=castlist と書いても同じ翻訳。
     let (_, _, got) = ok(
         &app,

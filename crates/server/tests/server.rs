@@ -475,8 +475,8 @@ fn castlist_を読んだ時に_表と頁の数と行の数と時間を記録に�
     for word in [
         " wait_ms=",
         " read_ms=",
-        " from=2026-11-22T00:00:00.000Z",
-        " to=2026-11-23T00:00:00.000Z",
+        " from=2026-11-22T00:00:00Z",
+        " to=2026-11-23T00:00:00Z",
         " truncated_by=-",
     ] {
         assert!(line.contains(word), "{word}: {line}");

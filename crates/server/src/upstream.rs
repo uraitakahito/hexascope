@@ -1,5 +1,5 @@
 //! 呼ぶ先（castlist）。その定義（Smithy）から作った client で呼ぶ（crates/castlist-client/）。
-//! 使う操作は、castlist の `ListUsage` だけ。
+//! 使う操作は、castlist の `ListUsage`（使用量の表）と `ListEvents`（出来事の表）だけ。
 //!
 //! - HTTP の client は、TLS の無い HTTP/1.1（`aws-smithy-http-client` の hyper の作りの `build_http`）。呼ぶ先は同じ機械の中の
 //!   `http://` だけなので、TLS の crate を build しない。接続は使い回さない（1 度ごとにつなぐ。古い接続で落ちて送り直す、が起きない）。
@@ -15,6 +15,7 @@ use castlist_client::config::retry::RetryConfig;
 use castlist_client::config::timeout::TimeoutConfig;
 use castlist_client::config::{BehaviorVersion, Config};
 use castlist_client::error::DisplayErrorContext;
+use castlist_client::operation::list_events::ListEventsOutput;
 use castlist_client::operation::list_usage::ListUsageOutput;
 
 /// 呼ぶ先に聞けなかった（つながらない・答えない・2xx でない・読めない答え）。訳は、記録に書いてある。
@@ -75,14 +76,43 @@ impl Castlist {
             })
             .send()
             .await
-            .map_err(|e| {
-                tracing::warn!(
-                    upstream = "castlist",
-                    api = self.api,
-                    error = %DisplayErrorContext(&e),
-                    "呼ぶ先に聞けない"
-                );
-                Failed
+            .map_err(|e| self.failed(&e))
+    }
+
+    /// `ListEvents`（`GET /api/events`）の 1 頁。窓は受けた時刻の `from <= receivedAt <= to`（両端を含む）。`next` は、前の答えの
+    /// 頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。ほかの絞り（種類・アクターなど）は付けない。
+    ///
+    /// castlist が問いを断った時（4xx）も、聞けなかった側に入れる（訳は記録に残る）。
+    pub(crate) async fn events_page(
+        &self,
+        from: DateTime,
+        to: DateTime,
+        max: i32,
+        next: Option<String>,
+    ) -> Result<ListEventsOutput, Failed> {
+        self.client
+            .list_events()
+            .from(from)
+            .to(to)
+            .max_results(max)
+            .set_next_token(next)
+            .customize()
+            .mutate_request(|request| {
+                request.headers_mut().insert("host", "127.0.0.1");
             })
+            .send()
+            .await
+            .map_err(|e| self.failed(&e))
+    }
+
+    /// 聞けなかった時: 聞く先と訳を記録に 1 行残す。
+    fn failed(&self, e: &(impl std::error::Error + 'static)) -> Failed {
+        tracing::warn!(
+            upstream = "castlist",
+            api = self.api,
+            error = %DisplayErrorContext(e),
+            "呼ぶ先に聞けない"
+        );
+        Failed
     }
 }

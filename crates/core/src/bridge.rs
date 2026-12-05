@@ -1,11 +1,12 @@
-//! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする翻訳。
+//! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする翻訳と、castlist の出来事の答え
+//! （[`Events`]）を、出来事の表 `events` の frame にする翻訳。
 //!
-//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]）。画面は、その frame を
-//! 読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりは、ここ 1 つが持つ
-//! （`docs/src/protocol/example-usage.json` と同じ）。
+//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]・[`events_frame`]）。画面は、
+//! その frame を読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりと、castlist の表の一覧（[`TABLES`]）と、
+//! 2 つの表を席で結ぶ結び（`usage-events`）は、ここ 1 つが持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
-    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, Role, Slots, Source, Text,
-    ViewName, timestamp,
+    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Require,
+    Role, Slots, Source, Text, ViewName, timestamp,
 };
 use crate::rows::{Answer, Cut};
 
@@ -121,17 +122,11 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
             })
         }),
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
-        joined: Vec::new(),
+        joined: vec![usage_events()],
     };
     Frame {
-        source: Source {
-            name: "castlist".to_owned(),
-            title: Text {
-                ja: Some("AI の使用量".to_owned()),
-                en: Some("AI usage".to_owned()),
-            },
-        },
-        table: Some("usage".to_owned()),
+        source: source(),
+        table: Some(USAGE.to_owned()),
         from: answer.from.clone(),
         to: answer.to.clone(),
         as_of: answer.as_of.clone(),
@@ -139,14 +134,50 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
         columns,
         next: None,
         truncated: answer.truncated,
-        truncated_by: answer.truncated_by.map(|cut| {
-            match cut {
-                Cut::Pages => "pages",
-                Cut::Time => "time",
-            }
-            .to_owned()
-        }),
+        truncated_by: answer.truncated_by.map(cut_name),
         hints,
+    }
+}
+
+/// 切れた訳の字（frame の `truncatedBy`）。
+fn cut_name(cut: Cut) -> String {
+    match cut {
+        Cut::Pages => "pages",
+        Cut::Time => "time",
+    }
+    .to_owned()
+}
+
+/// castlist の frame の源（使用量の表も出来事の表も同じ）。
+fn source() -> Source {
+    Source {
+        name: "castlist".to_owned(),
+        title: Text {
+            ja: Some("AI の使用量".to_owned()),
+            en: Some("AI usage".to_owned()),
+        },
+    }
+}
+
+/// 使用量の表と出来事の表を、席の id（`entity: "actor"`）で結ぶ結び。使用量の席をみな残し（`{"left": 0}`）、出来事の数を
+/// 付ける。どちらの表の frame の手がかりにも、同じ中身で書く（画面は、同じ `id`・同じ中身の結びを 1 つとして読む）。
+///
+/// 席の名で結ばないのは、出し手の違うアクターが同じ名を持ちうるため（名で結ぶと、別の席を 1 つに束ねる）。
+fn usage_events() -> Joined {
+    let table = |name: &str| JoinTable {
+        source: "castlist".to_owned(),
+        table: Some(name.to_owned()),
+        within: None,
+    };
+    Joined {
+        id: "usage-events".to_owned(),
+        label: Text {
+            ja: Some("席ごとの使用量と出来事".to_owned()),
+            en: Some("Usage and events by seat".to_owned()),
+        },
+        tables: vec![table(USAGE), table(EVENTS)],
+        on: ACTOR.to_owned(),
+        require: Require::Left(0),
     }
 }
 
@@ -163,6 +194,9 @@ pub const USAGE: &str = "usage";
 
 /// 出来事の表の名。
 pub const EVENTS: &str = "events";
+
+/// 席（アクター）の鍵の `entity` の名（使用量の表と出来事の表の、席の id の列）。
+const ACTOR: &str = "actor";
 
 /// castlist の表の一覧（初めが既定の表）。
 pub const TABLES: [Table; 2] = [
@@ -203,16 +237,122 @@ pub struct Events {
     pub rows: Vec<Event>,
 }
 
-/// 出来事の答えを、castlist の出来事の frame（表 `events`）にする。
+/// 出来事の答えを、castlist の出来事の frame（表 `events`）にする。行は castlist が返した順のまま、1 行が出来事 1 つ。
+///
+/// 列: 時刻（`time`。castlist が受けた時刻。使用量と同じ 10 分の枠）・席の名（`actor`。遅い行の名）・席の id（`actorId`。鍵。
+/// `entity: "actor"` で使用量の表と結ぶ。使用量と同じく画面には出さない）・種類（`type`。鍵）・数（`events`。どの行も 1 で、
+/// 束ねた点の値は出来事の数。主の量）。時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）。
 pub fn events_frame(events: &Events) -> Frame {
-    let _ = events;
-    usage_frame(&Answer::default(), None)
+    let fields = event_fields();
+    let rows = &events.rows;
+    let text = |pick: fn(&Event) -> &String| {
+        Column::Text(rows.iter().map(|row| Some(pick(row).clone())).collect())
+    };
+    // `event_fields` と同じ並び。
+    let columns = vec![
+        Column::Time(rows.iter().map(|row| timestamp(&row.t)).collect()),
+        text(|row| &row.actor),
+        text(|row| &row.actor_id),
+        text(|row| &row.kind),
+        Column::Number(vec![Some(1.0); rows.len()]),
+    ];
+    let at = |name: &str| fields.iter().position(|field| field.name == name);
+    let hints = Hints {
+        scatter: Slots {
+            x: at("time"),
+            y: at("actor"),
+            z: None,
+            color: at("type"),
+            size: at("events"),
+        },
+        space: Slots {
+            x: at("type"),
+            y: at("actor"),
+            z: at("events"),
+            color: at("type"),
+            size: at("events"),
+        },
+        primary: at("events"),
+        explain: None,
+        views: Some(vec![ViewName::Scatter, ViewName::Space]),
+        joined: vec![usage_events()],
+    };
+    Frame {
+        source: source(),
+        table: Some(EVENTS.to_owned()),
+        from: events.from.clone(),
+        to: events.to.clone(),
+        as_of: events.as_of.clone(),
+        fields,
+        columns,
+        next: None,
+        truncated: events.cut.is_some(),
+        truncated_by: events.cut.map(cut_name),
+        hints,
+    }
+}
+
+/// 出来事の表の列。名と説明を書く列（`type`・`events`）は、画面の訳の file に名の無い列。
+fn event_fields() -> Vec<Field> {
+    let text = |ja: &str, en: &str| Text {
+        ja: Some(ja.to_owned()),
+        en: Some(en.to_owned()),
+    };
+    let base = |name: &str, kind: FieldType, role: Role| Field {
+        name: name.to_owned(),
+        kind,
+        role,
+        label: Text::default(),
+        description: Text::default(),
+        term: None,
+        unit: None,
+        currency: None,
+        log: false,
+        floor: 1.0,
+        decimals: None,
+        bucket_ms: None,
+        key: false,
+        entity: None,
+        hidden: false,
+        agg: if role == Role::Measure {
+            Agg::Sum
+        } else {
+            Agg::Latest
+        },
+    };
+    vec![
+        Field {
+            bucket_ms: Some(BUCKET_MS),
+            ..base("time", FieldType::Datetime, Role::Time)
+        },
+        base("actor", FieldType::String, Role::Dimension),
+        Field {
+            key: true,
+            entity: Some(ACTOR.to_owned()),
+            hidden: true,
+            ..base("actorId", FieldType::String, Role::Dimension)
+        },
+        Field {
+            key: true,
+            label: text("出来事の種類", "Event type"),
+            description: text(
+                "castlist が受けたアクターの出来事の種類（entered・compacted・cleared・exited・closed など）",
+                "Kind of actor event castlist received (entered, compacted, cleared, exited, closed, ...)",
+            ),
+            ..base("type", FieldType::String, Role::Dimension)
+        },
+        Field {
+            unit: Some("{event}".to_owned()),
+            label: text("出来事の数", "Events"),
+            ..base("events", FieldType::Integer, Role::Measure)
+        },
+    ]
 }
 
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
-/// 席は、id の列 `actorId`（鍵。画面には出さない）で束ね、名の列 `actor` は遅い行の名を見せる（出し手の違うアクターは
-/// 同じ名を持ちうるので、名で束ねると、別の席が 1 つの点になる）。
+/// 席は、id の列 `actorId`（鍵。画面には出さない。`entity: "actor"` で出来事の表と結ぶ）で束ね、名の列 `actor` は遅い行の名を
+/// 見せる（出し手の違うアクターは同じ名を持ちうるので、名で束ねると、別の席が 1 つの点になる）。
 fn fields() -> Vec<Field> {
     let base = |name: &str, kind: FieldType, role: Role| Field {
         name: name.to_owned(),
@@ -262,6 +402,7 @@ fn fields() -> Vec<Field> {
         base("key", FieldType::String, Role::Dimension),
         base("actor", FieldType::String, Role::Dimension),
         Field {
+            entity: Some(ACTOR.to_owned()),
             hidden: true,
             ..key("actorId")
         },
@@ -975,7 +1116,14 @@ mod tests {
 
     #[test]
     fn 使用量の翻訳は_席の_id_の列に_entity_actor_を書き_出来事と結ぶ結びを書く() {
-        let frame = usage_frame(&Answer::default(), None);
+        let frame = usage_frame(
+            &Answer {
+                from: "2026-12-04T00:00:00.000Z".to_owned(),
+                to: "2026-12-05T00:00:00.000Z".to_owned(),
+                ..Answer::default()
+            },
+            None,
+        );
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
         assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
         assert!(at("actorId").hidden && at("actorId").key);

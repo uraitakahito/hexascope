@@ -3,11 +3,12 @@
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
 //! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:
 //! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
-//! castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外の源の frame の中継。`sources.rs`）と、`/api/sources`（源の一覧。
+//! `?table=events` なら castlist の出来事の表。`events.rs`。castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外の源の frame の中継。`sources.rs`）と、`/api/sources`（源の一覧。
 //! `sources.rs`）と、`/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
+mod events;
 mod guard;
 mod licenses;
 mod rows;
