@@ -1863,6 +1863,15 @@ mod tests {
         let words = joined["properties"]["require"]["oneOf"][0]["enum"]
             .as_array()
             .expect("Schema の joined の require に語の一覧が無い");
+        // entity の列の型（Schema の if/then）と、tables の項の source・table・within の pattern。
+        let entity_types =
+            schema["properties"]["fields"]["items"]["then"]["properties"]["type"]["enum"]
+                .as_array()
+                .expect("Schema の entity の列の型の一覧が無い");
+        let item = &joined["properties"]["tables"]["items"]["properties"];
+        let source = pattern(&item["source"], "tables の source");
+        let table = pattern(&item["table"], "tables の table");
+        let within = pattern(&item["within"], "tables の within");
         let (mut entities, mut joins) = (0, 0);
         for example in [ISSUES, EVENTS] {
             // 今の芯は entity と joined を知らないので、捨てて読む（版の決まり）。
@@ -1872,6 +1881,7 @@ mod tests {
                 if let Some(e) = field.get("entity") {
                     assert!(entity.is_match(e.as_str().unwrap()), "{e}");
                     assert_eq!(field["role"], "dimension", "{e}");
+                    assert!(entity_types.contains(&field["type"]), "{e} の列の型");
                     entities += 1;
                 }
             }
@@ -1884,6 +1894,14 @@ mod tests {
                 // 結びを述べる frame は、自分の表を含み、結ぶ鍵の列を持つ。
                 let tables = join["tables"].as_array().unwrap();
                 assert!(tables.len() >= 2);
+                for t in tables {
+                    assert!(source.is_match(t["source"].as_str().unwrap()), "{t}");
+                    for (key, re) in [("table", &table), ("within", &within)] {
+                        if let Some(value) = t.get(key) {
+                            assert!(re.is_match(value.as_str().unwrap()), "{t} の {key}");
+                        }
+                    }
+                }
                 assert!(
                     tables
                         .iter()
