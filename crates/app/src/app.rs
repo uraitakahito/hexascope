@@ -404,6 +404,9 @@ impl App {
         true
     }
 
+    /// 源の一覧（`/api/sources` の名の並び）を渡す（未だ作っていない）。
+    pub fn sources_loaded(&mut self, _names: Vec<String>) {}
+
     /// 解説の読みの結果を渡す（設定が無ければ [`Docs::Off`]、読めなければ [`Docs::Failed`]。読み直しで読めなかった時は、
     /// 前に読めた表を捨てる（docs が消した・替えた物を出し続けない））。
     pub fn docs_loaded(&mut self, docs: Docs) {
@@ -663,6 +666,9 @@ impl App {
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
             lang: self.lang.id(),
             docs: self.docs.id(),
+            source: String::new(),
+            sources: String::new(),
+            sources_at: String::new(),
         }
     }
 

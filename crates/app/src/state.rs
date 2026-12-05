@@ -442,6 +442,9 @@ impl SpaceSlots {
     }
 }
 
+/// 組み込みの源（castlist の翻訳）の名（`/api/sources` の `builtin`）。`/api/frame` に `source` を付けずに読む源。
+pub const CASTLIST: &str = "castlist";
+
 /// 入口の URL が決めた置き場（frame の手がかりの初めの割り当てより強い。[`Slots::hint`]）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pinned {
@@ -468,6 +471,8 @@ pub struct Start {
     pub filter: String,
     /// 入口の URL が決めた置き場（欄の引数の在った置き場）。
     pub pinned: Pinned,
+    /// 入口の源（`source=<名>`）。無いか `castlist` なら無い（castlist）。
+    pub source: Option<String>,
 }
 
 impl Start {
@@ -706,6 +711,8 @@ fn start_ms(view: &View, i: usize) -> Option<i64> {
 pub struct Request {
     pub from: String,
     pub to: String,
+    /// 読む源（外の源の名）。castlist なら無い（`source` を付けない）。
+    pub source: Option<String>,
 }
 
 impl Request {
@@ -715,6 +722,7 @@ impl Request {
         Self {
             from: utc(to - days * 24 * 60 * 60),
             to: utc(to),
+            source: None,
         }
     }
 
@@ -851,6 +859,11 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
     AgentDocs::from_raw(source, raw)
 }
 
+/// `/api/sources` の答えを、源の名の並びにする（未だ作っていない）。
+pub fn read_sources(_status: u16, _body: &[u8]) -> Result<Vec<String>, String> {
+    Err(String::new())
+}
+
 /// 画面に渡す設定（`/api/config` の答え）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
@@ -928,6 +941,12 @@ pub struct Status {
     pub lang: &'static str,
     /// 手伝いの種類の解説の読みの状態（[`Docs::id`]）。
     pub docs: &'static str,
+    /// 今の源の名（`data-source`）。
+    pub source: String,
+    /// 切り替えに出している源の名（`data-sources`）。
+    pub sources: String,
+    /// 切り替えの button の中心（`data-sources-at`）。
+    pub sources_at: String,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -960,6 +979,73 @@ mod tests {
     }
 
     use crate::i18n::Lang;
+
+    #[test]
+    fn 入口の_source_は源の名の形だけを読み_castlist_と空は無い() {
+        let source = |hash: &str| Start::parse(hash, usage()).source;
+        assert_eq!(source("#source=e2e"), Some("e2e".to_owned()));
+        assert_eq!(
+            source("#source=ci-runs2&days=7"),
+            Some("ci-runs2".to_owned())
+        );
+        // castlist（組み込みの源）・空・源の名の形でない字は無い（castlist）。
+        for hash in [
+            "",
+            "#source=castlist",
+            "#source=",
+            "#source=E2E",
+            "#source=-a",
+            "#source=a%20b",
+        ] {
+            assert_eq!(source(hash), None, "{hash}");
+        }
+        // 同じ名が 2 度在れば、後の物（読めない字は読み飛ばし、前の物のまま）。
+        assert_eq!(source("#source=a&source=b"), Some("b".to_owned()));
+        assert_eq!(source("#source=a&source=B"), Some("a".to_owned()));
+        assert_eq!(source("#source=a&source=castlist"), None);
+        // 言語を替えて URL を書き替えても、source は残る。
+        assert_eq!(
+            source(&hash_with_lang("#source=e2e", crate::i18n::Lang::En)),
+            Some("e2e".to_owned())
+        );
+    }
+
+    #[test]
+    fn 外の源の問いには_source_を付け_castlist_には付けない() {
+        let mut request = Request::back(NOW, 7);
+        assert_eq!(request.source, None);
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z"
+        );
+        request.source = Some("e2e".to_owned());
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&source=e2e"
+        );
+    }
+
+    #[test]
+    fn 源の一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
+        let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
+        assert_eq!(
+            read_sources(200, body),
+            Ok(vec![
+                "castlist".to_owned(),
+                "e2e".to_owned(),
+                "ci-runs".to_owned()
+            ])
+        );
+        // castlist が無ければ頭に足し、源の名の形でない名・2 度目の名・名の無い物は捨てる。
+        let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
+        assert_eq!(
+            read_sources(200, body),
+            Ok(vec!["castlist".to_owned(), "e2e".to_owned()])
+        );
+        assert!(read_sources(404, b"{}").is_err());
+        assert!(read_sources(200, b"not json").is_err());
+        assert!(read_sources(200, br#"{"sources":"castlist"}"#).is_err());
+    }
 
     #[test]
     fn 言語を替えると_url_の_lang_だけを書き替える() {
