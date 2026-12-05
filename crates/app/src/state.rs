@@ -930,9 +930,29 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
     AgentDocs::from_raw(source, raw)
 }
 
-/// `/api/sources` の答えを、源の名の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
+/// 源の一覧（`/api/sources`）の源 1 つ: 名と、表の一覧（`tables` の名の並び。並びの初めが既定の表。書かれていなければ無い）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub name: String,
+    pub tables: Option<Vec<String>>,
+}
+
+impl From<String> for Listed {
+    /// 表の一覧を知らない源。
+    fn from(name: String) -> Self {
+        Self { name, tables: None }
+    }
+}
+
+impl From<&str> for Listed {
+    fn from(name: &str) -> Self {
+        name.to_owned().into()
+    }
+}
+
+/// `/api/sources` の答えを、源の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
 /// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。
-pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<String>, String> {
+pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
     if status != 200 {
         return Err(format!("/api/sources が {status}"));
     }
@@ -941,10 +961,10 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<String>, String> {
     let Some(list) = answer.get("sources").and_then(|s| s.as_array()) else {
         return Err("/api/sources の sources が並びでない".to_owned());
     };
-    let mut names = vec![CASTLIST.to_owned()];
+    let mut names: Vec<Listed> = vec![CASTLIST.into()];
     for name in list.iter().filter_map(|s| s.get("name")?.as_str()) {
-        if frame::slug(name) && !names.iter().any(|n| n == name) {
-            names.push(name.to_owned());
+        if frame::slug(name) && !names.iter().any(|n| n.name == name) {
+            names.push(name.into());
         }
     }
     Ok(names)
@@ -1152,21 +1172,40 @@ mod tests {
         let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
         assert_eq!(
             read_sources(200, body),
-            Ok(vec![
-                "castlist".to_owned(),
-                "e2e".to_owned(),
-                "ci-runs".to_owned()
-            ])
+            Ok(vec!["castlist".into(), "e2e".into(), "ci-runs".into()])
         );
         // castlist が無ければ頭に足し、源の名の形でない名・2 度目の名・名の無い物は捨てる。
         let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
         assert_eq!(
             read_sources(200, body),
-            Ok(vec!["castlist".to_owned(), "e2e".to_owned()])
+            Ok(vec![Listed::from("castlist"), "e2e".into()])
         );
         assert!(read_sources(404, b"{}").is_err());
         assert!(read_sources(200, b"not json").is_err());
         assert!(read_sources(200, br#"{"sources":"castlist"}"#).is_err());
+    }
+
+    #[test]
+    fn 源の一覧の_tables_は表の名の並びで読み_形の悪い名は捨て_無いか並びでなければ無い() {
+        let body = br#"{"sources":[
+            {"name":"castlist","kind":"builtin","tables":[{"name":"usage","label":{"ja":"Usage"}},{"name":"events"}]},
+            {"name":"e2e","kind":"external"},
+            {"name":"tracker","tables":[{"name":"issues"},{"name":"Bad"},{"label":{}},{"name":"issues"}]},
+            {"name":"odd","tables":"issues"}
+        ]}"#;
+        let listed = |name: &str, tables: Option<&[&str]>| Listed {
+            name: name.to_owned(),
+            tables: tables.map(|t| t.iter().map(|n| (*n).to_owned()).collect()),
+        };
+        assert_eq!(
+            read_sources(200, body),
+            Ok(vec![
+                listed("castlist", Some(&["usage", "events"])),
+                listed("e2e", None),
+                listed("tracker", Some(&["issues"])),
+                listed("odd", None),
+            ])
+        );
     }
 
     #[test]

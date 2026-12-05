@@ -28,8 +28,8 @@ use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Raw, Renderer, Room};
 use crate::state::{
-    Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Period, Pinned, REFRESH_MS, Request, Screen,
-    Slots, SpaceSlots, Spacings, Start, Status, letters, scale_id, usage,
+    Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Listed, Period, Pinned, REFRESH_MS, Request,
+    Screen, Slots, SpaceSlots, Spacings, Start, Status, letters, scale_id, usage,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -715,7 +715,8 @@ impl App {
     /// 源の一覧（`/api/sources` の名の並び。castlist が頭）を渡す。2 つ以上なら、左の盤に源の切り替えを出す。入口の URL の源
     /// （`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んでいた入口の源が一覧に
     /// 在れば、その源に替えて読む（[`App::reselect`]）。
-    pub fn sources_loaded(&mut self, names: Vec<String>) {
+    pub fn sources_loaded<L: Into<Listed>>(&mut self, list: Vec<L>) {
+        let names: Vec<String> = list.into_iter().map(|l| l.into().name).collect();
         self.sources_loading = false;
         // 一覧が読めない間に castlist で読んでいた入口の源: 在れば、その源に替えて読む。
         if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {

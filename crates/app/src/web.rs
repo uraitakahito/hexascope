@@ -18,7 +18,8 @@ use wasm_bindgen::prelude::*;
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
 use crate::state::{
-    Docs, Failure, Request, Status, hash_with_lang, read, read_config, read_docs, read_sources,
+    Docs, Failure, Listed, Request, Status, hash_with_lang, read, read_config, read_docs,
+    read_sources,
 };
 use crate::{App, theme};
 
@@ -32,7 +33,7 @@ type Inbox = Arc<Mutex<Option<Result<Frame, Failure>>>>;
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
 
 /// 源の一覧の読みの結果の置き場（読めなければ `None` を置く）。
-type SourcesInbox = Arc<Mutex<Option<Option<Vec<String>>>>>;
+type SourcesInbox = Arc<Mutex<Option<Option<Vec<Listed>>>>>;
 
 /// JavaScript から起こす取っ手。
 #[wasm_bindgen]

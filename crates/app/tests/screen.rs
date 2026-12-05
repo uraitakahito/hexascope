@@ -12,11 +12,13 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    Aligns, App, Docs, Failure, Lang, Period, REFRESH_MS, Renderer, Request, Scene, Screen, Slots,
-    SpaceSlots, Spacings, Status, usage,
+    Aligns, App, Docs, Failure, Lang, Listed, Period, REFRESH_MS, Renderer, Request, Scene, Screen,
+    Slots, SpaceSlots, Spacings, Status, usage,
 };
+use hexascope_core::frame::{JoinTable, Joined, Require, Text};
 use hexascope_core::{
-    Answer, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, Window, project, usage_frame,
+    Answer, Events, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, Window, events_frame, project,
+    usage_frame,
 };
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
@@ -373,8 +375,9 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             sources_at: String::new(),
             kind: "source",
             joined: String::new(),
-            kinds: String::new(),
-            kinds_at: String::new(),
+            // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
+            kinds: "usage-events".to_owned(),
+            kinds_at: "37.0,84.0;109.8,84.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -1023,8 +1026,9 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             sources_at: String::new(),
             kind: "source",
             joined: String::new(),
-            kinds: String::new(),
-            kinds_at: String::new(),
+            // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
+            kinds: "usage-events".to_owned(),
+            kinds_at: "37.0,84.0;109.8,84.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -3176,9 +3180,14 @@ fn 解説を読んでいる間に読み直すを押しても_新しい読みは�
 }
 
 #[test]
-fn 左の盤に点の種類の切り替えは無い() {
+fn castlist_の使用量の_frame_は結び_usage_events_を述べるので_点の種類の段に出し_前の点の種類の課題は無い()
+ {
     let harness = loaded(answer(sample()));
-    assert!(!shown(&harness, "点の種類"), "「点の種類」は無い");
+    for label in ["点の種類", "源のまま", "席ごとの使用量と出来事"] {
+        assert!(shown(&harness, label), "{label}");
+    }
+    assert_eq!(harness.state().status().kinds, "usage-events");
+    // 0.16.1 までの点の種類（使用量・課題）の切り替えは無い。
     for label in ["使用量", "課題"] {
         assert!(
             harness
@@ -4263,11 +4272,11 @@ fn joined_with(usage: Value) -> Harness<'static, App> {
 
 #[test]
 fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
-    // castlist の frame（結びを述べない）と、結びを述べない外の源の frame: どちらも今と同じ見え方。
-    let mut app = App::new();
+    // 結びを述べない外の源の frame と、結びを捨てた castlist の frame: どちらも今と同じ見え方。
+    let mut app = App::starting("#source=e2e");
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
-    app.loaded(&answer(sample()));
+    app.loaded(&stub_frame(runs()));
     let mut harness = harness(app);
     let check = |harness: &Harness<'_, App>| {
         assert!(!shown(harness, "点の種類"));
@@ -4287,9 +4296,11 @@ fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
         assert_eq!(status.join_failure, "");
     };
     check(&harness);
-    press(&mut harness, STUB);
+    press(&mut harness, "castlist");
     assert!(harness.state_mut().poll(NOW + 1000).is_some());
-    harness.state_mut().loaded(&stub_frame(runs()));
+    let mut plain = answer(sample());
+    plain.hints.joined.clear();
+    harness.state_mut().loaded(&plain);
     harness.run();
     check(&harness);
 }
@@ -4596,4 +4607,244 @@ fn 結びの表のどれかが途中までなら_どの表かを帯に出す() {
         &harness,
         "途中まで: 表 CI の回・usage は源が途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。"
     ));
+}
+
+// ---- review-48: castlist の結び usage-events・探しきれない結び・tables の替わり・一覧の後の集め直し・もう 1 度・表の一覧 ----
+
+/// castlist の出来事の表（席 se.1 に 2 つ・tpm.1 に 1 つ・使用量に無い席 qa.1 に 1 つ）。
+fn events() -> Frame {
+    let row = |t: &str, actor: &str, kind: &str| hexascope_core::Event {
+        t: t.to_owned(),
+        actor_id: actor.to_owned(),
+        actor: actor.to_owned(),
+        kind: kind.to_owned(),
+    };
+    events_frame(&Events {
+        as_of: Some("2026-11-28T12:34:56.789Z".to_owned()),
+        from: "2026-10-28T12:34:56Z".to_owned(),
+        to: "2026-11-28T12:34:56Z".to_owned(),
+        cut: None,
+        rows: vec![
+            row("2026-11-27T10:00:00Z", "se.1", "registered"),
+            row("2026-11-27T10:05:00Z", "se.1", "renamed"),
+            row("2026-11-28T09:00:00Z", "tpm.1", "registered"),
+            row("2026-11-28T09:10:00Z", "qa.1", "registered"),
+        ],
+    })
+}
+
+#[test]
+fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来事の表を読んで席で結ぶ() {
+    let mut harness = loaded(answer(sample()));
+    press(&mut harness, "席ごとの使用量と出来事");
+    let status = harness.state().status();
+    assert_eq!(
+        (status.kind, status.joined.as_str()),
+        ("joined", "usage-events")
+    );
+    // castlist には source を付けず、表の名を付ける。
+    let first = harness.state_mut().poll(NOW + 1000).expect("使用量の表");
+    assert_eq!(
+        (first.source.as_deref(), first.table.as_deref()),
+        (None, Some("usage"))
+    );
+    assert_eq!(
+        first.path(),
+        "/api/frame?from=2026-10-28T12:34:57Z&to=2026-11-28T12:34:57Z&table=usage"
+    );
+    harness.state_mut().loaded(&answer(sample()));
+    let second = harness.state_mut().poll(NOW + 1000).expect("出来事の表");
+    assert_eq!(
+        (second.source.as_deref(), second.table.as_deref()),
+        (None, Some("events"))
+    );
+    harness.state_mut().loaded(&events());
+    harness.run();
+    // 点は使用量の席ごと（se.1・tpm.1）。行は 5 + 4。出来事の表の qa.1 は相手の無い鍵（出来事の数 1）。
+    let status = harness.state().status();
+    assert_eq!(
+        (
+            status.state,
+            status.rows,
+            status.points,
+            status.join_failure
+        ),
+        ("ready", 9, 2, "")
+    );
+    assert_eq!(status.source, "castlist");
+    assert!(status.unmatched.ends_with(",0/1"), "{}", status.unmatched);
+    assert!(shown(&harness, "結べなかった物"));
+}
+
+#[test]
+fn 結びを探す間に読めない源が在れば_探しきれなかった訳を出し_結びを残して読み直しで探し直す() {
+    let mut app = App::starting("#points=issue-cost");
+    app.sources_loaded(three());
+    assert_eq!(app.poll(NOW).expect("castlist").source, None);
+    app.loaded(&answer(sample()));
+    assert_eq!(app.poll(NOW).expect("e2e").source.as_deref(), Some(STUB));
+    app.failed(Failure::Source);
+    assert_eq!(
+        app.poll(NOW).expect("tracker").source.as_deref(),
+        Some(TRACKER)
+    );
+    let mut plain = issues();
+    plain["hints"]["joined"] = json!([]);
+    app.loaded(&stub_frame(plain));
+    // 見つからないが、e2e を読めなかった: 「無い」とは言わず、結びを残す。読み直すまで読まない。
+    assert_eq!(app.poll(NOW + 1000), None);
+    let mut harness = harness(app);
+    let status = harness.state().status();
+    assert_eq!((status.state, status.kind), ("error", "joined"));
+    assert_eq!(status.joined, JOIN);
+    assert_eq!(status.join_failure, "unsearched");
+    assert!(shown(&harness, "結び「issue-cost」を描けません"));
+    assert!(shown(&harness, "e2e を読めず、結びを探しきれませんでした"));
+    assert!(
+        harness
+            .query_by_label_contains("述べた表が見つからない")
+            .is_none()
+    );
+    // 「もう 1 度」: 初めから探し直し、見つければ結ぶ。
+    press(&mut harness, RETRY);
+    assert_eq!(
+        harness
+            .state_mut()
+            .poll(NOW + 2000)
+            .expect("castlist")
+            .source,
+        None
+    );
+    harness.state_mut().loaded(&answer(sample()));
+    assert!(harness.state_mut().poll(NOW + 2000).is_some());
+    harness.state_mut().loaded(&stub_frame(runs()));
+    assert!(harness.state_mut().poll(NOW + 2000).is_some());
+    harness.state_mut().loaded(&stub_frame(issues()));
+    let request = harness.state_mut().poll(NOW + 2000).expect("結びの表 0");
+    assert_eq!(request.source.as_deref(), Some(TRACKER));
+    harness.state_mut().loaded(&stub_frame(issues()));
+    assert!(harness.state_mut().poll(NOW + 2000).is_some());
+    harness.state_mut().loaded(&stub_frame(usage_table()));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!(
+        (status.state, status.points, status.join_failure),
+        ("ready", 3, "")
+    );
+
+    // 10 分の読み直しでも探し直す（どの源も読めなかった時も、探しきれなかった訳）。
+    let mut app = App::starting("#points=issue-cost");
+    app.sources_loaded(three());
+    for _ in 0..3 {
+        assert!(app.poll(NOW).is_some());
+        app.failed(Failure::Busy);
+    }
+    assert_eq!(app.status().join_failure, "unsearched");
+    assert_eq!(app.poll(NOW + REFRESH_MS - 1), None);
+    assert_eq!(app.poll(NOW + REFRESH_MS).expect("探し直す").source, None);
+}
+
+#[test]
+fn 読んだ結びの表の並びが前と違えば_結ばずに新しい結びの表を読み直す() {
+    let mut harness = on_tracker();
+    press(&mut harness, JOIN_LABEL);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    // 源が結びの表を替えた（e2e の表 usage を usage2 に）。
+    let mut changed = issues();
+    changed["hints"]["joined"][0]["tables"][1]["table"] = json!("usage2");
+    harness.state_mut().loaded(&stub_frame(changed.clone()));
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(usage_table()));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.state, status.join_failure), ("loading", ""));
+    let request = harness
+        .state_mut()
+        .poll(NOW + 1000)
+        .expect("新しい結びの表 0");
+    assert_eq!(
+        (request.source.as_deref(), request.table.as_deref()),
+        (Some(TRACKER), None)
+    );
+    harness.state_mut().loaded(&stub_frame(changed));
+    let request = harness
+        .state_mut()
+        .poll(NOW + 1000)
+        .expect("新しい結びの表 1");
+    assert_eq!(
+        (request.source.as_deref(), request.table.as_deref()),
+        (Some(STUB), Some("usage2"))
+    );
+}
+
+#[test]
+fn 源の一覧が届いたら_出している_frame_の手がかりから結びを集め直す() {
+    // castlist の frame が、外の源 e2e の表を含む結びも述べる。一覧が届く前は、e2e を知らないので捨てる。
+    let mut frame = answer(sample());
+    frame.hints.joined.push(Joined {
+        id: "cost-runs".to_owned(),
+        label: Text::default(),
+        tables: vec![
+            JoinTable {
+                source: "castlist".to_owned(),
+                table: Some("usage".to_owned()),
+                within: None,
+            },
+            JoinTable {
+                source: STUB.to_owned(),
+                table: None,
+                within: None,
+            },
+        ],
+        on: "actor".to_owned(),
+        require: Require::Left(0),
+    });
+    let mut app = App::new();
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&frame);
+    assert_eq!(app.status().kinds, "usage-events");
+    app.sources_loaded(two());
+    assert_eq!(app.status().kinds, "usage-events,cost-runs");
+}
+
+#[test]
+fn 初めて結びを描けない時は_中央にもう_1_度の_button_を出し_押すと読み直す() {
+    let mut harness = on_tracker();
+    press(&mut harness, JOIN_LABEL);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().failed(Failure::Source);
+    harness.run();
+    assert_eq!(harness.state().status().join_failure, "read");
+    press(&mut harness, RETRY);
+    let request = harness.state_mut().poll(NOW + 2000).expect("結びの表 0");
+    assert_eq!(request.source.as_deref(), Some(TRACKER));
+}
+
+#[test]
+fn 源の一覧の表の一覧で_表の名の無い結びの項と表の名の在る_frame_を照らす() {
+    // tracker の frame が表の名 issues を名乗り、結びの項は表の名を書かない（既定の表）。
+    let mut named = issues();
+    named["table"] = json!("issues");
+    let listed = |tables: Option<Vec<String>>| {
+        vec![
+            Listed::from("castlist"),
+            STUB.into(),
+            Listed {
+                name: TRACKER.to_owned(),
+                tables,
+            },
+        ]
+    };
+    // 表の一覧が無ければ、違う表とみなして捨てる。
+    let mut app = App::starting("#source=tracker");
+    app.sources_loaded(listed(None));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&stub_frame(named.clone()));
+    assert_eq!(app.status().kinds, "");
+    // 一覧の初めが issues なら、同じ表。
+    let mut app = App::starting("#source=tracker");
+    app.sources_loaded(listed(Some(vec!["issues".to_owned(), "events".to_owned()])));
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&stub_frame(named));
+    assert_eq!(app.status().kinds, JOIN);
 }
