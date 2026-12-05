@@ -1170,6 +1170,85 @@ mod tests {
     }
 
     #[test]
+    fn any_で時刻を決める表に鍵の無い点は_並びで次に鍵と時刻を持つ表の時刻で埋め_無ければ時刻の無い点で消さない()
+     {
+        let plain = simple(
+            "cost",
+            json!(["a", "b", "c", "d"]),
+            json!([1.0, 2.0, 4.0, 8.0]),
+            false,
+        );
+        let first = timed(
+            "p",
+            json!(["a", "a"]),
+            json!(["2026-12-02T00:00:00Z", "2026-12-02T01:00:00Z"]),
+        );
+        let second = timed(
+            "q",
+            json!(["b", "a"]),
+            json!(["2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"]),
+        );
+        let third = timed(
+            "r",
+            json!(["c", "b"]),
+            json!(["2026-12-05T00:00:00Z", "2026-12-06T00:00:00Z"]),
+        );
+        let j = join(
+            &spec(&["cost", "p", "q", "r"], Require::Any),
+            &[&plain, &first, &second, &third],
+            open,
+        )
+        .unwrap();
+        assert_eq!(keys(&j), ["a", "b", "c", "d"]);
+        // 時刻を決めるのは 1 番目の表。b は 2 番目、c は 3 番目の表の時刻で埋める。d はどの表にも無いので時刻が無い。
+        assert_eq!(
+            times(&j.frame, "1.at"),
+            [
+                Some(ms("2026-12-02T01:00:00Z")),
+                Some(ms("2026-12-03T00:00:00Z")),
+                Some(ms("2026-12-05T00:00:00Z")),
+                None
+            ]
+        );
+        // ほかの表の時刻の列は、その表の時刻のまま。
+        assert_eq!(times(&j.frame, "2.at")[0], Some(ms("2026-12-04T00:00:00Z")));
+        // 時刻の無い点も、画面の計算で消えない（点の数・素の行の口と食い違わない）。
+        let view = View::from_join(&j);
+        assert_eq!(view.len(), j.frame.rows());
+        assert_eq!(view.t_ms(1), Some(ms("2026-12-03T00:00:00Z")));
+        assert_eq!(view.t_ms(3), None);
+        assert_eq!(view.number("0.cost", 3), Some(8.0));
+        assert_eq!(j.rows(3, 0), [3]);
+        assert!((1..4).all(|t| j.rows(3, t).is_empty()));
+        // 結べなかった物は any なので相手の無い鍵が無く、鍵の無い行も無い。
+        assert!(
+            j.unmatched
+                .iter()
+                .all(|u| u.keyless == 0.0 && u.partnerless == 0.0)
+        );
+    }
+
+    #[test]
+    fn 結んだ表の_as_of_は結ぶ表のいちばん古い時刻で_どれかの表に無ければ無い() {
+        let with = |name: &str, as_of: Option<&str>| {
+            let mut f = simple(name, json!(["a"]), json!([1]), false);
+            f.as_of = as_of.map(Into::into);
+            f
+        };
+        let a = with("cost", Some("2026-12-05T06:00:00.000+09:00"));
+        let b = with("n", Some("2026-12-04T22:00:00Z"));
+        let j = join(&spec(&["cost", "n"], Require::All), &[&a, &b], open).unwrap();
+        // 字はその表の字のまま（+09:00 の 06:00 は UTC の前日 21:00 で、いちばん古い）。
+        assert_eq!(
+            j.frame.as_of.as_deref(),
+            Some("2026-12-05T06:00:00.000+09:00")
+        );
+        let c = with("n", None);
+        let j = join(&spec(&["cost", "n"], Require::All), &[&a, &c], open).unwrap();
+        assert_eq!(j.frame.as_of, None);
+    }
+
+    #[test]
     fn どれかの表が途中までなら_結んだ表も途中まで_どの表かが分かる字で() {
         let mut v: Value = serde_json::from_str(EVENTS).unwrap();
         v["truncated"] = json!(true);

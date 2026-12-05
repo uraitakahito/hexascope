@@ -465,6 +465,11 @@ pub struct View {
 }
 
 impl View {
+    /// 結んだ表（[`crate::join::Join`]）から作る。
+    pub fn from_join(join: &crate::join::Join) -> Self {
+        Self::from_frame(&join.frame)
+    }
+
     /// frame から作る（行を列の印のとおりに束ね（[`points::merge`]）、カテゴリの並びを決め、列ごとの幅を量る）。
     pub fn from_frame(frame: &Frame) -> Self {
         let merged = points::merge(frame);
