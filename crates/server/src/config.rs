@@ -16,7 +16,7 @@
 //! `?`・`#`・`;`・`,`・空白・利用者の名は受けない。ブラウザが読む URL と字のまま同じになるよう、host の大文字・書かなくてよい port
 //! （`https` の `:443`・`http` の `:80`）・path の `.`・`..`・空の段（`//`）も受けない（受けると、画面の比べと CSP が黙って合わない）。
 //! 外の源の聞く先は、server だけが読む先（画面は読まず、CSP にも書かない）。castlist と同じ `http://<host>:<port>` に、
-//! 道（英数字と `/`・`-`・`_`・`.`・`~`）を付けてよい形だけを受ける。
+//! 道（英数字と `/`・`-`・`_`・`.`・`~`。段に `.`・`..`・空（`//`）は置かない）を付けてよい形だけを受ける。
 
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -155,7 +155,7 @@ fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
         }
         let (authority, path) = parse_source_url(url).ok_or_else(|| {
             format!(
-                "{NAME} の {name} は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけ（{url}）"
+                "{NAME} の {name} は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけで、. と .. と空の段（//）が無い（{url}）"
             )
         })?;
         sources.push(Source {
@@ -168,7 +168,8 @@ fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
 }
 
 /// 外の源の聞く先 `http://<host>:<port>[/<path>]` を、つなぐ先（`<host>:<port>`）と道（無ければ `/`）に分ける。
-/// host と port は castlist に聞く先と同じ決まり。path は英数字と `/`・`-`・`_`・`.`・`~` だけ（`?`・`#`・`%`・空白は受けない）。
+/// host と port は castlist に聞く先と同じ決まり。path は英数字と `/`・`-`・`_`・`.`・`~` だけ（`?`・`#`・`%`・空白は受けない）で、
+/// 段に `.`・`..`・空（`//`）が無い。
 /// 利用者の名（`user@`）は host の字に入らないので、受けない。
 fn parse_source_url(url: &str) -> Option<(String, String)> {
     let rest = url.strip_prefix("http://")?;
@@ -176,10 +177,16 @@ fn parse_source_url(url: &str) -> Option<(String, String)> {
         Some(at) => rest.split_at(at),
         None => (rest, "/"),
     };
-    let path_ok = path
+    let chars_ok = path
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'));
-    (host_port(authority) && path_ok).then(|| (authority.to_owned(), path.to_owned()))
+    // 段に `.`・`..`・空（`//`）を置かない（解説の JSON の URL と同じ決まり）。`/` だけの道と、後ろの `/` 1 つは受ける。
+    let inner = &path[1..];
+    let inner = inner.strip_suffix('/').unwrap_or(inner);
+    let segments_ok = path == "/"
+        || (!inner.is_empty() && inner.split('/').all(|seg| !matches!(seg, "" | "." | "..")));
+    (host_port(authority) && chars_ok && segments_ok)
+        .then(|| (authority.to_owned(), path.to_owned()))
 }
 
 /// `<host>:<port>` の形か（host は英数字と `.`・`-`、port は 1〜65535）。

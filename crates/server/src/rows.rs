@@ -34,7 +34,7 @@ use tokio::time::Instant;
 use crate::Config;
 use crate::config::{CASTLIST_SOURCE, Settings};
 use crate::errors::{Text, reply};
-use crate::sources::{self, Sources};
+use crate::sources::Sources;
 use crate::upstream::{Castlist, Failed};
 
 /// frame の道の path。
@@ -70,7 +70,7 @@ pub(crate) enum Refusal {
     Waited,
 }
 
-/// castlist（と外の源それぞれ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
+/// castlist（と、外の源みなで 1 つ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
 #[derive(Debug)]
 pub(crate) struct Queue {
     /// 読んでいる 1 つと、並んで待つ物の席。
@@ -212,10 +212,7 @@ pub(crate) async fn frame(
     match params.source.as_deref() {
         None | Some(CASTLIST_SOURCE) => {}
         Some(name) => {
-            return match relay.sources.get(name) {
-                Some(upstream) => upstream.relay(&params).await,
-                None => sources::unknown(),
-            };
+            return relay.sources.relay(name, &params).await;
         }
     }
     let (answer, turn) = match collect(&relay, &params).await {

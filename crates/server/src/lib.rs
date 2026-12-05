@@ -80,8 +80,9 @@ pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 /// （[`UPSTREAM_BUDGET`]）と同じで、`/api/frame` の時間切れ（[`ROWS_TIMEOUT`]）より短い。
 pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
 
-/// 外の源の答えの本文の上限。読みながら数え、越えれば切って 502。
-pub const SOURCE_MAX_BYTES: usize = 8 * 1024 * 1024;
+/// 外の源の答えの本文の上限。読みながら数え、越えれば切って 502。castlist の翻訳の答え（上限ちょうどで memory の山が
+/// 約 95 MiB）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
+pub const SOURCE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
 #[derive(Clone, Debug)]

@@ -3,14 +3,16 @@
 //! 外の源は、受け渡しの frame（`hexascope/1`）をそのまま返す物。hexascope は、聞かれるたびに源を 1 度 `GET` し、返った本文を
 //! [`Frame::parse`] で確かめてから、字を変えずに画面に返す。何も覚えない（控えも cache も持たない）。
 //!
-//! 源ごとの守り（castlist の翻訳と同じ考え方）:
+//! 守り（castlist の翻訳と同じ考え方）:
 //! - `GET` だけを送る。送る header は `Host`（聞く先の `<host>:<port>` のまま。`127.0.0.1` に替えるのは castlist の翻訳だけ）と
 //!   `Accept` だけで、browser から来た header は何も渡さない。移した先（3xx）へは、ついて行かない。接続は使い回さない。
 //! - 読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）に期限（[`crate::SOURCE_BUDGET`]）を置く。期限は問いを受けた時から
 //!   数え、読む内に過ぎれば 502、並ぶ内に過ぎれば 503（読む順は先に並んだ物から空くので、ふつうは読み始めてから 502 になる）。
-//! - 源を読むのは、源ごとに 1 度に 1 つ（castlist の翻訳と同じ並び。[`MAX_WAITING`] を超えた問いは、すぐ 503）。
+//! - 外の源を読むのは、源みなで 1 度に 1 つ（castlist の翻訳と同じ形の並びを、外の源みなで 1 つ持つ。castlist の並びとは別。
+//!   [`MAX_WAITING`] を超えた問いは、すぐ 503）。同時に memory に持つ外の源の答えと、読んだ frame を、1 つ分に抑えるため。
 //! - 答えの本文は、読みながら数え、上限（[`crate::SOURCE_MAX_BYTES`]）を越えれば切って 502。
-//! - 200 でない答え・読めない frame は 502。訳は記録（stdout）に 1 行残し、答えには源の字（誤りの字・聞く先）を出さない。
+//! - 200 でない答え・型が `application/json` でない答え・読めない frame・問いと合わない frame（源の名・`from`・`to`・問いに
+//!   書いた `table`）は 502。訳は記録（stdout）に 1 行残し、答えには源の字（誤りの字・聞く先）を出さない。
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -20,6 +22,7 @@ use hexascope_core::frame::{Frame, slug};
 use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper_util::rt::TokioIo;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use tokio::time::Instant;
 
 use crate::Config;
@@ -56,37 +59,46 @@ pub(crate) fn unknown() -> Response {
     )
 }
 
-/// 外の源みな（設定に書いた順）。
+/// 外の源みな（設定に書いた順）と、それらを読む順（源みなで 1 つ）。
 #[derive(Debug)]
-pub(crate) struct Sources(Vec<Upstream>);
+pub(crate) struct Sources {
+    list: Vec<Upstream>,
+    queue: Queue,
+}
 
 impl Sources {
     pub(crate) fn new(settings: &Settings, config: &Config) -> Self {
-        Self(
-            settings
+        Self {
+            list: settings
                 .sources
                 .iter()
                 .map(|source| Upstream {
                     source: source.clone(),
-                    queue: Queue::new(MAX_WAITING),
                     budget: config.source_budget,
                     max_bytes: config.source_max_bytes,
                 })
                 .collect(),
-        )
+            queue: Queue::new(MAX_WAITING),
+        }
     }
 
-    /// 名の源。
-    pub(crate) fn get(&self, name: &str) -> Option<&Upstream> {
-        self.0.iter().find(|upstream| upstream.source.name == name)
+    /// 名の源を中継する。知らない名なら 404。
+    pub(crate) async fn relay(&self, name: &str, params: &Params) -> Response {
+        match self
+            .list
+            .iter()
+            .find(|upstream| upstream.source.name == name)
+        {
+            Some(upstream) => upstream.relay(&self.queue, params).await,
+            None => unknown(),
+        }
     }
 }
 
-/// 外の源 1 つと、それを読む順と上限。
+/// 外の源 1 つと、その上限。
 #[derive(Debug)]
-pub(crate) struct Upstream {
+struct Upstream {
     source: Source,
-    queue: Queue,
     budget: Duration,
     max_bytes: usize,
 }
@@ -98,6 +110,8 @@ enum Fault {
     Http(String),
     /// 200 でない答え。
     Status(StatusCode),
+    /// 型が `application/json` でない答え（見えた型）。
+    Type(String),
     /// 期限までに読み終えなかった。
     Slow,
     /// 本文が上限を越えた。
@@ -109,6 +123,7 @@ impl std::fmt::Display for Fault {
         match self {
             Self::Http(e) => f.write_str(e),
             Self::Status(status) => write!(f, "200 でない答え（{status}）"),
+            Self::Type(seen) => write!(f, "型が application/json でない答え（{seen:?}）"),
             Self::Slow => f.write_str("期限までに読み終えなかった"),
             Self::TooLarge => f.write_str("本文が上限を越えた"),
         }
@@ -117,7 +132,7 @@ impl std::fmt::Display for Fault {
 
 impl Upstream {
     /// 引数を確かめ、読む順を待って源を読み、確かめた本文をそのまま返す。断る時は、その答え（400・502・503）。
-    pub(crate) async fn relay(&self, params: &Params) -> Response {
+    async fn relay(&self, queue: &Queue, params: &Params) -> Response {
         // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
         let deadline = Instant::now() + self.budget;
         let (from, to) = match window(params) {
@@ -132,7 +147,7 @@ impl Upstream {
             );
         }
         let target = self.target(from, to, params);
-        let turn = match self.queue.enter(deadline).await {
+        let turn = match queue.enter(deadline).await {
             Ok(turn) => turn,
             Err(Refusal::Busy) => return self.unavailable("errors.source.busy"),
             Err(Refusal::Waited) => return self.unavailable("errors.source.waited"),
@@ -145,18 +160,59 @@ impl Upstream {
         // 読む順は、frame を確かめ終えるまで握る（本文と、読んだ frame を、同時に 2 つの問いの分は持たない）。
         let checked = std::str::from_utf8(&body)
             .map_err(|e| e.to_string())
-            .and_then(|text| Frame::parse(text).map(drop).map_err(|e| e.to_string()));
+            .and_then(|text| Frame::parse(text).map_err(|e| e.to_string()))
+            .map(|frame| self.differs(&frame, from, to, params.table.as_deref()));
         drop(turn);
-        if let Err(error) = checked {
-            tracing::warn!(
-                source = self.source.name,
-                api = self.source.url(),
-                error,
-                "源の答えを frame として読めない"
-            );
-            return bad_gateway(&Text::new("errors.source.invalid"));
+        match checked {
+            Err(error) => {
+                tracing::warn!(
+                    source = self.source.name,
+                    api = self.source.url(),
+                    error,
+                    "源の答えを frame として読めない"
+                );
+                return bad_gateway(&Text::new("errors.source.invalid"));
+            }
+            Ok(Some(error)) => {
+                tracing::warn!(
+                    source = self.source.name,
+                    api = self.source.url(),
+                    error,
+                    "源の答えが問いと合わない"
+                );
+                return bad_gateway(&Text::new("errors.source.mismatch"));
+            }
+            Ok(None) => {}
         }
         json(body)
+    }
+
+    /// 読んだ frame が問いと合わない所（無ければ `None`）: 源の名が設定の名と違う・`from`・`to` が問いと違う時刻
+    /// （字でなく時刻で比べる）・問いに `table` を書いた時に frame の `table` が違う。
+    fn differs(
+        &self,
+        frame: &Frame,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        table: Option<&str>,
+    ) -> Option<String> {
+        if frame.source.name != self.source.name {
+            return Some(format!(
+                "source.name が {:?}（設定の名は {:?}）",
+                frame.source.name, self.source.name
+            ));
+        }
+        for (at, seen, want) in [("from", &frame.from, from), ("to", &frame.to, to)] {
+            if OffsetDateTime::parse(seen, &Rfc3339).ok() != Some(want) {
+                return Some(format!("{at} が {seen:?}（問いは {:?}）", utc(want)));
+            }
+        }
+        if let Some(table) = table
+            && frame.table.as_deref() != Some(table)
+        {
+            return Some(format!("table が {:?}（問いは {table:?}）", frame.table));
+        }
+        None
     }
 
     /// 聞く道と引数（`<path>?from=…&to=…[&table=…][&next=…]`）。時刻は UTC のミリ秒にそろえた字。
@@ -188,6 +244,16 @@ impl Upstream {
         if response.status() != StatusCode::OK {
             return Err(Fault::Status(response.status()));
         }
+        // 型は application/json だけ（`; charset=utf-8` などの引数と、大文字の字は受ける）。
+        let kind = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+            .unwrap_or_default();
+        let essence = kind.split(';').next().unwrap_or_default().trim();
+        if !essence.eq_ignore_ascii_case("application/json") {
+            return Err(Fault::Type(kind));
+        }
         // 大きさを言う答えは、読む前に断る。
         if http_body::Body::size_hint(response.body()).lower() > self.max_bytes as u64 {
             return Err(Fault::TooLarge);
@@ -215,6 +281,7 @@ impl Upstream {
                 &Text::new("errors.source.tooLarge")
                     .with_n((self.max_bytes / (1024 * 1024)) as u64),
             ),
+            Fault::Type(_) => bad_gateway(&Text::new("errors.source.type")),
             Fault::Http(_) | Fault::Status(_) | Fault::Slow => {
                 bad_gateway(&Text::new("errors.source.upstream"))
             }

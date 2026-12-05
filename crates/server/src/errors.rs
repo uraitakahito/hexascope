@@ -59,6 +59,8 @@ fn ja(key: &'static str) -> &'static str {
         "errors.source.upstream" => "源に聞けない",
         "errors.source.tooLarge" => "源の答えが {{n}} MiB を超えた",
         "errors.source.invalid" => "源の答えが受け渡しの形（hexascope/1）でない",
+        "errors.source.type" => "源の答えの型が application/json でない",
+        "errors.source.mismatch" => "源の答えが問いと合わない（源の名・期間・表のどれか）",
         _ => key,
     }
 }
