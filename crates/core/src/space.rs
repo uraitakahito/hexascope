@@ -1711,7 +1711,7 @@ mod tests {
 
     #[test]
     fn log_の幅が狭く_目盛りを答えない時は_幅を_4_つに割り_字を書く() {
-        // 回の数が 3.2 から 3.8 ほど（log の座標で 0.5〜0.58。1〜9 倍の所が無い）。
+        // リクエスト数が 3.2 から 3.8 ほど（log の座標で 0.5〜0.58。1〜9 倍の所が無い）。
         let view = View::of_answer(&answer(&many(3)));
         let scale = Scale {
             lo: 3.2f64.log10(),
@@ -1869,7 +1869,7 @@ mod tests {
         assert_eq!(labels(&items, WIDE), [3, 6]);
         assert!(labels(&[], WIDE).is_empty());
     }
-    /// 出力（log の既定）・文脈の長さ（等間隔の既定）・金額の 3 本を、等間隔か log に揃えた割り当て。
+    /// 出力（log の既定）・最大の total input tokens（等間隔の既定）・金額の 3 本を、等間隔か log に揃えた割り当て。
     fn tokens(spacing: Spacing) -> Axes {
         Axes {
             x: a(("outputTokens", spacing)),
@@ -1880,12 +1880,12 @@ mod tests {
 
     #[test]
     fn そろえた辺は_1_単位を同じ長さにし_今の辺を越えない() {
-        // 出力 10〜100（幅 90）・文脈の長さ 0〜900（幅 900）・金額 0.001〜0.012。
+        // 出力 10〜100（幅 90）・最大の total input tokens 0〜900（幅 900）・金額 0.001〜0.012。
         let view = View::of_answer(&answer(&many(10)));
         let axes = tokens(Spacing::Linear);
         let w = |k: usize| crate::align::width(&view, axes.axes()[k]);
         let e = edges(&view, axes, [true, true, false]);
-        // 文脈の長さ（広い方）が今の辺 1、出力は幅の比で 0.1。
+        // 最大の total input tokens（広い方）が今の辺 1、出力は幅の比で 0.1。
         assert!(near(e[1], 1.0, 1e-6), "{e:?}");
         assert!(near(e[0], (w(0) / w(1)) as f32, 1e-6), "{e:?}");
         assert!(

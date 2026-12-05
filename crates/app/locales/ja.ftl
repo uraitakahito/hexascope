@@ -65,6 +65,9 @@ legend-color = 色: { $dim }
 legend-size = 大きさ: { $dim }
 legend-more = ほか { $count }
 legend-range = { $low } 〜 { $high }
+legend-size-max = 点の中の最大（足した値ではない）
+legend-size-min = 点の中の最小（足した値ではない）
+legend-size-far = 遠い点ほど小さく描く
 
 ## 欄の名と、名の無い印
 
@@ -75,7 +78,7 @@ dim-key = 課題
 dim-actor = 席
 dim-agent = 手伝いの種類
 dim-cost = 金額 (USD)
-dim-cost-per-response = 1 回あたりの金額 (USD)
+dim-cost-per-response = 1 リクエストあたりの金額 (USD)
 dim-cache-read-cost = cache 読みの金額 (USD)
 dim-cache-write-cost = cache 書きの金額 (USD)
 dim-output-cost = 出力の金額 (USD)
@@ -84,8 +87,8 @@ dim-input-tokens = 入力トークン
 dim-output-tokens = 出力トークン
 dim-cache-read-tokens = cache 読みトークン
 dim-cache-write-tokens = cache 書きトークン
-dim-turns = 回の数
-dim-max-context = 文脈の長さ
+dim-turns = リクエスト数
+dim-max-context = 最大の total input tokens
 name-none = （無し）
 
 ## 散布図
@@ -106,11 +109,11 @@ point-hover =
     { $time }
     { $model } ・ { $agent }
     { $actor } ・ { $role } ・ { $key }
-    { $cost } ・ { $turns } 回 ・ 1 回 { $cost-per-response }
+    { $cost } ・ { $turns } リクエスト ・ 1 リクエスト { $cost-per-response }
     入力 { $input } ・ 出力 { $output }
     cache 読み { $cache-read } ・ 書き { $cache-write }
     金額の内訳: cache 読み { $cost-cache-read } ・ 書き { $cost-cache-write } ・ 出力 { $cost-output } ・ 入力 { $cost-input }
-    文脈 { $context }
+    最大の total input tokens { $context }
 point-hover-line = { $name }: { $value }
 
 ## 空間

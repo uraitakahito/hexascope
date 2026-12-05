@@ -81,6 +81,10 @@
       },
       "log": true,
       "floor": 0.0001,
+      "description": {
+        "ja": "金額 ÷ リクエスト数",
+        "en": "Cost ÷ requests"
+      },
       "decimals": {
         "min": 3,
         "max": 4
@@ -176,14 +180,22 @@
       "role": "measure",
       "unit": "{turn}",
       "agg": "sum",
-      "log": true
+      "log": true,
+      "description": {
+        "ja": "API リクエストの数（model に送った頼みの数。人のプロンプトの数ではない）",
+        "en": "Number of API requests sent to the model (not the number of prompts)"
+      }
     },
     {
       "name": "maxContext",
       "type": "integer",
       "role": "measure",
       "unit": "{token}",
-      "agg": "max"
+      "agg": "max",
+      "description": {
+        "ja": "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではない",
+        "en": "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum"
+      }
     }
   ],
   "values": [

@@ -11,7 +11,7 @@
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
-use hexascope_core::frame::Explain;
+use hexascope_core::frame::{Agg, Explain};
 use hexascope_core::{
     AgentDocs, Axis, Bars, Cut, Eye, Frame, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span,
     Unit, View, Window, ramp,
@@ -974,7 +974,7 @@ impl App {
                 loaded.explainer(self.docs.table()),
             );
             ui.add_space(4.0);
-            size_legend(ui, view, view.axis(size.as_str()).column);
+            size_legend(ui, screen, view, view.axis(size.as_str()).column);
         });
     }
 
@@ -1268,7 +1268,7 @@ fn slot(
 ) {
     let label = ui.label(RichText::new(name).strong().size(12.5));
     let choices = view.choices();
-    egui::ComboBox::from_id_salt((screen.id(), id))
+    let response = egui::ComboBox::from_id_salt((screen.id(), id))
         .width(200.0)
         .height(440.0)
         .selected_text(i18n::label(view, chosen.as_str()))
@@ -1281,7 +1281,10 @@ fn slot(
                     ui.vertical(|ui| {
                         for &c in choices.iter().filter(|c| group(view, **c)) {
                             let choice = view.fields()[c].name.clone();
-                            ui.selectable_value(chosen, choice, i18n::label(view, c));
+                            let item = ui.selectable_value(chosen, choice, i18n::label(view, c));
+                            if let Some(text) = i18n::description(view, c) {
+                                item.on_hover_text(text);
+                            }
                         }
                     });
                 }
@@ -1289,6 +1292,9 @@ fn slot(
         })
         .response
         .labelled_by(label.id);
+    if let Some(text) = i18n::description(view, chosen.as_str()) {
+        response.on_hover_text(text);
+    }
 }
 
 /// 欄の一覧の列（列の種類と単位で分ける）: 時刻と名（数でない列）・金額（通貨の列）・量（ほかの数の列。使用量の frame
@@ -1427,7 +1433,7 @@ fn note_text(view: &View, axes: &[Axis], now: &Aligned) -> String {
     }
 }
 
-/// 1 トークンごとに値段の付く欄（使用量の frame の入力・出力・cache の読み・cache の書きの列）。文脈の長さもトークンを
+/// 1 トークンごとに値段の付く欄（使用量の frame の入力・出力・cache の読み・cache の書きの列）。最大の total input tokens もトークンを
 /// 数えるが、値段は付かない。
 fn priced(view: &View, column: usize) -> bool {
     view.field(column).is_some_and(|field| {
@@ -1498,9 +1504,15 @@ fn color_legend(ui: &mut egui::Ui, view: &View, column: usize, explainer: Option
 }
 
 /// 大きさの凡例（列 `column`）: 小さい点と大きい点と、両端の字。
-fn size_legend(ui: &mut egui::Ui, view: &View, column: usize) {
+fn size_legend(ui: &mut egui::Ui, screen: Screen, view: &View, column: usize) {
     let dim = i18n::label(view, column);
-    ui.label(RichText::new(t_args("legend-size", &[("dim", dim.into())])).strong());
+    let title = ui.label(RichText::new(t_args("legend-size", &[("dim", dim.into())])).strong());
+    if let Some(text) = i18n::description(view, column) {
+        title.on_hover_text(text);
+    }
+    for note in size_notes(screen, view.field(column).map(|field| &field.agg)) {
+        ui.label(mute(&note));
+    }
     let (low, high) = view.ends(column);
     for (radius, text) in [(RADIUS_MIN, low), (RADIUS_MAX, high)] {
         ui.horizontal(|ui| {
@@ -1511,6 +1523,21 @@ fn size_legend(ui: &mut egui::Ui, view: &View, column: usize) {
             ui.label(mute(&text));
         });
     }
+}
+
+/// 大きさの凡例の注: 束ねた点の値が足した値でない時（源の `agg` が最大・最小）は、そのことを書く（大きい点ほど量が多い、
+/// と読み違えないように）。空間では、遠近で遠い点が小さく見えることも書く。
+fn size_notes(screen: Screen, agg: Option<&Agg>) -> Vec<String> {
+    let mut notes = Vec::new();
+    match agg {
+        Some(Agg::Max) => notes.push(t("legend-size-max")),
+        Some(Agg::Min) => notes.push(t("legend-size-min")),
+        _ => {}
+    }
+    if screen == Screen::Space {
+        notes.push(t("legend-size-far"));
+    }
+    notes
 }
 
 /// 初めて開いて届かない時の画面。「もう 1 度」が押されたら真。
@@ -1639,7 +1666,7 @@ pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>)
     }
 }
 
-/// 散布図の軸の名（`横: 回の数　1 マス = 100` の形。`dim` は欄の名。「1 マス」の字が無ければ名だけ）。
+/// 散布図の軸の名（`横: リクエスト数　1 マス = 100` の形。`dim` は欄の名。「1 マス」の字が無ければ名だけ）。
 fn axis_name(side: &str, dim: &str, unit: Option<String>) -> String {
     match unit {
         Some(unit) => t_args(
@@ -2074,6 +2101,25 @@ fn hover_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 大きさの凡例の注は_足さない欄と空間の遠近だけ() {
+        assert_eq!(
+            size_notes(Screen::Scatter, Some(&Agg::Max)),
+            ["点の中の最大（足した値ではない）"]
+        );
+        assert_eq!(
+            size_notes(Screen::Space, Some(&Agg::Min)),
+            ["点の中の最小（足した値ではない）", "遠い点ほど小さく描く"]
+        );
+        assert_eq!(
+            size_notes(Screen::Space, Some(&Agg::Sum)),
+            ["遠い点ほど小さく描く"]
+        );
+        assert!(size_notes(Screen::Scatter, Some(&Agg::Sum)).is_empty());
+        assert!(size_notes(Screen::Scatter, None).is_empty());
+    }
+
     use hexascope_core::Answer;
 
     /// 行が 1 つの答え（散布図の目盛りは、欄の種類と見えている幅だけで決まる）。

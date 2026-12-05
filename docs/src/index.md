@@ -28,7 +28,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - `from` が `to` より前でなければ、行の無い frame（castlist は呼ばない）。
 - 行をまとめない・並べ替えない（castlist が返した順: 窓の順で、窓の内は castlist が受けた順）。同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（束ねるのは読む側。画面の束ね方は [画面](ui.md) の「行のまとめ」）。
 - frame の頭: `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。行が期間の全部でない時は `truncated: true` と、その訳 `truncatedBy`（`"pages"`・`"time"`。下の「上限」）。全部なら `truncated: false`（`truncatedBy` は書かない）。
-- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、席の id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。1 回あたりの金額（`costPerResponse`）は値を持たない（みな `null`。読む側が束ねた後に出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
+- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、席の id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。1 リクエストあたりの金額（`costPerResponse`）は値を持たない（みな `null`。読む側が束ねた後に出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
 - `hints.explain`（手伝いの種類の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
 - 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
 - 大きさ: 名を行ごとに書くので、同じ字が多く、gzip でよく縮む。見本の 1,000 行（席 12・model 3・手伝いの種類 4）で 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。

@@ -18,8 +18,8 @@ const BUCKET_MS: i64 = 10 * 60 * 1000;
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
 /// USD に、数は `f64` にする。席の id（`actorId`）は、答えが席の id の表（[`Answer::actor_ids`]。server が組んだ答え）を持てば
 /// castlist のアクターの id、持たなければ（試験の道具が組んだ答え）席の名の表の番号を字にした物（番号はアクターの id ごとに
-/// 振るので、同じ答えの中では id と 1 対 1）。1 回あたりの金額（比の列）は値を持たない
-/// （束ねた点の比は、回の数が 0 なら無い。画面は、その点を下の端に置き「—」と書く）。列の長さが足りない行は捨てる
+/// 振るので、同じ答えの中では id と 1 対 1）。1 リクエストあたりの金額（比の列）は値を持たない
+/// （束ねた点の比は、リクエスト数が 0 なら無い。画面は、その点を下の端に置き「—」と書く）。列の長さが足りない行は捨てる
 /// （どの列も、いちばん短い列の長さまで）。
 pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
     let fields = fields();
@@ -208,7 +208,34 @@ fn fields() -> Vec<Field> {
             ..count("maxContext", "{token}")
         },
     ];
-    // 1 回あたりの金額は、金額 ÷ 回の数（比の列は、分子と分母の列を名で引く）。
+    // 名だけでは読み違えやすい列の 1 行の説明（castlist の API の説明と、用語集の字に合わせる）。
+    let describe = |fields: &mut [Field], name: &str, ja: &str, en: &str| {
+        if let Some(field) = fields.iter_mut().find(|field| field.name == name) {
+            field.description = Text {
+                ja: Some(ja.to_owned()),
+                en: Some(en.to_owned()),
+            };
+        }
+    };
+    describe(
+        &mut fields,
+        "costPerResponse",
+        "金額 ÷ リクエスト数",
+        "Cost ÷ requests",
+    );
+    describe(
+        &mut fields,
+        "turns",
+        "API リクエストの数（model に送った頼みの数。人のプロンプトの数ではない）",
+        "Number of API requests sent to the model (not the number of prompts)",
+    );
+    describe(
+        &mut fields,
+        "maxContext",
+        "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではない",
+        "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum",
+    );
+    // 1 リクエストあたりの金額は、金額 ÷ リクエスト数（比の列は、分子と分母の列を名で引く）。
     let at = |name: &str| fields.iter().position(|field| field.name == name);
     if let (Some(per), Some(numerator), Some(denominator)) =
         (at("costPerResponse"), at("cost"), at("turns"))
@@ -561,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ時刻の行の役割と課題は先に来た行の物_回の数が_0_の比は無い() {
+    fn 同じ時刻の行の役割と課題は先に来た行の物_リクエスト数が_0_の比は無い() {
         let a = answer(&[
             R {
                 t: "2026-11-22T10:01:00Z",
@@ -594,7 +621,7 @@ mod tests {
                 turns: 0,
                 ..BASE
             },
-            // 別の点: 回の数が 0 の 1 行。
+            // 別の点: リクエスト数が 0 の 1 行。
             R {
                 t: "2026-11-22T10:15:00Z",
                 turns: 0,

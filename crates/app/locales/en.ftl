@@ -76,6 +76,9 @@ legend-color = Color: { $dim }
 legend-size = Size: { $dim }
 legend-more = { $count } more
 legend-range = { $low } – { $high }
+legend-size-max = Largest in the point (not a sum)
+legend-size-min = Smallest in the point (not a sum)
+legend-size-far = Farther points are drawn smaller
 
 ## 欄の名と、名の無い印
 
@@ -86,7 +89,7 @@ dim-key = Task
 dim-actor = Seat
 dim-agent = Agent type
 dim-cost = Cost (USD)
-dim-cost-per-response = Cost/turn (USD)
+dim-cost-per-response = Cost/request (USD)
 dim-cache-read-cost = Cache read cost (USD)
 dim-cache-write-cost = Cache write cost (USD)
 dim-output-cost = Output cost (USD)
@@ -95,8 +98,8 @@ dim-input-tokens = Input tokens
 dim-output-tokens = Output tokens
 dim-cache-read-tokens = Cache read tokens
 dim-cache-write-tokens = Cache write tokens
-dim-turns = Turns
-dim-max-context = Context length
+dim-turns = Requests
+dim-max-context = Max total input tokens
 name-none = (none)
 
 ## 散布図
@@ -117,11 +120,11 @@ point-hover =
     { $time }
     { $model } · { $agent }
     { $actor } · { $role } · { $key }
-    { $cost } · turns { $turns } · { $cost-per-response }/turn
+    { $cost } · requests { $turns } · { $cost-per-response }/request
     In { $input } · Out { $output }
     Cache read { $cache-read } · write { $cache-write }
     Cost: cache read { $cost-cache-read } · write { $cost-cache-write } · out { $cost-output } · in { $cost-input }
-    Context { $context }
+    Max total input tokens { $context }
 point-hover-line = { $name }: { $value }
 
 ## 空間

@@ -110,7 +110,7 @@ fn shown(harness: &Harness<'_, App>, label: &str) -> bool {
     harness.query_by_label(label).is_some() || axis_label(harness, label).is_some()
 }
 
-/// 軸の名の部品の字（`横: 回の数　1 マス = 100`・`X: 回の数（1 マス 50）` の形）。`name` は「1 マス」の前の名。
+/// 軸の名の部品の字（`横: リクエスト数　1 マス = 100`・`X: リクエスト数（1 マス 50）` の形）。`name` は「1 マス」の前の名。
 fn axis_label(harness: &Harness<'_, App>, name: &str) -> Option<String> {
     let heads = [format!("{name}　1 マス = "), format!("{name}（1 マス ")];
     harness
@@ -274,7 +274,12 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
     // 読めたら、渡した割り当ての図（軸の名と凡例の題）を出す。
     app.loaded(&answer(sample()));
     let harness = harness(app);
-    for label in ["横: モデル", "縦: 金額 (USD)", "色: 役割", "大きさ: 回の数"] {
+    for label in [
+        "横: モデル",
+        "縦: 金額 (USD)",
+        "色: 役割",
+        "大きさ: リクエスト数",
+    ] {
         assert!(shown(&harness, label), "{label}");
     }
     // 既定の初めの状態を渡した画面は、`App::new` と同じ。
@@ -347,11 +352,11 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
 #[test]
 fn 欄を選び替えると_軸の名と凡例の題が替わる() {
     let mut harness = loaded(answer(sample()));
-    choose(&mut harness, "X 軸", "回の数");
-    assert!(shown(&harness, "横: 回の数"));
+    choose(&mut harness, "X 軸", "リクエスト数");
+    assert!(shown(&harness, "横: リクエスト数"));
     assert!(!shown(&harness, "横: 時刻"));
-    choose(&mut harness, "Y 軸", "文脈の長さ");
-    assert!(shown(&harness, "縦: 文脈の長さ"));
+    choose(&mut harness, "Y 軸", "最大の total input tokens");
+    assert!(shown(&harness, "縦: 最大の total input tokens"));
     assert!(!shown(&harness, "縦: 金額 (USD)"));
     choose(&mut harness, "色", "役割");
     assert!(shown(&harness, "色: 役割"));
@@ -846,7 +851,23 @@ fn 画面を切り替えると_軸の名が替わり_散布図に戻すと元の
 }
 
 #[test]
-fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさは回の数() {
+fn 大きさが足さない欄なら_凡例の下に点の中の最大と出し_空間では遠近の注も出す() {
+    let mut harness = loaded(answer(sample()));
+    assert!(!shown(&harness, "点の中の最大（足した値ではない）"));
+    assert!(!shown(&harness, "遠い点ほど小さく描く"));
+    choose(&mut harness, "大きさ", "最大の total input tokens");
+    assert!(shown(&harness, "大きさ: 最大の total input tokens"));
+    assert!(shown(&harness, "点の中の最大（足した値ではない）"));
+    assert!(!shown(&harness, "遠い点ほど小さく描く"));
+    // 空間の既定の大きさ（リクエスト数）は足す欄なので、遠近の注だけ。
+    press(&mut harness, "空間");
+    assert!(!shown(&harness, "点の中の最大（足した値ではない）"));
+    assert!(shown(&harness, "遠い点ほど小さく描く"));
+}
+
+#[test]
+fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさはリクエスト数()
+ {
     let mut harness = loaded(answer(sample()));
     assert!(!combo(&harness, "Z 軸"), "散布図に Z 軸は無い");
     press(&mut harness, "空間");
@@ -867,7 +888,7 @@ fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役
     );
     // 凡例の題も、空間の割り当て。
     assert!(shown(&harness, "色: 金額 (USD)"));
-    assert!(shown(&harness, "大きさ: 回の数"));
+    assert!(shown(&harness, "大きさ: リクエスト数"));
     assert!(!shown(&harness, "色: モデル"));
     // 散布図の割り当ては、既定のまま。
     assert_eq!(harness.state().slots(), Slots::default());
@@ -876,15 +897,15 @@ fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役
 #[test]
 fn 行き来しても_割り当ては画面ごとに残る() {
     let mut harness = loaded(answer(sample()));
-    choose(&mut harness, "X 軸", "回の数");
+    choose(&mut harness, "X 軸", "リクエスト数");
     press(&mut harness, "空間");
     // 空間は、空間の既定の割り当てで始まる（散布図で選んだ物は効かない）。
     assert!(shown(&harness, "X: モデル"));
     choose(&mut harness, "X 軸", "席");
-    choose(&mut harness, "Z 軸", "文脈の長さ");
-    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 文脈の長さ"));
+    choose(&mut harness, "Z 軸", "最大の total input tokens");
+    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 最大の total input tokens"));
     press(&mut harness, "散布図");
-    assert!(shown(&harness, "横: 回の数"));
+    assert!(shown(&harness, "横: リクエスト数"));
     assert_eq!(
         harness.state().slots(),
         Slots {
@@ -898,7 +919,7 @@ fn 行き来しても_割り当ては画面ごとに残る() {
         ("scatter", "turns", "")
     );
     press(&mut harness, "空間");
-    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 文脈の長さ"));
+    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 最大の total input tokens"));
     assert_eq!(
         harness.state().space_slots(),
         SpaceSlots {
@@ -985,7 +1006,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
     );
     app.loaded(&answer(sample()));
     let harness = harness(app);
-    for label in ["X: 役割", "Y: 役割", "Z: 回の数"] {
+    for label in ["X: 役割", "Y: 役割", "Z: リクエスト数"] {
         assert!(shown(&harness, label), "{label}");
     }
 }
@@ -1132,7 +1153,7 @@ fn 空間の欄を替えると目は既定に戻り_読み直しと期間の替�
     press(&mut harness, "空間");
     assert_eq!(harness.state().eye(), eye, "画面の行き来");
     // 空間の欄を替える: 既定に戻す。
-    choose(&mut harness, "Z 軸", "文脈の長さ");
+    choose(&mut harness, "Z 軸", "最大の total input tokens");
     assert_eq!(harness.state().eye(), Eye::default(), "欄の替わり");
 }
 
@@ -1164,11 +1185,11 @@ fn 刻み方の_button_は数の欄の軸だけに在り_押すと座標が替�
     assert_eq!(harness.state().status().y_scale, "log");
     press(&mut harness, "等間隔");
     // X も数の欄にすれば、button は 2 組。
-    choose(&mut harness, "X 軸", "文脈の長さ");
+    choose(&mut harness, "X 軸", "最大の total input tokens");
     assert_eq!(spacing_buttons(&harness), 2);
     assert_eq!(harness.state().status().x_scale, "linear");
-    // Y の欄を替えると、刻み方はその欄の既定に戻る（回の数は log）。
-    choose(&mut harness, "Y 軸", "回の数");
+    // Y の欄を替えると、刻み方はその欄の既定に戻る（リクエスト数は log）。
+    choose(&mut harness, "Y 軸", "リクエスト数");
     assert_eq!(harness.state().status().y_scale, "log");
     // カテゴリにすれば、その軸の button は無くなる。
     choose(&mut harness, "Y 軸", "モデル");
@@ -1349,7 +1370,7 @@ fn 描き手に点を送るのは_答えか割り当てが替わった時だけ_
     harness.run();
     assert_eq!(recorder.take().1, vec![5], "読み直しの答え");
     // 空間の欄の替わり: 送る。
-    choose(&mut harness, "Z 軸", "文脈の長さ");
+    choose(&mut harness, "Z 軸", "最大の total input tokens");
     assert_eq!(recorder.take().1, vec![5], "欄の替わり");
     // 散布図の欄の替わりでは、空間の点は替わらないので送らない。
     press(&mut harness, "散布図");
@@ -2314,14 +2335,14 @@ fn 表は窓の内の点を_初めは金額の大きい順に出す() {
 }
 
 #[test]
-fn 一回あたりの金額で並べると_割った値の順になる() {
-    // 点 0: $1.50 ÷ 4 回 = $0.375・点 1: $0.04 ÷ 2 回 = $0.02・点 2: $2.50 ÷ 6 回 ≒ $0.417・点 3: $0.90 ÷ 2 回 = $0.45。
+fn リクエストあたりの金額で並べると_割った値の順になる() {
+    // 点 0: $1.50 ÷ 4 リクエスト = $0.375・点 1: $0.04 ÷ 2 リクエスト = $0.02・点 2: $2.50 ÷ 6 リクエスト ≒ $0.417・点 3: $0.90 ÷ 2 リクエスト = $0.45。
     // 金額の順（2・0・3・1）とは違う。
     let mut harness = loaded(answer(sample()));
     open_sheet(&mut harness);
-    press(&mut harness, "並べる: 1 回あたりの金額 (USD)");
+    press(&mut harness, "並べる: 1 リクエストあたりの金額 (USD)");
     let first = table_rows(&harness);
-    press(&mut harness, "並べる: 1 回あたりの金額 (USD)");
+    press(&mut harness, "並べる: 1 リクエストあたりの金額 (USD)");
     let second = table_rows(&harness);
     assert_eq!(
         (first, second),
@@ -2334,7 +2355,7 @@ fn 一回あたりの金額で並べると_割った値の順になる() {
 
 #[test]
 fn 金額の内訳で並べると_その額の順になる() {
-    // 書きの額: 点 0 $0.15・点 1 $0.03・点 2 $0.20・点 3 $0.60。文脈の長さの順（点 2・3・1・0）でも、金額の順でもない。
+    // 書きの額: 点 0 $0.15・点 1 $0.03・点 2 $0.20・点 3 $0.60。最大の total input tokens の順（点 2・3・1・0）でも、金額の順でもない。
     let mut harness = loaded(answer(sample()));
     open_sheet(&mut harness);
     press(&mut harness, "並べる: cache 書きの金額 (USD)");
@@ -2774,7 +2795,7 @@ fn そろえた等間隔の軸どうしは_横と縦の_1_マスの字が同じ(
     let unit = |label: Option<String>| {
         label.and_then(|t| t.split_once("1 マス = ").map(|(_, u)| u.to_owned()))
     };
-    let x = unit(axis_label(&harness, "横: 文脈の長さ"));
+    let x = unit(axis_label(&harness, "横: 最大の total input tokens"));
     let y = unit(axis_label(&harness, "縦: cache 読みトークン"));
     assert!(x.is_some(), "横の 1 マスの字");
     assert_eq!(x, y);
@@ -2817,8 +2838,8 @@ fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押�
 }
 
 #[test]
-fn 潰れたのが値段の付かない文脈の長さなら_値段の注は出さない() {
-    // 文脈の長さの幅 2・出力の幅 3700: 1/1850 → 1/2000。文脈の長さもトークンを数えるが、値段は付かない。
+fn 潰れたのが値段の付かない最大の_total_input_tokens_なら_値段の注は出さない() {
+    // 最大の total input tokens の幅 2・出力の幅 3700: 1/1850 → 1/2000。最大の total input tokens もトークンを数えるが、値段は付かない。
     let mut json = sample();
     json["rows"]["maxContext"] = json!([61_000, 61_001, 61_002, 61_000, 61_001]);
     let mut app = App::starting("#x=maxContext&y=outputTokens&xscale=linear&yscale=linear");
@@ -2864,12 +2885,12 @@ fn 空間で_x_と_y_をそろえると辺の比が幅の比になり_そろえ�
     // Z（出力トークン・log）は刻み方が違うので灰。X・Y はそろい、Z は伸ばす。
     assert!(enabled(&harness, "X") && enabled(&harness, "Y") && !enabled(&harness, "Z"));
     assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1・Z は伸ばす");
-    // 文脈の長さ 9k〜120k（幅 111k）・cache 読み 2k〜150k（幅 148k）。
+    // 最大の total input tokens 9k〜120k（幅 111k）・cache 読み 2k〜150k（幅 148k）。
     let [ex, ey, ez] = harness.state().space_edges().expect("空間を描いた");
     assert!((ex / ey - 111.0 / 148.0).abs() < 1e-4, "辺の比 {ex} / {ey}");
     assert_eq!((ey, ez), (1.0, 0.7), "広い軸は今の辺のまま、Z は今の辺");
     // 等間隔のそろえた軸の目盛りは 1 つの刻み（1 マスの字が同じ）。
-    let x = axis_label(&harness, "X: 文脈の長さ").expect("X の名");
+    let x = axis_label(&harness, "X: 最大の total input tokens").expect("X の名");
     let y = axis_label(&harness, "Y: cache 読みトークン").expect("Y の名");
     assert_eq!(
         x.split_once('（').map(|p| p.1),

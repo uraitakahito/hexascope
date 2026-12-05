@@ -268,7 +268,7 @@ fn sorted(view: &View, sort: Option<&Sort>) -> Vec<usize> {
             if sort.descending { o.reverse() } else { o }.then(a.cmp(b))
         });
     } else {
-        // 時刻（ミリ秒）と数（束ねた値）を f64 で比べる。値の無い点（回の数が 0 の 1 回あたりの金額・時刻の無い点）は、
+        // 時刻（ミリ秒）と数（束ねた値）を f64 で比べる。値の無い点（リクエスト数が 0 の 1 リクエストあたりの金額・時刻の無い点）は、
         // いちばん小さい物とする。
         let value = |i: usize| {
             if view.kind(column) == Some(Kind::Time) {

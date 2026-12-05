@@ -69,7 +69,7 @@ GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の�
 ```json
 {"name": "costPerResponse", "type": "number", "role": "measure", "currency": "USD",
  "agg": {"ratio": ["cost", "turns"]},
- "label": {"ja": "1 回あたりの金額 (USD)", "en": "Cost per response (USD)"}, "log": true}
+ "label": {"ja": "1 リクエストあたりの金額 (USD)", "en": "Cost per request (USD)"}, "log": true}
 ```
 
 | 欄 | 要るか | 中身 |
@@ -78,7 +78,7 @@ GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の�
 | `type` | 要る | `datetime`（RFC 3339 の字）・`string`・`integer`・`number` |
 | `role` | 要る | `time`（時刻。1 つの frame に 1 つまで。`type` は `datetime`）・`dimension`（名の欄。色・カテゴリの軸）・`measure`（数の欄。`type` は `integer`・`number` だけで、`string` などは誤り。frame を読めない） |
 | `label` | 任意 | 見せる名（`ja`・`en`）。画面の言語の字が無ければ、ほかの言語の字、どちらも無ければ画面の訳の file の名、それも無ければ `name` |
-| `description` | 任意 | 1 行の説明（`ja`・`en`）。吹き出しと右の盤に出す |
+| `description` | 任意 | 1 行の説明（`ja`・`en`）。左の盤の欄の選びと大きさの凡例の名に、指を乗せた時に出す（[画面](ui.md) の「凡例の注と欄の説明」） |
 | `unit` | 任意 | 単位（[UCUM](https://ucum.org/) の字。例 `h`・`min`・`{token}`・`{turn}`）。同じ単位の数の軸どうしは、1 単位の長さをそろえられる |
 | `currency` | 任意 | 金額の通貨（ISO 4217。例 `USD`）。UCUM に通貨は無いので、`unit` とは別に書く（両方は書かない）。目盛りと点の字に通貨の印を付ける。同じ通貨の数の軸どうしも、1 単位の長さをそろえられる（`unit` の列と `currency` の列どうしは、そろえない） |
 | `log` | 任意 | 既定で log の軸にするか（数の欄だけ。無ければ偽） |
