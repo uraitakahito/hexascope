@@ -69,18 +69,20 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 設定 `HEXASCOPE_SOURCES` に書いた源（受け渡しの frame をそのまま返す物。作り方は [源を作る](sources.md)、設定の書き方は [動かす](run.md) の「設定」）を、`GET /api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>[&table=<表の名>][&next=<頁の印>]` で中継する。`source` が無いか `castlist` なら、今までどおり castlist の翻訳（上の「`/api/frame`」）。
 
 - hexascope は、聞かれるたびに源へ 1 度 `GET <源の道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
-- 返った本文は、受け渡しの形（`hexascope/1`）として読めるかを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。何も覚えない（控えも cache も持たない）。
+- 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。何も覚えない（控えも cache も持たない）。
 - 引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、castlist の翻訳と同じ 400 `ValidationException`。`table` が英小文字・数字・`-` の名でなければ 400。どちらも源には聞かない。
 - 知らない源の名は 404 `NotFound`（源に聞かない）。
-- 源に聞けない時（つながらない・期限までに読み終えない・`200` でない答え）は 502 `BadGateway`（`code` は `errors.source.upstream`）、答えが大きすぎれば 502（`errors.source.tooLarge`）、frame として読めなければ 502（`errors.source.invalid`）。訳は記録（stdout）に 1 行残し、答えには源の字（誤りの字・聞く先）を出さない。
+- 源に聞けない時（つながらない・期限までに読み終えない・`200` でない答え）は 502 `BadGateway`（`code` は `errors.source.upstream`）、答えが大きすぎれば 502（`errors.source.tooLarge`）、型が `application/json` でなければ 502（`errors.source.type`）、frame として読めなければ 502（`errors.source.invalid`）、問いと合わなければ 502（`errors.source.mismatch`）。訳は記録（stdout）に 1 行残し、答えには源の字（誤りの字・聞く先）を出さない。
 - 画面は、外の源を直に読まない（読むのは server）。だから CSP は変わらない。
 
-| 上限（源ごと） | 数 | 当たった時 |
+| 上限 | 数 | 当たった時 |
 |---|---|---|
 | 源を読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで。問いを受けた時から数える） | 15 秒（castlist を読む全体と同じ） | 502 `BadGateway`（並ぶ内に期限が来れば 503 `Unavailable`） |
-| 答えの本文 | 8 MiB（読みながら数える。大きさを言う答えは読む前に断る） | 502 `BadGateway` |
-| 同時に源を読む問い | 源ごとに 1 度に 1 つ（後の問いは並んで待つ。castlist や、ほかの源の並びとは別） | 並んだ順に読む |
-| 並んで待つ問い | 源ごとに 4 つ | 5 つ目は、待たせずに 503 `Unavailable` |
+| 答えの本文 | 4 MiB（源ごと。読みながら数える。大きさを言う答えは読む前に断る） | 502 `BadGateway` |
+| 同時に外の源を読む問い | 外の源みなで 1 度に 1 つ（どの源への問いも、1 つの並びで待つ。castlist の翻訳の並びとは別なので、castlist と外の源 1 つは同時に読む） | 並んだ順に読む |
+| 並んで待つ問い | 外の源みなで 4 つ | 5 つ目は、どの源への問いでも、待たせずに 503 `Unavailable` |
+
+並びを外の源みなで 1 つにし、答えを 4 MiB までにするのは、server の memory を抑えるため（同時に持つ外の源の答えと、それを確かめるために読んだ frame は 1 つ分だけ。castlist の翻訳の上限ちょうどの答えと同時でも、container の memory 200 MiB に余りを残す。試験 `rows_memory` の `上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山` で測る）。
 
 `/api/frame` の 1 つの問い合わせの時間切れ（20 秒）は、外の源の中継にも同じに掛かる。外の源の答えは 1 度で読み切る（`next` を辿って次の頁を読みには行かない。frame の `next` は、そのまま画面に返る）。
 
