@@ -594,6 +594,7 @@ impl App {
             } else {
                 ""
             },
+            bands: String::new(),
             align: letters(&aligned.on),
             align_note: aligned.note.id(),
             selected: self.room.selected(),

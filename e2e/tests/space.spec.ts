@@ -81,6 +81,28 @@ test('#view=space&align=xy で空間の X・Y をそろえ、原点の丸は辺�
   expect(problems).toEqual([]);
 });
 
+test('空間のカテゴリの軸に区画の帯を描き（data-bands）、引いて回しても替わらない。数の軸だけなら描かない', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#view=space&x=model&y=agent');
+  await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
+  // 種の行は名が 2〜3 個なので、どちらの軸も区画が太く、帯を描く（Z の出力トークンは数なので描かない）。
+  await expect(body(page)).toHaveAttribute('data-bands', 'xy');
+  // 引いて回しても、帯の軸は替わらない（既定の目で量る）。
+  const before = await body(page).getAttribute('data-origin');
+  const box = (await page.locator('canvas').boundingBox())!;
+  const from = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.35 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(from.x + 15 * k, from.y + 3 * k);
+  await page.mouse.up();
+  await expect(body(page)).not.toHaveAttribute('data-origin', before!);
+  await expect(body(page)).toHaveAttribute('data-bands', 'xy');
+
+  await openReady(page, '/#view=space&x=cost&y=outputTokens&z=turns');
+  await expect(body(page)).toHaveAttribute('data-bands', '');
+  expect(problems).toEqual([]);
+});
+
 test('#view=space&z=turns&x=role で、空間の割り当てが替わる', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/#view=space&z=turns&x=role');
