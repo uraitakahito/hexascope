@@ -1011,6 +1011,13 @@ impl View {
     }
 }
 
+/// frame の素の行 `row` の列 `column` の値の字（結んだ点の素の行を右の盤に出す。点の字 [`View::text`] と同じ書き方:
+/// 時刻は `YYYY-MM-DD HH:MM`（UTC）、数は列の桁と通貨の印、値の無い数は「—」、値の無い名と時刻は空）。無い列・行は空。
+pub fn cell(frame: &Frame, column: usize, row: usize) -> String {
+    let _ = (frame, column, row);
+    String::new()
+}
+
 /// 数の列の値 `x` の字（通貨の印は付けない。決まりは [`View::text`]）。
 fn written(field: &Field, x: f64) -> String {
     match field.decimals {
@@ -1046,6 +1053,39 @@ impl View {
 mod tests {
     use super::*;
     use crate::rows::{Answer, Columns};
+
+    #[test]
+    fn 素の行の値の字は_点の字と同じ書き方() {
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "time", "type": "datetime", "role": "time"},
+                {"name": "issue", "type": "string", "role": "dimension"},
+                {"name": "cost", "type": "number", "role": "measure", "currency": "USD", "decimals": 2},
+                {"name": "points", "type": "integer", "role": "measure"},
+                {"name": "minutes", "type": "number", "role": "measure", "currency": "EUR"}
+            ],
+            "values": [
+                ["2026-12-01T10:05:30Z", null],
+                ["A-1", null],
+                [1.5, null],
+                [12000, null],
+                [0.0015, 3.0]
+            ]
+        });
+        let frame = crate::Frame::parse(&frame.to_string()).unwrap();
+        let row: Vec<String> = (0..5).map(|c| cell(&frame, c, 0)).collect();
+        assert_eq!(
+            row,
+            ["2026-12-01 10:05", "A-1", "$1.50", "12,000", "EUR 0.0015"]
+        );
+        let row: Vec<String> = (0..5).map(|c| cell(&frame, c, 1)).collect();
+        assert_eq!(row, ["", "", "—", "—", "EUR 3"]);
+        // 無い列・無い行は空。
+        assert_eq!(cell(&frame, 5, 0), "");
+        assert_eq!(cell(&frame, 0, 2), "");
+    }
 
     #[test]
     fn 鍵は見せる字でなく値そのもので作り_数や時刻の鍵の列でも束ねた別の点は別の鍵() {

@@ -190,6 +190,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             from: "2026-10-28T12:34:56Z".to_owned(),
             to: "2026-11-28T12:34:56Z".to_owned(),
             source: None,
+            table: None,
         })
     );
     assert!(app.loading());
@@ -233,6 +234,13 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             source: "castlist".to_owned(),
             sources: String::new(),
             sources_at: String::new(),
+            kind: "source",
+            joined: String::new(),
+            kinds: String::new(),
+            kinds_at: String::new(),
+            unmatched: String::new(),
+            raw_rows: String::new(),
+            join_failure: "",
         }
     );
     let harness = harness(app);
@@ -270,6 +278,7 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
             from: "2026-11-21T12:34:56Z".to_owned(),
             to: "2026-11-28T12:34:56Z".to_owned(),
             source: None,
+            table: None,
         })
     );
     let status = app.status();
@@ -362,6 +371,13 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             source: "castlist".to_owned(),
             sources: String::new(),
             sources_at: String::new(),
+            kind: "source",
+            joined: String::new(),
+            kinds: String::new(),
+            kinds_at: String::new(),
+            unmatched: String::new(),
+            raw_rows: String::new(),
+            join_failure: "",
         }
     );
     assert!(!harness.state().loading());
@@ -467,6 +483,7 @@ fn 初めて開いて届かない時は_訳と_もう_1_度_の_button_を出す
             from: "2026-10-28T12:34:58Z".to_owned(),
             to: "2026-11-28T12:34:58Z".to_owned(),
             source: None,
+            table: None,
         })
     );
     // 読んでいる間は、読んでいる字に戻る。
@@ -667,6 +684,7 @@ fn 前に読み始めてから_10_分たつと読み直しを求め_たたなけ
             from: "2026-10-28T12:44:56Z".to_owned(),
             to: "2026-11-28T12:44:56Z".to_owned(),
             source: None,
+            table: None,
         })
     );
     assert!(app.loading());
@@ -1003,6 +1021,13 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             source: "castlist".to_owned(),
             sources: String::new(),
             sources_at: String::new(),
+            kind: "source",
+            joined: String::new(),
+            kinds: String::new(),
+            kinds_at: String::new(),
+            unmatched: String::new(),
+            raw_rows: String::new(),
+            join_failure: "",
         }
     );
     assert!(
@@ -4100,4 +4125,475 @@ fn data_の欄の_terms_に_割り当ての欄の用語の項を書く() {
     // 用語の無い答えでは空。
     let plain = loaded(answer(sample()));
     assert_eq!(plain.state().status().terms, "");
+}
+
+// ---- 結びの点の種類（手がかりの `joined` で名を付けた結び。左の盤の点の種類の段・`#points=`） ----
+
+/// 2 つ目の外の源の名（課題の見積もり。e2e の frame-stub.mjs の `/tracker` と同じ名）。
+const TRACKER: &str = "tracker";
+
+/// 結びの id と見せる名。
+const JOIN: &str = "issue-cost";
+const JOIN_LABEL: &str = "課題ごとの見積もりと額";
+
+/// castlist・外の源 e2e・tracker の 3 つ。
+fn three() -> Vec<String> {
+    vec!["castlist".to_owned(), STUB.to_owned(), TRACKER.to_owned()]
+}
+
+/// 課題の見積もりの表（tracker の既定の表）。課題 A-1・A-2・A-3 と、課題の無い行 1 つ（見積もり 1）。4 行・4 点。
+/// 手がかりの `joined` で、自分の表と e2e の使用量の表 `usage` の結び（課題で結び、この表の課題をみな残す）を述べる。
+fn issues() -> Value {
+    json!({
+        "protocol": "hexascope/1",
+        "source": {"name": TRACKER, "title": {"ja": "課題", "en": "Issues"}},
+        "from": "2026-10-28T12:34:56Z",
+        "to": "2026-11-28T12:34:56Z",
+        "asOf": "2026-11-28T12:30:00.000Z",
+        "fields": [
+            {"name": "time", "type": "datetime", "role": "time",
+             "label": {"ja": "更新した時刻", "en": "Updated at"}},
+            {"name": "issue", "type": "string", "role": "dimension", "key": true, "entity": "issue",
+             "label": {"ja": "課題", "en": "Issue"}},
+            {"name": "status", "type": "string", "role": "dimension",
+             "label": {"ja": "状態", "en": "Status"}},
+            {"name": "points", "type": "integer", "role": "measure", "unit": "{point}",
+             "label": {"ja": "見積もりの点数", "en": "Story points"}}
+        ],
+        "values": [
+            ["2026-11-20T09:00:00Z", "2026-11-21T09:00:00Z", "2026-11-22T09:00:00Z", "2026-11-23T09:00:00Z"],
+            ["A-1", "A-2", "A-3", null],
+            ["open", "done", "open", "open"],
+            [3, 5, 2, 1]
+        ],
+        "hints": {
+            "primary": "points",
+            "joined": [{
+                "id": JOIN,
+                "label": {"ja": JOIN_LABEL, "en": "Estimates and cost by issue"},
+                "tables": [{"source": TRACKER}, {"source": STUB, "table": "usage"}],
+                "on": "issue",
+                "require": {"left": 0}
+            }]
+        }
+    })
+}
+
+/// e2e の使用量の表（`usage`）。課題 A-1 の行を `a1` 行（額 1.5 と 0.5 を交互に）・A-2 の行 1 つ（2.0）・課題の源に無い B-9 の行
+/// 1 つ（4.0）・課題の無い行 1 つ（0.25）。
+fn usage_rows(a1: usize) -> Value {
+    let mut time = Vec::new();
+    let mut issue = Vec::new();
+    let mut model = Vec::new();
+    let mut cost = Vec::new();
+    for k in 0..a1 {
+        time.push(json!(format!("2026-11-27T10:{:02}:00Z", k)));
+        issue.push(json!("A-1"));
+        model.push(json!("opus"));
+        cost.push(json!(if k % 2 == 0 { 1.5 } else { 0.5 }));
+    }
+    for (t, i, m, c) in [
+        ("2026-11-27T11:00:00Z", json!("A-2"), "opus", 2.0),
+        ("2026-11-27T12:00:00Z", json!("B-9"), "opus", 4.0),
+        ("2026-11-27T13:00:00Z", json!(null), "haiku", 0.25),
+    ] {
+        time.push(json!(t));
+        issue.push(i);
+        model.push(json!(m));
+        cost.push(json!(c));
+    }
+    json!({
+        "protocol": "hexascope/1",
+        "source": {"name": STUB, "title": {"ja": "CI の回", "en": "CI runs"}},
+        "table": "usage",
+        "from": "2026-10-28T12:34:56Z",
+        "to": "2026-11-28T12:34:56Z",
+        "asOf": "2026-11-28T12:31:00.000Z",
+        "fields": [
+            {"name": "time", "type": "datetime", "role": "time"},
+            {"name": "issue", "type": "string", "role": "dimension", "entity": "issue",
+             "label": {"ja": "課題", "en": "Issue"}},
+            {"name": "model", "type": "string", "role": "dimension",
+             "label": {"ja": "モデル", "en": "Model"}},
+            {"name": "cost", "type": "number", "role": "measure", "currency": "USD", "decimals": 2,
+             "label": {"ja": "額", "en": "Cost"}}
+        ],
+        "values": [time, issue, model, cost],
+        "hints": {"primary": "cost"}
+    })
+}
+
+/// 使用量の表（A-1 の行は 2 つ）。5 行。
+fn usage_table() -> Value {
+    usage_rows(2)
+}
+
+/// 点の種類の段の button の中心（`data-kinds-at` の字の `k` 番目。0 は「源のまま」）。
+fn kind_at(harness: &Harness<'_, App>, k: usize) -> Pos2 {
+    let text = harness.state().status().kinds_at;
+    let spot = text
+        .split(';')
+        .nth(k)
+        .unwrap_or_else(|| panic!("data-kinds-at「{text}」に {k} 番目が在る"));
+    let (x, y) = spot.split_once(',').expect("x,y の形");
+    pos2(x.parse().unwrap(), y.parse().unwrap())
+}
+
+/// 源 tracker を出した画面（源の一覧は 3 つ）。
+fn on_tracker() -> Harness<'static, App> {
+    let mut app = App::starting("#source=tracker");
+    app.sources_loaded(three());
+    let request = app.poll(NOW).expect("tracker で読む");
+    assert_eq!(request.source.as_deref(), Some(TRACKER));
+    app.loaded(&stub_frame(issues()));
+    harness(app)
+}
+
+/// 結びを選び、結びの表を 2 つ読み終えた画面（`usage` は使用量の表の JSON）。
+fn joined_with(usage: Value) -> Harness<'static, App> {
+    let mut harness = on_tracker();
+    press(&mut harness, JOIN_LABEL);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(issues()));
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(usage));
+    harness.run();
+    harness
+}
+
+#[test]
+fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
+    // castlist の frame（結びを述べない）と、結びを述べない外の源の frame: どちらも今と同じ見え方。
+    let mut app = App::new();
+    app.sources_loaded(two());
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    let mut harness = harness(app);
+    let check = |harness: &Harness<'_, App>| {
+        assert!(!shown(harness, "点の種類"));
+        assert!(!shown(harness, "源のまま"));
+        let status = harness.state().status();
+        assert_eq!(status.kind, "source");
+        assert_eq!(
+            [
+                status.joined,
+                status.kinds,
+                status.kinds_at,
+                status.unmatched,
+                status.raw_rows
+            ],
+            ["", "", "", "", ""].map(str::to_owned)
+        );
+        assert_eq!(status.join_failure, "");
+    };
+    check(&harness);
+    press(&mut harness, STUB);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(runs()));
+    harness.run();
+    check(&harness);
+}
+
+#[test]
+fn 読んだ_frame_が結びを述べれば_源の段の下に点の種類の段を出し_源のままと結びの名を並べる() {
+    let harness = on_tracker();
+    for label in ["源", "点の種類", "源のまま", JOIN_LABEL] {
+        assert!(shown(&harness, label), "{label}");
+    }
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.joined.as_str()), ("source", ""));
+    assert_eq!(status.kinds, JOIN);
+    assert_eq!(status.sources, "castlist,e2e,tracker");
+    assert_eq!((status.rows, status.points), (4, 4));
+    // 段は左の盤（幅 236）の、源の切り替えの下・欄の割り当ての題の上。頭が「源のまま」。
+    let fields = harness.get_by_label("欄の割り当て").rect();
+    let source = source_at(&harness, 0);
+    for k in 0..2 {
+        let at = kind_at(&harness, k);
+        assert!(
+            at.x < 236.0 && at.y > source.y && at.y < fields.top(),
+            "{k}: {at:?}"
+        );
+    }
+    let raw = harness.get_by_label("源のまま").rect().center();
+    assert!((kind_at(&harness, 0) - raw).length() < 1.0);
+    let join = harness.get_by_label(JOIN_LABEL).rect().center();
+    assert!((kind_at(&harness, 1) - join).length() < 1.0);
+    assert_eq!(status.kinds_at.split(';').count(), 2);
+}
+
+#[test]
+fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_data_joined_が替わり_源の切り替えを隠す() {
+    let mut harness = on_tracker();
+    press(&mut harness, JOIN_LABEL);
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.joined.as_str()), ("joined", JOIN));
+    assert_eq!(
+        (status.state, status.rows, status.points),
+        ("loading", 0, 0)
+    );
+    // 結びは源をまたぐので、源の切り替えは出さない。点の種類の段は出したまま（源のままに戻せる）。
+    assert_eq!(status.sources, "");
+    assert!(!shown(&harness, "源"));
+    assert!(shown(&harness, "源のまま"));
+    assert!(shown(
+        &harness,
+        "結び「課題ごとの見積もりと額」の表を読んでいます…"
+    ));
+    // 結びの表を、並びの順に 1 つずつ読む（同じ期間）。castlist でない源には source を、既定でない表には table を付ける。
+    let first = harness.state_mut().poll(NOW + 1000).expect("tracker の表");
+    assert_eq!(
+        first.path(),
+        "/api/frame?from=2026-10-28T12:34:57Z&to=2026-11-28T12:34:57Z&source=tracker"
+    );
+    // 1 つ目の答えまでは、次を読まない。
+    assert_eq!(harness.state_mut().poll(NOW + 1500), None);
+    harness.state_mut().loaded(&stub_frame(issues()));
+    harness.run();
+    assert_eq!(harness.state().status().state, "loading");
+    let second = harness
+        .state_mut()
+        .poll(NOW + 2000)
+        .expect("e2e の usage の表");
+    assert_eq!(
+        second,
+        Request {
+            from: first.from.clone(),
+            to: first.to.clone(),
+            source: Some(STUB.to_owned()),
+            table: Some("usage".to_owned()),
+        }
+    );
+    assert_eq!(
+        second.path(),
+        "/api/frame?from=2026-10-28T12:34:57Z&to=2026-11-28T12:34:57Z&source=e2e&table=usage"
+    );
+    harness.state_mut().loaded(&stub_frame(usage_table()));
+    harness.run();
+    // 点は、課題の表の課題ごと（A-1・A-2・A-3）。行の数は、結んだ表の素の行の和（4 + 5）。
+    let status = harness.state().status();
+    assert_eq!((status.state, status.rows, status.points), ("ready", 9, 3));
+    assert_eq!((status.kind, status.joined.as_str()), ("joined", JOIN));
+    assert_eq!(status.kinds, JOIN);
+    assert_eq!(status.source, TRACKER);
+    assert_eq!(status.sources, "");
+    // 欄は結んだ点の列（鍵の列 issue と <表の番号>.<列の名>）で、画面の一般の決め方で埋める。
+    assert_eq!(
+        [status.x, status.y, status.color, status.size],
+        ["0.time", "0.points", "issue", "0.points"].map(str::to_owned)
+    );
+    // 欄の名は、列の名に表の名を添える（表の名は源の見せる名、表の名の在る表は「見せる名・表の名」）。鍵の列はそのまま。
+    assert!(shown(&harness, "見積もりの点数（課題）"));
+    assert!(shown(&harness, "更新した時刻（課題）"));
+    choose(&mut harness, "Y 軸", "額（CI の回・usage）");
+    assert_eq!(harness.state().status().y, "1.cost");
+    // 結べなかった物の注（表ごとに、鍵の無い行と相手の無い鍵。主の量の和）。
+    assert_eq!(harness.state().status().unmatched, "1/0,0.25/4");
+    assert!(shown(&harness, "結べなかった物"));
+    assert!(shown(
+        &harness,
+        "課題: 鍵の無い行 1・相手の無い鍵 0（見積もりの点数 の和）"
+    ));
+    assert!(shown(
+        &harness,
+        "CI の回・usage: 鍵の無い行 $0.25・相手の無い鍵 $4.00（額 の和）"
+    ));
+    assert_eq!(harness.state().status().join_failure, "");
+
+    // 源のままに戻す: 今の源（tracker）の既定の表を読み直し、源の切り替えも戻る。
+    press(&mut harness, "源のまま");
+    let status = harness.state().status();
+    assert_eq!((status.kind, status.joined.as_str()), ("source", ""));
+    let request = harness
+        .state_mut()
+        .poll(NOW + 3000)
+        .expect("tracker で読む");
+    assert_eq!(
+        (request.source.as_deref(), request.table.as_deref()),
+        (Some(TRACKER), None)
+    );
+    harness.state_mut().loaded(&stub_frame(issues()));
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.rows, status.points), (4, 4));
+    assert_eq!(status.sources, "castlist,e2e,tracker");
+    assert_eq!(status.unmatched, "");
+    assert!(!shown(&harness, "結べなかった物"));
+}
+
+#[test]
+fn 結んだ点を選ぶと_右の盤に表ごとの素の行を出し_多ければ数行とほかの行の数() {
+    let mut harness = joined_with(usage_table());
+    assert_eq!(harness.state().status().raw_rows, "");
+    // 点 0 は課題 A-1（課題の表の 1 行と、使用量の表の 2 行）。
+    let at = scatter_spot(&harness, 0);
+    click_at(&mut harness, at);
+    let status = harness.state().status();
+    assert_ne!(status.selected, "");
+    assert_eq!(status.raw_rows, "1,2");
+    assert!(shown(&harness, "素の行"));
+    for label in ["状態: open", "見積もりの点数: 3", "額: $1.50", "額: $0.50"] {
+        assert!(shown(&harness, label), "{label}");
+    }
+    assert!(!shown(&harness, "ほか 0 行"));
+
+    // A-1 の行が 5 つなら、3 行までと「ほか 2 行」。
+    let mut harness = joined_with(usage_rows(5));
+    let at = scatter_spot(&harness, 0);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().raw_rows, "1,5");
+    assert!(shown(&harness, "ほか 2 行"));
+    // 源のままに戻せば、素の行は出さない。
+    press(&mut harness, "源のまま");
+    assert_eq!(harness.state().status().raw_rows, "");
+}
+
+#[test]
+fn 入口の_points_は源の一覧を待ち_源の既定の表を順に読んで結びを探し_source_より勝つ() {
+    let mut app = App::starting("#points=issue-cost&source=e2e&days=7");
+    let status = app.status();
+    assert_eq!((status.kind, status.joined.as_str()), ("joined", JOIN));
+    // 源の一覧が届くまで読まない。
+    assert_eq!(app.poll(NOW), None);
+    app.sources_loaded(three());
+    // 一覧の順に、源の既定の表を読んで、結びを述べた frame を探す（#source= は読み飛ばす）。
+    let request = app.poll(NOW + 1000).expect("castlist を読む");
+    assert_eq!((request.source, request.table), (None, None));
+    assert_eq!(request.from, "2026-11-21T12:34:57Z");
+    app.loaded(&answer(sample()));
+    let request = app.poll(NOW + 1000).expect("e2e を読む");
+    assert_eq!(
+        (request.source.as_deref(), request.table),
+        (Some(STUB), None)
+    );
+    app.loaded(&stub_frame(runs()));
+    let request = app.poll(NOW + 1000).expect("tracker を読む");
+    assert_eq!(request.source.as_deref(), Some(TRACKER));
+    app.loaded(&stub_frame(issues()));
+    // 見つけたら、結びの表を読む。
+    let request = app.poll(NOW + 1000).expect("結びの表 0");
+    assert_eq!(
+        (request.source.as_deref(), request.table),
+        (Some(TRACKER), None)
+    );
+    app.loaded(&stub_frame(issues()));
+    let request = app.poll(NOW + 1000).expect("結びの表 1");
+    assert_eq!(
+        (request.source.as_deref(), request.table.as_deref()),
+        (Some(STUB), Some("usage"))
+    );
+    app.loaded(&stub_frame(usage_table()));
+    let harness = harness(app);
+    let status = harness.state().status();
+    assert_eq!((status.state, status.rows, status.points), ("ready", 9, 3));
+    assert_eq!((status.kind, status.joined.as_str()), ("joined", JOIN));
+    // 今の源は、結びを述べた源（源のままに戻すと、その源）。
+    assert_eq!(status.source, TRACKER);
+    assert_eq!(status.sources, "");
+    assert_eq!(harness.state().period(), Period::Week);
+}
+
+#[test]
+fn 入口の_points_の結びがどの源にも無ければ_源のままで出し帯に訳を出す() {
+    let mut app = App::starting("#points=nope");
+    app.sources_loaded(two());
+    assert_eq!(app.poll(NOW).expect("castlist").source, None);
+    app.loaded(&answer(sample()));
+    assert_eq!(app.poll(NOW).expect("e2e").source.as_deref(), Some(STUB));
+    // 読めない源は飛ばす。
+    app.failed(Failure::Source);
+    // 見つからない: 源のまま（castlist）で読む。
+    let request = app.poll(NOW).expect("castlist で読む");
+    assert_eq!((request.source, request.table), (None, None));
+    let status = app.status();
+    assert_eq!((status.kind, status.joined.as_str()), ("source", ""));
+    assert_eq!(status.join_failure, "missing");
+    app.loaded(&answer(sample()));
+    let harness = harness(app);
+    let status = harness.state().status();
+    assert_eq!((status.state, status.points), ("ready", 4));
+    assert_eq!(status.source, "castlist");
+    assert!(shown(
+        &harness,
+        "#points の結び「nope」を述べた表が見つからないので、源のままで出しています。"
+    ));
+
+    // 一覧が読めなければ、castlist だけを探す。
+    let mut app = App::starting("#points=nope");
+    assert!(app.sources_request());
+    assert_eq!(app.poll(NOW), None);
+    app.sources_failed();
+    assert_eq!(app.poll(NOW + 1000).expect("castlist").source, None);
+    app.loaded(&answer(sample()));
+    assert_eq!(app.poll(NOW + 1000).expect("源のまま").source, None);
+    assert_eq!(app.status().join_failure, "missing");
+}
+
+#[test]
+fn 結びの表を読めない時と結べない時は_描かずに訳を出し_源のままに戻せる() {
+    // 読めない: 結びの表の 2 つ目が届かない。
+    let mut harness = on_tracker();
+    press(&mut harness, JOIN_LABEL);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(issues()));
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().failed(Failure::Source);
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.state, status.points), ("error", 0));
+    assert_eq!(status.join_failure, "read");
+    assert!(shown(
+        &harness,
+        "結び「課題ごとの見積もりと額」を描けません"
+    ));
+    assert!(shown(
+        &harness,
+        "表 e2e/usage を読めません（e2e に届きません）"
+    ));
+    assert!(shown(&harness, "源のまま"));
+    // 読み直す: 結びの表を初めから読む。
+    press(&mut harness, RELOAD);
+    let request = harness.state_mut().poll(NOW + 2000).expect("結びの表 0");
+    assert_eq!(request.source.as_deref(), Some(TRACKER));
+
+    // 結べない: 使用量の表に、鍵の entity の列が無い。
+    let mut usage = usage_table();
+    usage["fields"][1].as_object_mut().unwrap().remove("entity");
+    let harness = joined_with(usage);
+    let status = harness.state().status();
+    assert_eq!((status.state, status.join_failure), ("error", "entity"));
+    assert!(shown(
+        &harness,
+        "表 e2e/usage に、鍵 issue の列がありません"
+    ));
+
+    // 結んで出した後の読み直しで読めなければ、出したまま帯に訳を出す。
+    let mut harness = joined_with(usage_table());
+    assert!(harness.state_mut().poll(NOW + 1000 + REFRESH_MS).is_some());
+    harness.state_mut().failed(Failure::Busy);
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!((status.state, status.points), ("ready", 3));
+    assert_eq!(status.join_failure, "read");
+    assert!(
+        harness
+            .query_by_label_contains(
+                "結び「課題ごとの見積もりと額」を描けません: 表 tracker を読めません"
+            )
+            .is_some()
+    );
+}
+
+#[test]
+fn 結びの表のどれかが途中までなら_どの表かを帯に出す() {
+    let mut usage = usage_table();
+    usage["truncated"] = json!(true);
+    usage["truncatedBy"] = json!("time");
+    let harness = joined_with(usage);
+    let status = harness.state().status();
+    assert_eq!((status.state, status.truncated), ("ready", "time"));
+    assert!(shown(
+        &harness,
+        "途中まで: 表 CI の回・usage は源が途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。"
+    ));
 }

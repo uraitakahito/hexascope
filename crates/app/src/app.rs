@@ -815,6 +815,7 @@ impl App {
                 .map(|at| format!("{:.1},{:.1}", at.x, at.y))
                 .collect::<Vec<_>>()
                 .join(";"),
+            ..Status::default()
         }
     }
 

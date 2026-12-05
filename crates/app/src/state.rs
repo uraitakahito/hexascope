@@ -473,6 +473,8 @@ pub struct Start {
     pub pinned: Pinned,
     /// 入口の源（`source=<名>`）。無いか `castlist` なら無い（castlist）。
     pub source: Option<String>,
+    /// 入口の点の種類（`points=<結びの id>`）。無ければ源のまま。
+    pub points: Option<String>,
 }
 
 impl Start {
@@ -724,6 +726,8 @@ pub struct Request {
     pub to: String,
     /// 読む源（外の源の名）。castlist なら無い（`source` を付けない）。
     pub source: Option<String>,
+    /// 読む表の名（結びの表）。源の既定の表なら無い（`table` を付けない）。
+    pub table: Option<String>,
 }
 
 impl Request {
@@ -734,6 +738,7 @@ impl Request {
             from: utc(to - days * 24 * 60 * 60),
             to: utc(to),
             source: None,
+            table: None,
         }
     }
 
@@ -1015,6 +1020,22 @@ pub struct Status {
     /// 源の切り替えの button の中心（`data-sources-at`。画面の点の単位の `x,y` を、`sources` の順に `;` でつなぐ）。
     /// 切り替えを描いていなければ空。
     pub sources_at: String,
+    /// 今の点の種類（`data-kind`。`source`（源のまま）・`joined`（名を付けた結び））。
+    pub kind: &'static str,
+    /// 今の結びの id（`data-joined`）。源のままなら空。
+    pub joined: String,
+    /// 左の盤の点の種類の段に出している結びの id（`data-kinds`。`,` でつなぐ）。段を出していなければ空。
+    pub kinds: String,
+    /// 点の種類の段の button の中心（`data-kinds-at`。`sources_at` と同じ形で、頭が「源のまま」、後が `kinds` の順）。
+    /// 段を描いていなければ空。
+    pub kinds_at: String,
+    /// 結べなかった物の数（`data-unmatched`。表ごとに `<鍵の無い行>/<相手の無い鍵>` を、結びの表の順に `,` でつなぐ）。
+    /// 結んだ点を出していなければ空。
+    pub unmatched: String,
+    /// 選んだ結んだ点の、表ごとの素の行の数（`data-raw-rows`。結びの表の順に `,` でつなぐ）。選んでいない時・源のままの時は空。
+    pub raw_rows: String,
+    /// 結びを描けない訳の id（`data-join-failure`。`read`・`table`・`entity`・`within`・`missing`）。無ければ空。
+    pub join_failure: &'static str,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -1090,6 +1111,22 @@ mod tests {
         assert_eq!(
             request.path(),
             "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&source=e2e"
+        );
+    }
+
+    #[test]
+    fn 結びの表の問いには_既定でない表に_table_を付ける() {
+        let mut request = Request::back(NOW, 7);
+        assert_eq!(request.table, None);
+        request.table = Some("usage".to_owned());
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&table=usage"
+        );
+        request.source = Some("e2e".to_owned());
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&source=e2e&table=usage"
         );
     }
 
@@ -1324,19 +1361,50 @@ mod tests {
     }
 
     #[test]
-    fn hash_の_points_と_recorded_は知らない名として読み飛ばす() {
+    fn hash_の_recorded_は知らない名として読み飛ばし_points_は結びの_id_として読む() {
         assert_eq!(
-            Start::parse("#points=issues&recorded=1&days=7", usage()),
+            Start::parse("#recorded=1&days=7", usage()),
             Start::parse("#days=7", usage())
         );
-        for hash in [
-            "#points=issues",
-            "#points=usage",
-            "#recorded=1",
-            "#recorded=0",
-        ] {
+        for hash in ["#recorded=1", "#recorded=0"] {
             assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
+        // 0.17.0 までの点の種類の名（issues・usage）も、結びの id の形なので、結びの id として読む（無い結びなら、画面が
+        // 源のままに落として帯に出す）。
+        assert_eq!(
+            Start::parse("#points=issues&days=7", usage()),
+            Start {
+                points: Some("issues".to_owned()),
+                ..Start::parse("#days=7", usage())
+            }
+        );
+    }
+
+    #[test]
+    fn hash_の_points_は結びの_id_の形だけを読み_source_と一緒でも両方を控える() {
+        let points = |hash: &str| Start::parse(hash, usage()).points;
+        assert_eq!(points("#points=issue-cost"), Some("issue-cost".to_owned()));
+        assert_eq!(points("#days=7&points=a1"), Some("a1".to_owned()));
+        // 結びの id の形（英小文字で始まり、英小文字・数字・`-`）でない字・空は無い。
+        for hash in [
+            "",
+            "#points=",
+            "#points=1a",
+            "#points=-a",
+            "#points=Issue",
+            "#points=a%20b",
+        ] {
+            assert_eq!(points(hash), None, "{hash}");
+        }
+        // 同じ名が 2 度在れば、後の物（読めない字は読み飛ばし、前の物のまま）。
+        assert_eq!(points("#points=a&points=b"), Some("b".to_owned()));
+        assert_eq!(points("#points=a&points=B"), Some("a".to_owned()));
+        // source と一緒でも、どちらも控える（どちらが勝つかは画面が決める。[`crate::App::starting`]）。
+        let start = Start::parse("#source=e2e&points=issue-cost", usage());
+        assert_eq!(
+            (start.source.as_deref(), start.points.as_deref()),
+            (Some("e2e"), Some("issue-cost"))
+        );
     }
 
     #[test]
