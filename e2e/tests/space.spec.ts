@@ -121,6 +121,25 @@ test('#view=space&z=turns&x=role で、空間の割り当てが替わる', async
   expect(problems).toEqual([]);
 });
 
+test('散布図のカテゴリの軸に区画の帯を描き（data-scatter-bands）、空間の印とは別', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#x=model&y=cost');
+  await expect(body(page)).toHaveAttribute('data-view', 'scatter');
+  // 横のモデル（種の行は名が 2〜3 個）は帯を描く。縦の金額は数なので描かない。空間の印（data-bands）は空。
+  await expect(body(page)).toHaveAttribute('data-scatter-bands', 'x');
+  await expect(body(page)).toHaveAttribute('data-bands', '');
+  expect(problems).toEqual([]);
+});
+
+// 別の試験にする（同じ頁で `#` だけを替える goto は、頁を読み直さない）。
+test('散布図の軸がみな数なら、区画の帯を描かない（data-scatter-bands は空）', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#x=cost&y=outputTokens');
+  await expect(body(page)).toHaveAttribute('data-x', 'cost');
+  await expect(body(page)).toHaveAttribute('data-scatter-bands', '');
+  expect(problems).toEqual([]);
+});
+
 test('散布図で開くと、data-view は scatter で、data-z・data-selected・data-renderer は空（#x は散布図の割り当てに効く）', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/#x=role&z=turns');

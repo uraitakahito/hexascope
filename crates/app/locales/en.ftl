@@ -111,6 +111,7 @@ axis-side-x = X
 axis-side-y = Y
 axis-name = { $side }: { $dim }
 axis-name-cell = { $side }: { $dim }  1 cell = { $unit }
+axis-name-spread = { $side }: { $dim } (jittered)
 unit-month = 1 mo
 unit-week = 1 wk
 unit-day = 1 d

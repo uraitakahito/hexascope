@@ -886,6 +886,9 @@ pub struct Status {
     /// 空間で、カテゴリの区画の帯と境の線を描いた軸の字（`xy` など。[`Status::align`] と同じ形。描いていなければ空）。
     /// 既定の目で量るので、回しても寄っても替わらない。散布図の時は空。
     pub bands: String,
+    /// 散布図で、カテゴリの区画の帯と境の線を描いた軸の字（`x`・`y`・`xy`。描いていなければ空）。今の範囲で量るので、
+    /// 寄せると替わる。散布図の枚が見えていない時は空。
+    pub scatter_bands: String,
     /// 今の画面のそろえの状態（[`Note::id`]: `aligned`・`free`・`squashed`・`none`）。
     pub align_note: &'static str,
     /// 選んだ点の鍵の字（[`Chosen::text`]）。選んでいない時と、散布図の時は空。
