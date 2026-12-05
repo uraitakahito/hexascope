@@ -1,0 +1,545 @@
+//! 外の源（設定 `HEXASCOPE_SOURCES`）: 源の一覧の道 `GET /api/sources` と、`GET /api/frame?source=<名>` の中継。
+//! 偽の源（frame をそのまま返す server）を process の中に立て、hexascope の Router を直に呼び、答えと、偽の源が受けた要求
+//! （`fake.seen()`）の両方を見る。castlist の翻訳（`source` が無い・`castlist`）の中身は `frame.rs` で見る。
+mod common;
+
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::http::{Request, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get as route;
+use common::castlist::{Ledger, row_at, usage_routes};
+use common::{Fake, get, json, nowhere, refused, send, with_host};
+use hexascope::Config;
+use hexascope::config::Settings;
+use hexascope_core::frame::Frame;
+use serde_json::{Value, json};
+
+/// いちばん小さい frame（本の「源を作る」の例）。改行と字下げも、そのまま画面に返るかを見る。
+const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
+
+/// 偽の源の道。
+const PATH: &str = "/frames/ci";
+
+const DAY: (&str, &str) = ("2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z");
+
+/// `/api/frame` に、源の名を付けて聞く path。
+fn frame(source: &str) -> String {
+    format!("/api/frame?source={source}&from={}&to={}", DAY.0, DAY.1)
+}
+
+/// 環境変数の代わりの名と値から設定を読み、Router を組む（castlist に聞く先は、書くだけで、つながない所）。
+fn app(sources: &str, config: Config) -> Router {
+    app_on("http://127.0.0.1:9", sources, config)
+}
+
+fn app_on(castlist: &str, sources: &str, config: Config) -> Router {
+    let settings = Settings::read(|name| match name {
+        "HEXASCOPE_CASTLIST_URL" => Some(castlist.to_owned()),
+        "HEXASCOPE_SOURCES" => Some(sources.to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    hexascope::app_with(&settings, config)
+}
+
+/// この答えを返す偽の源（道は [`PATH`]）。
+async fn source(reply: fn() -> Response) -> Fake {
+    Fake::start(Router::new().route(PATH, route(move || async move { reply() }))).await
+}
+
+/// 偽の源を 1 つ、名 `ci` で書いた設定。
+fn ci(fake: &Fake) -> String {
+    format!("ci={}{PATH}", fake.url())
+}
+
+fn minimal() -> Response {
+    json(StatusCode::OK, MINIMAL)
+}
+
+/// 502 `BadGateway` の形。`code` を確かめ、`message` を返す。
+fn bad_gateway(
+    status: StatusCode,
+    headers: &axum::http::HeaderMap,
+    body: &str,
+    code: &str,
+) -> String {
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{code}: {body}");
+    let (message, got) = refused(headers, body, "BadGateway");
+    assert_eq!(got, code, "{body}");
+    message
+}
+
+#[tokio::test]
+async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞く先の_url_は出さない() {
+    let (status, headers, body) = send(
+        &app(
+            "ci-runs=http://127.0.0.1:18900/frames/ci,b2=http://source.box:8080",
+            Config::default(),
+        ),
+        get("/api/sources"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+    assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    // castlist が先で、外の源は書いた順。
+    assert_eq!(
+        got,
+        json!({"sources": [
+            {"name": "castlist", "kind": "builtin"},
+            {"name": "ci-runs", "kind": "external"},
+            {"name": "b2", "kind": "external"},
+        ]})
+    );
+    // 聞く先（host・port・path）は、画面に出さない。
+    for word in ["18900", "frames", "source.box", "http"] {
+        assert!(!body.contains(word), "{word}: {body}");
+    }
+
+    // 設定が無ければ、castlist だけ。
+    let (status, _, body) = send(&common::app(), get("/api/sources")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        got,
+        json!({"sources": [{"name": "castlist", "kind": "builtin"}]})
+    );
+
+    // 守りの層を通る: 外の Host は 403、書く method は 405。
+    let (status, _, _) = send(
+        &common::app(),
+        with_host("GET", "/api/sources", "evil.example"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = send(
+        &common::app(),
+        with_host("POST", "/api/sources", "127.0.0.1:8804"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文をそのまま返す() {
+    let fake = source(minimal).await;
+    let app = app(&ci(&fake), Config::default());
+    // 時刻は UTC のミリ秒にそろえて送る。頁の印は、URL にそのまま書けない字も、もらった字のまま送る。
+    let path = "/api/frame?source=ci&from=2026-12-01T09:00:00.1234%2B09:00&to=2026-12-08T00:00:00Z\
+                &table=runs-2&next=a%20b%2B%2F%3D%26c";
+    let (status, headers, body) = send(&app, get(path)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // 本文は、源が返した字のまま（並べ直しも、詰めも、足しもしない）。
+    assert_eq!(body, MINIMAL);
+    Frame::parse(&body).unwrap();
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+    assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
+    assert_eq!(headers.get(header::CONTENT_SECURITY_POLICY), None);
+
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].method, "GET");
+    assert_eq!(seen[0].path(), PATH);
+    let query = seen[0].query();
+    assert_eq!(query["from"], "2026-12-01T00:00:00.123Z");
+    assert_eq!(query["to"], "2026-12-08T00:00:00Z");
+    assert_eq!(query["table"], "runs-2");
+    assert_eq!(query["next"], "a b+/=&c");
+    assert_eq!(query.len(), 4, "{query:?}");
+
+    // table と next は、書かなければ送らない。
+    let (status, _, body) = send(&app, get(&frame("ci"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let query = fake.seen()[1].query();
+    assert_eq!(query.len(), 2, "{query:?}");
+    assert_eq!(query["from"], DAY.0);
+    assert_eq!(query["to"], DAY.1);
+
+    // 覚えない: 聞かれるたびに源を読む。
+    let (status, _, _) = send(&app, get(&frame("ci"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(fake.seen().len(), 3);
+}
+
+#[tokio::test]
+async fn 源には_host_を聞く先の_host_のまま送り_browser_から来た_header_は渡さない() {
+    let fake = source(minimal).await;
+    // localhost で書いた源には、Host: localhost:<port> で送る（castlist の翻訳のように 127.0.0.1 に替えない）。
+    let app = app(
+        &format!("ci=http://localhost:{}{PATH}", fake.addr.port()),
+        Config::default(),
+    );
+    let request = Request::get(frame("ci"))
+        .header(header::HOST, "127.0.0.1:8804")
+        .header(header::ORIGIN, "http://127.0.0.1:8804")
+        .header(header::COOKIE, "a=b")
+        .header(header::REFERER, "http://127.0.0.1:8804/")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = send(&app, request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        seen[0].header("host"),
+        Some(format!("localhost:{}", fake.addr.port()).as_str())
+    );
+    for name in ["origin", "cookie", "referer"] {
+        assert_eq!(seen[0].header(name), None, "{name}");
+    }
+
+    // 127.0.0.1 で書いた源には、port 付きの Host: 127.0.0.1:<port>。
+    let app = self::app(&ci(&fake), Config::default());
+    let (status, _, _) = send(&app, get(&frame("ci"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fake.seen()[1].header("host"),
+        Some(fake.addr.to_string().as_str())
+    );
+}
+
+#[tokio::test]
+async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じで_外の源には聞かない() {
+    let castlist =
+        Fake::start(usage_routes(Ledger::new(vec![row_at("u-1", "2026-12-02T00:00:00Z")])).0).await;
+    let fake = source(minimal).await;
+    let app = app_on(&castlist.url(), &ci(&fake), Config::default());
+    let plain = format!("/api/frame?from={}&to={}", DAY.0, DAY.1);
+    let (status, _, without) = send(&app, get(&plain)).await;
+    assert_eq!(status, StatusCode::OK, "{without}");
+    let (status, _, named) = send(&app, get(&frame("castlist"))).await;
+    assert_eq!(status, StatusCode::OK, "{named}");
+    let parse = |body: &str| -> Value {
+        let mut value: Value = serde_json::from_str(body).unwrap();
+        // 答えた時刻（偽の castlist が問いごとに替える）のほかは同じ。
+        value.as_object_mut().unwrap().remove("asOf");
+        value
+    };
+    assert_eq!(parse(&without), parse(&named));
+    let got = Frame::parse(&named).unwrap();
+    assert_eq!(got.source.name, "castlist");
+    assert_eq!(got.rows(), 1);
+    assert_eq!(castlist.seen().len(), 2);
+    assert_eq!(fake.seen().len(), 0);
+}
+
+#[tokio::test]
+async fn 知らない源の名は_404_で_どこにも聞かない() {
+    let fake = source(minimal).await;
+    let app = app(&ci(&fake), Config::default());
+    for name in ["nope", "CI", "", "ci%2Fx"] {
+        let (status, headers, body) = send(&app, get(&frame(name))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}: {body}");
+        let (message, code) = refused(&headers, &body, "NotFound");
+        assert_eq!(code, "errors.source.unknown");
+        assert_eq!(message, "知らない源の名");
+    }
+    assert_eq!(fake.seen().len(), 0);
+}
+
+#[tokio::test]
+async fn 引数が無い_読めない_table_の字が違う問いは_400_で_源に聞かない() {
+    let fake = source(minimal).await;
+    let app = app(&ci(&fake), Config::default());
+    for (path, code) in [
+        ("/api/frame?source=ci", "errors.rows.missing"),
+        (
+            "/api/frame?source=ci&from=2026-12-01T00:00:00Z",
+            "errors.rows.missing",
+        ),
+        ("/api/frame?source=ci&from=x&to=y", "errors.rows.time"),
+        (
+            "/api/frame?source=ci&from=2026-01-01T00:00:00Z&to=2027-01-03T00:00:00Z",
+            "errors.rows.tooLong",
+        ),
+        (
+            "/api/frame?source=ci&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&table=Runs",
+            "errors.source.table",
+        ),
+        (
+            "/api/frame?source=ci&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&table=",
+            "errors.source.table",
+        ),
+    ] {
+        let (status, headers, body) = send(&app, get(path)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        let (_, got) = refused(&headers, &body, "ValidationException");
+        assert_eq!(got, code, "{path}");
+    }
+    assert_eq!(fake.seen().len(), 0);
+}
+
+#[tokio::test]
+async fn 源の答えが_frame_として読めない_版が違う_2xx_でない時は_502_で_中身を出さない() {
+    type Reply = fn() -> Response;
+    let unreadable: [(&str, Reply); 6] = [
+        ("JSON でない", || {
+            json(StatusCode::OK, "<html>秘密の字</html>")
+        }),
+        ("版が違う", || {
+            json(
+                StatusCode::OK,
+                &MINIMAL.replace("hexascope/1", "hexascope/2"),
+            )
+        }),
+        ("要る欄が無い", || {
+            json(StatusCode::OK, r#"{"protocol":"hexascope/1","秘密の字":1}"#)
+        }),
+        ("列の長さが違う", || {
+            json(StatusCode::OK, &MINIMAL.replace("[12.5, 4.0]", "[12.5]"))
+        }),
+        ("UTF-8 でない", || {
+            (StatusCode::OK, Bytes::from_static(&[0xff, 0xfe, b'{'])).into_response()
+        }),
+        ("空の本文", || StatusCode::OK.into_response()),
+    ];
+    for (what, reply) in unreadable {
+        let fake = source(reply).await;
+        let (status, headers, body) =
+            send(&app(&ci(&fake), Config::default()), get(&frame("ci"))).await;
+        let message = bad_gateway(status, &headers, &body, "errors.source.invalid");
+        assert_eq!(
+            message, "源の答えが受け渡しの形（hexascope/1）でない",
+            "{what}"
+        );
+        assert!(!body.contains("秘密"), "{what}: {body}");
+        // 送り直さない。
+        assert_eq!(fake.seen().len(), 1, "{what}");
+    }
+
+    let failed: [(&str, Reply); 4] = [
+        ("500", || {
+            json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                r#"{"message":"秘密の字"}"#,
+            )
+        }),
+        ("404", || json(StatusCode::NOT_FOUND, MINIMAL)),
+        // 移した先へは、ついて行かない。
+        ("302", || {
+            (
+                StatusCode::FOUND,
+                [(header::LOCATION, "http://127.0.0.1:9/elsewhere")],
+            )
+                .into_response()
+        }),
+        ("204", || StatusCode::NO_CONTENT.into_response()),
+    ];
+    for (what, reply) in failed {
+        let fake = source(reply).await;
+        let (status, headers, body) =
+            send(&app(&ci(&fake), Config::default()), get(&frame("ci"))).await;
+        let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
+        assert_eq!(message, "源に聞けない", "{what}");
+        assert!(!body.contains("秘密"), "{what}: {body}");
+        assert_eq!(fake.seen().len(), 1, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn 源が落ちている時は_502() {
+    let app = app(&format!("ci={}/frames", nowhere().await), Config::default());
+    let started = Instant::now();
+    let (status, headers, body) = send(&app, get(&frame("ci"))).await;
+    let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
+    assert_eq!(message, "源に聞けない");
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+/// どの問いにも、答える前に `delay` 待つ偽の源と、同時に捌いていた問いの、いちばん多かった数。
+async fn slow_source(delay: Duration) -> (Fake, Arc<AtomicUsize>) {
+    let running = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let (r, m) = (running.clone(), most.clone());
+    let routes = Router::new().route(
+        PATH,
+        route(move || {
+            let (running, most) = (r.clone(), m.clone());
+            async move {
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                most.fetch_max(now, Ordering::SeqCst);
+                tokio::time::sleep(delay).await;
+                running.fetch_sub(1, Ordering::SeqCst);
+                minimal()
+            }
+        }),
+    );
+    (Fake::start(routes).await, most)
+}
+
+#[tokio::test]
+async fn 源を読む全体の期限を過ぎれば_502_並んで待つ内に過ぎれば_503() {
+    // 既定は、castlist を読む全体と同じ 15 秒で、/api/frame の時間切れより短い。
+    assert_eq!(hexascope::SOURCE_BUDGET, Duration::from_secs(15));
+    assert_eq!(hexascope::SOURCE_BUDGET, hexascope::UPSTREAM_BUDGET);
+    assert!(hexascope::SOURCE_BUDGET < hexascope::ROWS_TIMEOUT);
+    assert_eq!(Config::default().source_budget, hexascope::SOURCE_BUDGET);
+
+    // どの問いにも 3 秒かかる源。期限は 500 ms。
+    let (fake, _) = slow_source(Duration::from_secs(3)).await;
+    let app = app(
+        &ci(&fake),
+        Config {
+            source_budget: Duration::from_millis(500),
+            ..Config::default()
+        },
+    );
+    let first = {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let started = Instant::now();
+            let answer = send(&app, get(&frame("ci"))).await;
+            (answer, started.elapsed())
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // 2 つ目は、1 つ目が読む間、並んで待ち、期限で断る。
+    let started = Instant::now();
+    let (status, headers, body) = send(&app, get(&frame("ci"))).await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let (message, code) = refused(&headers, &body, "Unavailable");
+    assert_eq!(code, "errors.source.waited");
+    assert_eq!(
+        message,
+        "源を読む順が、期限までに回ってこなかった。少し待ってから送り直す"
+    );
+    assert!(
+        took >= Duration::from_millis(350) && took < Duration::from_millis(1500),
+        "{took:?}"
+    );
+
+    // 1 つ目は、読む間に期限が来て 502。
+    let ((status, headers, body), took) = first.await.unwrap();
+    bad_gateway(status, &headers, &body, "errors.source.upstream");
+    assert!(
+        took >= Duration::from_millis(500) && took < Duration::from_millis(1500),
+        "{took:?}"
+    );
+    assert_eq!(fake.seen().len(), 1);
+}
+
+#[tokio::test]
+async fn 源を読むのは_源ごとに_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503() {
+    assert_eq!(hexascope::MAX_WAITING, 4);
+    let (fake, most) = slow_source(Duration::from_millis(300)).await;
+    let app = app(&ci(&fake), Config::default());
+    let mut waiting = Vec::new();
+    for _ in 0..5 {
+        let app = app.clone();
+        waiting.push(tokio::spawn(
+            async move { send(&app, get(&frame("ci"))).await },
+        ));
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // 6 つ目は、並ばせずに断る。
+    let started = Instant::now();
+    let (status, headers, body) = send(&app, get(&frame("ci"))).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let (message, code) = refused(&headers, &body, "Unavailable");
+    assert_eq!(code, "errors.source.busy");
+    assert_eq!(
+        message,
+        "源を読む問いが並びすぎている。少し待ってから送り直す"
+    );
+    assert!(started.elapsed() < Duration::from_millis(150));
+    // その間も、castlist の翻訳の道は、源の並びに関わらず受ける（ここの castlist は届かないので 502）。
+    let (status, _, _) = send(
+        &app,
+        get(&format!("/api/frame?from={}&to={}", DAY.0, DAY.1)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+
+    for task in waiting {
+        let (status, _, body) = task.await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, MINIMAL);
+    }
+    assert_eq!(fake.seen().len(), 5);
+    assert_eq!(most.load(Ordering::SeqCst), 1, "源を同時に読むのは 1 つ");
+}
+
+/// 64 KiB ずつ、終わり無く流れる本文（大きさを言わない）。
+struct Endless;
+
+impl http_body::Body for Endless {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from(vec![
+            b' ';
+            64 * 1024
+        ])))))
+    }
+}
+
+#[tokio::test]
+async fn 大きすぎる答えは_読みながら数えて切り_502() {
+    assert_eq!(hexascope::SOURCE_MAX_BYTES, 8 * 1024 * 1024);
+    assert_eq!(
+        Config::default().source_max_bytes,
+        hexascope::SOURCE_MAX_BYTES
+    );
+    let config = || Config {
+        source_max_bytes: 1024 * 1024,
+        ..Config::default()
+    };
+    type Reply = fn() -> Response;
+    let replies: [(&str, Reply); 2] = [
+        // 大きさを言う答え（上限より 1 字多い）。
+        ("Content-Length", || {
+            json(
+                StatusCode::OK,
+                &format!("{MINIMAL}{}", " ".repeat(1024 * 1024 + 1 - MINIMAL.len())),
+            )
+        }),
+        // 大きさを言わずに、終わり無く流す答え。
+        ("終わらない", || {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                Body::new(Endless),
+            )
+                .into_response()
+        }),
+    ];
+    for (what, reply) in replies {
+        let fake = source(reply).await;
+        let started = Instant::now();
+        let (status, headers, body) = send(&app(&ci(&fake), config()), get(&frame("ci"))).await;
+        let message = bad_gateway(status, &headers, &body, "errors.source.tooLarge");
+        assert_eq!(message, "源の答えが 1 MiB を超えた", "{what}");
+        assert!(started.elapsed() < Duration::from_secs(2), "{what}");
+    }
+
+    // 上限ちょうどは受ける（後ろの空白も、そのまま返す）。
+    let fake = source(|| {
+        json(
+            StatusCode::OK,
+            &format!("{MINIMAL}{}", " ".repeat(1024 * 1024 - MINIMAL.len())),
+        )
+    })
+    .await;
+    let (status, _, body) = send(&app(&ci(&fake), config()), get(&frame("ci"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.len(), 1024 * 1024);
+}

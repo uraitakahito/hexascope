@@ -74,6 +74,13 @@ pub const ROWS_TIMEOUT: Duration = Duration::from_secs(20);
 /// 本文の上限（axum の既定と同じ 2 MiB）。超えれば 413 `PayloadTooLarge` で返す。
 pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
+/// 外の源を読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）にかけてよい長さ。castlist を読む全体の長さ
+/// （[`UPSTREAM_BUDGET`]）と同じで、`/api/frame` の時間切れ（[`ROWS_TIMEOUT`]）より短い。
+pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
+
+/// 外の源の答えの本文の上限。読みながら数え、越えれば切って 502。
+pub const SOURCE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
 /// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -89,6 +96,10 @@ pub struct Config {
     pub max_pages: usize,
     /// `/licenses/<名>` が読む folder（既定は [`DEFAULT_LICENSES_DIR`]。image の `/licenses`）。
     pub licenses_dir: PathBuf,
+    /// 外の源を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`SOURCE_BUDGET`]）。
+    pub source_budget: Duration,
+    /// 外の源の答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
+    pub source_max_bytes: usize,
 }
 
 impl Default for Config {
@@ -100,6 +111,8 @@ impl Default for Config {
             upstream_budget: UPSTREAM_BUDGET,
             max_pages: MAX_PAGES,
             licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
+            source_budget: SOURCE_BUDGET,
+            source_max_bytes: SOURCE_MAX_BYTES,
         }
     }
 }

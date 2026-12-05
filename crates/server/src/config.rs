@@ -26,6 +26,29 @@ pub struct Settings {
     pub castlist: String,
     /// 手伝いの種類の解説の JSON の URL（[`parse_docs_url`] で確かめた字）。無ければ、画面は解説を出さない。
     pub agent_docs: Option<String>,
+    /// 外の源（`HEXASCOPE_SOURCES`。書いた順）。無ければ、源は castlist だけ。
+    pub sources: Vec<Source>,
+}
+
+/// 組み込みの源（castlist の翻訳）の名。
+pub const CASTLIST_SOURCE: &str = "castlist";
+
+/// 外の源 1 つ（`HEXASCOPE_SOURCES` の 1 項目）。frame（`hexascope/1`）をそのまま返す。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// 名（英小文字・数字・`-`。英小文字か数字で始まる。frame の `source.name` と同じ決まり）。
+    pub name: String,
+    /// つなぐ先で、送る `Host` の字（`<host>:<port>`）。
+    pub authority: String,
+    /// 聞く道（`/` で始まる。書かなければ `/`）。
+    pub path: String,
+}
+
+impl Source {
+    /// 聞く先の URL（記録に書く字）。
+    pub fn url(&self) -> String {
+        format!("http://{}{}", self.authority, self.path)
+    }
 }
 
 impl Settings {
@@ -49,6 +72,7 @@ impl Settings {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
             agent_docs,
+            sources: Vec::new(),
         })
     }
 }
@@ -248,6 +272,134 @@ mod tests {
                 "{value}: {error}"
             );
             assert!(error.ends_with(&format!("（{value}）")), "{value}: {error}");
+        }
+    }
+
+    fn source(name: &str, authority: &str, path: &str) -> Source {
+        Source {
+            name: name.to_owned(),
+            authority: authority.to_owned(),
+            path: path.to_owned(),
+        }
+    }
+
+    #[test]
+    fn 源の一覧は_書かなければ空で_書けば書いた順の名と聞く先() {
+        assert_eq!(read(&[CASTLIST]).unwrap().sources, []);
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_SOURCES", "")])
+                .unwrap()
+                .sources,
+            []
+        );
+        let settings = read(&[
+            CASTLIST,
+            (
+                "HEXASCOPE_SOURCES",
+                "ci-runs=http://127.0.0.1:18900/frames/ci,b2=http://Source.box:8080,x=http://localhost:1/a/b-c_d.e~f/",
+            ),
+        ])
+        .unwrap();
+        assert_eq!(
+            settings.sources,
+            [
+                source("ci-runs", "127.0.0.1:18900", "/frames/ci"),
+                // path を書かなければ /。
+                source("b2", "Source.box:8080", "/"),
+                source("x", "localhost:1", "/a/b-c_d.e~f/"),
+            ]
+        );
+        assert_eq!(
+            settings.sources[0].url(),
+            "http://127.0.0.1:18900/frames/ci"
+        );
+        assert_eq!(settings.sources[1].url(), "http://Source.box:8080/");
+    }
+
+    #[test]
+    fn 源の一覧の項目の形が違えば_項目を書いて断る() {
+        for (value, item) in [
+            ("ci", "ci"),
+            ("=http://h:1", "=http://h:1"),
+            (",", ""),
+            ("ci=http://h:1,", ""),
+            ("ci=http://h:1,,b=http://h:2", ""),
+            ("ci=", "ci="),
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_SOURCES", value)]).unwrap_err(),
+                format!(
+                    "HEXASCOPE_SOURCES は 名=http://<host>:<port>/<path> を , で並べた形（{item}）"
+                ),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn 源の名の字が違えば_名を書いて断る() {
+        for name in ["CI", "c_i", "-ci", "c i", "c.i", "名"] {
+            assert_eq!(
+                read(&[
+                    CASTLIST,
+                    ("HEXASCOPE_SOURCES", &format!("{name}=http://h:1/x"))
+                ])
+                .unwrap_err(),
+                format!(
+                    "HEXASCOPE_SOURCES の名は 英小文字・数字・- だけで、英小文字か数字で始まる（{name}）"
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn 源の名が重なれば_castlist_と同じ名も_断る() {
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_SOURCES", "castlist=http://h:1/x")]).unwrap_err(),
+            "HEXASCOPE_SOURCES の名 castlist は、組み込みの源（castlist）の名と重なる"
+        );
+        assert_eq!(
+            read(&[
+                CASTLIST,
+                (
+                    "HEXASCOPE_SOURCES",
+                    "a=http://h:1/x,b=http://h:2,a=http://h:3"
+                )
+            ])
+            .unwrap_err(),
+            "HEXASCOPE_SOURCES の名 a が 2 度ある"
+        );
+    }
+
+    #[test]
+    fn 源の聞く先の形が違えば_名と値を書いて断る() {
+        for url in [
+            "https://h:1/x",
+            "ftp://h:1/x",
+            "h:1/x",
+            "http://h/x",
+            "http://h",
+            "http://h:/x",
+            "http://h:0/x",
+            "http://h:99999/x",
+            "http://:1/x",
+            "http://h:1/x?y=1",
+            "http://h:1/x#a",
+            "http://h:1?y",
+            "http://u@h:1/x",
+            "http://u:p@h:1/x",
+            "http://h:1/a b",
+            "http://h:1/a%20b",
+            "http://h_1:1/x",
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_SOURCES", &format!("ci={url}"))]).unwrap_err(),
+                format!(
+                    "HEXASCOPE_SOURCES の ci は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけ（{url}）"
+                ),
+                "{url}"
+            );
         }
     }
 

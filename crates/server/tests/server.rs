@@ -49,7 +49,14 @@ impl Drop for Server {
 impl Server {
     /// port を 0 にして起こし（空いた port を OS に選ばせる）、stdout に出た待ち受けの行から、取れた port を読む。
     fn start() -> Self {
-        let mut child = command(&[("HEXASCOPE_LISTEN", "127.0.0.1:0"), CASTLIST])
+        Self::start_with(&[])
+    }
+
+    /// 待ち受ける所と castlist に聞く先に、`env` を足して起こす。
+    fn start_with(env: &[(&str, &str)]) -> Self {
+        let mut env = env.to_vec();
+        env.extend([("HEXASCOPE_LISTEN", "127.0.0.1:0"), CASTLIST]);
+        let mut child = command(&env)
             .stdout(Stdio::piped())
             .spawn()
             .expect("hexascope-server を起こす");
@@ -143,7 +150,7 @@ impl Server {
 #[test]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）が出る。
+    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）と、外の源の名（無ければ -）が出る。
     assert!(
         server
             .line
@@ -154,7 +161,7 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=-"),
+            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- sources=-"),
         "{}",
         server.line
     );
@@ -325,6 +332,66 @@ fn castlist_に聞く先が読めない値なら_訳を出して起きない() {
             )),
             "{url}: {out}"
         );
+        assert!(!out.contains(" listen="), "{out}");
+    }
+}
+
+#[test]
+fn 外の源を書けば_起きた時の行に_書いた順の名が出て_聞く先は出さない() {
+    let server = Server::start_with(&[(
+        "HEXASCOPE_SOURCES",
+        "ci-runs=http://127.0.0.1:9/frames/ci,b2=http://localhost:9",
+    )]);
+    assert!(
+        server
+            .line
+            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- sources=ci-runs,b2"),
+        "{}",
+        server.line
+    );
+    assert!(!server.line.contains("/frames/ci"), "{}", server.line);
+    let (status, answer) = server.get("/api/sources", "127.0.0.1");
+    assert_eq!(status, 200, "{answer}");
+    assert!(
+        answer.ends_with(
+            r#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"ci-runs","kind":"external"},{"name":"b2","kind":"external"}]}"#
+        ),
+        "{answer}"
+    );
+}
+
+#[test]
+fn 外の源の一覧が読めない値なら_訳を出して起きない() {
+    for (value, want) in [
+        (
+            "ci",
+            "HEXASCOPE_SOURCES は 名=http://<host>:<port>/<path> を , で並べた形（ci）",
+        ),
+        (
+            "CI=http://127.0.0.1:9",
+            "HEXASCOPE_SOURCES の名は 英小文字・数字・- だけで、英小文字か数字で始まる（CI）",
+        ),
+        (
+            "castlist=http://127.0.0.1:9",
+            "HEXASCOPE_SOURCES の名 castlist は、組み込みの源（castlist）の名と重なる",
+        ),
+        (
+            "a=http://127.0.0.1:9,a=http://127.0.0.1:10",
+            "HEXASCOPE_SOURCES の名 a が 2 度ある",
+        ),
+        (
+            "ci=https://127.0.0.1:9/x",
+            "HEXASCOPE_SOURCES の ci は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけ（https://127.0.0.1:9/x）",
+        ),
+    ] {
+        let (code, out) = refuses(&[
+            ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+            CASTLIST,
+            ("HEXASCOPE_SOURCES", value),
+        ]);
+        assert_eq!(code, Some(1), "{value}: {out}");
+        assert!(out.contains("ERROR"), "{value}: {out}");
+        assert!(out.contains(want), "{value}: {out}");
         assert!(!out.contains(" listen="), "{out}");
     }
 }
