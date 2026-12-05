@@ -1,10 +1,12 @@
 //! memory の測り: 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/frame` を
-//! 1 度呼び、その process の memory の山（peak RSS）を出す。
+//! 1 度呼び、その process の memory の山（peak RSS）を出す。もう 1 つは、その castlist の翻訳と、上限ちょうど（4 MiB に近い）の
+//! frame を返す外の源の中継を、同時に 1 度ずつ呼んだ時の山を出す。
 //!
 //! 遅いので、ふだんの `cargo test` と CI では流さない（`#[ignore]`）。流し方（出す binary と同じ release の作りで測る）:
 //!
 //! ```sh
 //! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_frame_で_1_度返した時の_memory_の山
+//! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山
 //! ```
 //!
 //! 偽の castlist は、この試験の process の中に立てる（測る binary とは別の process なので、偽の castlist の memory は数に入らない）。
@@ -144,15 +146,17 @@ async fn castlist_at_limit() -> (Fake, Arc<AtomicUsize>) {
     (Fake::start(routes).await, sent)
 }
 
-/// 本物の binary を起こし、`path` を 1 度呼んで止める。返すのは、pid・起きた直後の RSS（KiB）・かかった時間・本文・
-/// その子の memory の山（byte。`wait4` で、その子だけの物を読む）。
+/// 起こした本物の binary（pid・待ち受けた port・起きた直後の RSS（KiB））。
+struct Served {
+    pid: u32,
+    port: u16,
+    before: u64,
+}
+
+/// 本物の binary を起こす（`sources` は設定 `HEXASCOPE_SOURCES`）。止めるのは [`stop`]。
 // 子は std の wait でなく wait4 で待つ（その子だけの memory の山を読むため）。
 #[allow(clippy::zombie_processes)]
-fn serve_once(
-    castlist: &str,
-    agent_docs: Option<&str>,
-    path: &str,
-) -> (u32, u64, Duration, Vec<u8>, u64) {
+fn start(castlist: &str, agent_docs: Option<&str>, sources: Option<&str>) -> Served {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hexascope-server"));
     for (name, _) in std::env::vars() {
         if name.starts_with("HEXASCOPE_") {
@@ -164,6 +168,9 @@ fn serve_once(
         .env("HEXASCOPE_CASTLIST_URL", castlist);
     if let Some(docs) = agent_docs {
         command.env("HEXASCOPE_AGENT_DOCS_URL", docs);
+    }
+    if let Some(sources) = sources {
+        command.env("HEXASCOPE_SOURCES", sources);
     }
     let mut child = command
         .stdout(Stdio::piped())
@@ -179,8 +186,15 @@ fn serve_once(
     // 残りの行は読み捨てる（pipe を詰まらせない）。
     std::thread::spawn(move || for _ in lines.map_while(Result::ok) {});
     let pid = child.id();
-    let before = rss_now(pid);
+    Served {
+        pid,
+        port,
+        before: rss_now(pid),
+    }
+}
 
+/// `path` を 1 度呼び、かかった時間と本文を返す（200 でなければ落ちる）。
+fn fetch(port: u16, path: &str) -> (Duration, Vec<u8>) {
     let started = Instant::now();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("つなぐ");
     stream
@@ -200,16 +214,19 @@ fn serve_once(
         .position(|w| w == b"\r\n\r\n")
         .expect("頭と本文の境");
     let head = String::from_utf8_lossy(&answer[..split]).into_owned();
-    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert!(head.starts_with("HTTP/1.1 200"), "{path}: {head}");
     let body = answer.split_off(split + 4);
+    (took, body)
+}
 
-    // 止めて、その子だけを待ち、その子の memory の山を読む（ほかの試験の子の山を混ぜない）。
+/// 止めて、その子だけを待ち、その子の memory の山（byte）を読む（ほかの試験の子の山を混ぜない）。
+fn stop(pid: u32) -> u64 {
     let status = Command::new("kill")
         .arg(pid.to_string())
         .status()
         .expect("kill");
     assert!(status.success());
-    // SAFETY: `usage` と `code` は、この関数が持つ値。wait4 は、`pid`（この関数が起こした子。std の wait はまだ呼んでいない）を
+    // SAFETY: `usage` と `code` は、この関数が持つ値。wait4 は、`pid`（[`start`] が起こした子。std の wait はまだ呼んでいない）を
     // 待って、そこに書くだけ。
     let (code, usage) = unsafe {
         let mut code: libc::c_int = 0;
@@ -229,12 +246,24 @@ fn serve_once(
     );
     let max = u64::try_from(usage.ru_maxrss).unwrap();
     // macOS は byte、Linux は KiB で返す。
-    let peak = if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         max
     } else {
         max * 1024
-    };
-    (pid, before, took, body, peak)
+    }
+}
+
+/// 本物の binary を起こし、`path` を 1 度呼んで止める。返すのは、pid・起きた直後の RSS（KiB）・かかった時間・本文・
+/// その子の memory の山（byte）。
+fn serve_once(
+    castlist: &str,
+    agent_docs: Option<&str>,
+    path: &str,
+) -> (u32, u64, Duration, Vec<u8>, u64) {
+    let served = start(castlist, agent_docs, None);
+    let (took, body) = fetch(served.port, path);
+    let peak = stop(served.pid);
+    (served.pid, served.before, took, body, peak)
 }
 
 fn gzip_len(body: &[u8]) -> usize {
@@ -286,6 +315,143 @@ async fn 上限ちょうどの行を_frame_で_1_度返した時の_memory_の�
     println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
     // 答えの列と frame を同時に持つ間が山。8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める
     // （2026-12-05 に測った山は 94.8 MiB。review-21）。
+    assert!(
+        mib(peak) < 150.0,
+        "memory の山が 150 MiB を越えた: {:.1} MiB",
+        mib(peak)
+    );
+}
+
+/// 外の源の答えの上限（`hexascope::SOURCE_MAX_BYTES`）。
+const SOURCE_LIMIT: usize = 4 * 1024 * 1024;
+
+/// 外の源の名。
+const SOURCE: &str = "big-frames";
+
+/// castlist と同じ期間（31 日）。外の源の frame の `from`・`to` も、この字。
+const WINDOW: (&str, &str) = ("2026-10-29T00:00:00Z", "2026-11-29T00:00:00Z");
+
+/// `n` 行の frame（時刻・席・model・手伝いの種類・額・トークン。数の多い列ばかりの、小さな行）。
+fn big_frame(n: usize) -> String {
+    let values = json!([
+        (0..n).map(at).collect::<Vec<_>>(),
+        (0..n)
+            .map(|i| format!("se.{}", i % SEATS))
+            .collect::<Vec<_>>(),
+        (0..n)
+            .map(|i| ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"][i % 3])
+            .collect::<Vec<_>>(),
+        (0..n)
+            .map(|i| ["main", "Explore", "Plan"][i % 3])
+            .collect::<Vec<_>>(),
+        (0..n)
+            .map(|i| 0.000_001 * (12_345 + i) as f64)
+            .collect::<Vec<_>>(),
+        (0..n).map(|i| 45_678 + i).collect::<Vec<_>>(),
+    ]);
+    json!({
+        "protocol": "hexascope/1",
+        "source": {"name": SOURCE, "title": {"ja": "大きな源", "en": "Big source"}},
+        "from": WINDOW.0,
+        "to": WINDOW.1,
+        "fields": [
+            {"name": "time", "type": "datetime", "role": "time"},
+            {"name": "actor", "type": "string", "role": "dimension", "key": true},
+            {"name": "model", "type": "string", "role": "dimension"},
+            {"name": "agent", "type": "string", "role": "dimension"},
+            {"name": "cost", "type": "number", "role": "measure", "currency": "USD"},
+            {"name": "tokens", "type": "integer", "role": "measure"},
+        ],
+        "values": values,
+    })
+    .to_string()
+}
+
+/// 上限（[`SOURCE_LIMIT`]）を越えない、いちばん多い行（1,000 行きざみ）の frame。
+fn frame_at_limit() -> (usize, String) {
+    let sample = big_frame(1000).len() - big_frame(0).len();
+    let mut n = (SOURCE_LIMIT - big_frame(0).len()) / sample * 1000;
+    let mut body = big_frame(n);
+    while body.len() > SOURCE_LIMIT {
+        n -= 1000;
+        body = big_frame(n);
+    }
+    (n, body)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "memory の測り。遅いので、手で流す（file の頭の命令）"]
+async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山() {
+    assert_eq!(hexascope::SOURCE_MAX_BYTES, SOURCE_LIMIT);
+    let (castlist, _) = castlist_at_limit().await;
+    let (rows, big) = frame_at_limit();
+    let big = Arc::new(big);
+    let answer = big.clone();
+    let source = Fake::start(Router::new().route(
+        "/frames/big",
+        get(move || {
+            let body = answer.clone();
+            async move { json(StatusCode::OK, &body) }
+        }),
+    ))
+    .await;
+    let castlist = castlist.url();
+    let sources = format!("{SOURCE}={}/frames/big", source.url());
+
+    let (pid, before, (castlist_took, castlist_body), (source_took, source_body), peak) =
+        tokio::task::spawn_blocking(move || {
+            let served = start(&castlist, Some(DOCS), Some(&sources));
+            let port = served.port;
+            // 2 つを同時に呼ぶ（castlist の翻訳と外の源の中継は、並びが別なので、同時に読む）。
+            let castlist = std::thread::spawn(move || {
+                fetch(
+                    port,
+                    &format!("/api/frame?from={}&to={}", WINDOW.0, WINDOW.1),
+                )
+            });
+            let source = std::thread::spawn(move || {
+                fetch(
+                    port,
+                    &format!(
+                        "/api/frame?source={SOURCE}&from={}&to={}",
+                        WINDOW.0, WINDOW.1
+                    ),
+                )
+            });
+            let castlist = castlist.join().unwrap();
+            let source = source.join().unwrap();
+            let peak = stop(served.pid);
+            (served.pid, served.before, castlist, source, peak)
+        })
+        .await
+        .unwrap();
+
+    let frame = Frame::parse(std::str::from_utf8(&castlist_body).unwrap()).unwrap();
+    assert_eq!(frame.rows(), PAGES * PER_PAGE);
+    assert!(!frame.truncated);
+    // 外の源の本文は、源が返した字のまま。
+    assert_eq!(source_body, big.as_bytes());
+    assert_eq!(
+        Frame::parse(std::str::from_utf8(&source_body).unwrap())
+            .unwrap()
+            .rows(),
+        rows
+    );
+
+    println!("hexascope-server (pid {pid})");
+    println!(
+        "  castlist の翻訳: {} 行・{:.1} MiB・{castlist_took:.2?}",
+        PAGES * PER_PAGE,
+        mib(castlist_body.len() as u64)
+    );
+    println!(
+        "  外の源の中継: {rows} 行・{:.2} MiB（{} byte。上限 {SOURCE_LIMIT} byte）・{source_took:.2?}",
+        mib(source_body.len() as u64),
+        source_body.len()
+    );
+    println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
+    println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
+    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33。2026-12-05 に測った山は 104.5〜110.6 MiB）。
     assert!(
         mib(peak) < 150.0,
         "memory の山が 150 MiB を越えた: {:.1} MiB",

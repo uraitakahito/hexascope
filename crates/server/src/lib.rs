@@ -1,15 +1,17 @@
 //! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
-//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 2 つ:
+//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:
 //! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
-//! castlist を呼ぶ所は `upstream.rs`）と `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
+//! castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外の源の frame の中継。`sources.rs`）と、`/api/sources`（源の一覧。
+//! `sources.rs`）と、`/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
 mod guard;
 mod licenses;
 mod rows;
+mod sources;
 mod upstream;
 mod web;
 
@@ -74,6 +76,14 @@ pub const ROWS_TIMEOUT: Duration = Duration::from_secs(20);
 /// 本文の上限（axum の既定と同じ 2 MiB）。超えれば 413 `PayloadTooLarge` で返す。
 pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
+/// 外の源を読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）にかけてよい長さ。castlist を読む全体の長さ
+/// （[`UPSTREAM_BUDGET`]）と同じで、`/api/frame` の時間切れ（[`ROWS_TIMEOUT`]）より短い。
+pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
+
+/// 外の源の答えの本文の上限。読みながら数え、越えれば切って 502。castlist の翻訳の答え（上限ちょうどで memory の山が
+/// 約 95 MiB）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
+pub const SOURCE_MAX_BYTES: usize = 4 * 1024 * 1024;
+
 /// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -89,6 +99,10 @@ pub struct Config {
     pub max_pages: usize,
     /// `/licenses/<名>` が読む folder（既定は [`DEFAULT_LICENSES_DIR`]。image の `/licenses`）。
     pub licenses_dir: PathBuf,
+    /// 外の源を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`SOURCE_BUDGET`]）。
+    pub source_budget: Duration,
+    /// 外の源の答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
+    pub source_max_bytes: usize,
 }
 
 impl Default for Config {
@@ -100,6 +114,8 @@ impl Default for Config {
             upstream_budget: UPSTREAM_BUDGET,
             max_pages: MAX_PAGES,
             licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
+            source_budget: SOURCE_BUDGET,
+            source_max_bytes: SOURCE_MAX_BYTES,
         }
     }
 }
@@ -114,12 +130,17 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
     let relay = Arc::new(rows::Relay::new(settings, &config));
     let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
     let answer_settings = Arc::new(settings.clone());
+    let list_settings = answer_settings.clone();
     let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route(rows::PATH, get(rows::frame))
         .route(
             CONFIG_PATH,
             get(move || async move { config_answer(&answer_settings) }),
+        )
+        .route(
+            sources::PATH,
+            get(move || async move { sources::list(&list_settings) }),
         );
     let licenses_dir = Arc::new(config.licenses_dir.clone());
     router =

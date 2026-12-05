@@ -30,19 +30,20 @@ JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djdk.net.hosts.file=/dev/null" ci/gen
 cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_frame_で_1_度返した時の_memory_の山   # /api/frame が上限ちょうどの行を返した時の memory の山と答えの大きさを測る（CI では流さない）
 ```
 
-設定は環境変数 3 つ。形が違えば、訳を出して起きない。
+設定は環境変数 4 つ。形が違えば、訳を出して起きない。
 
 | 名 | 中身 | 既定 |
 |---|---|---|
-| `HEXASCOPE_LISTEN` | 待ち受ける所。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`hexascope <版> listen=… castlist=… agent_docs=…`）に出る | `0.0.0.0:8080` |
+| `HEXASCOPE_LISTEN` | 待ち受ける所。port を `0` にすると、空いた port を OS が選び、起きた時の記録の行（`hexascope <版> listen=… castlist=… agent_docs=… sources=…`）に出る | `0.0.0.0:8080` |
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先。`http://<host>:<port>` の形だけ（path・`https://` は受けない） | 無い（要る） |
 | `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`。8804 では `https://uraitakahito.github.io/roster/agents.json`）。`https://<host>[:<port>]/<path>` の形だけ（試験のために `http://127.0.0.1:<port>/<path>`・`http://localhost:<port>/<path>` も）。host は小文字、path は英数字と `/`・`-`・`_`・`.`・`~` だけで、`/` で終わらず、`.`・`..`・空の段（`//`）が無い。書かなくてよい port（`https` の `:443`・`http` の `:80`）も書かない（CSP の `connect-src` にそのまま書き、画面がブラウザの読む URL と字のまま比べるため。`?`・`#`・`;`・`,`・空白・利用者の名は受けない）。画面の `/api/config` が返し、CSP の `connect-src` に足す | 無い（解説を出さない） |
+| `HEXASCOPE_SOURCES` | 外の源の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（名は英小文字・数字・`-` で、英小文字か数字で始まり、重ならず、`castlist` でない。道は無くてよく、英数字と `/`・`-`・`_`・`.`・`~` だけで、段に `.`・`..`・空（`//`）が無い。`https://`・`?`・`#`・利用者の名は受けない）。server だけが読み、画面にも CSP にも出さない | 無い（源は castlist だけ） |
 
 ## 置き場所
 
 | 所 | 中身 |
 |---|---|
-| `crates/server/` | server（package `hexascope`・binary `hexascope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 翻訳の道（`/api/frame`。castlist を読んで答えを組み、frame にして返す）・`src/upstream.rs` castlist を呼ぶ所・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
+| `crates/server/` | server（package `hexascope`・binary `hexascope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 翻訳の道（`/api/frame`。castlist を読んで答えを組み、frame にして返す）・`src/upstream.rs` castlist を呼ぶ所・`src/sources.rs` 外の源の一覧（`/api/sources`）と中継（`/api/frame?source=<名>`）・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`hexascope.js`・`hexascope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
 | `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/i18n.rs` 画面の字（訳の file を鍵で引く。下の「画面の字」）・`locales/<言語>.ftl` 訳の file・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/frame` を読んで frame を画面に渡す。開いた時と読み直しの時に、`/api/config` と、そこにある手伝いの種類の解説の JSON（roster の docs）を読んで渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
@@ -176,7 +177,7 @@ hexascope は自分の API の定義を持たない。castlist の定義（Smith
 | 層 | 中身 | 在り処 |
 |---|---|---|
 | 受け入れ | 本物の binary を空いた port で起こし、HTTP で叩く（起きる・設定の誤りで起きない・待ち受けられなければ起きない・守りが断った要求を記録に残す・止める合図で終わる） | `crates/server/tests/server.rs` |
-| 道筋 | castlist の代わりに、決めた答えを返す偽の server を process の中に立て、Router を直に呼ぶ。偽の server が受けた要求（method・path・引数・header）も見る | `crates/server/tests/` の `guard.rs`（守りの層・無い道）・`health.rs`・`web.rs`（画面を配る道: 型・`ETag` と 304・gzip・`HEAD`・入口の HTML に inline の script と style が無い。build した画面でも代わりの物でも通り、`HEXASCOPE_EXPECT_WEB=built` を付けると、build した物であることも見る。CI の job `web`）・`frame.rs`（翻訳の道: frame が翻訳と同じ・名の引き方と内訳の無い行・席の id・解説の結び・頁をまたぐ・窓に分ける・上限で切れた印・並び・読む順と待ち・引数の誤り・castlist に聞けない時・前の道 `/api/rows` が無い・時間切れ・答えの大きさの見積もり）・`config.rs`（`/api/config` の形と CSP・前の版で外した設定の名と道が無いこと）・`licenses.rs`（許しの文の道）・`nowhere.rs`（試験の道具の「だれも待っていない所」が使えるか）（道具は `crates/server/tests/common/`） |
+| 道筋 | castlist の代わりに、決めた答えを返す偽の server を process の中に立て、Router を直に呼ぶ。偽の server が受けた要求（method・path・引数・header）も見る | `crates/server/tests/` の `guard.rs`（守りの層・無い道）・`health.rs`・`web.rs`（画面を配る道: 型・`ETag` と 304・gzip・`HEAD`・入口の HTML に inline の script と style が無い。build した画面でも代わりの物でも通り、`HEXASCOPE_EXPECT_WEB=built` を付けると、build した物であることも見る。CI の job `web`）・`frame.rs`（翻訳の道: frame が翻訳と同じ・名の引き方と内訳の無い行・席の id・解説の結び・頁をまたぐ・窓に分ける・上限で切れた印・並び・読む順と待ち・引数の誤り・castlist に聞けない時・前の道 `/api/rows` が無い・時間切れ・答えの大きさの見積もり）・`sources.rs`（外の源: `/api/sources` の形・中継で引数が届き本文がそのまま返る・`Host` は源の host のまま・形の悪い答え・答えの型・問いと合わない答え（源の名・期間・表）・期限・外の源みなで 1 つの並び・大きすぎる答え・知らない源の名・源が落ちている時）・`config.rs`（`/api/config` の形と CSP・前の版で外した設定の名と道が無いこと）・`licenses.rs`（許しの文の道）・`nowhere.rs`（試験の道具の「だれも待っていない所」が使えるか）（道具は `crates/server/tests/common/`） |
 | 単体 | 外に触らない純な関数（設定の読み方 `crates/server/src/config.rs`・期間を窓に分ける `crates/core/src/window.rs`・行を列に移す・ラベルを引く `crates/core/src/rows.rs`・受け渡しの frame を読んで確かめる・書く `crates/core/src/frame.rs`・frame の行を束ねて点にする `crates/core/src/points.rs`・答えを使用量の frame にする翻訳 `crates/core/src/bridge.rs`・欄 `crates/core/src/dim.rs`・行のまとめと写し `crates/core/src/view.rs`・3D の空間 `crates/core/src/space.rs`・画面の描かない状態と URL の `#` の引数の読み方 `crates/app/src/state.rs`・`ETag` `crates/server/src/web.rs`）と、castlist を読む順の並び（`crates/server/src/rows.rs`） | 各 file の `#[cfg(test)]` |
 | 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」・散布図と空間の切り替えと画面ごとの割り当て・空間の目（引く・輪・2 度押し）とその決まり・押した点の盤と鍵で持つ選び）。空間の点は、画面が最後に描いた位置（`App::spot`）を指で押す。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
 | ブラウザ | 出した版の castlist と、同じ commit の hexascope（build した画面を埋め込んだ物）を、それぞれが自分で取った port（`127.0.0.1:0`）で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と画面と欄）・空間の画面の印（`data-view`・`data-z`・`data-renderer`）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |

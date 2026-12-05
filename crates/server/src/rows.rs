@@ -11,11 +11,14 @@
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
 //!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
+//!
+//! 引数 `source` が castlist でない名なら、ここでは読まず、外の源の中継（`sources.rs`）に渡す。
 use std::sync::Arc;
 use std::time::Duration;
 
 use aws_smithy_types::DateTime;
 use aws_smithy_types::date_time::Format;
+use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
@@ -29,8 +32,9 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant;
 
 use crate::Config;
-use crate::config::Settings;
+use crate::config::{CASTLIST_SOURCE, Settings};
 use crate::errors::{Text, reply};
+use crate::sources::Sources;
 use crate::upstream::{Castlist, Failed};
 
 /// frame の道の path。
@@ -59,16 +63,16 @@ pub const MAX_RANGE_DAYS: i64 = 366;
 
 /// 読む順を待つのを、断った訳。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Refusal {
+pub(crate) enum Refusal {
     /// 並びが一杯。
     Busy,
     /// 期限までに、順が回ってこなかった。
     Waited,
 }
 
-/// castlist を読む順（1 度に 1 つ）と、その並び。
+/// castlist（と、外の源みなで 1 つ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
 #[derive(Debug)]
-struct Queue {
+pub(crate) struct Queue {
     /// 読んでいる 1 つと、並んで待つ物の席。
     seats: Semaphore,
     /// 読む順（1 つだけ。待つ物は、並んだ順に通る）。
@@ -77,14 +81,14 @@ struct Queue {
 
 /// 読む順が来た印。落とすと、次の問いに順が回る。
 #[derive(Debug)]
-struct Turn<'a> {
+pub(crate) struct Turn<'a> {
     _seat: SemaphorePermit<'a>,
     _gate: SemaphorePermit<'a>,
 }
 
 impl Queue {
     /// 読むのは 1 度に 1 つ。`waiting` 個まで並んで待てる。
-    fn new(waiting: usize) -> Self {
+    pub(crate) fn new(waiting: usize) -> Self {
         Self {
             seats: Semaphore::new(1 + waiting),
             gate: Semaphore::new(1),
@@ -93,7 +97,7 @@ impl Queue {
 
     /// 読む順を待つ。並びが一杯なら、待たずに断る。`deadline` までに順が来なければ、断る。
     /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、席は空く。
-    async fn enter(&self, deadline: Instant) -> Result<Turn<'_>, Refusal> {
+    pub(crate) async fn enter(&self, deadline: Instant) -> Result<Turn<'_>, Refusal> {
         let seat = self.seats.try_acquire().map_err(|_| Refusal::Busy)?;
         match tokio::time::timeout_at(deadline, self.gate.acquire()).await {
             Ok(Ok(gate)) => Ok(Turn {
@@ -115,6 +119,8 @@ pub(crate) struct Relay {
     max_pages: usize,
     /// 手伝いの種類の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
     agent_docs: Option<String>,
+    /// 外の源（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
+    sources: Sources,
 }
 
 impl Relay {
@@ -126,15 +132,19 @@ impl Relay {
             budget: config.upstream_budget,
             max_pages: config.max_pages,
             agent_docs: settings.agent_docs.clone(),
+            sources: Sources::new(settings, config),
         }
     }
 }
 
-/// 引数。
+/// 引数。`source` が無いか `castlist` なら castlist の翻訳、ほかは外の源の中継（`table`・`next` は外の源にだけ渡す）。
 #[derive(Debug, Deserialize)]
 pub(crate) struct Params {
     from: Option<String>,
     to: Option<String>,
+    source: Option<String>,
+    pub(crate) table: Option<String>,
+    pub(crate) next: Option<String>,
 }
 
 fn invalid(message: &Text) -> Response {
@@ -196,7 +206,16 @@ pub(crate) async fn frame(
     State(relay): State<Arc<Relay>>,
     params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    let (answer, turn) = match collect(&relay, params).await {
+    let Ok(Query(params)) = params else {
+        return invalid(&Text::new("errors.rows.time"));
+    };
+    match params.source.as_deref() {
+        None | Some(CASTLIST_SOURCE) => {}
+        Some(name) => {
+            return relay.sources.relay(name, &params).await;
+        }
+    }
+    let (answer, turn) = match collect(&relay, &params).await {
         Ok(read) => read,
         Err(refused) => return *refused,
     };
@@ -210,40 +229,43 @@ pub(crate) async fn frame(
 }
 
 /// JSON の答え（控えさせない）。`Accept-Encoding: gzip` の問いには、縮める層が gzip にする。
-fn json(body: Vec<u8>) -> Response {
+pub(crate) fn json(body: impl Into<Body>) -> Response {
     (
         [
             (header::CONTENT_TYPE, "application/json"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        body,
+        body.into(),
     )
         .into_response()
 }
 
-/// 引数を確かめ、読む順を待って castlist を読み、答えにする。読む順（読んだ時は在る）は返し、呼ぶ側が答えを JSON にし終えるまで握る。
-/// 断る時は、その答え（400・502・503。大きいので箱に入れる）。
-async fn collect<'a>(
-    relay: &'a Relay,
-    params: Result<Query<Params>, QueryRejection>,
-) -> Result<(Answer, Option<Turn<'a>>), Box<Response>> {
-    // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
-    let deadline = Instant::now() + relay.budget;
-    let unreadable = || invalid(&Text::new("errors.rows.time"));
-    let Ok(Query(params)) = params else {
-        return Err(Box::new(unreadable()));
-    };
-    let (Some(from), Some(to)) = (params.from, params.to) else {
+/// 引数の期間 `[from, to)` を確かめ、UTC のミリ秒にそろえる（castlist の翻訳と外の源の中継で同じ）。
+/// 断る時は、その答え（400。大きいので箱に入れる）。
+pub(crate) fn window(params: &Params) -> Result<(OffsetDateTime, OffsetDateTime), Box<Response>> {
+    let (Some(from), Some(to)) = (params.from.as_deref(), params.to.as_deref()) else {
         return Err(Box::new(invalid(&Text::new("errors.rows.missing"))));
     };
-    let (Some(from), Some(to)) = (settle(&from), settle(&to)) else {
-        return Err(Box::new(unreadable()));
+    let (Some(from), Some(to)) = (settle(from), settle(to)) else {
+        return Err(Box::new(invalid(&Text::new("errors.rows.time"))));
     };
     if to - from > time::Duration::days(MAX_RANGE_DAYS) {
         return Err(Box::new(invalid(
             &Text::new("errors.rows.tooLong").with_n(MAX_RANGE_DAYS.unsigned_abs()),
         )));
     }
+    Ok((from, to))
+}
+
+/// 引数を確かめ、読む順を待って castlist を読み、答えにする。読む順（読んだ時は在る）は返し、呼ぶ側が答えを JSON にし終えるまで握る。
+/// 断る時は、その答え（400・502・503。大きいので箱に入れる）。
+async fn collect<'a>(
+    relay: &'a Relay,
+    params: &Params,
+) -> Result<(Answer, Option<Turn<'a>>), Box<Response>> {
+    // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
+    let deadline = Instant::now() + relay.budget;
+    let (from, to) = window(params)?;
 
     let windows = windows(from, to);
     let mut builder = Builder::new();

@@ -20,8 +20,8 @@ GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の�
 - `from`・`to`: 時刻の窓 `[from, to)`（始めは含み、終わりは含まない）。hexascope は UTC のミリ秒にそろえて送る。源は、その窓に入る行を返す（どの時刻の列で窓に入れるかは源が決め、`time` の役の列に書く）。
 - `next`: 前の答えの `next`（頁の印）。中身は源が決め、hexascope は読まずにそのまま返す。
 - `table`: 源が表をいくつか持つ時の、表の名。無ければ源の既定の表。答えの frame の `table` で名乗る。
-- 答え: `200` と `Content-Type: application/json` の frame 1 つ。誤りは `2xx` でない答え（本文は問わない）。hexascope は `GET` しか送らず、`Origin` と browser から来た header は渡さない。
-- 守り（hexascope の側）: 1 回の問いの時間・読む全体の時間・頁の数・行の数・答えの大きさに上限を持ち、超えればそこまでで切る（`truncated`）か、その源だけを「読めない」にする。上限の数は [概要](index.md) の「上限」。
+- 答え: `200` と `Content-Type: application/json`（引数 `; charset=…` は可）の frame 1 つ。誤りは `2xx` でない答え（本文は問わない。hexascope は `200` のほかの答えと、型の違う答えを、みな読めないとする）。frame は問いに合わせる: `source.name` は設定の源の名、`from`・`to` は問いの `from`・`to` と同じ時刻（字は源がそろえてよい）、問いに `table` があれば frame の `table` も同じ名。合わなければ、hexascope はその答えを読めないとする。hexascope は `GET` しか送らず、`Origin` と browser から来た header は渡さない。`Host` は、設定に書いた聞く先の `<host>:<port>` のまま。
+- 守り（hexascope の側）: 時間・同時に読む数（外の源みなで 1 つ）・答えの大きさ（源ごと）の上限を持ち、超えればその源だけを「読めない」（502・503）にする。外の源の答えは 1 度で読み切り、hexascope は切らない（切るのは源の側で、`truncated` で知らせる）。castlist の翻訳だけは、castlist の頁を辿るので、頁の数・行の数でも切る（`truncated`）。上限の数は [概要](index.md) の「上限」と「外の源」。
 
 ## frame
 
@@ -138,4 +138,4 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 
 castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。castlist の repo は変えない。
 
-server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。席の id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
+server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外の源の frame を、確かめてからそのまま返す。[概要](index.md) の「外の源」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。席の id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
