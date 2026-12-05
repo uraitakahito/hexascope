@@ -473,6 +473,8 @@ pub struct Start {
     pub pinned: Pinned,
     /// 入口の源（`source=<名>`）。無いか `castlist` なら無い（castlist）。
     pub source: Option<String>,
+    /// 入口の点の種類（`points=<結びの id>`）。無ければ源のまま。
+    pub points: Option<String>,
 }
 
 impl Start {
@@ -486,6 +488,8 @@ impl Start {
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
     /// `source` は入口の源の名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在る源かは、ここでは見ない（画面が
     /// `/api/sources` の一覧で見て、無い名なら castlist に落とす。[`crate::App::sources_loaded`]）。
+    /// `points` は入口の点の種類の結びの id（英小文字で始まり、英小文字・数字・`-`）。在る結びかは、ここでは見ない（画面が
+    /// 源の既定の表の手がかりで探し、在れば `source` を読み飛ばす。[`crate::App::starting`]）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
     /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、行の無い使用量の列 [`usage`] で読み、初めの答えが
@@ -538,6 +542,13 @@ impl Start {
                         start.source = None;
                     } else if frame::slug(value) {
                         start.source = Some(value.to_owned());
+                    }
+                    continue;
+                }
+                "points" => {
+                    // 結びの id の形でない字は読み飛ばす。在る結びかは、ここでは見ない（画面が源の frame の手がかりで探す）。
+                    if joined_id(value) {
+                        start.points = Some(value.to_owned());
                     }
                     continue;
                 }
@@ -635,6 +646,11 @@ impl Start {
     }
 }
 
+/// 結びの id の形（英小文字で始まり、英小文字・数字・`-`。受け渡しの定めの `joined` の `id`）か。
+fn joined_id(value: &str) -> bool {
+    value.starts_with(|c: char| c.is_ascii_lowercase()) && frame::slug(value)
+}
+
 /// URL の `%` の形（`%E5%BD%B9` など）を戻す（`+` は空白にしない。`#` の後ろは form の形でないため）。形が壊れている・UTF-8 にならない字は無い。
 fn unescape(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
@@ -724,6 +740,8 @@ pub struct Request {
     pub to: String,
     /// 読む源（外の源の名）。castlist なら無い（`source` を付けない）。
     pub source: Option<String>,
+    /// 読む表の名（結びの表）。源の既定の表なら無い（`table` を付けない）。
+    pub table: Option<String>,
 }
 
 impl Request {
@@ -734,17 +752,21 @@ impl Request {
             from: utc(to - days * 24 * 60 * 60),
             to: utc(to),
             source: None,
+            table: None,
         }
     }
 
-    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外の源なら `&source=<名>` を足す）。時刻は UTC の `Z` の字、源の名は
-    /// 英小文字・数字・`-` なので、そのまま書ける。
+    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外の源なら `&source=<名>` を、既定でない表なら `&table=<名>` を
+    /// 足す）。時刻は UTC の `Z` の字、源の名と表の名は英小文字・数字・`-` なので、そのまま書ける。
     pub fn path(&self) -> String {
-        let path = format!("/api/frame?from={}&to={}", self.from, self.to);
-        match &self.source {
-            Some(source) => format!("{path}&source={source}"),
-            None => path,
+        let mut path = format!("/api/frame?from={}&to={}", self.from, self.to);
+        if let Some(source) = &self.source {
+            path = format!("{path}&source={source}");
         }
+        if let Some(table) = &self.table {
+            path = format!("{path}&table={table}");
+        }
+        path
     }
 }
 
@@ -908,9 +930,30 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
     AgentDocs::from_raw(source, raw)
 }
 
-/// `/api/sources` の答えを、源の名の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
-/// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。
-pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<String>, String> {
+/// 源の一覧（`/api/sources`）の源 1 つ: 名と、表の一覧（`tables` の名の並び。並びの初めが既定の表。書かれていなければ無い）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub name: String,
+    pub tables: Option<Vec<String>>,
+}
+
+impl From<String> for Listed {
+    /// 表の一覧を知らない源。
+    fn from(name: String) -> Self {
+        Self { name, tables: None }
+    }
+}
+
+impl From<&str> for Listed {
+    fn from(name: &str) -> Self {
+        name.to_owned().into()
+    }
+}
+
+/// `/api/sources` の答えを、源の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
+/// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。源ごとの
+/// `tables` は、表の名の並びにする（見せる名 `label` は読まない）。
+pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
     if status != 200 {
         return Err(format!("/api/sources が {status}"));
     }
@@ -919,10 +962,35 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<String>, String> {
     let Some(list) = answer.get("sources").and_then(|s| s.as_array()) else {
         return Err("/api/sources の sources が並びでない".to_owned());
     };
-    let mut names = vec![CASTLIST.to_owned()];
-    for name in list.iter().filter_map(|s| s.get("name")?.as_str()) {
-        if frame::slug(name) && !names.iter().any(|n| n == name) {
-            names.push(name.to_owned());
+    let mut names: Vec<Listed> = vec![CASTLIST.into()];
+    for source in list {
+        let Some(name) = source.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        if !frame::slug(name) {
+            continue;
+        }
+        // 表の一覧: 各項の名（表の名の形の字だけ。2 度目は捨てる）。`tables` が並びでなければ、一覧を知らない源。
+        let tables = source
+            .get("tables")
+            .and_then(|t| t.as_array())
+            .map(|items| {
+                let mut tables: Vec<String> = Vec::new();
+                for table in items.iter().filter_map(|t| t.get("name")?.as_str()) {
+                    if frame::slug(table) && !tables.iter().any(|t| t == table) {
+                        tables.push(table.to_owned());
+                    }
+                }
+                tables
+            });
+        match names.iter_mut().find(|n| n.name == name) {
+            // castlist は頭に置いてある。一覧の castlist の項の表の一覧は、そこに書く（ほかの 2 度目の名は捨てる）。
+            Some(listed) if name == CASTLIST && listed.tables.is_none() => listed.tables = tables,
+            Some(_) => {}
+            None => names.push(Listed {
+                name: name.to_owned(),
+                tables,
+            }),
         }
     }
     Ok(names)
@@ -1015,6 +1083,22 @@ pub struct Status {
     /// 源の切り替えの button の中心（`data-sources-at`。画面の点の単位の `x,y` を、`sources` の順に `;` でつなぐ）。
     /// 切り替えを描いていなければ空。
     pub sources_at: String,
+    /// 今の点の種類（`data-kind`。`source`（源のまま）・`joined`（名を付けた結び））。
+    pub kind: &'static str,
+    /// 今の結びの id（`data-joined`）。源のままなら空。
+    pub joined: String,
+    /// 左の盤の点の種類の段に出している結びの id（`data-kinds`。`,` でつなぐ）。段を出していなければ空。
+    pub kinds: String,
+    /// 点の種類の段の button の中心（`data-kinds-at`。`sources_at` と同じ形で、頭が「源のまま」、後が `kinds` の順）。
+    /// 段を描いていなければ空。
+    pub kinds_at: String,
+    /// 結べなかった物の数（`data-unmatched`。表ごとに `<鍵の無い行>/<相手の無い鍵>` を、結びの表の順に `,` でつなぐ）。
+    /// 結んだ点を出していなければ空。
+    pub unmatched: String,
+    /// 選んだ結んだ点の、表ごとの素の行の数（`data-raw-rows`。結びの表の順に `,` でつなぐ）。選んでいない時・源のままの時は空。
+    pub raw_rows: String,
+    /// 結びを描けない訳の id（`data-join-failure`。`read`・`table`・`entity`・`within`・`missing`）。無ければ空。
+    pub join_failure: &'static str,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -1094,25 +1178,60 @@ mod tests {
     }
 
     #[test]
+    fn 結びの表の問いには_既定でない表に_table_を付ける() {
+        let mut request = Request::back(NOW, 7);
+        assert_eq!(request.table, None);
+        request.table = Some("usage".to_owned());
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&table=usage"
+        );
+        request.source = Some("e2e".to_owned());
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&source=e2e&table=usage"
+        );
+    }
+
+    #[test]
     fn 源の一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
         let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
         assert_eq!(
             read_sources(200, body),
-            Ok(vec![
-                "castlist".to_owned(),
-                "e2e".to_owned(),
-                "ci-runs".to_owned()
-            ])
+            Ok(vec!["castlist".into(), "e2e".into(), "ci-runs".into()])
         );
         // castlist が無ければ頭に足し、源の名の形でない名・2 度目の名・名の無い物は捨てる。
         let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
         assert_eq!(
             read_sources(200, body),
-            Ok(vec!["castlist".to_owned(), "e2e".to_owned()])
+            Ok(vec![Listed::from("castlist"), "e2e".into()])
         );
         assert!(read_sources(404, b"{}").is_err());
         assert!(read_sources(200, b"not json").is_err());
         assert!(read_sources(200, br#"{"sources":"castlist"}"#).is_err());
+    }
+
+    #[test]
+    fn 源の一覧の_tables_は表の名の並びで読み_形の悪い名は捨て_無いか並びでなければ無い() {
+        let body = br#"{"sources":[
+            {"name":"castlist","kind":"builtin","tables":[{"name":"usage","label":{"ja":"Usage"}},{"name":"events"}]},
+            {"name":"e2e","kind":"external"},
+            {"name":"tracker","tables":[{"name":"issues"},{"name":"Bad"},{"label":{}},{"name":"issues"}]},
+            {"name":"odd","tables":"issues"}
+        ]}"#;
+        let listed = |name: &str, tables: Option<&[&str]>| Listed {
+            name: name.to_owned(),
+            tables: tables.map(|t| t.iter().map(|n| (*n).to_owned()).collect()),
+        };
+        assert_eq!(
+            read_sources(200, body),
+            Ok(vec![
+                listed("castlist", Some(&["usage", "events"])),
+                listed("e2e", None),
+                listed("tracker", Some(&["issues"])),
+                listed("odd", None),
+            ])
+        );
     }
 
     #[test]
@@ -1324,19 +1443,50 @@ mod tests {
     }
 
     #[test]
-    fn hash_の_points_と_recorded_は知らない名として読み飛ばす() {
+    fn hash_の_recorded_は知らない名として読み飛ばし_points_は結びの_id_として読む() {
         assert_eq!(
-            Start::parse("#points=issues&recorded=1&days=7", usage()),
+            Start::parse("#recorded=1&days=7", usage()),
             Start::parse("#days=7", usage())
         );
-        for hash in [
-            "#points=issues",
-            "#points=usage",
-            "#recorded=1",
-            "#recorded=0",
-        ] {
+        for hash in ["#recorded=1", "#recorded=0"] {
             assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
+        // 0.17.0 までの点の種類の名（issues・usage）も、結びの id の形なので、結びの id として読む（無い結びなら、画面が
+        // 源のままに落として帯に出す）。
+        assert_eq!(
+            Start::parse("#points=issues&days=7", usage()),
+            Start {
+                points: Some("issues".to_owned()),
+                ..Start::parse("#days=7", usage())
+            }
+        );
+    }
+
+    #[test]
+    fn hash_の_points_は結びの_id_の形だけを読み_source_と一緒でも両方を控える() {
+        let points = |hash: &str| Start::parse(hash, usage()).points;
+        assert_eq!(points("#points=issue-cost"), Some("issue-cost".to_owned()));
+        assert_eq!(points("#days=7&points=a1"), Some("a1".to_owned()));
+        // 結びの id の形（英小文字で始まり、英小文字・数字・`-`）でない字・空は無い。
+        for hash in [
+            "",
+            "#points=",
+            "#points=1a",
+            "#points=-a",
+            "#points=Issue",
+            "#points=a%20b",
+        ] {
+            assert_eq!(points(hash), None, "{hash}");
+        }
+        // 同じ名が 2 度在れば、後の物（読めない字は読み飛ばし、前の物のまま）。
+        assert_eq!(points("#points=a&points=b"), Some("b".to_owned()));
+        assert_eq!(points("#points=a&points=B"), Some("a".to_owned()));
+        // source と一緒でも、どちらも控える（どちらが勝つかは画面が決める。[`crate::App::starting`]）。
+        let start = Start::parse("#source=e2e&points=issue-cost", usage());
+        assert_eq!(
+            (start.source.as_deref(), start.points.as_deref()),
+            (Some("e2e"), Some("issue-cost"))
+        );
     }
 
     #[test]

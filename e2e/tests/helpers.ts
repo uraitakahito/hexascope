@@ -24,6 +24,28 @@ export const WITH_SOURCES = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_SOURCE
 /** 外の源の代わり（e2e/frame-stub.mjs）。 */
 export const FRAME_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_FRAME_STUB_PORT}`;
 
+/** 外の源を 2 つ（frame-stub.mjs の e2e と tracker）設定した hexascope（castlist は上と同じ。playwright.config.ts の 8 つ目）。 */
+export const WITH_JOINS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_JOINS_PORT}`;
+
+/**
+ * frame-stub.mjs の tracker の表が述べる結び（tracker の課題の見積もりの表と、e2e の usage の表を、課題で結ぶ。課題の表の
+ * 課題をみな残す）を、画面が結んだ時の数。
+ */
+export const JOINED = {
+  id: 'issue-cost',
+  /** 源のまま（tracker の既定の表）: 4 行・4 点（課題 A-1・A-2・A-3 と、課題の無い行）。 */
+  source: { rows: 4, points: 4 },
+  /** 結んだ点: 素の行は 4 + 5 行・点は課題の表の課題ごとに 3 つ。 */
+  counts: { rows: 9, points: 3 },
+  /** 結んだ点の欄（画面の一般の決め方で埋める。散布図）。 */
+  slots: { x: '0.time', y: '0.points', color: 'issue', size: '0.points' },
+  /**
+   * 結べなかった物（表ごとに <鍵の無い行>/<相手の無い鍵>。主の量の和）: 課題の表は課題の無い行の見積もり 1、使用量の表は
+   * 課題の無い行の額 0.25 と、課題の表に無い B-9 の額 4。
+   */
+  unmatched: '1/0,0.25/4',
+};
+
 /** 外の源（frame-stub.mjs）の frame を、画面が数えた時の数と、手がかりの初めの割り当て（散布図）。 */
 export const STUB = {
   name: 'e2e',

@@ -42,6 +42,17 @@ const NAME_TRIES: usize = 6;
 /// 右の盤（選んだ点）の、名の列と値の列の間。
 const CHOSEN_GAP: f32 = 10.0;
 
+/// 結んだ点の、表 1 つの素の行（右の盤の、選んだ点の中身の下に出す）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Raw {
+    /// 表の名。
+    pub(crate) table: String,
+    /// 出す行（行ごとに、列の名と値の字）。
+    pub(crate) rows: Vec<Vec<(String, String)>>,
+    /// 出さなかった行の数（「ほか n 行」）。
+    pub(crate) more: usize,
+}
+
 /// 軸の名と「原点」の字の枠を、描く枠の端から離す長さ（字の下の地は枠より 2 点広いので、それより広く）。
 const NAME_MARGIN: f32 = 4.0;
 
@@ -370,8 +381,14 @@ impl Room {
     }
 
     /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。解説を結べれば（`explainer`）、その列の値の下に、要約と
-    /// docs の節への link（無い名は「docs に解説なし」と、頁の頭への link）。
-    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View, explainer: Option<Explainer>) {
+    /// docs の節への link（無い名は「docs に解説なし」と、頁の頭への link）。結んだ点なら、その下に、表ごとの素の行（`raw`）。
+    pub(crate) fn detail(
+        &self,
+        ui: &mut egui::Ui,
+        view: &View,
+        explainer: Option<Explainer>,
+        raw: &[Raw],
+    ) {
         egui::Panel::right("chosen")
             .exact_size(236.0)
             .show(ui, |ui| {
@@ -425,6 +442,7 @@ impl Room {
                             });
                         });
                     }
+                    raw_rows(ui, raw);
                 });
             });
     }
@@ -1089,6 +1107,44 @@ fn scaffold(
         painter.galley(at, galley, FG);
     }
     marks
+}
+
+/// 結んだ点の素の行（表ごとに、表の名・行ごとの「列の名: 値」・ほかの行の数）。素の行が無い表は「行なし」。
+fn raw_rows(ui: &mut egui::Ui, raw: &[Raw]) {
+    if raw.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.separator();
+    ui.label(RichText::new(t("space-raw")).strong());
+    for table in raw {
+        ui.add_space(4.0);
+        ui.label(RichText::new(&table.table).strong().size(12.0));
+        if table.rows.is_empty() {
+            ui.label(mute(&t("space-raw-none")));
+        }
+        for (k, row) in table.rows.iter().enumerate() {
+            if k > 0 {
+                ui.add_space(2.0);
+            }
+            for (name, value) in row {
+                let text = t_args(
+                    "point-hover-line",
+                    &[
+                        ("name", name.as_str().into()),
+                        ("value", value.as_str().into()),
+                    ],
+                );
+                ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap());
+            }
+        }
+        if table.more > 0 {
+            ui.label(mute(&t_args(
+                "space-raw-more",
+                &[("rows", table.more.into())],
+            )));
+        }
+    }
 }
 
 /// 右の盤の手伝いの種類の値の下: docs の要約（青・折り返す）と節への link。無い名は「docs に解説なし」と、頁の頭への link

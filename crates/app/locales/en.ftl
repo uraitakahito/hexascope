@@ -35,6 +35,17 @@ notice-source-unlisted = Cannot read the source list, so showing castlist instea
 notice-source-dropped = { $source } from #source is not in the source list, so showing castlist.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the { $source } time limit. Shorten the period or reload later.
+notice-cut-joined = Partial: the source cut table { $table } short (keys without a partner and unmatched counts may grow).
+notice-joined-failure = { $title }: { $text }
+notice-points-missing = No table describes the #points join "{ $join }", so the source's own rows are shown.
+joined-failure-title = Cannot draw the join "{ $join }"
+joined-failure-read = Cannot read table { $table } ({ $why })
+joined-failure-entity = Table { $table } has no { $on } key column
+joined-failure-within = Table { $table } has no period column { $field }, or it is not a time column
+joined-failure-table = The answer for table { $table } does not match the join's table
+joined-failure-count = The number of tables read does not match the join
+joined-failure-gone = None of the tables read describes this join any more
+joined-failure-unsearched = Could not read { $sources }, so the search for the join is incomplete
 failure-source-title = Cannot reach { $source }
 failure-source-unreadable-title = Cannot read the { $source } answer
 failure-connect-title = Cannot connect to the server
@@ -50,10 +61,21 @@ retry = Retry
 center-loading = Loading { $source } rows…
 center-empty = No usage rows in this period.
 center-empty-source = No { $source } rows in this period.
+center-seeking = Looking for the join "{ $join }"…
+center-loading-joined = Reading the tables of the join "{ $join }"…
+center-empty-joined = No points of the join "{ $join }" in this period.
 
 ## 左の盤
 
 side-source = Source
+side-kind = Points
+side-kind-source = Source rows
+side-unmatched = Not joined
+side-unmatched-line = { $table }: rows without a key { $keyless } · keys without a partner { $partnerless } ({ $by })
+side-unmatched-sum = sum of { $field }
+side-unmatched-rows = row count
+joined-table = { $title } · { $table }
+joined-column = { $label } ({ $table })
 side-fields = Fields
 side-fields-hint = Pick fields for axes, color, size
 side-no-plot = No plot visible
@@ -152,6 +174,12 @@ space-arrow = { $axis } { $dim }
 space-origin = Origin
 space-chosen = Selected point
 space-chosen-hint = Click a point to show it here
+space-raw = Raw rows
+space-raw-none = No rows
+space-raw-more = { $rows ->
+    [one] 1 more row
+   *[other] { $rows } more rows
+}
 agent-docs-link = Read in the docs (Japanese) ↗
 agent-docs-none = Not in the docs
 agent-docs-page = Glossary page (Japanese) ↗

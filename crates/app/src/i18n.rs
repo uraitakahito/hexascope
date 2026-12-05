@@ -18,7 +18,8 @@ use std::collections::HashSet;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use hexascope_core::align::Unaligned;
-use hexascope_core::{ColumnRef, NO_NAME, Spacing, View};
+use hexascope_core::frame::{Field, Text};
+use hexascope_core::{ColumnRef, Frame, NO_NAME, Spacing, View};
 
 /// 日本語の訳の file。
 pub const JA: &str = include_str!("../locales/ja.ftl");
@@ -154,28 +155,71 @@ fn missing(lang: Lang, key: &str, why: &str) -> String {
 /// 列の名（欄の名）。引く順: 列の `label` の今の言語の字・列の `label` のほかの言語の字・訳の file の名（使用量の
 /// frame の列の id の名。[`known`]）・列の id。源の書いた名を、使用量の名より先に取る。無い列は空。
 pub fn label(view: &View, column: impl ColumnRef) -> String {
-    let Some(field) = view.field(column) else {
-        return String::new();
-    };
-    let (here, other) = match lang() {
-        Lang::Ja => (&field.label.ja, &field.label.en),
-        Lang::En => (&field.label.en, &field.label.ja),
-    };
-    here.clone()
-        .or_else(|| other.clone())
+    view.field(column).map_or_else(String::new, field_label)
+}
+
+/// 列の記述 `field` の名（[`label`] と同じ引く順）。
+pub fn field_label(field: &Field) -> String {
+    pick(&field.label)
         .or_else(|| known(&field.name))
         .unwrap_or_else(|| field.name.clone())
+}
+
+/// 源の書いた見せる字の、今の言語の字（無ければ、ほかの言語の字。どちらも無ければ無い）。
+pub fn pick(text: &Text) -> Option<String> {
+    let (here, other) = match lang() {
+        Lang::Ja => (&text.ja, &text.en),
+        Lang::En => (&text.en, &text.ja),
+    };
+    here.clone().or_else(|| other.clone())
+}
+
+/// `f` を、言語 `lang` で字を引いて流す（流した後、前の言語に戻す）。
+fn within<T>(lang: Lang, f: impl FnOnce() -> T) -> T {
+    let before = self::lang();
+    set(lang);
+    let out = f();
+    set(before);
+    out
+}
+
+/// 表の名（結んだ点の欄の名・結べなかった物の注・右の盤の素の行に出す）: 表の frame の源の見せる名（無ければ源の名）。
+/// 源の既定でない表（frame の `table` が在る）は、見せる名に表の名を添える（同じ源の 2 つの表を見分ける）。
+pub fn table_name(frame: &Frame) -> String {
+    let title = pick(&frame.source.title).unwrap_or_else(|| frame.source.name.clone());
+    match &frame.table {
+        Some(table) => t_args(
+            "joined-table",
+            &[("title", title.into()), ("table", table.as_str().into())],
+        ),
+        None => title,
+    }
+}
+
+/// 結んだ点の列の見せる名（日本語と英語）: 表 `table` の列 `field` の名（[`field_label`]）に、表の名（[`table_name`]）を
+/// 添える。結んだ表の列の記述に持たせる（どちらの言語の字も持つので、言語を替えても、描く時に今の言語の字を引く）。
+pub fn joined_label(field: &Field, table: &Frame) -> Text {
+    let text = |lang| {
+        within(lang, || {
+            t_args(
+                "joined-column",
+                &[
+                    ("label", field_label(field).into()),
+                    ("table", table_name(table).into()),
+                ],
+            )
+        })
+    };
+    Text {
+        ja: Some(text(Lang::Ja)),
+        en: Some(text(Lang::En)),
+    }
 }
 
 /// 列の 1 行の説明（源が frame の列の `description` に書いた物）。引く順: 今の言語の字・ほかの言語の字。無ければ `None`
 /// （訳の file には説明を持たない。意味を書くのは源）。
 pub fn description(view: &View, column: impl ColumnRef) -> Option<String> {
-    let field = view.field(column)?;
-    let (here, other) = match lang() {
-        Lang::Ja => (&field.description.ja, &field.description.en),
-        Lang::En => (&field.description.en, &field.description.ja),
-    };
-    here.clone().or_else(|| other.clone())
+    pick(&view.field(column)?.description)
 }
 
 /// 訳の file に名の在る列の id（使用量の frame の列）の名。ほかの id は無い。

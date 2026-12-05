@@ -170,8 +170,11 @@ impl Grouped<'_> {
     /// 行 `rows` の量（[`Grouped::measure`] の数え方で）。
     fn amount<'r>(&self, rows: impl IntoIterator<Item = &'r usize>) -> f64 {
         match self.measure() {
+            // 浮動小数の和は、行が無ければ -0 になる（字にすると「-0」）。0 を足して +0 にする。
             Measure::Primary(p) => match &self.frame.columns[p] {
-                Column::Number(values) => rows.into_iter().filter_map(|r| values[*r]).sum(),
+                Column::Number(values) => {
+                    rows.into_iter().filter_map(|r| values[*r]).sum::<f64>() + 0.0
+                }
                 _ => 0.0,
             },
             Measure::Rows => rows.into_iter().count() as f64,
@@ -769,6 +772,9 @@ mod tests {
             [any.unmatched[0].partnerless, any.unmatched[1].partnerless],
             [0.0, 0.0]
         );
+        // 主の量の和で数える表の、行の無い和は +0（-0 だと、字が「-0」になる）。
+        assert_eq!(any.unmatched[0].by, Measure::Primary(1));
+        assert!(any.unmatched[0].partnerless.is_sign_positive());
         assert_eq!(
             [any.unmatched[0].keyless, any.unmatched[1].keyless],
             [5.0, 1.0]
