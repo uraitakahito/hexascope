@@ -4383,8 +4383,8 @@ fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_da
         ["0.time", "0.points", "issue", "0.points"].map(str::to_owned)
     );
     // 欄の名は、列の名に表の名を添える（表の名は源の見せる名、表の名の在る表は「見せる名・表の名」）。鍵の列はそのまま。
-    assert!(shown(&harness, "見積もりの点数（課題）"));
-    assert!(shown(&harness, "更新した時刻（課題）"));
+    assert!(shown(&harness, "縦: 見積もりの点数（課題）"));
+    assert!(shown(&harness, "横: 更新した時刻（課題）"));
     choose(&mut harness, "Y 軸", "額（CI の回・usage）");
     assert_eq!(harness.state().status().y, "1.cost");
     // 結べなかった物の注（表ごとに、鍵の無い行と相手の無い鍵。主の量の和）。

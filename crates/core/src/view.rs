@@ -7,7 +7,7 @@
 use time::OffsetDateTime;
 
 use crate::dim::{Axis, Kind, Spacing, Unit};
-use crate::frame::{Decimals, Field, FieldType, Frame, Role};
+use crate::frame::{Column, Decimals, Field, FieldType, Frame, Role};
 use crate::points::{self, Merged, MergedColumn};
 use crate::rows::NO_NAME;
 use crate::timeline::{self, Bars, Span};
@@ -116,7 +116,7 @@ pub fn stepped(x: f64, step: f64) -> String {
 }
 
 /// 整数を、3 桁ごとに `,` を入れた字にする。
-fn grouped(n: i64) -> String {
+pub fn grouped(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
     let mut text = String::with_capacity(digits.len() + digits.len() / 3 + 1);
     if n < 0 {
@@ -703,12 +703,7 @@ impl View {
 
     /// 通貨の印（`USD` は `$`、ほかの通貨は字の頭に通貨の名と空白）。通貨の列でなければ無い。
     fn symbol(&self, column: usize) -> Option<String> {
-        let currency = self.fields.get(column)?.currency.as_deref()?;
-        Some(if currency == "USD" {
-            "$".to_owned()
-        } else {
-            format!("{currency} ")
-        })
+        symbol(self.fields.get(column)?)
     }
 
     /// 列の、log の軸の下の端（列の `floor`。無ければ 1。無い列も 1）。
@@ -944,13 +939,7 @@ impl View {
                     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
                 }),
             Some(MergedColumn::Number(values)) => match (values[i], self.fields.get(column)) {
-                (Some(x), Some(field)) => {
-                    let text = written(field, x);
-                    match self.symbol(column) {
-                        Some(symbol) => format!("{symbol}{text}"),
-                        None => text,
-                    }
-                }
+                (Some(x), Some(field)) => number_text(field, x),
                 _ => "—".to_owned(),
             },
             _ => String::new(),
@@ -1014,8 +1003,42 @@ impl View {
 /// frame の素の行 `row` の列 `column` の値の字（結んだ点の素の行を右の盤に出す。点の字 [`View::text`] と同じ書き方:
 /// 時刻は `YYYY-MM-DD HH:MM`（UTC）、数は列の桁と通貨の印、値の無い数は「—」、値の無い名と時刻は空）。無い列・行は空。
 pub fn cell(frame: &Frame, column: usize, row: usize) -> String {
-    let _ = (frame, column, row);
-    String::new()
+    let (Some(field), Some(values)) = (frame.fields.get(column), frame.columns.get(column)) else {
+        return String::new();
+    };
+    if row >= values.len() {
+        return String::new();
+    }
+    match values {
+        Column::Time(values) => values[row]
+            .and_then(|t| clock(t.div_euclid(1000) as f64))
+            .map_or_else(String::new, |(year, month, day, hour, minute)| {
+                format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+            }),
+        Column::Text(values) => values[row].clone().unwrap_or_default(),
+        Column::Number(values) => {
+            values[row].map_or_else(|| "—".to_owned(), |x| number_text(field, x))
+        }
+    }
+}
+
+/// 数の列 `field` の値 `x` の字（列の桁と、通貨の列は頭に通貨の印。[`View::text`] と同じ書き方）。
+pub fn number_text(field: &Field, x: f64) -> String {
+    let text = written(field, x);
+    match symbol(field) {
+        Some(symbol) => format!("{symbol}{text}"),
+        None => text,
+    }
+}
+
+/// 通貨の列の印（USD は `$`、ほかは `<通貨> `）。通貨の無い列は無い。
+fn symbol(field: &Field) -> Option<String> {
+    let currency = field.currency.as_deref()?;
+    Some(if currency == "USD" {
+        "$".to_owned()
+    } else {
+        format!("{currency} ")
+    })
 }
 
 /// 数の列の値 `x` の字（通貨の印は付けない。決まりは [`View::text`]）。

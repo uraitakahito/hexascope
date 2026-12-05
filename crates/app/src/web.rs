@@ -1,9 +1,9 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・源）を URL の `#` の引数から決め、開いた時に `/api/sources`
+//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・源・点の種類）を URL の `#` の引数から決め、開いた時に `/api/sources`
 //! を読んで源の一覧を渡し（読めなければ、画面が求めた時（読み直し）に読み直す）、空間の点の GPU の描き手を画面に渡し、
-//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外の源なら `?source=<名>` を付けて）を
-//! 読み、frame か訳を画面に渡す。
+//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外の源なら `?source=<名>` を、結びの
+//! 既定でない表なら `&table=<名>` を付けて）を読み、frame か訳を画面に渡す（結びの表は、画面が 1 つずつ求める）。
 //! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
 //! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
@@ -270,7 +270,8 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
 /// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-bands`・`data-scatter-bands`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
 /// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`・
-/// `data-source`・`data-sources`・`data-sources-at`）。
+/// `data-source`・`data-sources`・`data-sources-at`・`data-kind`・`data-joined`・`data-kinds`・`data-kinds-at`・`data-unmatched`・
+/// `data-raw-rows`・`data-join-failure`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -323,6 +324,16 @@ fn write(status: &Status) {
         ("sources", status.sources.clone()),
         // `sourcesAt` は、属性の名では `data-sources-at`。
         ("sourcesAt", status.sources_at.clone()),
+        ("kind", status.kind.to_owned()),
+        ("joined", status.joined.clone()),
+        ("kinds", status.kinds.clone()),
+        // `kindsAt` は、属性の名では `data-kinds-at`。
+        ("kindsAt", status.kinds_at.clone()),
+        ("unmatched", status.unmatched.clone()),
+        // `rawRows` は、属性の名では `data-raw-rows`。
+        ("rawRows", status.raw_rows.clone()),
+        // `joinFailure` は、属性の名では `data-join-failure`。
+        ("joinFailure", status.join_failure.to_owned()),
     ] {
         if let Err(error) = data.set(name, &value) {
             log::warn!("data-{name} を書けない: {error:?}");

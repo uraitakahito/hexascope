@@ -488,6 +488,8 @@ impl Start {
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
     /// `source` は入口の源の名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在る源かは、ここでは見ない（画面が
     /// `/api/sources` の一覧で見て、無い名なら castlist に落とす。[`crate::App::sources_loaded`]）。
+    /// `points` は入口の点の種類の結びの id（英小文字で始まり、英小文字・数字・`-`）。在る結びかは、ここでは見ない（画面が
+    /// 源の既定の表の手がかりで探し、在れば `source` を読み飛ばす。[`crate::App::starting`]）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
     /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、行の無い使用量の列 [`usage`] で読み、初めの答えが
@@ -540,6 +542,13 @@ impl Start {
                         start.source = None;
                     } else if frame::slug(value) {
                         start.source = Some(value.to_owned());
+                    }
+                    continue;
+                }
+                "points" => {
+                    // 結びの id の形でない字は読み飛ばす。在る結びかは、ここでは見ない（画面が源の frame の手がかりで探す）。
+                    if joined_id(value) {
+                        start.points = Some(value.to_owned());
                     }
                     continue;
                 }
@@ -635,6 +644,11 @@ impl Start {
         space(&mut start.space.spacing, 2, &start.space.z);
         start
     }
+}
+
+/// 結びの id の形（英小文字で始まり、英小文字・数字・`-`。受け渡しの定めの `joined` の `id`）か。
+fn joined_id(value: &str) -> bool {
+    value.starts_with(|c: char| c.is_ascii_lowercase()) && frame::slug(value)
 }
 
 /// URL の `%` の形（`%E5%BD%B9` など）を戻す（`+` は空白にしない。`#` の後ろは form の形でないため）。形が壊れている・UTF-8 にならない字は無い。
@@ -742,14 +756,17 @@ impl Request {
         }
     }
 
-    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外の源なら `&source=<名>` を足す）。時刻は UTC の `Z` の字、源の名は
-    /// 英小文字・数字・`-` なので、そのまま書ける。
+    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外の源なら `&source=<名>` を、既定でない表なら `&table=<名>` を
+    /// 足す）。時刻は UTC の `Z` の字、源の名と表の名は英小文字・数字・`-` なので、そのまま書ける。
     pub fn path(&self) -> String {
-        let path = format!("/api/frame?from={}&to={}", self.from, self.to);
-        match &self.source {
-            Some(source) => format!("{path}&source={source}"),
-            None => path,
+        let mut path = format!("/api/frame?from={}&to={}", self.from, self.to);
+        if let Some(source) = &self.source {
+            path = format!("{path}&source={source}");
         }
+        if let Some(table) = &self.table {
+            path = format!("{path}&table={table}");
+        }
+        path
     }
 }
 

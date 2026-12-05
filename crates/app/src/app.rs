@@ -1,7 +1,10 @@
-//! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない）・
-//! 左の盤（最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。[`crate::panes`]）・
-//! 右の盤（空間が見えている時だけ。選んだ点の中身）・中央の下の時の帯（棒・時の窓・再生）。
-//! 空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
+//! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない・結べない）・
+//! 左の盤（源の切り替え・点の種類の段・結べなかった物の注・最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。
+//! [`crate::panes`]）・右の盤（空間が見えている時と、点を選んだ時。選んだ点の中身と、結んだ点なら表ごとの素の行）・
+//! 中央の下の時の帯（棒・時の窓・再生）。空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
+//!
+//! 点の種類: 源のまま（今の源の既定の表の行）か、読んだ frame の手がかりの `joined` で名を付けた結び。結びは、結びの表を
+//! 1 つずつ読み（[`App::poll`]）、みな読めたら芯で結んで（[`hexascope_core::join::join`]）出す。結んだ物も覚えない。
 //!
 //! 最後に触った図（[`App::screen`]。`data-view`）: 図の枚の中を押す（引く・押して選ぶも）か、その tab を開くと、その図に
 //! なる。上の帯の「散布図」「空間」も、その図にして、その tab を開く。左の盤が替えるのは、この図の割り当て。
@@ -9,9 +12,13 @@
 //!
 //! HTTP を持たない。読めた frame（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
+use std::collections::VecDeque;
+
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
-use hexascope_core::frame::{Agg, Explain};
+use hexascope_core::frame::{Agg, Explain, Joined, Text};
+use hexascope_core::join::{self, Join, JoinError, Measure};
+use hexascope_core::view::{cell, grouped, number_text};
 use hexascope_core::{
     AgentDocs, Axis, Bars, Cut, Eye, Frame, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span,
     Unit, View, Window, ramp,
@@ -19,7 +26,7 @@ use hexascope_core::{
 
 use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
-use crate::space::{Lens, Renderer, Room};
+use crate::space::{Lens, Raw, Renderer, Room};
 use crate::state::{
     Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Period, Pinned, REFRESH_MS, Request, Screen,
     Slots, SpaceSlots, Spacings, Start, Status, letters, scale_id, usage,
@@ -99,6 +106,118 @@ struct Loaded {
     explain: Option<Explain>,
     /// 出してよい画面（frame の手がかりの `views`。[`Screen::ALL`] の順）。
     screens: Vec<Screen>,
+    /// 結んだ点なら、結んだ物（源のままなら無い）。
+    joint: Option<Joint>,
+}
+
+/// 結んだ点の答え: 結び・結んだ物（結んだ表は欄の名に表の名を添えてある）・結んだ表の frame（結びの `tables` の順）。
+#[derive(Debug)]
+struct Joint {
+    joined: Joined,
+    join: Join,
+    frames: Vec<Frame>,
+}
+
+/// 右の盤に出す、表ごとの素の行の数（越えた分は「ほか n 行」）。
+const RAW_SHOWN: usize = 3;
+
+/// 結びを描けない訳（受け渡しの定めの「結ぶ時に…その結びを描かず、訳を画面に出す」）。
+#[derive(Clone, Debug, PartialEq)]
+enum Unjoined {
+    /// 結びの表（結びの `tables` の番号）を読めなかった。
+    Read(usize, Failure),
+    /// 結べない（どれかの表に鍵の `entity` の列が無い・期間の絞りの列が無いなど）。
+    Join(JoinError),
+    /// 読んだ表のどれも、もう結びを述べていない。
+    Gone,
+}
+
+impl Unjoined {
+    /// 訳の id（`data-join-failure`）。
+    fn id(&self) -> &'static str {
+        match self {
+            Self::Read(..) => "read",
+            Self::Join(JoinError::Count { .. } | JoinError::Table(_)) => "table",
+            Self::Join(JoinError::Entity(_)) => "entity",
+            Self::Join(JoinError::Within { .. }) => "within",
+            Self::Gone => "missing",
+        }
+    }
+}
+
+/// 読みの回の用（[`Round`]）。
+#[derive(Debug)]
+enum Errand {
+    /// 今の源の既定の表を読む（源のまま）。
+    Source,
+    /// 入口の `#points=` の結びを、源の一覧の順に、源の既定の表の手がかりから探す。
+    Seek,
+    /// 結びの表を、結びの `tables` の順に読む（読めた frame）。
+    Join(Joined, Vec<Frame>),
+}
+
+/// 読みの回: 1 つずつ読む問いの残りと、その用。回は、始めた時の期間・源・点の種類（`key`）の物で、答えが届いた時に今のと
+/// 違えば（読んでいる間に選び替えた）捨てる。
+#[derive(Debug)]
+struct Round {
+    key: Key,
+    /// まだ出していない問い（頭から。どの問いも、回を始めた時の同じ期間）。
+    queue: VecDeque<Request>,
+    errand: Errand,
+}
+
+/// 読みの回を見分ける、期間・源・点の種類（結びの id）。
+type Key = (Period, Option<String>, Option<String>);
+
+/// 源 `source`（castlist は `source` を付けない）の表 `table` の問い（期間は `base` の物）。
+fn ask(base: &Request, source: &str, table: Option<String>) -> Request {
+    Request {
+        source: (source != CASTLIST).then(|| source.to_owned()),
+        table,
+        ..base.clone()
+    }
+}
+
+/// frame の途中までの訳（`truncatedBy` の `pages`・`time` だけを読む）。
+fn cut_of(frame: &Frame) -> Option<Cut> {
+    match frame.truncated_by.as_deref() {
+        Some("pages") => Some(Cut::Pages),
+        Some("time") => Some(Cut::Time),
+        _ => None,
+    }
+}
+
+/// 結びの表 `item` の、画面に出す名（`<源の名>/<表の名>`。既定の表は源の名だけ）。読めなかった表にも使うので、frame でなく
+/// 結びの字から作る。
+fn item_name(joined: &Joined, table: usize) -> String {
+    joined
+        .tables
+        .get(table)
+        .map_or_else(String::new, |item| match &item.table {
+            Some(name) => format!("{}/{name}", item.source),
+            None => item.source.clone(),
+        })
+}
+
+/// 結びの見せる名（今の言語の字・ほかの言語の字・id）。
+fn join_label(id: &str, label: &Text) -> String {
+    i18n::pick(label).unwrap_or_else(|| id.to_owned())
+}
+
+/// 結んだ表の列（鍵の列のほか）の見せる名を、表の列の名に表の名を添えた物にする（[`i18n::joined_label`]）。
+fn label_columns(join: &mut Join, frames: &[Frame]) {
+    for c in 0..join.frame.fields.len() {
+        let Some(frame) = join.table_of(c).and_then(|t| frames.get(t)) else {
+            continue;
+        };
+        let name = join.frame.fields[c]
+            .name
+            .split_once('.')
+            .map_or("", |(_, name)| name);
+        if let Some(field) = frame.fields.iter().find(|f| f.name == name) {
+            join.frame.fields[c].label = i18n::joined_label(field, frame);
+        }
+    }
 }
 
 impl Loaded {
@@ -195,8 +314,6 @@ pub struct App {
     wanted: bool,
     /// 前に読み始めた時刻（UNIX の時刻。ミリ秒）。
     asked_at: Option<i64>,
-    /// いま読んでいる問いの期間と源（答えが届いた時に、今の期間か源と違えば、その答えは捨てる）。
-    asked_for: Option<(Period, Option<String>)>,
     /// 源の一覧（`/api/sources` の名。castlist が頭）。まだ届いていなければ無い（届くまでは castlist だけとみなす）。
     sources: Option<Vec<String>>,
     /// 今の源（外の源の名）。castlist なら無い。
@@ -211,6 +328,20 @@ pub struct App {
     fallback: Option<Fallback>,
     /// 最後に描いた源の切り替えの button の中心（切り替えの名の順。描いていなければ空。`data-sources-at`）。
     source_spots: Vec<Pos2>,
+    /// 今の点の種類（結びの id）。源のままなら無い。
+    points: Option<String>,
+    /// 今の点の種類の結び（入口の `#points=` の結びを、まだ見つけていなければ無い）。
+    spec: Option<Joined>,
+    /// 左の盤の点の種類の段に出す結び（読んだ frame の手がかりの `joined` を集めた物。[`join::gather`]）。
+    joins: Vec<Joined>,
+    /// 今の読みの回（無ければ、読んでいない）。
+    round: Option<Round>,
+    /// 結びを描けない訳（今の結びの、いちばん新しい読み）。
+    unjoined: Option<Unjoined>,
+    /// 入口の `#points=` の結びが、どの源の既定の表にも無かった（その id。帯に出す）。
+    missing: Option<String>,
+    /// 最後に描いた点の種類の段の button の中心（頭が「源のまま」。描いていなければ空。`data-kinds-at`）。
+    kind_spots: Vec<Pos2>,
     /// 読めた答えの数。図の範囲（寄せた所・動かした所）は、答えごとに初めに戻す。
     generation: u64,
     /// いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
@@ -269,8 +400,14 @@ impl App {
     /// 入口の URL の `#` から後ろの字（[`Start::parse`]）で、初めの状態（期間・画面・欄の割り当てなど）を決めて始める画面
     /// （まだ何も読んでいない）。欄の引数は、まだ frame が無いので、行の無い使用量の列（[`usage`]）で読み、初めの答えが
     /// 届いたら、その frame の列で読み直す（[`App::loaded`]）。
+    ///
+    /// 点の種類（`#points=<結びの id>`）が在れば、源（`#source=`）は読み飛ばす（結びは源をまたぐ）。結びは、源の一覧の順に
+    /// 源の既定の表を読んで、その手がかりから探す（[`App::poll`]）。どの源にも無ければ、源のまま（castlist）で出し、帯に出す。
     pub fn starting(hash: &str) -> Self {
-        let start = Start::parse(hash, usage());
+        let mut start = Start::parse(hash, usage());
+        if start.points.is_some() {
+            start.source = None;
+        }
         Self {
             hash: hash.to_owned(),
             period: start.period,
@@ -282,6 +419,7 @@ impl App {
             strip: Strip::starting(start.window, start.play),
             filter: start.filter,
             source: start.source,
+            points: start.points,
             ..Self::default()
         }
     }
@@ -303,39 +441,147 @@ impl App {
         self
     }
 
-    /// 読んでいた問いが、今の期間と源の物でなければ真（読んでいる間に、期間か源を選び替えた）。その答えと訳は捨て、
-    /// 今の期間と源で、すぐに読み直す（選び替えた時に、もう読み直しを求めてある）。
-    fn stale(&mut self) -> bool {
+    /// 今の読みの回を見分ける、期間・源・点の種類。
+    fn key(&self) -> Key {
+        (self.period, self.source.clone(), self.points.clone())
+    }
+
+    /// 答えか訳が届いた: 今の読みの回を返す。回が、今の期間・源・点の種類の物でなければ（読んでいる間に選び替えた。選び替えた
+    /// 時に、もう読み直しを求めてある）、回を捨てて無い（その答えと訳は出さない）。
+    fn arrived(&mut self) -> Option<Round> {
         self.loading = false;
-        self.asked_for.take() != Some((self.period, self.source.clone()))
+        let round = self.round.take()?;
+        (round.key == self.key()).then_some(round)
     }
 
-    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間か源を選び替えていたら、前の期間か源の
-    /// 答えなので、出さない。
-    pub fn loaded(&mut self, frame: &Frame) {
-        if self.stale() {
-            return;
+    /// 源の名で、源の一覧（結びの表を照らす。[`Joined::known`]）を引く: 一覧に在る源（一覧がまだ無ければ castlist だけ）は、
+    /// 表の一覧を知らない源（画面は `/api/sources` の `tables` をまだ読まない）。
+    fn tables_of(&self) -> impl Fn(&str) -> Option<Option<&'static [String]>> + '_ {
+        move |name| {
+            let known = self
+                .sources
+                .as_deref()
+                .map_or(name == CASTLIST, |list| list.iter().any(|n| n == name));
+            known.then_some(None)
         }
-        self.show(frame);
     }
 
-    /// 読めた frame を出す。途中までの訳（`truncatedBy`）は `pages`・`time` だけを読む。
+    /// frame の手がかりの結びを集める（自分の表を含み、知っている表だけを指す結び。[`join::gather`]）。
+    fn gather<'a>(&self, frames: impl IntoIterator<Item = &'a Frame>) -> Vec<Joined> {
+        join::gather(frames, self.tables_of())
+    }
+
+    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間・源・点の種類を選び替えていたら、前の
+    /// 問いの答えなので、出さない。回の用ごとに: 源のままなら出し、結びを探しているなら手がかりを見て、結びの表を読んで
+    /// いるなら、みな読めたら結んで出す。
+    pub fn loaded(&mut self, frame: &Frame) {
+        let Some(Round { key, queue, errand }) = self.arrived() else {
+            return;
+        };
+        match errand {
+            Errand::Source => {
+                self.joins = self.gather([frame]);
+                self.show(frame);
+            }
+            Errand::Seek => {
+                let id = self.points.clone().unwrap_or_default();
+                if let Some(spec) = self.gather([frame]).into_iter().find(|j| j.id == id) {
+                    // 見つけた: 結びを述べた源を今の源にし（源のままに戻すと、その源）、すぐに結びの表を読む。
+                    self.source =
+                        (frame.source.name != CASTLIST).then(|| frame.source.name.clone());
+                    self.spec = Some(spec);
+                    self.wanted = true;
+                } else if queue.is_empty() {
+                    self.unseek(id);
+                } else {
+                    self.round = Some(Round { key, queue, errand });
+                }
+            }
+            Errand::Join(spec, mut frames) => {
+                frames.push(frame.clone());
+                if queue.is_empty() {
+                    self.join(spec, frames);
+                } else {
+                    let errand = Errand::Join(spec, frames);
+                    self.round = Some(Round { key, queue, errand });
+                }
+            }
+        }
+    }
+
+    /// 入口の `#points=` の結びが、どの源の既定の表にも無かった: 源のまま（castlist）で読み、帯に出す。
+    fn unseek(&mut self, id: String) {
+        self.points = None;
+        self.spec = None;
+        self.missing = Some(id);
+        self.wanted = true;
+    }
+
+    /// 結びの表をみな読めた: 読んだ表の手がかりの結びを集め直し（点の種類の段）、今の結びが在れば結んで出す。結べなければ、
+    /// 描かずに訳を出す（前に結んで出した点は出したまま）。
+    fn join(&mut self, asked: Joined, frames: Vec<Frame>) {
+        self.joins = self.gather(&frames);
+        let Some(spec) = self.joins.iter().find(|j| j.id == asked.id).cloned() else {
+            self.unjoined = Some(Unjoined::Gone);
+            return;
+        };
+        self.spec = Some(spec.clone());
+        let refs: Vec<&Frame> = frames.iter().collect();
+        let joined = join::join(&spec, &refs, self.tables_of());
+        match joined {
+            Ok(mut join) => {
+                self.unjoined = None;
+                label_columns(&mut join, &frames);
+                let frame = join.frame.clone();
+                let view = View::from_join(&join);
+                let rows = frames.iter().map(Frame::rows).sum();
+                let cut = frames.iter().find_map(cut_of);
+                self.present(
+                    &frame,
+                    view,
+                    rows,
+                    cut,
+                    Some(Joint {
+                        joined: spec,
+                        join,
+                        frames,
+                    }),
+                );
+            }
+            Err(why) => self.unjoined = Some(Unjoined::Join(why)),
+        }
+    }
+
+    /// 読めた frame を出す（源のまま）。途中までの訳（`truncatedBy`）は `pages`・`time` だけを読む。
+    fn show(&mut self, frame: &Frame) {
+        self.present(
+            frame,
+            View::from_frame(frame),
+            frame.rows(),
+            cut_of(frame),
+            None,
+        );
+    }
+
+    /// 写し `view`（`frame` の写し。結んだ点なら、結んだ表 `frame` の写し）を出す。`rows` はまとめる前の行の数、`cut` は
+    /// 途中までの訳。
     ///
-    /// 初めの答え（開いて初めの答えと、源を替えて初めの答え）では、入口の URL の欄の引数を、その frame の列で読み直す
-    /// （[`App::reread`]）。
+    /// 初めの答え（開いて初めの答えと、源か点の種類を替えて初めの答え）では、入口の URL の欄の引数を、その frame の列で
+    /// 読み直す（[`App::reread`]）。
     /// frame の手がかり: 初めの割り当て（`defaults`）は、初めの答えにだけ、入口の URL が決めていない置き場に当てる（後の
     /// 答えでは、人の選びを保つ）。解説を結ぶ列（`explain`）は答えごと。出してよい画面（`views`）は答えごとに当て、今の画面が許されなければ、許された初めの画面に
-    /// する。主の量（`primary`）は写し（[`View::primary`]）が持つ。
-    fn show(&mut self, frame: &Frame) {
-        let cut = match frame.truncated_by.as_deref() {
-            Some("pages") => Some(Cut::Pages),
-            Some("time") => Some(Cut::Time),
-            _ => None,
-        };
+    /// する。主の量（`primary`）は写し（[`View::primary`]）が持つ。結んだ表の手がかりは主の量だけ。
+    fn present(
+        &mut self,
+        frame: &Frame,
+        view: View,
+        rows: usize,
+        cut: Option<Cut>,
+        joint: Option<Joint>,
+    ) {
         let span = Span::parse(&frame.from, &frame.to);
-        let view = View::from_frame(frame);
         let hints = &frame.hints;
-        // 初めの答え: まだ答えを出していない（開いて初めてか、源を替えた後。源を替えると前の答えを捨てる）。
+        // 初めの答え: まだ答えを出していない（開いて初めてか、源か点の種類を替えた後。替えると前の答えを捨てる）。
         let first = self.loaded.is_none();
         self.failure = None;
         self.dots = None;
@@ -364,12 +610,13 @@ impl App {
         self.loaded = Some(Loaded {
             bars: span.map(|s| view.bars(s)).unwrap_or_default(),
             view,
-            rows: frame.rows(),
+            rows,
             cut,
             as_of: frame.as_of.clone(),
             span,
             explain: frame.hints.explain.clone(),
             screens,
+            joint,
         });
         // 新しい答え: 点が替わったので、決まりが同じでも引き直す。
         self.matcher = None;
@@ -415,13 +662,22 @@ impl App {
         self.room.refiltered(&self.matched);
     }
 
-    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間か源を選び替えていたら、
-    /// 前の期間か源の訳なので、出さない。
+    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間・源・点の種類を選び替えていたら、
+    /// 前の問いの訳なので、出さない。結びを探している間に読めない源は飛ばし、結びの表を読めなければ、結びを描かずに訳を出す。
     pub fn failed(&mut self, why: Failure) {
-        if self.stale() {
+        let Some(round) = self.arrived() else {
             return;
+        };
+        match &round.errand {
+            Errand::Source => self.failure = Some(why),
+            Errand::Seek if round.queue.is_empty() => {
+                let id = self.points.clone().unwrap_or_default();
+                self.unseek(id);
+            }
+            Errand::Seek => self.round = Some(round),
+            // 読めた表の数が、読めなかった表の番号。
+            Errand::Join(_, frames) => self.unjoined = Some(Unjoined::Read(frames.len(), why)),
         }
-        self.failure = Some(why);
     }
 
     /// 解説（手伝いの種類の docs）を今読み始めるべきなら真（開いて初めの 1 度と、「読み直す」・「もう 1 度」の後）。
@@ -493,23 +749,76 @@ impl App {
         self.source.as_deref().unwrap_or(CASTLIST)
     }
 
-    /// 左の盤の切り替えに出す源（2 つ以上在る時だけ）。
+    /// 左の盤の切り替えに出す源（2 つ以上在る時だけ。結びを選んでいる間は、結びが源をまたぐので出さない）。
     fn offered(&self) -> Option<&[String]> {
-        self.sources.as_deref().filter(|names| names.len() >= 2)
+        self.sources
+            .as_deref()
+            .filter(|names| names.len() >= 2 && self.points.is_none())
+    }
+
+    /// 左の盤の点の種類の段に出す結び（id と見せる名。頭の「源のまま」は含まない）。読んだ frame が結びを述べず、結びも
+    /// 選んでいなければ空（段を出さない）。今の結びが集めた結びに無い（探している間・描けない時）なら、終わりに足す
+    /// （源のままに戻せるように）。
+    fn kinds(&self) -> Vec<(String, Text)> {
+        let mut kinds: Vec<(String, Text)> = self
+            .joins
+            .iter()
+            .map(|j| (j.id.clone(), j.label.clone()))
+            .collect();
+        if let Some(id) = &self.points
+            && !kinds.iter().any(|(k, _)| k == id)
+        {
+            let label = self
+                .spec
+                .as_ref()
+                .map(|j| j.label.clone())
+                .unwrap_or_default();
+            kinds.push((id.clone(), label));
+        }
+        kinds
+    }
+
+    /// 今の結びの見せる名（結びを選んでいなければ空）。
+    fn join_label(&self) -> String {
+        match (&self.points, &self.spec) {
+            (Some(id), Some(spec)) => join_label(id, &spec.label),
+            (Some(id), None) => id.clone(),
+            (None, _) => String::new(),
+        }
     }
 
     /// 源を替える（castlist なら無い）: 前の源の答え・読めなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
-    /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替えを捨て、その源で、すぐに読み直す。期間・最後に触った図・
-    /// 割り（表の開け閉めも）・言語・絞りの字・解説は保つ。時の窓は外し、再生を止める（期間の選び替えと同じ）。
+    /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替え・点の種類の段を捨て、その源で、すぐに読み直す（[`App::restart`]）。
     fn reselect(&mut self, source: Option<String>) {
         if self.source == source {
             return;
         }
         self.source = source;
         self.fallback = None;
+        self.joins.clear();
+        self.restart();
+    }
+
+    /// 点の種類を替える（`points` は結びの id、`spec` はその結び。源のままなら、どちらも無い）: 前の答えなどを捨て、
+    /// すぐに読み直す（[`App::restart`]。結びなら結びの表を、源のままなら今の源の既定の表を）。点の種類の段は保つ。
+    fn repoint(&mut self, points: Option<String>, spec: Option<Joined>) {
+        if self.points == points {
+            return;
+        }
+        self.points = points;
+        self.spec = spec;
+        self.restart();
+    }
+
+    /// 源か点の種類を替えた: 前の答え・読めなかった訳と結べなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
+    /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替えを捨て、すぐに読み直す。期間・最後に触った図・
+    /// 割り（表の開け閉めも）・言語・絞りの字・解説は保つ。時の窓は外し、再生を止める（期間の選び替えと同じ）。
+    fn restart(&mut self) {
         self.wanted = true;
         self.loaded = None;
         self.failure = None;
+        self.unjoined = None;
+        self.missing = None;
         // 割り当ては、入口の URL の欄の引数だけを残して初めから（初めの答えで、その frame の列で読み直し、手がかりを当てる）。
         let start = Start::parse(&self.hash, usage());
         self.slots = start.slots;
@@ -547,8 +856,23 @@ impl App {
         if self.loading {
             return None;
         }
+        // 読みの回の続き（今の期間・源・点の種類の回なら、残りの問いを 1 つずつ、すぐに出す）。
+        let key = self.key();
+        if let Some(mut round) = self.round.take().filter(|round| round.key == key)
+            && let Some(request) = round.queue.pop_front()
+        {
+            self.round = Some(round);
+            self.loading = true;
+            return Some(request);
+        }
         // 入口の URL の外の源は、源の一覧が届くまで読まない（一覧に無い名なら、castlist に落とすため）。
         if self.source.is_some() && self.sources.is_none() {
+            return None;
+        }
+        // 入口の URL の結びは、源の一覧が届くまで（読めなかったと分かるまで）探さない（一覧の源を探すため）。
+        let seek = self.points.is_some() && self.spec.is_none();
+        let settled = self.sources_asked && !self.sources_loading;
+        if seek && self.sources.is_none() && !settled {
             return None;
         }
         let due = self
@@ -562,13 +886,36 @@ impl App {
             self.sources_wanted = true;
         }
         self.wanted = false;
-        self.loading = true;
         self.asked_at = Some(now_ms);
-        self.asked_for = Some((self.period, self.source.clone()));
-        Some(Request {
-            source: self.source.clone(),
-            ..Request::back(now_ms, self.period.days())
-        })
+        // 回の問いは、どれも同じ期間。
+        let base = Request::back(now_ms, self.period.days());
+        let (errand, mut queue): (Errand, VecDeque<Request>) = match &self.spec {
+            Some(spec) if self.points.is_some() => (
+                Errand::Join(spec.clone(), Vec::new()),
+                spec.tables
+                    .iter()
+                    .map(|item| ask(&base, &item.source, item.table.clone()))
+                    .collect(),
+            ),
+            _ if seek => (
+                Errand::Seek,
+                self.sources
+                    .clone()
+                    .unwrap_or_else(|| vec![CASTLIST.to_owned()])
+                    .iter()
+                    .map(|name| ask(&base, name, None))
+                    .collect(),
+            ),
+            _ => (Errand::Source, [ask(&base, self.source(), None)].into()),
+        };
+        let request = queue.pop_front()?;
+        self.round = Some(Round {
+            key: self.key(),
+            queue,
+            errand,
+        });
+        self.loading = true;
+        Some(request)
     }
 
     /// 読めた答えの期間（読めていない・読めない期間なら無い）。
@@ -692,6 +1039,50 @@ impl App {
         self.room.depth(i)
     }
 
+    /// 選んだ結んだ点の番号と、結んだ物（結んだ点を出していない時・選んでいない時は無い）。
+    fn chosen_joint(&self) -> Option<(usize, &Joint)> {
+        let joint = self.loaded.as_ref()?.joint.as_ref()?;
+        let (_, i) = self.room.chosen.as_ref()?;
+        Some((*i, joint))
+    }
+
+    /// 選んだ結んだ点の、表ごとの素の行（右の盤。表ごとに [`RAW_SHOWN`] 行まで。結ぶ鍵の列と隠した列は出さない）。
+    fn raw(&self) -> Vec<Raw> {
+        let Some((i, joint)) = self.chosen_joint() else {
+            return Vec::new();
+        };
+        joint
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(t, frame)| {
+                let rows = joint.join.rows(i, t);
+                let columns: Vec<usize> = (0..frame.fields.len())
+                    .filter(|c| {
+                        let field = &frame.fields[*c];
+                        !field.hidden && field.entity.as_deref() != Some(joint.joined.on.as_str())
+                    })
+                    .collect();
+                Raw {
+                    table: i18n::table_name(frame),
+                    rows: rows
+                        .iter()
+                        .take(RAW_SHOWN)
+                        .map(|r| {
+                            columns
+                                .iter()
+                                .map(|c| {
+                                    (i18n::field_label(&frame.fields[*c]), cell(frame, *c, *r))
+                                })
+                                .collect()
+                        })
+                        .collect(),
+                    more: rows.len().saturating_sub(RAW_SHOWN),
+                }
+            })
+            .collect()
+    }
+
     /// 今の状態（`data-` の欄に書く物）。
     pub fn status(&self) -> Status {
         let loaded = self.loaded.as_ref();
@@ -724,10 +1115,10 @@ impl App {
             ],
         );
         Status {
-            state: match (loaded, self.failure) {
+            state: match (loaded, self.failure.is_some() || self.unjoined.is_some()) {
                 (Some(_), _) => "ready",
                 // 「もう 1 度」で読んでいる間は、読んでいる側。
-                (None, Some(_)) if !self.loading => "error",
+                (None, true) if !self.loading => "error",
                 (None, _) => "loading",
             },
             rows: loaded.map_or(0, |l| l.rows),
@@ -815,7 +1206,50 @@ impl App {
                 .map(|at| format!("{:.1},{:.1}", at.x, at.y))
                 .collect::<Vec<_>>()
                 .join(";"),
-            ..Status::default()
+            kind: if self.points.is_some() {
+                "joined"
+            } else {
+                "source"
+            },
+            joined: self.points.clone().unwrap_or_default(),
+            kinds: self
+                .kinds()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+                .join(","),
+            kinds_at: self
+                .kind_spots
+                .iter()
+                .map(|at| format!("{:.1},{:.1}", at.x, at.y))
+                .collect::<Vec<_>>()
+                .join(";"),
+            unmatched: loaded
+                .and_then(|l| l.joint.as_ref())
+                .map(|joint| {
+                    joint
+                        .join
+                        .unmatched
+                        .iter()
+                        .map(|u| format!("{}/{}", u.keyless, u.partnerless))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_default(),
+            raw_rows: self
+                .chosen_joint()
+                .map(|(i, joint)| {
+                    (0..joint.frames.len())
+                        .map(|t| joint.join.rows(i, t).len().to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_default(),
+            join_failure: match (&self.unjoined, &self.missing) {
+                (Some(why), _) => why.id(),
+                (None, Some(_)) => "missing",
+                (None, None) => "",
+            },
         }
     }
 
@@ -842,12 +1276,14 @@ impl App {
         if let Some(loaded) = &self.loaded
             && (self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space))
         {
+            let raw = self.raw();
             self.room
-                .detail(ui, &loaded.view, loaded.explainer(self.docs.table()));
+                .detail(ui, &loaded.view, loaded.explainer(self.docs.table()), &raw);
         }
-        // 左の盤: 読めた時と、源の切り替えを出す時（読んでいる間・読めない間も、源を替えられる）。
+        // 左の盤: 読めた時と、源の切り替えか点の種類の段を出す時（読んでいる間・読めない間も、源と点の種類を替えられる）。
         self.source_spots.clear();
-        if self.loaded.is_some() || self.offered().is_some() {
+        self.kind_spots.clear();
+        if self.loaded.is_some() || self.offered().is_some() || !self.kinds().is_empty() {
             self.side(ui);
         }
         if let Some(loaded) = &self.loaded
@@ -1028,10 +1464,34 @@ impl App {
                 ],
             ));
         }
-        match loaded.cut {
-            Some(Cut::Pages) => lines.push(t("notice-cut-pages")),
-            Some(Cut::Time) => lines.push(t_args("notice-cut-time", &[("source", source.into())])),
-            None => {}
+        match (&loaded.joint, loaded.cut) {
+            // 結んだ点: 途中までの表ごとに 1 行。
+            (Some(joint), _) => {
+                for frame in joint.frames.iter().filter(|f| f.truncated) {
+                    lines.push(t_args(
+                        "notice-cut-joined",
+                        &[("table", i18n::table_name(frame).into())],
+                    ));
+                }
+            }
+            (None, Some(Cut::Pages)) => lines.push(t("notice-cut-pages")),
+            (None, Some(Cut::Time)) => {
+                lines.push(t_args("notice-cut-time", &[("source", source.into())]));
+            }
+            (None, None) => {}
+        }
+        if let Some(why) = &self.unjoined {
+            let (title, text) = self.unjoined_text(why);
+            lines.push(t_args(
+                "notice-joined-failure",
+                &[("title", title.into()), ("text", text.into())],
+            ));
+        }
+        if let Some(id) = &self.missing {
+            lines.push(t_args(
+                "notice-points-missing",
+                &[("join", id.as_str().into())],
+            ));
         }
         match &self.fallback {
             Some(Fallback::Unlisted(name)) => lines.push(t_args(
@@ -1062,9 +1522,11 @@ impl App {
         egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
             ui.add_space(6.0);
             self.source_switch(ui);
+            self.kind_switch(ui);
             if self.loaded.is_none() {
                 return;
             }
+            self.unmatched(ui);
             ui.label(RichText::new(t("side-fields")).strong());
             ui.label(mute(&t("side-fields-hint")));
             // 図の枚がどれも見えていなければ（表の tab だけを開いた時）、割り当ては出さない。
@@ -1211,6 +1673,123 @@ impl App {
         }
     }
 
+    /// 左の盤の、源の下の段: 点の種類（読んだ frame が結びを述べた時と、結びを選んでいる時だけ）。頭が「源のまま」（今の源の
+    /// 表の行）、後が名を付けた結び。押すと、その点の種類で読み直す（[`App::repoint`]）。button の中心は `data-kinds-at` に書く。
+    fn kind_switch(&mut self, ui: &mut egui::Ui) {
+        let kinds = self.kinds();
+        if kinds.is_empty() {
+            return;
+        }
+        ui.label(RichText::new(t("side-kind")).strong());
+        let mut picked: Option<Option<String>> = None;
+        ui.horizontal_wrapped(|ui| {
+            let response = ui.selectable_label(self.points.is_none(), t("side-kind-source"));
+            self.kind_spots.push(response.rect.center());
+            if response.clicked() {
+                picked = Some(None);
+            }
+            for (id, label) in kinds {
+                let now = self.points.as_deref() == Some(id.as_str());
+                let response = ui.selectable_label(now, join_label(&id, &label));
+                self.kind_spots.push(response.rect.center());
+                if response.clicked() {
+                    picked = Some(Some(id));
+                }
+            }
+        });
+        ui.add_space(4.0);
+        if let Some(points) = picked {
+            let spec = points
+                .as_ref()
+                .and_then(|id| self.joins.iter().find(|j| &j.id == id).cloned());
+            self.repoint(points, spec);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// 左の盤の、点の種類の段の下: 結べなかった物の注（結んだ点を出している時だけ）。表ごとに、鍵の無い行と相手の無い鍵を、
+    /// 表の主の量の和（主の量が無いか足す列でなければ、行の数）で。
+    fn unmatched(&self, ui: &mut egui::Ui) {
+        let Some(joint) = self.loaded.as_ref().and_then(|l| l.joint.as_ref()) else {
+            return;
+        };
+        ui.label(RichText::new(t("side-unmatched")).strong());
+        for (unmatched, frame) in joint.join.unmatched.iter().zip(&joint.frames) {
+            let (amount, by): (Box<dyn Fn(f64) -> String>, String) = match unmatched.by {
+                Measure::Primary(p) => {
+                    let field = &frame.fields[p];
+                    (
+                        Box::new(move |x| number_text(field, x)),
+                        t_args(
+                            "side-unmatched-sum",
+                            &[("field", i18n::field_label(field).into())],
+                        ),
+                    )
+                }
+                Measure::Rows => (
+                    Box::new(|x: f64| grouped(x.round() as i64)),
+                    t("side-unmatched-rows"),
+                ),
+            };
+            let line = t_args(
+                "side-unmatched-line",
+                &[
+                    ("table", i18n::table_name(frame).into()),
+                    ("keyless", amount(unmatched.keyless).into()),
+                    ("partnerless", amount(unmatched.partnerless).into()),
+                    ("by", by.into()),
+                ],
+            );
+            ui.add(egui::Label::new(mute(&line)).wrap());
+        }
+        ui.add_space(4.0);
+        ui.separator();
+    }
+
+    /// 結びを描けない訳の、題と訳の字。
+    fn unjoined_text(&self, why: &Unjoined) -> (String, String) {
+        let title = t_args(
+            "joined-failure-title",
+            &[("join", self.join_label().into())],
+        );
+        let Some(spec) = &self.spec else {
+            return (title, t("joined-failure-gone"));
+        };
+        let table = |t: usize| item_name(spec, t);
+        let text = match why {
+            Unjoined::Read(t, failure) => {
+                let source = spec
+                    .tables
+                    .get(*t)
+                    .map_or(CASTLIST, |item| item.source.as_str());
+                t_args(
+                    "joined-failure-read",
+                    &[
+                        ("table", table(*t).into()),
+                        ("why", failure.title_for(source).into()),
+                    ],
+                )
+            }
+            Unjoined::Join(JoinError::Entity(t)) => t_args(
+                "joined-failure-entity",
+                &[("table", table(*t).into()), ("on", spec.on.as_str().into())],
+            ),
+            Unjoined::Join(JoinError::Within { table: t, field }) => t_args(
+                "joined-failure-within",
+                &[
+                    ("table", table(*t).into()),
+                    ("field", field.as_str().into()),
+                ],
+            ),
+            Unjoined::Join(JoinError::Table(t)) => {
+                t_args("joined-failure-table", &[("table", table(*t).into())])
+            }
+            Unjoined::Join(JoinError::Count { .. }) => t("joined-failure-count"),
+            Unjoined::Gone => t("joined-failure-gone"),
+        };
+        (title, text)
+    }
+
     /// 表の行を拾い直し（答え・窓・絞り・並びが替わった時だけ。行が 0 の答えでも拾い直し、data-listed を 0 にする）、表を
     /// しまっている間は、中央の下に、しまった帯（「表を出す」・絞りの欄・点の数）を出す。帯を出すのは、割りを描く時（読めて
     /// いて、この期間に行が在る時）だけ。時の帯の後・中央の前に描くので、時の帯の上に出る。
@@ -1253,15 +1832,30 @@ impl App {
     /// 中央: 散布図か空間。まだ読めていない時・届かない時・行が無い時は、どちらの画面でも、その旨の字。
     fn center(&mut self, ui: &mut egui::Ui) {
         let Some(loaded) = &self.loaded else {
-            match self.failure {
-                Some(why) if !self.loading => {
+            match (self.failure, &self.unjoined) {
+                (_, Some(why)) if !self.loading => {
+                    let (title, text) = self.unjoined_text(why);
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(ui.available_height() * 0.4);
+                        ui.label(RichText::new(title).strong());
+                        ui.label(text);
+                    });
+                }
+                (Some(why), None) if !self.loading => {
                     if unreachable(ui, why, self.source()) {
                         self.wanted = true;
                         self.docs_wanted = true;
                     }
                 }
                 _ => {
-                    let text = t_args("center-loading", &[("source", self.source().into())]);
+                    let join = self.join_label();
+                    let text = match (&self.points, &self.spec) {
+                        (None, _) => t_args("center-loading", &[("source", self.source().into())]),
+                        (Some(_), None) => t_args("center-seeking", &[("join", join.into())]),
+                        (Some(_), Some(_)) => {
+                            t_args("center-loading-joined", &[("join", join.into())])
+                        }
+                    };
                     ui.centered_and_justified(|ui| ui.label(text));
                 }
             }
@@ -1269,10 +1863,13 @@ impl App {
         };
         let window = self.strip.window;
         if loaded.view.is_empty() {
-            // castlist の行は使用量の行。外の源の行は、源の名で言う。
-            let text = match &self.source {
-                None => t("center-empty"),
-                Some(source) => {
+            // castlist の行は使用量の行。外の源の行は、源の名で言う。結んだ点は、結びの名で言う。
+            let text = match (&loaded.joint, &self.source) {
+                (Some(_), _) => {
+                    t_args("center-empty-joined", &[("join", self.join_label().into())])
+                }
+                (None, None) => t("center-empty"),
+                (None, Some(source)) => {
                     t_args("center-empty-source", &[("source", source.as_str().into())])
                 }
             };
