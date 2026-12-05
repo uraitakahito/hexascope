@@ -1832,6 +1832,83 @@ mod tests {
         }
     }
 
+    /// 結びの例（docs/src/protocol.md の「表と結び」。課題の表と出来事の表）。
+    const ISSUES: &str = include_str!("../../../docs/src/protocol/example-issues.json");
+    const EVENTS: &str = include_str!("../../../docs/src/protocol/example-events.json");
+
+    #[test]
+    fn 結びの例は今の芯で読め_json_schema_の_entity_と_joined_の型に合う() {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../docs/src/protocol/hexascope-1.schema.json"
+        ))
+        .unwrap();
+        let pattern = |at: &Value, what: &str| {
+            regex::Regex::new(
+                at["pattern"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("Schema の {what} に pattern が無い")),
+            )
+            .unwrap()
+        };
+        let entity = pattern(
+            &schema["properties"]["fields"]["items"]["properties"]["entity"],
+            "列の entity",
+        );
+        let joined = &schema["properties"]["hints"]["properties"]["joined"]["items"];
+        let id = pattern(&joined["properties"]["id"], "joined の id");
+        let on = pattern(&joined["properties"]["on"], "joined の on");
+        let required = joined["required"]
+            .as_array()
+            .expect("Schema の joined に required が無い");
+        let words = joined["properties"]["require"]["oneOf"][0]["enum"]
+            .as_array()
+            .expect("Schema の joined の require に語の一覧が無い");
+        let (mut entities, mut joins) = (0, 0);
+        for example in [ISSUES, EVENTS] {
+            // 今の芯は entity と joined を知らないので、捨てて読む（版の決まり）。
+            Frame::parse(example).unwrap();
+            let v: Value = serde_json::from_str(example).unwrap();
+            for field in v["fields"].as_array().unwrap() {
+                if let Some(e) = field.get("entity") {
+                    assert!(entity.is_match(e.as_str().unwrap()), "{e}");
+                    assert_eq!(field["role"], "dimension", "{e}");
+                    entities += 1;
+                }
+            }
+            for join in v["hints"]["joined"].as_array().into_iter().flatten() {
+                for key in required {
+                    assert!(join.get(key.as_str().unwrap()).is_some(), "{key} が無い");
+                }
+                assert!(id.is_match(join["id"].as_str().unwrap()));
+                assert!(on.is_match(join["on"].as_str().unwrap()));
+                // 結びを述べる frame は、自分の表を含み、結ぶ鍵の列を持つ。
+                let tables = join["tables"].as_array().unwrap();
+                assert!(tables.len() >= 2);
+                assert!(
+                    tables
+                        .iter()
+                        .any(|t| t["source"] == v["source"]["name"] && t["table"] == v["table"])
+                );
+                assert!(
+                    v["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|f| f["entity"] == join["on"])
+                );
+                match &join["require"] {
+                    Value::String(word) => assert!(words.contains(&json!(word)), "{word}"),
+                    Value::Object(left) => {
+                        assert!(left["left"].as_u64().unwrap() < tables.len() as u64)
+                    }
+                    other => panic!("require の形が違う: {other}"),
+                }
+                joins += 1;
+            }
+        }
+        assert!(entities >= 2 && joins >= 1, "例に entity と joined が無い");
+    }
+
     #[test]
     fn 列の_term_を読み_host_を取り出す() {
         for &(url, host) in TERMS_OK {
