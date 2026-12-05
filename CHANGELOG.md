@@ -2,20 +2,20 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
-## 次の版
+## 0.19.0
 
-外の源を足せるようにし（server の側。t-uh32 の段 2-1）、画面で源を選べるようにし（t-uh32 の段 2-2）、源が名を付けた結びを画面で結ぶ（t-uh32 の段 3-1〜3-3）版と、欄の名・凡例の注・欄を 2 つ足す直し（t-g663。下の行）。源が castlist だけなら、画面の見え方（t-g663 の欄の名と欄・t-hht8 のカテゴリの軸の区画のほか）・呼ぶ先の castlist の要る版（2.3.0 から。足した 2 欄は 2.4.0 から）・口（8080）は 0.18.0 と同じ。
+外の源を足せるようにし（server の側。t-uh32 の段 2-1）、画面で源を選べるようにし（t-uh32 の段 2-2）、源が名を付けた結びを画面で結び、castlist の出来事の表を足した（t-uh32 の段 3）版と、欄の名・凡例の注・欄を 2 つ足す直し（t-g663）・カテゴリの軸の区画（t-hht8）・用語集への link（t-4c67）・欄の名「agent type」（t-6j58）。castlist だけでも、左の盤に点の種類「席ごとの使用量と出来事」が出る。源が castlist だけなら、画面の見え方（左の盤の点の種類の段・t-g663 の欄の名と欄・t-hht8 のカテゴリの軸の区画・設定を書いた時の t-4c67 の用語集の ℹ・t-6j58 の欄の名「agent type」のほか）・呼ぶ先の castlist の要る版（2.3.0 から。足した 2 欄は 2.4.0 から）・口（8080）は 0.18.0 と同じ。
 
 - **設定が 1 つ増えた**: `HEXASCOPE_SOURCES`（任意）。受け渡しの frame（`hexascope/1`）をそのまま返す外の源を、`名=http://<host>:<port>/<path>` の形で `,` で並べる。書かなければ、源は今までどおり castlist だけ。名の字・名の重なり（`castlist` と同じ名も）・聞く先の形が違えば、訳を出して起きない（本の「動かす」の「設定」）。
 - **口が 1 つ増えた**: `GET /api/sources`。源の名と種類（`builtin`・`external`）を返す。聞く先の URL は出さない。
 - **`/api/frame` に引数 `source` が増えた**: `?source=<名>` で外の源の frame を中継する（`from`・`to` と、書かれた `table`・`next` を付けて `GET` し、frame として確かめてから、字を変えずに返す。覚えない）。`source` が無いか `castlist` なら、今までと同じ castlist の翻訳。知らない源の名は 404、源に聞けない・大きすぎる・型が `application/json` でない・frame として読めない・問いと合わない（`source.name` が設定の名と違う・`from`・`to` が問いと違う時刻・問いに書いた `table` と違う）答えは 502、並びが一杯なら 503。上限は、読む全体 15 秒・答え 4 MiB（源ごと）・同時に読むのは外の源みなで 1 つ（並ぶのは 4 つまで。castlist の翻訳の並びとは別）（本の「概要」の「外の源」）。
-- **起きた時の行に `sources=` が増えた**: `hexascope <版> listen=… castlist=… agent_docs=… sources=<外の源の名を , でつないだ物>`（無ければ `sources=-`）。聞く先は出さない。
+- **起きた時の行に `sources=` が増えた**: `hexascope <版> listen=… castlist=… agent_docs=… castlist_glossary=… sources=<外の源の名を , でつないだ物>`（無ければ `sources=-`）。聞く先は出さない。
 - **記録の行が増えた**: 外の源に聞けなかった時の `源に聞けない`、読めない frame の時の `源の答えを frame として読めない`、問いと合わない frame の時の `源の答えが問いと合わない`（どれも `source=` 源の名・`api=` 聞く先・`error=` 詳しい訳）。
 - **画面で源を選べる**: 画面は開いた時に `/api/sources` を読み（読めなければ一覧は無いまま castlist を読み、次の読み直しの時に一覧も読み直す）、源が 2 つ以上なら、左の盤の頭（欄の割り当ての上）に「源」の切り替えを出す。押すと `/api/frame?source=<名>`（castlist は `source` を付けない）で読み直す。替えると、前の答え・選んだ点・欄の割り当て（入口の URL で決めた欄のほかは、新しい frame の手がかりで初めから）・空間の目・表の並べ替え・時の窓を捨て、期間・割り（表の開け閉め）・言語・絞りは保つ（本の「画面」の「源」）。源が castlist だけなら、切り替えは出さない。
 - **URL の引数 `source` が増えた**: `#source=<名>` で、その源で開く（一覧に無い名・一覧が読めない時は castlist を読み、知らせの帯に訳を 1 行出す。一覧が読めなかった時は、読み直しで一覧が読めれば、その源に替える）。源を替えても URL は書き替えない（今までどおり `lang=` だけ）。
 - **`data-` の欄が増えた**: `data-source`（今の源の名）・`data-sources`（切り替えに出す名。castlist だけなら空）・`data-sources-at`（切り替えの button の中心）。
 - **源の名を出す字**: 読んでいる間・届かない時の題と訳・途中まで（時間の上限）の字は、読んだ源の名を出す（castlist の時は今までと同じ字）。外の源に届いたが server が答えを断った 502（`errors.source.type`・`invalid`・`mismatch`・`tooLarge`）は、「（源の名）の答えを読めません」の題と、「サーバーが（源の名）の答えを断りました（形・型・大きさ・問いとの照らしのどれか）」の訳。外の源の行が 0 なら「この期間に、（源の名）の行は有りません。」。
-- **受け渡しの定めに、表と結びを足した**（t-uh32 の段 3-1）: 列の `entity`（何の鍵か）・手がかりの `joined`（名を付けた結び）・`/api/sources` の表の一覧の欄 `tables` の形を、本の「受け渡し」と JSON Schema に書いた。版は `hexascope/1` のまま。server は `/api/sources` に `tables` をまだ書かない。
+- **受け渡しの定めに、表と結びを足した**（t-uh32 の段 3-1）: 列の `entity`（何の鍵か）・手がかりの `joined`（名を付けた結び）・`/api/sources` の表の一覧の欄 `tables` の形を、本の「受け渡し」と JSON Schema に書いた。版は `hexascope/1` のまま。
 - **castlist の出来事の表を足した**（t-uh32 の段 3）: `GET /api/frame?table=events` が、castlist の `ListEvents` を問いの窓（受けた時刻の `[from, to)`）で読み、出来事の frame（表 `events`。列は `time`・`actor`・`actorId`・`type`・`events`）にして返す。上限は 1 頁 1,000 行・20 頁・2 万行・読む全体 5 秒（使用量の 15 秒とは別の枠）で、越えれば `truncated`。castlist を読む順と並びは使用量の表と分け合う（同時に castlist を読むのは 1 つのまま）。`table` を書かないか `usage` なら今までの使用量の表。知らない表の名は 404 `NotFound`（`errors.table.unknown`）、形の悪い名は 400（本の「概要」の「出来事の表」）。
 - **castlist の道でも引数 `table` を確かめる**: 前は castlist の道で `table` を読まなかった（外の源にだけ渡した）。今は `usage`・`events` のほかの名は 404（`errors.table.unknown`）、空の `table=` や英小文字・数字・`-` でない名は 400（`errors.source.table`）。画面は `table` を付けないので、画面の振る舞いは替わらない。
 - **使用量の frame が少し増えた**: 列 `actorId` に `entity: "actor"`、手がかりに結び `usage-events`（使用量の表と出来事の表を席の id で結び、使用量の席をみな残す）。出来事の frame にも同じ結びを書く。値と列の並びは替わらない（例 `protocol/example-usage.json` も替えた）。
@@ -32,13 +32,13 @@
   - **`data-` の欄が 2 つ増えた**: `data-bands`（空間で帯を描いた軸。`xy` など）・`data-scatter-bands`（散布図で帯を描いた軸）。
 - **受け渡しの列に `term` が増えた**（t-4c67）: 列の意味を説明する用語の項の画面の URL（任意。版は `hexascope/1` のまま）。左の盤の欄の名の横の ℹ を押すと、選んだ欄の説明と「用語集で読む ↗」と host（無ければ「用語なし」）を出し、右の盤は用語の在る欄の値の下に link を出す。link は新しい tab で開き（opener と referrer を渡さない）、画面は先を読まない。受けるのは scheme が小文字の `http`・`https` で、host が ASCII の字だけの URL（[受け渡し](https://uraitakahito.github.io/hexascope/protocol.html) の「列」）。`data-` の欄に `data-terms`（割り当ての欄の用語の項）が増えた。
 - **設定が 1 つ増えた**（t-4c67）: `HEXASCOPE_CASTLIST_GLOSSARY_URL`（任意。`http(s)://<host>[:<port>]`）。書くと、castlist の翻訳が列（最大の total input tokens・total input tokens の和・1 リクエストあたりの total input tokens・リクエスト数・入力・出力・cache 読み・cache 書きのトークン）に、用語集の道具（OpenMetadata）の項の URL を `term` で書き、画面の欄の ℹ と右の盤に「用語集で読む ↗」が出る。起きた時の行に `castlist_glossary=` が増えた（無ければ `-`）。使う時は `-e HEXASCOPE_CASTLIST_GLOSSARY_URL=http://127.0.0.1:8808` を足す（読むのは見る人のブラウザなので、host の口で書く）。
-- **動かし方**: image の版を替えて起こし直す（本の「動かす」の「版を上げる」）。外の源を使わないなら、設定は替えなくてよい。使う時は `-e HEXASCOPE_SOURCES=…` を足す。data が無いので、写しも移行も要らない。
 - **欄の名を揃えた（t-g663・t-mhus の決め）**: 文脈の長さ → 最大の total input tokens（英語 Max total input tokens）、回の数 → リクエスト数（Requests）、1 回あたりの金額 → 1 リクエストあたりの金額（Cost/request）。点の吹き出しの字も同じ。URL の鍵（`maxContext`・`turns`・`costPerResponse`）は替えていないので、前の link もそのまま開ける。
 - **大きさの凡例の注**: 大きさの欄が束ねた点で足さない欄（最大の total input tokens など）なら「点の中の最大（足した値ではない）」、空間では「遠い点ほど小さく描く」を、凡例の下に薄字で出す。
 - **欄の説明**: 源が frame の列に書いた説明（`description`）を、左の盤の欄の選びと大きさの凡例の名に指を乗せた時に出す。castlist の翻訳は、リクエスト数・1 リクエストあたりの金額・最大の total input tokens などに説明を書く。
 - **欄を 2 つ足した（castlist 2.4.0 から）**: total input tokens の和（`totalInputTokens`。castlist が行ごとに出した和を足す）と、1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`。和 ÷ リクエスト数の比。hexascope は値を持たない）。2.3.x の castlist では、2 つの欄は空になるだけ。呼ぶ側の crate（`crates/castlist-client`）と e2e・image の試験の相手を castlist 2.4.0 に留め直した。
 - **欄の名「手伝いの種類」を「agent type」に替えた**（t-6j58。Product Manager の言葉: 「手伝いの種類を英語も日本語もagent typeに変更する計画を立ててください。」）: Claude Code の subagent の種類を、Claude Code の名（hooks の `agent_type`・写しの `agentType`）のまま、日本語の画面でも訳さずに agent type と書く（英語の画面はもとから Agent type）。表の絞りの案内の字と、本・注・試験の「手伝い」「本体」も subagent・main にした。列の名 `agent`・訳の鍵 `dim-agent` は替えていない。
 - **agent type の解説の link も、opener を渡さずに開く**（t-6j58。t-4c67 の用語の link と揃えた）: 右の盤の「docs で読む ↗」「解説の頁 ↗」を、egui の link の開き方（`window.open(url, "_blank")`。opener を渡す）でなく、用語の項の link と同じ入口の開き方（`noopener,noreferrer`）で新しい tab に開く。link の上に指を乗せると URL を出す。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.19.0`。本の「動かす」の「版を上げる」）。用語集の link を出すなら `-e HEXASCOPE_CASTLIST_GLOSSARY_URL=…`（見る人のブラウザが開く host の口）を、外の源を使うなら `-e HEXASCOPE_SOURCES=…` を足す。どちらも書かなければ、設定は 0.18.0 と同じ。外の源を使うなら、行の上限ちょうどの castlist の答えと外の源の答えが重なった時の server の memory の山は 124〜136 MiB ほど（castlist だけは約 95 MiB。本の「概要」の「外の源」。container の上限に余りを見る）。起きた時の行の終わりに `castlist_glossary=`・`sources=` が増える。data が無いので、写しも移行も要らない。
 
 ## 0.18.0
 
