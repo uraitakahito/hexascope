@@ -1,5 +1,6 @@
-//! 偽の castlist の `ListUsage`（`GET /api/usage`）。形は castlist の API（restJson1。欄は camelCase）の答えと同じで、
-//! 窓（`from <= toAt < to`）・頁（`maxResults`・`nextToken`）・頁ごとのアクターも、castlist と同じ決まりで答える。
+//! 偽の castlist の `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）。形は castlist の API（restJson1。
+//! 欄は camelCase）の答えと同じで、窓（使用量は `from <= toAt < to`、出来事は `from <= receivedAt <= to`）・頁（`maxResults`・
+//! `nextToken`）・頁ごとのアクターも、castlist と同じ決まりで答える。2 つの道は、同時に捌く数を 1 つの [`Gauge`] で数える。
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -62,6 +63,14 @@ pub fn row_at(id: &str, to_at: &str) -> Value {
     usage_row(id, SE, None, to_at, json!({}))
 }
 
+/// 出来事の 1 行（EventRow。出来事の欄に、アクターの名を足した物）。`received_at` は castlist が受けた時刻。
+pub fn event_row(id: &str, actor: &str, name: &str, kind: &str, received_at: &str) -> Value {
+    json!({
+        "id": id, "actorId": actor, "actorName": name, "type": kind, "detail": {},
+        "sentAt": received_at, "receivedAt": received_at, "clockSkew": false,
+    })
+}
+
 /// 行に出てきたアクター（UsageActor）。
 pub fn usage_actor(id: &str, name: &str, labels: Value) -> Value {
     json!({"id": id, "name": name, "labels": labels})
@@ -81,6 +90,8 @@ pub struct Ledger {
     /// 受けた順の行。
     pub rows: Vec<Value>,
     pub actors: Vec<Value>,
+    /// 受けた順の出来事（`ListEvents` の行）。
+    pub events: Vec<Value>,
     /// 1 頁の行の上限（`maxResults` とこれの小さい方で頁を切る。少ない行で頁をまたがせる）。
     pub cap: usize,
     /// `slow_from` 回目（0 から数える）より後の問いには、答える前に `delay` 待つ。
@@ -93,6 +104,7 @@ impl Ledger {
         Self {
             rows,
             actors: Vec::new(),
+            events: Vec::new(),
             cap: 1000,
             delay: Duration::ZERO,
             slow_from: 0,
@@ -101,6 +113,11 @@ impl Ledger {
 
     pub fn actors(mut self, actors: Vec<Value>) -> Self {
         self.actors = actors;
+        self
+    }
+
+    pub fn events(mut self, events: Vec<Value>) -> Self {
+        self.events = events;
         self
     }
 
@@ -152,16 +169,15 @@ fn at(text: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(text, &Rfc3339).ok()
 }
 
-/// `ListUsage`（`GET /api/usage`）を返す偽の castlist の道。
+/// `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）を返す偽の castlist の道。遅らせ方と数え方は、
+/// 2 つの道で 1 つ（何度目の問いかも、2 つの道を合わせて数える）。
 pub fn usage_routes(ledger: Ledger) -> (Router, Arc<Gauge>) {
     let gauge = Arc::new(Gauge::default());
-    let counted = gauge.clone();
     let ledger = Arc::new(ledger);
-    let routes = Router::new().route(
-        "/api/usage",
+    let route = |answer: fn(&Ledger, &HashMap<String, String>, usize) -> Response| {
+        let (ledger, gauge) = (ledger.clone(), gauge.clone());
         get(move |Query(query): Query<HashMap<String, String>>| {
-            let ledger = ledger.clone();
-            let gauge = counted.clone();
+            let (ledger, gauge) = (ledger.clone(), gauge.clone());
             async move {
                 let n = gauge.calls.fetch_add(1, Ordering::SeqCst);
                 let running = gauge.running.fetch_add(1, Ordering::SeqCst) + 1;
@@ -169,13 +185,68 @@ pub fn usage_routes(ledger: Ledger) -> (Router, Arc<Gauge>) {
                 if n >= ledger.slow_from && !ledger.delay.is_zero() {
                     tokio::time::sleep(ledger.delay).await;
                 }
-                let response = page(&ledger, &query, n);
+                let response = answer(&ledger, &query, n);
                 gauge.running.fetch_sub(1, Ordering::SeqCst);
                 response
             }
-        }),
-    );
+        })
+    };
+    let routes = Router::new()
+        .route("/api/usage", route(page))
+        .route("/api/events", route(events_page));
     (routes, gauge)
+}
+
+/// 頁の始め（`nextToken` の続きの位置。無ければ 0）。読めない印なら、その答え（400）。
+fn offset(query: &HashMap<String, String>, from_text: &str) -> Result<usize, Box<Response>> {
+    match query.get("nextToken") {
+        None => Ok(0),
+        Some(got) => got
+            .rsplit_once('&')
+            .and_then(|(_, n)| n.parse::<usize>().ok())
+            .filter(|offset| *got == token(from_text, *offset))
+            .ok_or_else(|| {
+                Box::new(error(
+                    StatusCode::BAD_REQUEST,
+                    "ValidationException",
+                    "nextToken が読めない",
+                ))
+            }),
+    }
+}
+
+/// `ListEvents` の 1 頁。窓は受けた時刻の両端を含む（`from <= receivedAt <= to`）。窓の長さの上限は無い。
+fn events_page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response {
+    let invalid = |why: &str| error(StatusCode::BAD_REQUEST, "ValidationException", why);
+    let (Some(from_text), Some(to_text)) = (query.get("from"), query.get("to")) else {
+        return invalid("この試験では from と to を付けて聞く");
+    };
+    let (Some(from), Some(to)) = (at(from_text), at(to_text)) else {
+        return invalid("時刻が読めない");
+    };
+    let offset = match offset(query, from_text) {
+        Ok(offset) => offset,
+        Err(refused) => return *refused,
+    };
+    let size = query
+        .get("maxResults")
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(100)
+        .min(ledger.cap);
+    let inside: Vec<&Value> = ledger
+        .events
+        .iter()
+        .filter(|row| {
+            let t = at(row["receivedAt"].as_str().unwrap()).unwrap();
+            from <= t && t <= to
+        })
+        .collect();
+    let rows: Vec<&Value> = inside.iter().skip(offset).take(size).copied().collect();
+    let mut body = json!({"asOf": as_of(n), "events": rows});
+    if offset + rows.len() < inside.len() {
+        body["nextToken"] = json!(token(from_text, offset + rows.len()));
+    }
+    answer(StatusCode::OK, &body.to_string())
 }
 
 fn page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response {
@@ -189,18 +260,9 @@ fn page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response 
     if to - from > time::Duration::days(31) {
         return invalid("to - from は 31 日まで");
     }
-    let offset = match query.get("nextToken") {
-        None => 0,
-        Some(got) => {
-            let Some(offset) = got
-                .rsplit_once('&')
-                .and_then(|(_, n)| n.parse::<usize>().ok())
-                .filter(|offset| *got == token(from_text, *offset))
-            else {
-                return invalid("nextToken が読めない");
-            };
-            offset
-        }
+    let offset = match offset(query, from_text) {
+        Ok(offset) => offset,
+        Err(refused) => return *refused,
     };
     let size = query
         .get("maxResults")
