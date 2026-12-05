@@ -61,6 +61,10 @@ pub struct Answer {
     /// `actors` は席（アクター）の名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
     /// 同じ名が 2 度出うる（出し手の違うアクター）。
     pub actors: Vec<String>,
+    /// 席（アクター）の id の表（[`Answer::actors`] と同じ並び。castlist のアクターの id）。server の中だけで使い
+    /// （`/api/frame` の列 `actorId`）、`/api/rows` の答えには書かない（画面が読む形を変えない。読んだ答えでは空）。
+    #[serde(skip)]
+    pub actor_ids: Vec<String>,
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub keys: Vec<String>,
@@ -186,6 +190,8 @@ impl Table {
 #[derive(Debug, Default)]
 struct Seats {
     names: Vec<String>,
+    /// 番号ごとの id（`names` と同じ並び）。
+    ids: Vec<String>,
     index: HashMap<String, u32>,
 }
 
@@ -197,6 +203,7 @@ impl Seats {
         }
         let n = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
         self.names.push(name.to_owned());
+        self.ids.push(id.to_owned());
         self.index.insert(id.to_owned(), n);
         n
     }
@@ -297,6 +304,7 @@ impl Builder {
             windows: meta.windows,
             castlist_calls: meta.castlist_calls,
             actors: self.actors.names,
+            actor_ids: self.actors.ids,
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,
@@ -642,6 +650,15 @@ mod tests {
         let answer = builder.finish(Meta::default());
         assert_eq!(answer.actors, ["se.1", "se.1", "（無し）", "（無し）"]);
         assert_eq!(answer.rows.actor, [0, 1, 0, 2, 3, 2]);
+        // 席の id の表は、名の表と同じ並び（頁のアクターに無い行も、行の id）。
+        assert_eq!(answer.actor_ids, ["a", "b", "y", "z"]);
+        // id の表は `/api/rows` の答えに書かず、読んだ答えでは空。
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(json.get("actorIds"), None);
+        assert!(json.as_object().unwrap().keys().all(|k| !k.contains("Id")));
+        let back: Answer = serde_json::from_value(json).unwrap();
+        assert!(back.actor_ids.is_empty());
+        assert_eq!(back.actors, answer.actors);
     }
 
     #[test]

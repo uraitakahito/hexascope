@@ -1,11 +1,12 @@
-//! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする、仮の橋。
+//! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする翻訳。
 //!
-//! 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。それまで、画面の写し（[`crate::View::new`]）が、今の答えを
-//! この橋で frame にして、一般のまとめ方（[`crate::points::merge`]）の上で動く。試験は、段 1-3a までの画面のまとめ方の
-//! 写し（`legacy`。試験の時だけ）と同じ点になることを確かめる。
+//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]。段 1-7）。画面は、まだ
+//! `/api/rows` の答えを、これで frame にする（[`frame_of`]。仮の橋。画面が `/api/frame` を読むようになる段 1-8 で消す）。
+//! 一般のまとめ方（[`crate::points::merge`]）を今の答えで試し、段 1-3a までの画面のまとめ方の写し（`legacy`。試験の時だけ）と
+//! 同じ点になることを確かめるのにも使う。列の記述と手がかりは、ここ 1 つが持つ（`docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
-    Agg, Column, Decimals, Field, FieldType, Frame, Hints, Role, Slots, Source, Text, ViewName,
-    timestamp,
+    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, Role, Slots, Source, Text,
+    ViewName, timestamp,
 };
 use crate::rows::{Answer, Cut};
 
@@ -13,16 +14,15 @@ use crate::rows::{Answer, Cut};
 const BUCKET_MS: i64 = 10 * 60 * 1000;
 
 /// 今の答えを、castlist の使用量の frame（`docs/src/protocol/example-usage.json` と同じ列と手がかり）にする。
-/// 解説の結び（`hints.explain`）は、URL が server の設定から来るので持たない。
+/// 解説の結び（`hints.explain`）は、`agent_docs`（server の設定 `HEXASCOPE_AGENT_DOCS_URL`）が在る時だけ、列 `agent` に結ぶ。
 ///
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
-/// USD に、数は `f64` にする。席の id（`actorId`）は、答えの席の名の表の番号を字にした物（答えはアクターの id を持たず、
-/// 番号をアクターの id ごとに振るので、同じ答えの中では id と 1 対 1）。1 回あたりの金額（比の列）は値を持たない
+/// USD に、数は `f64` にする。席の id（`actorId`）は、答えが席の id の表（[`Answer::actor_ids`]。server が組んだ答え）を持てば
+/// castlist のアクターの id、持たなければ（`/api/rows` から読んだ答え）席の名の表の番号を字にした物（番号はアクターの id ごとに
+/// 振るので、同じ答えの中では id と 1 対 1）。1 回あたりの金額（比の列）は値を持たない
 /// （束ねた点の比は、回の数が 0 なら無い。今の画面は、その点を下の端に置き「—」と書くので、写す側で無い値をそう見せる）。列の長さが足りない行は、今の画面のまとめ方と同じく捨てる
 /// （どの列も、いちばん短い列の長さまで）。
-///
-/// 段 1-8 で消す。server の翻訳（1-7）が同じ物を出す。
-pub fn frame_of(answer: &Answer) -> Frame {
+pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
     let fields = fields();
     let r = &answer.rows;
     let n = [
@@ -66,7 +66,11 @@ pub fn frame_of(answer: &Answer) -> Frame {
         names(&answer.roles, &r.role),
         names(&answer.keys, &r.key),
         names(&answer.actors, &r.actor),
-        Column::Text(r.actor[..n].iter().map(|i| Some(i.to_string())).collect()),
+        if answer.actor_ids.is_empty() {
+            Column::Text(r.actor[..n].iter().map(|i| Some(i.to_string())).collect())
+        } else {
+            names(&answer.actor_ids, &r.actor)
+        },
         names(&answer.agents, &r.agent),
         usd(&r.cost_micro_usd),
         Column::Number(vec![None; n]),
@@ -98,7 +102,12 @@ pub fn frame_of(answer: &Answer) -> Frame {
             size: at("turns"),
         },
         primary: at("cost"),
-        explain: None,
+        explain: agent_docs.and_then(|docs| {
+            Some(Explain {
+                field: at("agent")?,
+                docs: docs.to_owned(),
+            })
+        }),
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
     };
     Frame {
@@ -126,6 +135,13 @@ pub fn frame_of(answer: &Answer) -> Frame {
         }),
         hints,
     }
+}
+
+/// 画面が読んだ `/api/rows` の答えを、frame にする仮の橋（解説の結びは持たない。画面は解説の URL を `/api/config` から別に読む）。
+///
+/// 段 1-8 で消す（画面が `/api/frame` を読む）。
+pub fn frame_of(answer: &Answer) -> Frame {
+    usage_frame(answer, None)
 }
 
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
@@ -834,6 +850,117 @@ mod tests {
         assert!(!actor.key && !actor.hidden);
         let id = &frame.fields[frame.index("actorId").unwrap()];
         assert!(id.key && id.hidden);
+    }
+
+    #[test]
+    fn 席の_id_の表があれば_席の_id_の列は_castlist_の_id_無ければ番号() {
+        let mut a = answer(&[
+            BASE,
+            R {
+                actor: "tpm.1",
+                ..BASE
+            },
+            BASE,
+        ]);
+        // 読んだ答え（`/api/rows`）は id の表を持たない: 番号の字。
+        let frame = frame_of(&a);
+        let ids = |frame: &Frame| frame.columns[frame.index("actorId").unwrap()].clone();
+        assert_eq!(
+            ids(&frame),
+            Column::Text(vec![Some("0".into()), Some("1".into()), Some("0".into())])
+        );
+        // server が組んだ答えは、名の表と同じ並びの id の表を持つ: 本当の id。
+        a.actor_ids = vec!["019a-se".into(), "019a-tpm".into()];
+        let frame = usage_frame(&a, None);
+        assert_eq!(
+            ids(&frame),
+            Column::Text(vec![
+                Some("019a-se".into()),
+                Some("019a-tpm".into()),
+                Some("019a-se".into())
+            ])
+        );
+        assert_eq!(frame, frame_of(&a));
+        // 束ね方は、番号の時と同じ。
+        same(&a);
+    }
+
+    #[test]
+    fn 解説の_url_を渡せば_agent_の列に結び_渡さなければ結ばない() {
+        let a = answer(&[BASE]);
+        let docs = "https://uraitakahito.github.io/roster/agents.json";
+        let frame = usage_frame(&a, Some(docs));
+        assert_eq!(
+            frame.hints.explain,
+            Some(Explain {
+                field: frame.index("agent").unwrap(),
+                docs: docs.to_owned(),
+            })
+        );
+        // ほかは、渡さない時と同じ。
+        let bare = usage_frame(&a, None);
+        assert_eq!(bare.hints.explain, None);
+        assert_eq!(
+            Frame {
+                hints: Hints {
+                    explain: None,
+                    ..frame.hints.clone()
+                },
+                ..frame.clone()
+            },
+            bare
+        );
+        // 解説の結びまで含めて、docs の例と同じ手がかり。
+        assert_eq!(frame.hints, Frame::parse(EXAMPLE).unwrap().hints);
+    }
+
+    #[test]
+    fn 翻訳の_frame_を書いて読み戻すと同じ() {
+        let mut a = answer(&[
+            R {
+                t: "2026-12-04T10:03:00.5Z",
+                cost: 1_250_000,
+                input: 1200,
+                parts: [900_000, 200_000, 100_000, 50_000],
+                turns: 5,
+                context: 182_000,
+                ..BASE
+            },
+            R {
+                t: "読めない",
+                actor: "se.2",
+                agent: "Explore",
+                cost: 7,
+                ..BASE
+            },
+        ]);
+        a.rows.role[1] = 9;
+        a.actor_ids = vec!["id-1".into(), "id-2".into()];
+        a.from = "2026-12-04T00:00:00Z".to_owned();
+        a.to = "2026-12-05T00:00:00Z".to_owned();
+        a.as_of = Some("2026-12-04T20:00:00.123Z".to_owned());
+        a.truncated = true;
+        a.truncated_by = Some(Cut::Time);
+        let frame = usage_frame(&a, Some("https://docs.example/agents.json"));
+        let text = serde_json::to_string(&frame).unwrap();
+        assert_eq!(Frame::parse(&text).unwrap(), frame, "{text}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+            frame.to_json()
+        );
+        let json = frame.to_json();
+        assert_eq!(json["truncatedBy"], "time");
+        assert_eq!(json["next"], serde_json::Value::Null);
+        // 時刻は UTC のミリ秒の字、読めない時刻と名の表に無い番号は null。
+        assert_eq!(
+            json["values"][0],
+            serde_json::json!(["2026-12-04T10:03:00.500Z", null])
+        );
+        assert_eq!(json["values"][2], serde_json::json!(["se", null]));
+        assert_eq!(json["values"][5], serde_json::json!(["id-1", "id-2"]));
+        assert_eq!(json["values"][7], serde_json::json!([1.25, 0.000007]));
+        assert_eq!(json["values"][13], serde_json::json!([1200, 0]));
+        assert_eq!(json["values"][8], serde_json::json!([null, null]));
     }
 
     #[test]

@@ -27,7 +27,8 @@ ci/gen.sh                                                          # castlist �
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
 ci/gen.sh --lock                                                   # 生成器とその依存の jar の一覧（model/smithy-lock.json）を作り直す（model/smithy-build.json の Maven の物を替えた時。gen.sh はこの一覧の jar を取って sha1 を見、Smithy の CLI に Maven で依存を解かせない）
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djdk.net.hosts.file=/dev/null" ci/gen.sh --check   # 同じ物を、Smithy の CLI（JVM）が網に出られなくして（cache の揃った後に、Smithy の CLI が網に出ないか。CI の job model の 2 度目。gen.sh の curl は断たない）
-cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
+cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_1_度読んだ時の_memory_の山   # /api/rows が上限ちょうどの行を読んだ時の memory の山を測る（CI では流さない）
+cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_frame_で_1_度返した時の_memory_の山   # 同じ行を /api/frame で返した時の memory の山（上と別々に流す）
 ```
 
 設定は環境変数 3 つ。形が違えば、訳を出して起きない。
@@ -42,11 +43,11 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 
 | 所 | 中身 |
 |---|---|
-| `crates/server/` | server（package `hexascope`・binary `hexascope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 中継の道（`/api/rows`）・`src/upstream.rs` castlist を呼ぶ所・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
+| `crates/server/` | server（package `hexascope`・binary `hexascope-server`）。`src/config.rs` 設定・`src/guard.rs` 入口の守り・`src/errors.rs` 断る答えの形・`src/lib.rs` 道（`/healthz` と、層の重ね方）・`src/web.rs` 画面を配る道・`src/rows.rs` 中継の道（`/api/rows`）と翻訳の道（`/api/frame`）・`src/upstream.rs` castlist を呼ぶ所・`build.rs` build した画面（無ければ代わりの物）を埋め込む支度 |
 | `crates/server/web-src/` | 画面の入口の HTML・style・起こす script・tab の印（`index.html`・`app.css`・`boot.js`・`favicon.svg`）。inline の script・style は書かない（CSP が断る） |
 | `crates/server/web/` | build した画面（`hexascope.js`・`hexascope_bg.wasm`）。`ci/build-web.sh` が置く。**git には入れない** |
 | `crates/app/` | 画面（package `hexascope-app`。egui）。`src/app.rs` 画面（`App`。HTTP を持たない）・`src/space.rs` 空間の画面（3D。軸の箱を Painter で描き、目を回す・寄る・点を選ぶ。点は渡された描き手が描き、無ければ Painter）・`src/gpu.rs` 空間の点を GPU で描く描き手（wasm の時だけ。eframe の wgpu の paint callback と WGSL の shader）・`src/state.rs` 描かない状態（期間・画面・割り当て・選んだ点の鍵・URL の `#` の引数で渡す初めの状態・次に読む問い・読めなかった訳・`data-` の欄に書く状態）・`src/theme.rs` 色・`src/i18n.rs` 画面の字（訳の file を鍵で引く。下の「画面の字」）・`locales/<言語>.ftl` 訳の file・`src/web.rs` ブラウザの入口（wasm の時だけ。URL の `#` の引数を読み、`/api/rows` を読んで画面に渡す。開いた時と読み直しの時に、`/api/config` と、そこにある手伝いの種類の解説の JSON（roster の docs）を読んで渡す）。native でも build・test でき、eframe・ehttp・wasm-bindgen・bytemuck は wasm の時だけの依存 |
-| `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
+| `crates/core/` | 芯（package `hexascope-core`）。`/api/rows` の答えの形と、それを組む純な計算（`src/window.rs` 期間を窓に分ける・`src/rows.rs` 行を列に移す・ラベルを引く）と、受け渡しの frame（`src/frame.rs` 読んで確かめる・書く・`src/bridge.rs` 答えを castlist の使用量の frame にする翻訳。`/api/frame` が使う・`src/points.rs` frame の行を列の印のとおりに束ねて点にする一般のまとめ方）と、画面の計算（`src/dim.rs` 欄と単位・`src/align.rs` 同じ単位・同じ刻み方の軸をそろえる選び・`src/view.rs` 行をまとめる・点を座標と目盛りの字と色と大きさに写す）。画面を持たず、async でもない。server と画面の両方が使う |
 | `crates/core/src/space.rs` | 3D の空間の計算（芯の内）。目（向き・距離と、引いて回す・輪で寄る量の決まり）と、その行列（CPU の写しと GPU の shader が同じ物を使う）・点を画面の位置と深さに写す・指に近い点を選ぶ・欄の割り当てから点の 3D の位置を作る（カテゴリの欄は、点のまとめの鍵の字から決まる散らし）・軸の写しと目盛り・重なる目盛りの字の間引き・そろえた軸の箱の辺（`edges`。今の箱を越えない）と、刻みを決めた目盛り（`ticks_by`）。画面（`crates/app`）が呼ぶ |
 | `crates/castlist-client/` | castlist の定義から作った、呼ぶ側の crate。**手で直さない** |
 | `model/` | castlist の release の tag から取った定義（`model/castlist/`）と、生成器の設定（`smithy-build.json`） |
@@ -176,13 +177,13 @@ hexascope は自分の API の定義を持たない。castlist の定義（Smith
 | 層 | 中身 | 在り処 |
 |---|---|---|
 | 受け入れ | 本物の binary を空いた port で起こし、HTTP で叩く（起きる・設定の誤りで起きない・待ち受けられなければ起きない・守りが断った要求を記録に残す・止める合図で終わる） | `crates/server/tests/server.rs` |
-| 道筋 | castlist の代わりに、決めた答えを返す偽の server を process の中に立て、Router を直に呼ぶ。偽の server が受けた要求（method・path・引数・header）も見る | `crates/server/tests/` の `guard.rs`（守りの層・無い道）・`health.rs`・`web.rs`（画面を配る道: 型・`ETag` と 304・gzip・`HEAD`・入口の HTML に inline の script と style が無い。build した画面でも代わりの物でも通り、`HEXASCOPE_EXPECT_WEB=built` を付けると、build した物であることも見る。CI の job `web`）・`rows.rs`（中継の道: 頁をまたぐ・窓に分ける・上限で切れた印・並び・castlist に聞けない時）・`config.rs`（`/api/config` の形と CSP・前の版で外した設定の名と道が無いこと）（道具は `crates/server/tests/common/`） |
+| 道筋 | castlist の代わりに、決めた答えを返す偽の server を process の中に立て、Router を直に呼ぶ。偽の server が受けた要求（method・path・引数・header）も見る | `crates/server/tests/` の `guard.rs`（守りの層・無い道）・`health.rs`・`web.rs`（画面を配る道: 型・`ETag` と 304・gzip・`HEAD`・入口の HTML に inline の script と style が無い。build した画面でも代わりの物でも通り、`HEXASCOPE_EXPECT_WEB=built` を付けると、build した物であることも見る。CI の job `web`）・`rows.rs`（中継の道: 頁をまたぐ・窓に分ける・上限で切れた印・並び・castlist に聞けない時）・`frame.rs`（翻訳の道: frame が翻訳と同じ・席の id・解説の結び・上限と誤り・読む順を `/api/rows` と分け合う・答えの大きさの見積もり）・`config.rs`（`/api/config` の形と CSP・前の版で外した設定の名と道が無いこと）（道具は `crates/server/tests/common/`） |
 | 単体 | 外に触らない純な関数（設定の読み方 `crates/server/src/config.rs`・期間を窓に分ける `crates/core/src/window.rs`・行を列に移す・ラベルを引く `crates/core/src/rows.rs`・欄 `crates/core/src/dim.rs`・行のまとめと写し `crates/core/src/view.rs`・3D の空間 `crates/core/src/space.rs`・画面の描かない状態と URL の `#` の引数の読み方 `crates/app/src/state.rs`・`ETag` `crates/server/src/web.rs`）と、castlist を読む順の並び（`crates/server/src/rows.rs`） | 各 file の `#[cfg(test)]` |
 | 画面 | 画面（`App`）を egui_kittest の枠に載せ、部品を名で引いて見る（欄の選び替え・行が 0・届かない時・途中までの帯・期間・10 分おきの読み直し・「読み直す」・散布図と空間の切り替えと画面ごとの割り当て・空間の目（引く・輪・2 度押し）とその決まり・押した点の盤と鍵で持つ選び）。空間の点は、画面が最後に描いた位置（`App::spot`）を指で押す。HTTP は使わず、読めた答え・読めなかった訳・今の時刻を、試験が画面に渡す。絵の比べはしない。日本語の字は試験の font に無いので、描けない字を許して流す（`allow_missing_glyphs`）。入力の部品に名が無ければ、egui_kittest が誤りにする | `crates/app/tests/screen.rs` |
 | ブラウザ | 出した版の castlist と、同じ commit の hexascope（build した画面を埋め込んだ物）を、それぞれが自分で取った port（`127.0.0.1:0`）で起こし、castlist の API で見本の行を置き、Chromium で開く。`data-` の欄（状態・行と点の数・割り当て・途中までの印）・console の誤りと CSP の違反が 0・canvas が窓と同じ大きさで 1 色でない・wasm の型と CSP と gzip・castlist に届かない時の `error`・URL の `#` の引数（期間と画面と欄）・空間の画面の印（`data-view`・`data-z`・`data-renderer`）を見る | `e2e/`（Playwright。CI の job `e2e`。Node の依存の弱点は job `advisories` の `pnpm audit`） |
 | image | 空の image の中で起き、埋め込んだ画面が build した物（`/healthz` の `web` が `built`・wasm が本物）で、出した版の castlist の image に名で届いて `/api/rows` が答え、castlist を止めると 502 を返し、断るべき物を断り、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>`（CI の job `image`） |
 | 生成した crate | 定義の例（`@httpRequestTests`・`@httpResponseTests`）から作った protocol の試験 | `cargo test --locked -p castlist_client`（CI の job `test`） |
-| memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
+| memory の測り | 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/rows` を 1 度呼び、memory の山（peak RSS）を出す。`/api/frame` も同じ行で 1 度呼び、memory の山と答えの大きさ（縮めない物と gzip）を出す（2 つは別々に流す）。CI では流さない（`#[ignore]`） | `crates/server/tests/rows_memory.rs` |
 | release の版 | tag と `Cargo.toml` の版・`CHANGELOG.md` の節の突き合わせを、通る形と落ちる形で打つ | `ci/test-check-release-version.sh`（CI の job `test`） |
 
 ## 待たせない書き方
@@ -192,5 +193,5 @@ hexascope は自分の API の定義を持たない。castlist の定義（Smith
 - handler はみな `async`。tokio の糸を塞ぐ呼び出し（`std::thread::sleep`・`std::fs` の読み書き・同期の `TcpStream::connect` など）は、`clippy.toml` の `disallowed-methods` で断る（`cargo clippy` が誤りにする）。
 - 鍵を握ったままの `await`（`clippy::await_holding_lock`）も誤りにする。
 - 試験の道具のうち同期で書く物（`crates/server/tests/server.rs`・`rows_memory.rs`）は、その file の頭で `disallowed_methods` の断りを外している。`crates/server/src/` では外さない。
-- 呼ぶ先（castlist）を待つ長さは、自分の時間切れより短くする: 1 回の問いは `UPSTREAM_TIMEOUT`（3 秒）、読む全体は `UPSTREAM_BUDGET`（15 秒）で、`/api/rows` の時間切れ `ROWS_TIMEOUT`（20 秒）より短い。時間切れは道ごとに決める（`guard::Timeouts`。`/api/rows` のほかは `REQUEST_TIMEOUT` の 5 秒）。
+- 呼ぶ先（castlist）を待つ長さは、自分の時間切れより短くする: 1 回の問いは `UPSTREAM_TIMEOUT`（3 秒）、読む全体は `UPSTREAM_BUDGET`（15 秒）で、`/api/rows`・`/api/frame` の時間切れ `ROWS_TIMEOUT`（20 秒）より短い。時間切れは道ごとに決める（`guard::Timeouts`。`/api/rows`・`/api/frame` のほかは `REQUEST_TIMEOUT` の 5 秒）。
 - castlist を読むのは 1 度に 1 つ（`crates/server/src/rows.rs` の `Queue`）。大きな答えを同時にいくつも組まない（memory を抑える）。

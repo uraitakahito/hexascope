@@ -1,6 +1,7 @@
-//! 受け渡しの frame（`hexascope/1`。`docs/src/protocol.md`）を読み、確かめて、型のある値にする純な計算。
+//! 受け渡しの frame（`hexascope/1`。`docs/src/protocol.md`）を読み、確かめて、型のある値にする純な計算と、その値を書く物。
 //!
-//! 源（データの持ち主）が返す JSON の frame 1 つを、[`Frame::parse`] で読む。外に触らず、async でもない。
+//! 源（データの持ち主）が返す JSON の frame 1 つを、[`Frame::parse`] で読む。書くのは [`Frame`] の `Serialize`（server の `/api/frame`）。
+//! 外に触らず、async でもない。
 //! server（源に聞く側）と、画面（WebAssembly）の両方が使う。
 //!
 //! 誤り（[`FrameError`]。その源だけを「読めない」にする）と、捨てる物を分ける:
@@ -16,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -523,6 +525,364 @@ impl Frame {
     /// 行の数（どの列も同じ）。
     pub fn rows(&self) -> usize {
         self.columns.first().map_or(0, Column::len)
+    }
+
+    /// 受け渡しの JSON の値にする（[`Serialize`] で書いた物。object の欄の並びは serde_json の `Map` の並び）。
+    pub fn to_json(&self) -> Value {
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+}
+
+/// 受け渡しの JSON（`docs/src/protocol.md` の形）に書く。[`Frame::parse`] で読み戻すと、同じ frame になる。
+///
+/// - 列は値の配列（列ごと）。時刻は UTC のミリ秒の RFC 3339（`2026-12-04T10:03:00.000Z`）、数は JSON の数（小数の無い値は
+///   小数点を付けない）、無い値は `null`。比の列は、みな `null`。
+/// - 無い任意の欄（`table`・`asOf`・`truncatedBy`・空の見せる字・空の手がかり）は書かない。`next` は `null` でも書く。
+/// - 列の記述は、既定と同じ欄（偽の `log`・`key`・`hidden`、1 の `floor`、役の既定の `agg`）を書かない。
+/// - `bucket` は日・時・分・秒の長さ（`PT10M`・`P1DT2H`）。秒で割り切れない長さは書けないので書かない（[`length`] は秒までしか読まない）。
+///
+/// 値を 1 度 [`Value`] の木にせず、そのまま書き出す（行の多い frame でも、JSON の木の分の memory を持たない）。
+impl Serialize for Frame {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("protocol", PROTOCOL)?;
+        map.serialize_entry("source", &SourceOut(&self.source))?;
+        if let Some(table) = &self.table {
+            map.serialize_entry("table", table)?;
+        }
+        map.serialize_entry("from", &self.from)?;
+        map.serialize_entry("to", &self.to)?;
+        if let Some(as_of) = &self.as_of {
+            map.serialize_entry("asOf", as_of)?;
+        }
+        map.serialize_entry("fields", &FieldsOut(&self.fields))?;
+        map.serialize_entry("values", &ValuesOut(self))?;
+        map.serialize_entry("next", &self.next)?;
+        map.serialize_entry("truncated", &self.truncated)?;
+        if let Some(by) = &self.truncated_by {
+            map.serialize_entry("truncatedBy", by)?;
+        }
+        if self.hints != Hints::default() {
+            map.serialize_entry("hints", &HintsOut(&self.hints, &self.fields))?;
+        }
+        map.end()
+    }
+}
+
+/// 書く源。
+struct SourceOut<'a>(&'a Source);
+
+impl Serialize for SourceOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("name", &self.0.name)?;
+        if !self.0.title.is_empty() {
+            map.serialize_entry("title", &TextOut(&self.0.title))?;
+        }
+        map.end()
+    }
+}
+
+impl Text {
+    /// 日本語も英語も無いか。
+    pub fn is_empty(&self) -> bool {
+        self.ja.is_none() && self.en.is_none()
+    }
+}
+
+/// 書く見せる字（在る言語だけ）。
+struct TextOut<'a>(&'a Text);
+
+impl Serialize for TextOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        if let Some(ja) = &self.0.ja {
+            map.serialize_entry("ja", ja)?;
+        }
+        if let Some(en) = &self.0.en {
+            map.serialize_entry("en", en)?;
+        }
+        map.end()
+    }
+}
+
+/// 書く列の記述（比の列の番号を名にするので、ほかの列も持つ）。
+struct FieldsOut<'a>(&'a [Field]);
+
+impl Serialize for FieldsOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for field in self.0 {
+            seq.serialize_element(&FieldOut(field, self.0))?;
+        }
+        seq.end()
+    }
+}
+
+struct FieldOut<'a>(&'a Field, &'a [Field]);
+
+impl Serialize for FieldOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (field, fields) = (self.0, self.1);
+        let name = |i: usize| fields.get(i).map(|f| f.name.as_str());
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("name", &field.name)?;
+        let kind = match field.kind {
+            FieldType::Datetime => "datetime",
+            FieldType::String => "string",
+            FieldType::Integer => "integer",
+            FieldType::Number => "number",
+        };
+        map.serialize_entry("type", kind)?;
+        let role = match field.role {
+            Role::Time => "time",
+            Role::Dimension => "dimension",
+            Role::Measure => "measure",
+        };
+        map.serialize_entry("role", role)?;
+        if !field.label.is_empty() {
+            map.serialize_entry("label", &TextOut(&field.label))?;
+        }
+        if !field.description.is_empty() {
+            map.serialize_entry("description", &TextOut(&field.description))?;
+        }
+        if let Some(unit) = &field.unit {
+            map.serialize_entry("unit", unit)?;
+        }
+        if let Some(currency) = &field.currency {
+            map.serialize_entry("currency", currency)?;
+        }
+        match field.agg {
+            Agg::Ratio {
+                numerator,
+                denominator,
+            } => {
+                let pair = [name(numerator), name(denominator)];
+                map.serialize_entry("agg", &serde_json::json!({ "ratio": pair }))?;
+            }
+            // 役の既定（`measure` は足す、ほかは遅い行）は書かない。
+            Agg::Sum if field.role == Role::Measure => {}
+            Agg::Latest if field.role != Role::Measure => {}
+            agg => {
+                let word = match agg {
+                    Agg::Sum => "sum",
+                    Agg::Max => "max",
+                    Agg::Min => "min",
+                    Agg::Latest => "latest",
+                    Agg::Median => "median",
+                    Agg::Ratio { .. } => unreachable!("比は上で書いた"),
+                };
+                map.serialize_entry("agg", word)?;
+            }
+        }
+        if field.log {
+            map.serialize_entry("log", &true)?;
+        }
+        if field.floor != 1.0 {
+            map.serialize_entry("floor", &field.floor)?;
+        }
+        match field.decimals {
+            None => {}
+            Some(Decimals::Fixed(n)) => map.serialize_entry("decimals", &n)?,
+            Some(Decimals::Range { min, max }) => {
+                map.serialize_entry("decimals", &serde_json::json!({"min": min, "max": max}))?;
+            }
+        }
+        if let Some(bucket) = field.bucket_ms.and_then(iso_length) {
+            map.serialize_entry("bucket", &bucket)?;
+        }
+        if field.key {
+            map.serialize_entry("key", &true)?;
+        }
+        if field.hidden {
+            map.serialize_entry("hidden", &true)?;
+        }
+        map.end()
+    }
+}
+
+/// ミリ秒の長さを、ISO 8601 の日・時・分・秒の字にする（[`length`] が読む形）。正でない長さと、秒で割り切れない長さは書けない。
+fn iso_length(ms: i64) -> Option<String> {
+    if ms <= 0 || ms % 1000 != 0 {
+        return None;
+    }
+    let s = ms / 1000;
+    let (days, hours, minutes, seconds) = (s / 86_400, s % 86_400 / 3600, s % 3600 / 60, s % 60);
+    let mut out = String::from("P");
+    if days > 0 {
+        out += &format!("{days}D");
+    }
+    if hours + minutes + seconds > 0 {
+        out.push('T');
+        for (n, unit) in [(hours, 'H'), (minutes, 'M'), (seconds, 'S')] {
+            if n > 0 {
+                out += &format!("{n}{unit}");
+            }
+        }
+    }
+    Some(out)
+}
+
+/// 書く値（列ごとの配列）。
+struct ValuesOut<'a>(&'a Frame);
+
+impl Serialize for ValuesOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let frame = self.0;
+        let mut seq = serializer.serialize_seq(Some(frame.columns.len()))?;
+        for (field, column) in frame.fields.iter().zip(&frame.columns) {
+            seq.serialize_element(&ColumnOut(field, column))?;
+        }
+        seq.end()
+    }
+}
+
+struct ColumnOut<'a>(&'a Field, &'a Column);
+
+impl Serialize for ColumnOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (field, column) = (self.0, self.1);
+        let mut seq = serializer.serialize_seq(Some(column.len()))?;
+        match column {
+            Column::Time(values) => {
+                for value in values {
+                    seq.serialize_element(&value.and_then(datetime))?;
+                }
+            }
+            Column::Text(values) => {
+                for value in values {
+                    seq.serialize_element(value)?;
+                }
+            }
+            // 比の列は値を持たない。
+            Column::Number(values) if matches!(field.agg, Agg::Ratio { .. }) => {
+                for _ in values {
+                    seq.serialize_element(&())?;
+                }
+            }
+            Column::Number(values) => {
+                for value in values {
+                    seq.serialize_element(&value.map(NumberOut))?;
+                }
+            }
+        }
+        seq.end()
+    }
+}
+
+/// 書く数。小数の無い値は、小数点を付けない（整数の列を `1200.0` でなく `1200` と書く。f64 が整数を正しく持てる幅の内だけ）。
+/// 有限でない数は `null`。
+struct NumberOut(f64);
+
+impl Serialize for NumberOut {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        const EXACT: f64 = 9_007_199_254_740_992.0; // 2^53
+        let n = self.0;
+        if !n.is_finite() {
+            serializer.serialize_unit()
+        } else if n.fract() == 0.0 && n.abs() < EXACT {
+            serializer.serialize_i64(n as i64)
+        } else {
+            serializer.serialize_f64(n)
+        }
+    }
+}
+
+/// UNIX の時刻のミリ秒を、UTC のミリ秒の RFC 3339 の字にする。年が 0 から 9999 に収まらなければ無い。
+fn datetime(ms: i64) -> Option<String> {
+    let t = OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()?;
+    let year = t.year();
+    (0..=9999).contains(&year).then(|| {
+        format!(
+            "{year:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+            u8::from(t.month()),
+            t.day(),
+            t.hour(),
+            t.minute(),
+            t.second(),
+            t.millisecond()
+        )
+    })
+}
+
+/// 書く手がかり（列の番号を名にする）。
+struct HintsOut<'a>(&'a Hints, &'a [Field]);
+
+impl Serialize for HintsOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (hints, fields) = (self.0, self.1);
+        let name = |i: Option<usize>| i.and_then(|i| fields.get(i)).map(|f| f.name.as_str());
+        let mut map = serializer.serialize_map(None)?;
+        let slots = |slots: &Slots| {
+            [
+                ("x", slots.x),
+                ("y", slots.y),
+                ("z", slots.z),
+                ("color", slots.color),
+                ("size", slots.size),
+            ]
+            .into_iter()
+            .filter_map(|(slot, i)| Some((slot, name(i)?)))
+            .collect::<Vec<_>>()
+        };
+        let mut defaults = Vec::new();
+        for (screen, chosen) in [("scatter", &hints.scatter), ("space", &hints.space)] {
+            let chosen = slots(chosen);
+            if !chosen.is_empty() {
+                defaults.push((screen, SlotsOut(chosen)));
+            }
+        }
+        if !defaults.is_empty() {
+            map.serialize_entry("defaults", &DefaultsOut(defaults))?;
+        }
+        if let Some(primary) = name(hints.primary) {
+            map.serialize_entry("primary", primary)?;
+        }
+        if let Some(explain) = &hints.explain
+            && let Some(field) = name(Some(explain.field))
+        {
+            map.serialize_entry(
+                "explain",
+                &serde_json::json!({"field": field, "docs": explain.docs}),
+            )?;
+        }
+        if let Some(views) = &hints.views {
+            let views: Vec<&str> = views
+                .iter()
+                .map(|view| match view {
+                    ViewName::Scatter => "scatter",
+                    ViewName::Space => "space",
+                })
+                .collect();
+            map.serialize_entry("views", &views)?;
+        }
+        map.end()
+    }
+}
+
+/// 画面ごとの初めの割り当て（`x`・`y`・`z`・`color`・`size` の順）。
+struct DefaultsOut<'a>(Vec<(&'static str, SlotsOut<'a>)>);
+
+impl Serialize for DefaultsOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (screen, slots) in &self.0 {
+            map.serialize_entry(screen, slots)?;
+        }
+        map.end()
+    }
+}
+
+/// 割り当ての場所と列の名（入れた順に書く）。
+struct SlotsOut<'a>(Vec<(&'static str, &'a str)>);
+
+impl Serialize for SlotsOut<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (slot, name) in &self.0 {
+            map.serialize_entry(slot, name)?;
+        }
+        map.end()
     }
 }
 
@@ -1957,6 +2317,160 @@ mod tests {
                 matches!(err(v), FrameError::Value { ref field, row: 1, .. } if field == name),
                 "{i} {value}"
             );
+        }
+    }
+
+    /// 書いて読み戻すと、同じ frame になる。
+    fn round_trip(frame: &Frame) {
+        // server が答えを書く道（serde で、そのまま字に書く）。
+        let text = serde_json::to_string(frame).unwrap();
+        let back = Frame::parse(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+        assert_eq!(&back, frame, "{text}");
+        // JSON の値にしても、同じ中身。
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            frame.to_json()
+        );
+    }
+
+    #[test]
+    fn 書いて読み戻すと同じ_例の使用量の_frame_と手引きの小さい_frame() {
+        round_trip(&Frame::parse(EXAMPLE).unwrap());
+        round_trip(&read(minimal()).unwrap());
+    }
+
+    #[test]
+    fn 書いた_json_は決まりの形_列は配列_時刻は_utc_のミリ秒_整数は整数_無い値は_null() {
+        let frame = Frame::parse(EXAMPLE).unwrap();
+        let json = frame.to_json();
+        // 頭の欄は、決まりの表の順に書く（字の上の位置で見る。値の `Map` は名の順に並べ直す）。
+        let text = serde_json::to_string(&frame).unwrap();
+        let top = [
+            "protocol",
+            "source",
+            "table",
+            "from",
+            "to",
+            "asOf",
+            "fields",
+            "values",
+            "next",
+            "truncated",
+            "hints",
+        ];
+        let at: Vec<usize> = top
+            .iter()
+            .map(|key| text.find(&format!("\"{key}\":")).unwrap())
+            .collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{text}");
+        assert_eq!(json.as_object().unwrap().len(), top.len(), "{json}");
+        assert_eq!(json["protocol"], PROTOCOL);
+        assert_eq!(
+            json["source"],
+            json!({"name": "castlist", "title": {"ja": "AI の使用量", "en": "AI usage"}})
+        );
+        assert_eq!(json["next"], Value::Null);
+        assert_eq!(json["truncated"], false);
+        let field = |name: &str| json["fields"][frame.index(name).unwrap()].clone();
+        let values = |name: &str| json["values"][frame.index(name).unwrap()].clone();
+        // 役の既定のまとめ方と、偽の真偽と、1 の floor は書かない。
+        assert_eq!(
+            field("time"),
+            json!({"name": "time", "type": "datetime", "role": "time", "bucket": "PT10M"})
+        );
+        assert_eq!(
+            field("actorId"),
+            json!({"name": "actorId", "type": "string", "role": "dimension", "key": true, "hidden": true})
+        );
+        assert_eq!(
+            field("role"),
+            json!({"name": "role", "type": "string", "role": "dimension"})
+        );
+        assert_eq!(
+            field("cost"),
+            json!({
+                "name": "cost", "type": "number", "role": "measure", "currency": "USD", "log": true,
+                "floor": 0.001, "decimals": {"min": 2, "max": 4},
+            })
+        );
+        assert_eq!(
+            field("costPerResponse")["agg"],
+            json!({"ratio": ["cost", "turns"]})
+        );
+        assert_eq!(
+            field("maxContext"),
+            json!({"name": "maxContext", "type": "integer", "role": "measure", "unit": "{token}", "agg": "max"})
+        );
+        assert_eq!(
+            values("time"),
+            json!(["2026-12-04T10:03:00.000Z", "2026-12-04T10:07:30.000Z"])
+        );
+        // 整数の列は、小数点の無い数（1200.0 でなく 1200）。
+        assert_eq!(values("inputTokens"), json!([1200, 800]));
+        assert_eq!(values("cost"), json!([1.25, 0.0031]));
+        assert_eq!(values("costPerResponse"), json!([null, null]));
+        assert_eq!(
+            json["hints"],
+            json!({
+                "defaults": {
+                    "scatter": {"x": "time", "y": "cost", "color": "model", "size": "outputTokens"},
+                    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "turns"},
+                },
+                "primary": "cost",
+                "explain": {"field": "agent", "docs": DOCS},
+                "views": ["scatter", "space"],
+            })
+        );
+    }
+
+    #[test]
+    fn 無い欄は書かず_見せる字と切った訳と比の列と_1970_年より前の時刻も読み戻せる() {
+        let mut frame = read(minimal()).unwrap();
+        frame.next = Some("p-2".into());
+        frame.truncated = true;
+        frame.truncated_by = Some("pages".into());
+        frame.fields[0].label = Text {
+            ja: Some("時刻".into()),
+            en: None,
+        };
+        frame.fields[0].description = Text {
+            ja: None,
+            en: Some("When".into()),
+        };
+        frame.columns[0] = Column::Time(vec![Some(-1), None]);
+        let json = frame.to_json();
+        assert_eq!(json["next"], "p-2");
+        assert_eq!(json["truncatedBy"], "pages");
+        assert_eq!(json["fields"][0]["label"], json!({"ja": "時刻"}));
+        assert_eq!(json["fields"][0]["description"], json!({"en": "When"}));
+        assert_eq!(json["values"][0], json!(["1969-12-31T23:59:59.999Z", null]));
+        round_trip(&frame);
+
+        // 表の名・答えた時刻・手がかりの無い frame は、その欄を書かない。
+        let mut bare = read(minimal()).unwrap();
+        bare.hints = Hints::default();
+        let json = bare.to_json();
+        for key in ["table", "asOf", "truncatedBy", "hints"] {
+            assert_eq!(json.get(key), None, "{key}: {json}");
+        }
+        round_trip(&bare);
+    }
+
+    #[test]
+    fn 束ねる枠の長さは_iso_8601_の日_時_分_秒で書く() {
+        for (bucket, ms) in [
+            ("PT10M", 600_000),
+            ("PT45S", 45_000),
+            ("PT1H30M", 5_400_000),
+            ("P1D", 86_400_000),
+            ("P2DT3H4M5S", 183_845_000),
+        ] {
+            let mut v = minimal();
+            v["fields"][0]["bucket"] = json!(bucket);
+            let frame = read(v).unwrap();
+            assert_eq!(frame.fields[0].bucket_ms, Some(ms), "{bucket}");
+            assert_eq!(frame.to_json()["fields"][0]["bucket"], bucket);
+            round_trip(&frame);
         }
     }
 

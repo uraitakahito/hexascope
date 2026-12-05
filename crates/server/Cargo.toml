@@ -1,4 +1,4 @@
-# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows）。
+# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行の中継 /api/rows と、その翻訳 /api/frame）。
 # data は持たない。
 # binary は hexascope-server（src/main.rs）。
 [package]
@@ -21,7 +21,7 @@ castlist_client = { path = "../castlist-client" }
 aws-smithy-http-client = { version = "1.5.3", default-features = false, features = ["default-client"] }
 # castlist に渡す・返す時刻の型。
 aws-smithy-types = "1.9.4"
-# /api/rows の答えの形と、それを組む計算。
+# /api/rows の答えの形と、それを組む計算と、/api/frame の翻訳（受け渡しの frame）。
 hexascope-core = { path = "../core" }
 # query は、/api/rows の引数（from・to）を読むため。
 axum = { version = "0.8.9", default-features = false, features = ["http1", "query", "tokio"] }
@@ -38,7 +38,7 @@ serde_json = "1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 # sync は、castlist を読む順（1 度に 1 つ）の semaphore。
 tokio = { version = "1.54", features = ["fs", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
-# `Accept-Encoding: gzip` の問いに、画面の file と /api/rows を gzip で返す層。縮め方は gzip だけ。
+# `Accept-Encoding: gzip` の問いに、画面の file と /api/rows・/api/frame を gzip で返す層。縮め方は gzip だけ。
 tower-http = { version = "0.7", default-features = false, features = ["compression-gzip"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 # 時刻つきの記録（stdout）。

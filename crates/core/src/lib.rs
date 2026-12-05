@@ -4,7 +4,8 @@
 //! - [`agent_docs`]: 手伝いの種類の解説（roster の docs の `agents.json`）を確かめて、名で引く表にする（[`AgentDocs`]）。解説の文は持たない。
 //! - [`frame`]: 受け渡しの frame（`hexascope/1`。どの源の行も同じ形で受ける）を読んで確かめ、型のある列にする（[`Frame`]）。
 //! - [`points`]: frame の行を、列の印（`bucket`・`key`・`agg`）のとおりに束ねて点にする、一般のまとめ方（[`points::merge`]・[`Merged`]）。
-//! - [`bridge`]: 今の答え（[`Answer`]）を frame にする仮の橋（[`frame_of`]）。段 1-8 で消す。
+//! - [`bridge`]: 今の答え（[`Answer`]）を、castlist の使用量の frame にする翻訳（[`usage_frame`]。server の `/api/frame` が使う）と、
+//!   画面が使う仮の橋（[`frame_of`]。段 1-8 で消す）。frame は [`Frame`] の `Serialize` で受け渡しの JSON に書く。
 //! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
 //! - [`dim`] は、画面で選べる欄（次元。[`Dim`]）と、その単位（[`Unit`]）。
@@ -28,7 +29,7 @@ pub mod view;
 pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
-pub use bridge::frame_of;
+pub use bridge::{frame_of, usage_frame};
 pub use dim::{Axis, Dim, Kind, Spacing, Unit};
 pub use frame::{Frame, FrameError};
 pub use points::{Merged, MergedColumn};

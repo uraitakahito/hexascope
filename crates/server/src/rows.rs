@@ -1,12 +1,14 @@
 //! `GET /api/rows?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）の、素の中継。
+//! `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`: 同じ行を、受け渡しの frame（`hexascope/1`。表 `usage`）にして返す、castlist の翻訳。
 //!
-//! 聞かれるたびに castlist を読み、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にして返す。何も覚えない
-//! （控えも cache も持たない）。
+//! どちらも、聞かれるたびに castlist を読み、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にする。`/api/rows` は、それを
+//! そのまま返し、`/api/frame` は、それを翻訳（[`hexascope_core::usage_frame`]）に通して返す。読み方・上限・誤りは、2 つの道で同じ
+//! （[`collect`]）。何も覚えない（控えも cache も持たない）。
 //!
 //! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
 //!   頁を受けたら、その場で列に移し、元の行は持たない。
-//! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さず、数だけを答えに書く（`withoutCosts`）。
-//! - castlist を読むのは 1 度に 1 つ（[`Queue`]）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
+//! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さず、数だけを答えに書く（`withoutCosts`。frame には書かない）。
+//! - castlist を読むのは 1 度に 1 つ（[`Queue`]。2 つの道で分け合う）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
 //!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
@@ -20,7 +22,7 @@ use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use castlist_client::types::Usage;
-use hexascope_core::{Actor, Builder, Costs, Cut, Meta, Row, windows};
+use hexascope_core::{Actor, Answer, Builder, Costs, Cut, Meta, Row, usage_frame, windows};
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
@@ -28,11 +30,15 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant;
 
 use crate::Config;
+use crate::config::Settings;
 use crate::errors::{Text, reply};
 use crate::upstream::{Castlist, Failed};
 
-/// この道の path。
+/// 行の中継の道の path。
 pub(crate) const PATH: &str = "/api/rows";
+
+/// frame の道の path。
+pub(crate) const FRAME_PATH: &str = "/api/frame";
 
 /// 1 頁の行の数。castlist の `ListUsage` が 1 頁に返す上限（既定は 100 なので、必ず付けて聞く。聞く回数を減らすため）。
 pub const PAGE_SIZE: i32 = 1000;
@@ -111,16 +117,19 @@ pub(crate) struct Relay {
     queue: Queue,
     budget: Duration,
     max_pages: usize,
+    /// 手伝いの種類の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
+    agent_docs: Option<String>,
 }
 
 impl Relay {
-    /// `castlist` は聞く先（`http://<host>:<port>`）。
-    pub(crate) fn new(castlist: &str, config: &Config) -> Self {
+    /// 聞く先（`http://<host>:<port>`）と解説の URL は `settings` から。
+    pub(crate) fn new(settings: &Settings, config: &Config) -> Self {
         Self {
-            castlist: Castlist::new(castlist, config.upstream_timeout),
+            castlist: Castlist::new(&settings.castlist, config.upstream_timeout),
             queue: Queue::new(MAX_WAITING),
             budget: config.upstream_budget,
             max_pages: config.max_pages,
+            agent_docs: settings.agent_docs.clone(),
         }
     }
 }
@@ -136,8 +145,8 @@ fn invalid(message: &Text) -> Response {
     reply(StatusCode::BAD_REQUEST, "ValidationException", message)
 }
 
-fn unavailable(key: &'static str) -> Response {
-    tracing::info!(reason = key, path = PATH, "refused");
+fn unavailable(key: &'static str, path: &'static str) -> Response {
+    tracing::info!(reason = key, path, "refused");
     reply(
         StatusCode::SERVICE_UNAVAILABLE,
         "Unavailable",
@@ -191,20 +200,69 @@ pub(crate) async fn rows(
     State(relay): State<Arc<Relay>>,
     params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
+    let (answer, turn) = match collect(&relay, params, PATH).await {
+        Ok(read) => read,
+        Err(refused) => return *refused,
+    };
+    let body = serde_json::to_vec(&answer).expect("答えは JSON にできる");
+    // 読む順は、答えを JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。
+    drop(turn);
+    json(body)
+}
+
+/// `GET /api/frame`。
+pub(crate) async fn frame(
+    State(relay): State<Arc<Relay>>,
+    params: Result<Query<Params>, QueryRejection>,
+) -> Response {
+    let (answer, turn) = match collect(&relay, params, FRAME_PATH).await {
+        Ok(read) => read,
+        Err(refused) => return *refused,
+    };
+    let frame = usage_frame(&answer, relay.agent_docs.as_deref());
+    drop(answer);
+    let body = serde_json::to_vec(&frame).expect("frame は JSON にできる");
+    // 読む順は、frame を JSON にし終えるまで握る（`/api/rows` と同じ）。
+    drop(frame);
+    drop(turn);
+    json(body)
+}
+
+/// JSON の答え（控えさせない）。`Accept-Encoding: gzip` の問いには、縮める層が gzip にする。
+fn json(body: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// 引数を確かめ、読む順を待って castlist を読み、答えにする。読む順（読んだ時は在る）は返し、呼ぶ側が答えを JSON にし終えるまで握る。
+/// 断る時は、その答え（400・502・503。大きいので箱に入れる）。`path` は記録に書く道。
+async fn collect<'a>(
+    relay: &'a Relay,
+    params: Result<Query<Params>, QueryRejection>,
+    path: &'static str,
+) -> Result<(Answer, Option<Turn<'a>>), Box<Response>> {
     // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
     let deadline = Instant::now() + relay.budget;
     let unreadable = || invalid(&Text::new("errors.rows.time"));
     let Ok(Query(params)) = params else {
-        return unreadable();
+        return Err(Box::new(unreadable()));
     };
     let (Some(from), Some(to)) = (params.from, params.to) else {
-        return invalid(&Text::new("errors.rows.missing"));
+        return Err(Box::new(invalid(&Text::new("errors.rows.missing"))));
     };
     let (Some(from), Some(to)) = (settle(&from), settle(&to)) else {
-        return unreadable();
+        return Err(Box::new(unreadable()));
     };
     if to - from > time::Duration::days(MAX_RANGE_DAYS) {
-        return invalid(&Text::new("errors.rows.tooLong").with_n(MAX_RANGE_DAYS.unsigned_abs()));
+        return Err(Box::new(invalid(
+            &Text::new("errors.rows.tooLong").with_n(MAX_RANGE_DAYS.unsigned_abs()),
+        )));
     }
 
     let windows = windows(from, to);
@@ -221,21 +279,21 @@ pub(crate) async fn rows(
     } else {
         match relay.queue.enter(deadline).await {
             Ok(turn) => Some(turn),
-            Err(Refusal::Busy) => return unavailable("errors.rows.busy"),
-            Err(Refusal::Waited) => return unavailable("errors.rows.waited"),
+            Err(Refusal::Busy) => return Err(Box::new(unavailable("errors.rows.busy", path))),
+            Err(Refusal::Waited) => return Err(Box::new(unavailable("errors.rows.waited", path))),
         }
     };
     if turn.is_some() {
-        if read(&relay, &windows, deadline, &mut builder, &mut meta)
+        if read(relay, &windows, deadline, &mut builder, &mut meta)
             .await
             .is_err()
         {
-            return bad_gateway();
+            return Err(Box::new(bad_gateway()));
         }
         // 1 頁も読めずに期限が来た（並んで待つ内に期限を使った）。行が無いのでなく、読めなかったので、
         // 「途中まで」の空の答えにしない。
         if meta.cut == Some(Cut::Time) && meta.castlist_calls == 0 {
-            return unavailable("errors.rows.waited");
+            return Err(Box::new(unavailable("errors.rows.waited", path)));
         }
         if let Some(cut) = meta.cut {
             tracing::warn!(
@@ -244,21 +302,12 @@ pub(crate) async fn rows(
                 calls = meta.castlist_calls,
                 from = meta.from,
                 to = meta.to,
+                path,
                 "行を途中で切った"
             );
         }
     }
-    let body = serde_json::to_vec(&builder.finish(meta)).expect("答えは JSON にできる");
-    // 読む順は、答えを JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。
-    drop(turn);
-    (
-        [
-            (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        body,
-    )
-        .into_response()
+    Ok((builder.finish(meta), turn))
 }
 
 /// 窓ごとに、頁の印が無くなるまで読み、行を `builder` に移す。上限（頁の数・`deadline`）で止めた時は、`meta.cut` に訳を入れる。
