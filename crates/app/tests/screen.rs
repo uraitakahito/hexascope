@@ -3594,7 +3594,7 @@ fn runs() -> Value {
         ],
         "values": [
             ["2026-11-27T09:00:00Z", "2026-11-27T10:00:00Z", "2026-11-28T09:00:00Z"],
-            ["hexascope", "roster", "castlist"],
+            ["hexascope", "roster", "pagetray"],
             [12.5, 4.0, 30.0],
             [3, 1, 7]
         ],

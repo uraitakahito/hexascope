@@ -21,22 +21,24 @@ period-year = 1 年
 
 notice-failure = { $title }（{ $text }）。出しているのは、{ $time } に読めた行です。
 notice-cut-pages = 途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。
-notice-cut-time = 途中まで: castlist を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
-failure-castlist-title = castlist に届きません
+notice-cut-time = 途中まで: { $source } を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
+failure-source-title = { $source } に届きません
 failure-connect-title = サーバーにつながりません
 failure-busy-title = いまは読めません
 failure-unreadable-title = 読めません
 failure-connect = hexascope のサーバーにつながりません
-failure-castlist = サーバーが castlist に聞けません
+failure-source = サーバーが { $source } に聞けません
 failure-busy = サーバーが混んでいるか、時間がかかりすぎました
 failure-status = サーバーの答えが { $status } でした
 failure-unreadable = サーバーの答えを読めません
 retry = もう 1 度
-center-loading = castlist の行を読んでいます…
+center-loading = { $source } の行を読んでいます…
 center-empty = この期間に、使用量の行は有りません。
+center-empty-source = この期間に、{ $source } の行は有りません。
 
 ## 左の盤
 
+side-source = 源
 side-fields = 欄の割り当て
 side-fields-hint = 欄を選んで、軸・色・大きさに置く
 side-no-plot = 図が見えていない

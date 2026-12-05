@@ -1,7 +1,9 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
-//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame` を読み、frame か訳を画面に渡す。
+//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・源）を URL の `#` の引数から決め、開いた時に 1 度 `/api/sources`
+//! を読んで源の一覧を渡し（読めなければ castlist だけ）、空間の点の GPU の描き手を画面に渡し、
+//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外の源なら `?source=<名>` を付けて）を
+//! 読み、frame か訳を画面に渡す。
 //! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
 //! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
@@ -15,7 +17,10 @@ use wasm_bindgen::prelude::*;
 
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
-use crate::state::{Docs, Failure, Request, Status, hash_with_lang, read, read_config, read_docs};
+use crate::state::{
+    CASTLIST, Docs, Failure, Request, Status, hash_with_lang, read, read_config, read_docs,
+    read_sources,
+};
 use crate::{App, theme};
 
 /// 画面を描いている間、次の読み直しの時を見るために、描き直す間。
@@ -26,6 +31,9 @@ type Inbox = Arc<Mutex<Option<Result<Frame, Failure>>>>;
 
 /// 解説の読みの結果の置き場。
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
+
+/// 源の一覧の置き場。
+type SourcesInbox = Arc<Mutex<Option<Vec<String>>>>;
 
 /// JavaScript から起こす取っ手。
 #[wasm_bindgen]
@@ -121,6 +129,9 @@ struct Shell {
     app: App,
     inbox: Inbox,
     docs: DocsInbox,
+    sources: SourcesInbox,
+    /// 源の一覧を読み始めたか（開いて初めの 1 度だけ読む）。
+    sources_asked: bool,
     /// `data-` の欄に書いてある状態。
     written: Option<Status>,
 }
@@ -132,6 +143,13 @@ impl eframe::App for Shell {
             Some(Ok(frame)) => self.app.loaded(&frame),
             Some(Err(why)) => self.app.failed(why),
             None => {}
+        }
+        if !self.sources_asked {
+            self.sources_asked = true;
+            fetch_sources(self.sources.clone(), ui.ctx().clone());
+        }
+        if let Some(names) = self.sources.lock().ok().and_then(|mut names| names.take()) {
+            self.app.sources_loaded(names);
         }
         if let Some(docs) = self.docs.lock().ok().and_then(|mut docs| docs.take()) {
             self.app.docs_loaded(docs);
@@ -183,6 +201,24 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
+/// `/api/sources` を読み、源の名の並びを `inbox` に置いて、描き直しを求める。読めなければ castlist だけ（訳は console の
+/// 警告に 1 行）。
+fn fetch_sources(inbox: SourcesInbox, ctx: egui::Context) {
+    ehttp::fetch(ehttp::Request::get("/api/sources"), move |response| {
+        let names = response
+            .map_err(|e| e.to_string())
+            .and_then(|r| read_sources(r.status, &r.bytes))
+            .unwrap_or_else(|error| {
+                log::warn!("源の一覧を読めない（castlist だけとみなす）: {error}");
+                vec![CASTLIST.to_owned()]
+            });
+        if let Ok(mut inbox) = inbox.lock() {
+            *inbox = Some(names);
+        }
+        ctx.request_repaint();
+    });
+}
+
 /// `/api/config` を読み、解説の JSON の URL があれば、それを直に読む（CSP の `connect-src` が、その URL だけを許す）。
 /// 結果を `inbox` に置いて、描き直しを求める。
 fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
@@ -222,7 +258,8 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
 /// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-bands`・`data-scatter-bands`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
-/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`）。
+/// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`・
+/// `data-source`・`data-sources`・`data-sources-at`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
         .and_then(|window| window.document())
@@ -270,6 +307,10 @@ fn write(status: &Status) {
         ("asOf", status.as_of.clone()),
         ("lang", status.lang.to_owned()),
         ("docs", status.docs.to_owned()),
+        ("source", status.source.clone()),
+        ("sources", status.sources.clone()),
+        // `sourcesAt` は、属性の名では `data-sources-at`。
+        ("sourcesAt", status.sources_at.clone()),
     ] {
         if let Err(error) = data.set(name, &value) {
             log::warn!("data-{name} を書けない: {error:?}");

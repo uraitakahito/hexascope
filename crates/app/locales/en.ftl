@@ -32,22 +32,24 @@ period-year = 1y
 
 notice-failure = { $title } ({ $text }). Showing rows read at { $time }.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
-notice-cut-time = Partial: stopped at the castlist time limit. Shorten the period or reload later.
-failure-castlist-title = Cannot reach castlist
+notice-cut-time = Partial: stopped at the { $source } time limit. Shorten the period or reload later.
+failure-source-title = Cannot reach { $source }
 failure-connect-title = Cannot connect to the server
 failure-busy-title = Cannot read now
 failure-unreadable-title = Cannot read
 failure-connect = Cannot connect to the hexascope server
-failure-castlist = The server cannot ask castlist
+failure-source = The server cannot ask { $source }
 failure-busy = The server is busy or took too long
 failure-status = The server answered { $status }
 failure-unreadable = Cannot read the server's answer
 retry = Retry
-center-loading = Loading castlist rows…
+center-loading = Loading { $source } rows…
 center-empty = No usage rows in this period.
+center-empty-source = No { $source } rows in this period.
 
 ## 左の盤
 
+side-source = Source
 side-fields = Fields
 side-fields-hint = Pick fields for axes, color, size
 side-no-plot = No plot visible
