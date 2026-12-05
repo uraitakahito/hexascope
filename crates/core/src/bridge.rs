@@ -544,7 +544,12 @@ mod tests {
                 "{column}"
             );
         }
-        for column in ["cost", "costPerResponse", "model", "agent", "time"] {
+        // 手伝いの種類（agent type）の欄は、用語集の項 castlist.agent-type に結ぶ（名の欄も term は持てる）。
+        assert_eq!(
+            term("agent").map(|t| t.url).as_deref(),
+            Some("http://127.0.0.1:8808/glossary/castlist.agent-type")
+        );
+        for column in ["cost", "costPerResponse", "model", "time"] {
             assert_eq!(term(column), None, "{column}");
         }
     }
