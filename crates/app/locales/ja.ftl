@@ -100,6 +100,7 @@ axis-side-x = 横
 axis-side-y = 縦
 axis-name = { $side }: { $dim }
 axis-name-cell = { $side }: { $dim }　1 マス = { $unit }
+axis-name-spread = { $side }: { $dim }（名の周りに散らす）
 unit-month = 1 か月
 unit-week = 1 週
 unit-day = 1 日

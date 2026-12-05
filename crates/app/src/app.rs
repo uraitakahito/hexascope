@@ -26,7 +26,11 @@ use crate::state::{
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
-use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE, OUTSIDE_FADE};
+use crate::theme::{
+    self, ACCENT, BAND, BG, CARD, DIVIDER, DIVIDER_WIDTH, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE,
+    OUTSIDE_FADE,
+};
+use hexascope_core::space::{BAND_MIN, Plane, bands, painted, spread};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
 const LEGEND_NAMES: usize = 12;
@@ -130,8 +134,19 @@ impl Dots {
         order.sort_by(|a, b| radius[*b].total_cmp(&radius[*a]));
         Self {
             order,
+            // カテゴリの軸は、空間と同じく名の周りに散らす（芯の `spread`。X・Y に空間の軸の番号 0・1 を渡すので、同じ点は
+            // 空間の X・Y と同じだけずれる）。押す所・選んだ枠・描く所は、みなこの位置を引くので、どれも同じ所になる。
             at: (0..n)
-                .map(|i| [view.value(x, i), view.value(y, i)])
+                .map(|i| {
+                    [(x, 0), (y, 1)].map(|(axis, k)| {
+                        let v = view.value(axis, i);
+                        if view.kind(axis.column) == Some(Kind::Category) {
+                            v + spread(view, i, k)
+                        } else {
+                            v
+                        }
+                    })
+                })
                 .collect(),
             color: (0..n)
                 .map(|i| theme::color(view.color(color.column, i)))
@@ -187,6 +202,8 @@ pub struct App {
     plotted: Option<egui_plot::PlotTransform>,
     /// 最後に描いた散布図で、選んだ点の枠を描いた所。
     ring: Option<Pos2>,
+    /// 最後に描いた散布図で、X・Y に区画の帯と境の線を描いたか。
+    scatter_bands: [bool; 2],
     /// 絞りの字（表の枚の上の欄と、しまった帯の欄）。
     filter: String,
     /// 絞りの版（絞りの字か答えが替わるたびに進める。表の行を拾い直す）。
@@ -594,7 +611,11 @@ impl App {
             } else {
                 ""
             },
-            scatter_bands: String::new(),
+            scatter_bands: if self.layout.visible().contains(&Pane::Scatter) {
+                letters(&self.scatter_bands)
+            } else {
+                String::new()
+            },
             bands: if seen {
                 letters(&self.room.bands)
             } else {
@@ -1068,6 +1089,7 @@ impl App {
             bounds: &mut self.bounds,
             plotted: &mut self.plotted,
             ring: &mut self.ring,
+            scatter_bands: &mut self.scatter_bands,
             hovered: &mut self.hovered,
             matched: &self.matched,
             sheet: &mut self.sheet,
@@ -1108,6 +1130,7 @@ struct Panes<'a> {
     bounds: &'a mut Option<[f64; 4]>,
     plotted: &'a mut Option<egui_plot::PlotTransform>,
     ring: &'a mut Option<Pos2>,
+    scatter_bands: &'a mut [bool; 2],
     hovered: &'a mut Option<usize>,
     /// 点ごとに、絞りに合うか。
     matched: &'a [bool],
@@ -1159,6 +1182,7 @@ impl egui_tiles::Behavior<Pane> for Panes<'_> {
                     *self.hovered = drawn.hovered;
                     *self.plotted = Some(drawn.transform);
                     *self.ring = drawn.ring;
+                    *self.scatter_bands = drawn.bands;
                 }
                 Pane::Space => {
                     self.room
@@ -1672,8 +1696,15 @@ pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>)
     }
 }
 
-/// 散布図の軸の名（`横: リクエスト数　1 マス = 100` の形。`dim` は欄の名。「1 マス」の字が無ければ名だけ）。
-fn axis_name(side: &str, dim: &str, unit: Option<String>) -> String {
+/// 散布図の軸の名（`横: リクエスト数　1 マス = 100` の形。`dim` は欄の名。「1 マス」の字が無ければ名だけ）。カテゴリの軸
+/// （`spread`）は、点を名の周りに散らすことを注に書く（`横: モデル（名の周りに散らす）`。帯の有無に依らない）。
+fn axis_name(side: &str, dim: &str, unit: Option<String>, spread: bool) -> String {
+    if spread {
+        return t_args(
+            "axis-name-spread",
+            &[("side", side.into()), ("dim", dim.into())],
+        );
+    }
     match unit {
         Some(unit) => t_args(
             "axis-name-cell",
@@ -1819,8 +1850,14 @@ fn scatter(
         unit(view, axis, bounds.min()[k], bounds.max()[k], Some(even))
     });
     let [x_unit, y_unit] = units;
+    let category = |axis: Axis| view.kind(axis.column) == Some(Kind::Category);
     ui.vertical_centered(|ui| {
-        let name = axis_name(&t("axis-side-x"), &i18n::label(view, ax.column), x_unit);
+        let name = axis_name(
+            &t("axis-side-x"),
+            &i18n::label(view, ax.column),
+            x_unit,
+            category(ax),
+        );
         ui.label(RichText::new(name).color(MUTE));
     });
     // 縦の軸の名は、図の上に空けておいた所の左に書く（今までの置き場と同じ）。
@@ -1829,7 +1866,12 @@ fn scatter(
             .max_rect(top)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
         |ui| {
-            let name = axis_name(&t("axis-side-y"), &i18n::label(view, ay.column), y_unit);
+            let name = axis_name(
+                &t("axis-side-y"),
+                &i18n::label(view, ay.column),
+                y_unit,
+                category(ay),
+            );
             ui.label(RichText::new(name).color(MUTE))
         },
     );
@@ -1850,6 +1892,49 @@ fn scatter(
     let mut shapes = Vec::with_capacity(dots.order.len());
     // 窓の外の点（先に描くので、窓の内の点の下になる）。
     let mut faint = Vec::new();
+    // カテゴリの区画の帯と境の線（点の下）。区画 1 つが画面の上で [`BAND_MIN`] より短い軸は描かない（寄せると出てくる）。
+    // 塗るのは 1 本の軸だけ（2 本を塗ると市松になる。X、X に描かなければ Y）。境の線は、描く軸にはみな引く。
+    let found = [ax, ay].map(|axis| bands(view, axis));
+    let banded: [bool; 2] =
+        [0, 1].map(|k| found[k].is_some() && (1.0 / per_point[k].abs()) as f32 >= BAND_MIN);
+    let fill = painted(Plane::Floor, [banded[0], banded[1], false]);
+    // 軸 `k` の座標 `v` の、画面の上の位置（X は横、Y は縦）。
+    let screen = |k: usize, v: f64| {
+        let p = plot
+            .transform
+            .position_from_point(&egui_plot::PlotPoint::new(v, v));
+        if k == 0 { p.x } else { p.y }
+    };
+    // 軸 `k` の座標 `lo`〜`hi` の、図の枠いっぱいの帯。
+    let strip = |k: usize, lo: f64, hi: f64| {
+        let (a, b) = (screen(k, lo), screen(k, hi));
+        let (a, b) = (a.min(b), a.max(b));
+        if k == 0 {
+            egui::Rect::from_x_y_ranges(a..=b, frame.y_range())
+        } else {
+            egui::Rect::from_x_y_ranges(frame.x_range(), a..=b)
+        }
+    };
+    let divider = Stroke::new(DIVIDER_WIDTH, DIVIDER);
+    for k in (0..2).filter(|&k| banded[k]) {
+        let Some(b) = &found[k] else {
+            continue;
+        };
+        if fill == Some(k) {
+            for cell in b.cells.iter().filter(|c| c.fill) {
+                painter.rect_filled(strip(k, cell.lo, cell.hi), 0.0, BAND);
+            }
+        }
+        for &d in &b.dividers {
+            let at = screen(k, d);
+            let ends = if k == 0 {
+                [pos2(at, frame.top()), pos2(at, frame.bottom())]
+            } else {
+                [pos2(frame.left(), at), pos2(frame.right(), at)]
+            };
+            painter.line_segment(ends, divider);
+        }
+    }
     // 比の線は、log どうしをそろえた時だけ（点の下に描く）。
     if aligned && view.log(ax) && view.log(ay) {
         // 点の比（log10 の縦 − 横）の下と上。
@@ -1923,6 +2008,7 @@ fn scatter(
         hovered: nearest.map(|(i, _, _)| i),
         transform: plot.transform,
         ring: ring.map(|(at, _)| at),
+        bands: banded,
     }
 }
 
@@ -1936,6 +2022,8 @@ struct Scattered {
     transform: egui_plot::PlotTransform,
     /// 選んだ点の枠を描いた所。
     ring: Option<Pos2>,
+    /// X・Y に区画の帯と境の線を描いたか。
+    bands: [bool; 2],
 }
 
 /// 点に指を乗せた時の枠（その行の中身）。図の端では、内に収まる側に出す。散布図と空間で同じ物。
@@ -2298,14 +2386,20 @@ mod tests {
         }
         assert_eq!(unit(&view, view.axis("model"), -0.5, 0.5, None), None);
         assert_eq!(
-            axis_name("横", &i18n::label(&view, "model"), None),
+            axis_name("横", &i18n::label(&view, "model"), None, false),
             "横: モデル"
+        );
+        // カテゴリの軸は、散らしの注（「1 マス」の字は無い）。
+        assert_eq!(
+            axis_name("横", &i18n::label(&view, "model"), None, true),
+            "横: モデル（名の周りに散らす）"
         );
         assert_eq!(
             axis_name(
                 "縦",
                 &i18n::label(&view, "outputTokens"),
-                Some("10 倍".to_owned())
+                Some("10 倍".to_owned()),
+                false
             ),
             "縦: 出力トークン　1 マス = 10 倍"
         );
