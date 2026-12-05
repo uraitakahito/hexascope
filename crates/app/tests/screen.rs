@@ -1079,6 +1079,12 @@ fn 空間の名の多い軸には帯を描かないが_注は出す() {
     app.loaded(&cast(3));
     let few = harness(app);
     assert_eq!(few.state().status().bands, "xy");
+    // Z がカテゴリの軸でも描く（X の金額は数なので描かない）。
+    let mut app = App::starting("#view=space&x=cost&y=model&z=role");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    let z = harness(app);
+    assert_eq!(z.state().status().bands, "yz");
 }
 
 #[test]
