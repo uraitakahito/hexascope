@@ -465,9 +465,19 @@ pub struct View {
 }
 
 impl View {
+    /// 結んだ表（[`crate::join::Join`]）から作る。[`View::from_frame`] と同じだが、時刻の無い点も捨てない（点 i は、
+    /// 結んだ表の行 i。点の数・素の行の口・結べなかった物の数と食い違わない）。
+    pub fn from_join(join: &crate::join::Join) -> Self {
+        Self::with(&join.frame, points::merge_timeless(&join.frame))
+    }
+
     /// frame から作る（行を列の印のとおりに束ね（[`points::merge`]）、カテゴリの並びを決め、列ごとの幅を量る）。
     pub fn from_frame(frame: &Frame) -> Self {
-        let merged = points::merge(frame);
+        Self::with(frame, points::merge(frame))
+    }
+
+    /// 束ねた点から作る。
+    fn with(frame: &Frame, merged: Merged) -> Self {
         let primary = frame
             .hints
             .primary
