@@ -26,7 +26,7 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL・HEXASCOPE_SOURCES で起きる）";
+const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL・HEXASCOPE_CASTLIST_GLOSSARY_URL・HEXASCOPE_SOURCES で起きる）";
 
 /// 起きて、止める合図まで受け続ける。
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
@@ -49,11 +49,12 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // 外の源は、名だけを書いた順に出す（無ければ -）。
     let sources: Vec<&str> = settings.sources.iter().map(|s| s.name.as_str()).collect();
     tracing::info!(
-        "hexascope {} listen={} castlist={} agent_docs={} sources={}",
+        "hexascope {} listen={} castlist={} agent_docs={} castlist_glossary={} sources={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
         settings.castlist,
         settings.agent_docs.as_deref().unwrap_or("-"),
+        settings.castlist_glossary.as_deref().unwrap_or("-"),
         if sources.is_empty() {
             "-".to_owned()
         } else {

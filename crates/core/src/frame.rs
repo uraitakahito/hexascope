@@ -1716,7 +1716,7 @@ fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
 ///   目印など）は受ける。
 ///
 /// JSON Schema（`docs/src/protocol/hexascope-1.schema.json`）の `term` の型は、同じ決まりを正規表現で書いた物（試験が突き合わせる）。
-fn term(url: &str) -> Option<Term> {
+pub(crate) fn term(url: &str) -> Option<Term> {
     if url
         .chars()
         .any(|c| c.is_whitespace() || c.is_control() || c == '\\' || invisible(c))

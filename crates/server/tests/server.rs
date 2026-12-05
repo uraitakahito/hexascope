@@ -166,7 +166,7 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- sources=-"),
+            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- sources=-"),
         "{}",
         server.line
     );
@@ -348,9 +348,9 @@ fn 外の源を書けば_起きた時の行に_書いた順の名が出て_聞�
         "ci-runs=http://127.0.0.1:9/frames/ci,b2=http://localhost:9",
     )]);
     assert!(
-        server
-            .line
-            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- sources=ci-runs,b2"),
+        server.line.ends_with(
+            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- sources=ci-runs,b2"
+        ),
         "{}",
         server.line
     );

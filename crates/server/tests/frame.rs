@@ -1049,3 +1049,49 @@ async fn 答えの大きさ_1000_行の_frame() {
     // gzip で縮む（名を行ごとに書くので、同じ字が多い）。
     assert!(fg * 4 < fr, "{fg} {fr}");
 }
+
+#[tokio::test]
+async fn 用語集の_url_を設定すると_castlist_の列に用語の項の_url_を書き_無ければ書かない() {
+    let fake = start(ledger()).await;
+    let app = hexascope::app(&Settings {
+        castlist_glossary: Some("http://127.0.0.1:8808".to_owned()),
+        ..settings(&fake.url())
+    });
+    let (_, json, got) = ok(&app, &frame(DAY.0, DAY.1)).await;
+    let term = |name: &str| {
+        got.fields[got.index(name).unwrap()]
+            .term
+            .clone()
+            .map(|t| t.url)
+    };
+    assert_eq!(
+        term("turns").as_deref(),
+        Some("http://127.0.0.1:8808/glossary/castlist.api-request")
+    );
+    assert_eq!(
+        term("maxContext").as_deref(),
+        Some("http://127.0.0.1:8808/glossary/castlist.total-input-tokens")
+    );
+    assert_eq!(term("cost"), None);
+    let turns = json["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "turns")
+        .unwrap();
+    assert_eq!(
+        turns["term"],
+        "http://127.0.0.1:8808/glossary/castlist.api-request"
+    );
+    // 設定が無ければ、どの列にも書かない。
+    let (_, json, got) = ok(&fake.app(), &frame(DAY.0, DAY.1)).await;
+    assert!(got.fields.iter().all(|f| f.term.is_none()));
+    assert!(
+        json["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f.get("term").is_none()),
+        "{json}"
+    );
+}

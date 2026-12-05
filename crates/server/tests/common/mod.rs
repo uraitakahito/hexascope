@@ -144,6 +144,7 @@ pub fn settings(castlist: &str) -> Settings {
         listen: "127.0.0.1:0".to_owned(),
         castlist: castlist.to_owned(),
         agent_docs: None,
+        castlist_glossary: None,
         sources: Vec::new(),
     }
 }

@@ -5,6 +5,7 @@
 //! | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //! | `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
+//! | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書く | 無い（`term` を書かない） |
 //! | `HEXASCOPE_SOURCES` | 外の源（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（源は castlist だけ） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。
@@ -29,6 +30,8 @@ pub struct Settings {
     pub castlist: String,
     /// 手伝いの種類の解説の JSON の URL（[`parse_docs_url`] で確かめた字）。無ければ、画面は解説を出さない。
     pub agent_docs: Option<String>,
+    /// castlist の列を説明する用語集の道具の URL（[`parse_glossary_url`] で確かめた字）。無ければ、翻訳は `term` を書かない。
+    pub castlist_glossary: Option<String>,
     /// 外の源（`HEXASCOPE_SOURCES`。書いた順）。無ければ、源は castlist だけ。
     pub sources: Vec<Source>,
 }
@@ -71,15 +74,51 @@ impl Settings {
         let agent_docs = get(name)
             .map(|value| parse_docs_url(&value).map_err(|rule| format!("{name} は {rule}")))
             .transpose()?;
+        let name = "HEXASCOPE_CASTLIST_GLOSSARY_URL";
+        let castlist_glossary = get(name)
+            .map(|value| parse_glossary_url(&value).map_err(|rule| format!("{name} は {rule}")))
+            .transpose()?;
         Ok(Self {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
             agent_docs,
+            castlist_glossary,
             sources: get("HEXASCOPE_SOURCES")
                 .map(|value| parse_sources(&value))
                 .transpose()?
                 .unwrap_or_default(),
         })
+    }
+}
+
+/// 用語集の道具の URL を確かめる（`http(s)://<host>[:<port>]`。path・`/` の終わり・利用者の名・大文字の scheme は受けない）。
+/// 確かめた字をそのまま返す（翻訳が `<URL>/glossary/<項>` を作る）。
+pub fn parse_glossary_url(url: &str) -> Result<String, String> {
+    let rule = || {
+        format!(
+            "http(s)://<host>[:<port>] の形で、host は小文字・path と / の終わりと利用者の名が無い（{url}）"
+        )
+    };
+    let authority = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or_else(rule)?;
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
+    // port は 1〜65535 の数（0 や範囲の外は、どの link も開けない URL になる）。
+    let port_ok = port.is_none_or(|p| {
+        p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|n| n > 0)
+    });
+    if host_ok && port_ok {
+        Ok(url.to_owned())
+    } else {
+        Err(rule())
     }
 }
 
@@ -286,6 +325,51 @@ mod tests {
                 read(&[("HEXASCOPE_CASTLIST_URL", value)]).unwrap_err(),
                 format!("HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
             );
+        }
+    }
+
+    #[test]
+    fn 用語集の_url_は_書かなければ無く_書けば確かめた字() {
+        assert_eq!(read(&[CASTLIST]).unwrap().castlist_glossary, None);
+        for value in [
+            "http://127.0.0.1:8808",
+            "https://glossary.example",
+            "http://localhost:8808",
+        ] {
+            assert_eq!(
+                read(&[CASTLIST, ("HEXASCOPE_CASTLIST_GLOSSARY_URL", value)])
+                    .unwrap()
+                    .castlist_glossary
+                    .as_deref(),
+                Some(value),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn 用語集の_url_の形が違えば起きない() {
+        for value in [
+            "http://127.0.0.1:8808/",
+            "http://127.0.0.1:8808/x",
+            "HTTP://127.0.0.1:8808",
+            "ftp://127.0.0.1:8808",
+            "http://user@127.0.0.1:8808",
+            "http://127.0.0.1:",
+            "http://127.0.0.1:80a",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:99999",
+            "http://127.0.0.1:+80",
+            "http://",
+            "http://Example.com",
+            "http://exa mple.com",
+            "http://127.0.0.1:8808?x",
+            "http://127.0.0.1:8808#x",
+        ] {
+            let e = read(&[CASTLIST, ("HEXASCOPE_CASTLIST_GLOSSARY_URL", value)])
+                .err()
+                .unwrap_or_else(|| panic!("受けてしまった: {value}"));
+            assert!(e.starts_with("HEXASCOPE_CASTLIST_GLOSSARY_URL は "), "{e}");
         }
     }
 
