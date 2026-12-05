@@ -363,7 +363,7 @@ mod tests {
             CASTLIST,
             (
                 "HEXASCOPE_SOURCES",
-                "ci-runs=http://127.0.0.1:18900/frames/ci,b2=http://Source.box:8080,x=http://localhost:1/a/b-c_d.e~f/",
+                "ci-runs=http://127.0.0.1:18900/frames/ci,b2=http://Source.box:8080,x=http://localhost:1/a/b-c_d.e~f/,y=http://h:2/.well-known/a..b/",
             ),
         ])
         .unwrap();
@@ -374,6 +374,8 @@ mod tests {
                 // path を書かなければ /。
                 source("b2", "Source.box:8080", "/"),
                 source("x", "localhost:1", "/a/b-c_d.e~f/"),
+                // 字の内の . は、段そのものでなければ受ける。
+                source("y", "h:2", "/.well-known/a..b/"),
             ]
         );
         assert_eq!(
@@ -459,11 +461,19 @@ mod tests {
             "http://h:1/a b",
             "http://h:1/a%20b",
             "http://h_1:1/x",
+            "http://h:1//",
+            "http://h:1//x",
+            "http://h:1/a//b",
+            "http://h:1/.",
+            "http://h:1/./x",
+            "http://h:1/a/..",
+            "http://h:1/a/../b",
+            "http://h:1/a/./",
         ] {
             assert_eq!(
                 read(&[CASTLIST, ("HEXASCOPE_SOURCES", &format!("ci={url}"))]).unwrap_err(),
                 format!(
-                    "HEXASCOPE_SOURCES の ci は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけ（{url}）"
+                    "HEXASCOPE_SOURCES の ci は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけで、. と .. と空の段（//）が無い（{url}）"
                 ),
                 "{url}"
             );

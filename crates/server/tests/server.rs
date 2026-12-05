@@ -385,7 +385,7 @@ fn 外の源の一覧が読めない値なら_訳を出して起きない() {
         ),
         (
             "ci=https://127.0.0.1:9/x",
-            "HEXASCOPE_SOURCES の ci は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけ（https://127.0.0.1:9/x）",
+            "HEXASCOPE_SOURCES の ci は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけで、. と .. と空の段（//）が無い（https://127.0.0.1:9/x）",
         ),
     ] {
         let (code, out) = refuses(&[

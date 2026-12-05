@@ -27,6 +27,9 @@ const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.j
 /// 偽の源の道。
 const PATH: &str = "/frames/ci";
 
+/// 偽の源の名（[`MINIMAL`] の `source.name` と同じ）。
+const NAME: &str = "ci-runs";
+
 const DAY: (&str, &str) = ("2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z");
 
 /// `/api/frame` に、源の名を付けて聞く path。
@@ -54,9 +57,9 @@ async fn source(reply: fn() -> Response) -> Fake {
     Fake::start(Router::new().route(PATH, route(move || async move { reply() }))).await
 }
 
-/// 偽の源を 1 つ、名 `ci` で書いた設定。
+/// 偽の源を 1 つ、名 [`NAME`]（frame の `source.name` と同じ）で書いた設定。
 fn ci(fake: &Fake) -> String {
-    format!("ci={}{PATH}", fake.url())
+    format!("{NAME}={}{PATH}", fake.url())
 }
 
 fn minimal() -> Response {
@@ -131,17 +134,46 @@ async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞�
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
+/// 問いの `from`・`to`（と `table`）を書き込んだ [`MINIMAL`] を返す偽の源。返した本文を残す。
+async fn echo() -> (Fake, Arc<std::sync::Mutex<Vec<String>>>) {
+    let sent: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let record = sent.clone();
+    let routes = Router::new().route(
+        PATH,
+        route(
+            move |axum::extract::Query(query): axum::extract::Query<
+                std::collections::HashMap<String, String>,
+            >| {
+                let mut body = MINIMAL
+                    .replace("2026-12-01T00:00:00.000Z", &query["from"])
+                    .replace("2026-12-08T00:00:00.000Z", &query["to"]);
+                if let Some(table) = query.get("table") {
+                    body = body.replacen(
+                        "\"protocol\": \"hexascope/1\",",
+                        &format!("\"protocol\": \"hexascope/1\",\n  \"table\": \"{table}\","),
+                        1,
+                    );
+                }
+                record.lock().unwrap().push(body.clone());
+                async move { json(StatusCode::OK, &body) }
+            },
+        ),
+    );
+    (Fake::start(routes).await, sent)
+}
+
 #[tokio::test]
 async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文をそのまま返す() {
-    let fake = source(minimal).await;
+    let (fake, sent) = echo().await;
     let app = app(&ci(&fake), Config::default());
     // 時刻は UTC のミリ秒にそろえて送る。頁の印は、URL にそのまま書けない字も、もらった字のまま送る。
-    let path = "/api/frame?source=ci&from=2026-12-01T09:00:00.1234%2B09:00&to=2026-12-08T00:00:00Z\
+    let path = "/api/frame?source=ci-runs&from=2026-12-01T09:00:00.1234%2B09:00&to=2026-12-08T00:00:00Z\
                 &table=runs-2&next=a%20b%2B%2F%3D%26c";
     let (status, headers, body) = send(&app, get(path)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // 本文は、源が返した字のまま（並べ直しも、詰めも、足しもしない）。
-    assert_eq!(body, MINIMAL);
+    assert_eq!(body, sent.lock().unwrap()[0]);
+    assert!(body.contains("\n  \"table\": \"runs-2\","), "{body}");
     Frame::parse(&body).unwrap();
     assert_eq!(
         headers.get(header::CONTENT_TYPE).unwrap(),
@@ -162,7 +194,7 @@ async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文
     assert_eq!(query.len(), 4, "{query:?}");
 
     // table と next は、書かなければ送らない。
-    let (status, _, body) = send(&app, get(&frame("ci"))).await;
+    let (status, _, body) = send(&app, get(&frame(NAME))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let query = fake.seen()[1].query();
     assert_eq!(query.len(), 2, "{query:?}");
@@ -170,9 +202,177 @@ async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文
     assert_eq!(query["to"], DAY.1);
 
     // 覚えない: 聞かれるたびに源を読む。
-    let (status, _, _) = send(&app, get(&frame("ci"))).await;
+    let (status, _, _) = send(&app, get(&frame(NAME))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(fake.seen().len(), 3);
+}
+
+#[tokio::test]
+async fn 源の答えの名_期間_表が問いと合わなければ_502_期間は字でなく時刻で比べる() {
+    type Reply = fn() -> Response;
+    // 問いは DAY（2026-12-01T00:00:00Z から 2026-12-08T00:00:00Z）で、table=runs を付ける。
+    let ask = format!("{}&table=runs", frame(NAME));
+    let wrong: [(&str, Reply); 5] = [
+        ("名が違う", || {
+            json(
+                StatusCode::OK,
+                &MINIMAL
+                    .replace("\"name\": \"ci-runs\"", "\"name\": \"other\"")
+                    .replacen(
+                        "\"protocol\": \"hexascope/1\",",
+                        "\"protocol\": \"hexascope/1\",\n  \"table\": \"runs\",",
+                        1,
+                    ),
+            )
+        }),
+        ("from が違う", || {
+            json(
+                StatusCode::OK,
+                &MINIMAL
+                    .replace("2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.001Z")
+                    .replacen(
+                        "\"protocol\": \"hexascope/1\",",
+                        "\"protocol\": \"hexascope/1\",\n  \"table\": \"runs\",",
+                        1,
+                    ),
+            )
+        }),
+        ("to が違う", || {
+            json(
+                StatusCode::OK,
+                &MINIMAL
+                    .replace("2026-12-08T00:00:00.000Z", "2026-12-07T00:00:00Z")
+                    .replacen(
+                        "\"protocol\": \"hexascope/1\",",
+                        "\"protocol\": \"hexascope/1\",\n  \"table\": \"runs\",",
+                        1,
+                    ),
+            )
+        }),
+        // table を問いに書いたのに、frame が名乗らない。
+        ("table が無い", minimal),
+        ("table が違う", || {
+            json(
+                StatusCode::OK,
+                &MINIMAL.replacen(
+                    "\"protocol\": \"hexascope/1\",",
+                    "\"protocol\": \"hexascope/1\",\n  \"table\": \"other\",",
+                    1,
+                ),
+            )
+        }),
+    ];
+    for (what, reply) in wrong {
+        let fake = source(reply).await;
+        let (status, headers, body) = send(&app(&ci(&fake), Config::default()), get(&ask)).await;
+        let message = bad_gateway(status, &headers, &body, "errors.source.mismatch");
+        assert_eq!(
+            message, "源の答えが問いと合わない（源の名・期間・表のどれか）",
+            "{what}"
+        );
+        assert_eq!(fake.seen().len(), 1, "{what}");
+    }
+
+    // 時刻の字が違っても、同じ時刻なら受ける（帯の違う字・ミリ秒を書かない字）。table も合う。
+    let fake = source(|| {
+        json(
+            StatusCode::OK,
+            &MINIMAL
+                .replace("2026-12-01T00:00:00.000Z", "2026-12-01T09:00:00+09:00")
+                .replace("2026-12-08T00:00:00.000Z", "2026-12-08T00:00:00Z")
+                .replacen(
+                    "\"protocol\": \"hexascope/1\",",
+                    "\"protocol\": \"hexascope/1\",\n  \"table\": \"runs\",",
+                    1,
+                ),
+        )
+    })
+    .await;
+    let (status, _, body) = send(&app(&ci(&fake), Config::default()), get(&ask)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("\"2026-12-01T09:00:00+09:00\""), "{body}");
+    // table を問いに書かなければ、frame の table は問わない。
+    let fake = source(|| {
+        json(
+            StatusCode::OK,
+            &MINIMAL.replacen(
+                "\"protocol\": \"hexascope/1\",",
+                "\"protocol\": \"hexascope/1\",\n  \"table\": \"other\",",
+                1,
+            ),
+        )
+    })
+    .await;
+    let (status, _, body) = send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn 源の答えの型が_application_json_でなければ_502() {
+    type Reply = fn() -> Response;
+    let wrong: [(&str, Reply); 4] = [
+        ("text/html", || {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/html")],
+                MINIMAL,
+            )
+                .into_response()
+        }),
+        ("text/plain", || {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                MINIMAL,
+            )
+                .into_response()
+        }),
+        ("application/jsonp", || {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/jsonp")],
+                MINIMAL,
+            )
+                .into_response()
+        }),
+        ("型が無い", || {
+            let mut response = (StatusCode::OK, MINIMAL).into_response();
+            response.headers_mut().remove(header::CONTENT_TYPE);
+            response
+        }),
+    ];
+    for (what, reply) in wrong {
+        let fake = source(reply).await;
+        let (status, headers, body) =
+            send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
+        let message = bad_gateway(status, &headers, &body, "errors.source.type");
+        assert_eq!(message, "源の答えの型が application/json でない", "{what}");
+    }
+    // 引数（charset など）と、大文字の字は受ける。
+    let fine: [(&str, Reply); 2] = [
+        ("charset", || {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+                MINIMAL,
+            )
+                .into_response()
+        }),
+        ("大文字", || {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "Application/JSON")],
+                MINIMAL,
+            )
+                .into_response()
+        }),
+    ];
+    for (what, reply) in fine {
+        let fake = source(reply).await;
+        let (status, _, body) = send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
+        assert_eq!(status, StatusCode::OK, "{what}: {body}");
+        assert_eq!(body, MINIMAL, "{what}");
+    }
 }
 
 #[tokio::test]
@@ -180,10 +380,10 @@ async fn 源には_host_を聞く先の_host_のまま送り_browser_から来�
     let fake = source(minimal).await;
     // localhost で書いた源には、Host: localhost:<port> で送る（castlist の翻訳のように 127.0.0.1 に替えない）。
     let app = app(
-        &format!("ci=http://localhost:{}{PATH}", fake.addr.port()),
+        &format!("{NAME}=http://localhost:{}{PATH}", fake.addr.port()),
         Config::default(),
     );
-    let request = Request::get(frame("ci"))
+    let request = Request::get(frame(NAME))
         .header(header::HOST, "127.0.0.1:8804")
         .header(header::ORIGIN, "http://127.0.0.1:8804")
         .header(header::COOKIE, "a=b")
@@ -204,7 +404,7 @@ async fn 源には_host_を聞く先の_host_のまま送り_browser_から来�
 
     // 127.0.0.1 で書いた源には、port 付きの Host: 127.0.0.1:<port>。
     let app = self::app(&ci(&fake), Config::default());
-    let (status, _, _) = send(&app, get(&frame("ci"))).await;
+    let (status, _, _) = send(&app, get(&frame(NAME))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         fake.seen()[1].header("host"),
@@ -241,7 +441,7 @@ async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じ�
 async fn 知らない源の名は_404_で_どこにも聞かない() {
     let fake = source(minimal).await;
     let app = app(&ci(&fake), Config::default());
-    for name in ["nope", "CI", "", "ci%2Fx"] {
+    for name in ["nope", "ci", "CI-RUNS", "", "ci-runs%2Fx"] {
         let (status, headers, body) = send(&app, get(&frame(name))).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{name}: {body}");
         let (message, code) = refused(&headers, &body, "NotFound");
@@ -256,22 +456,22 @@ async fn 引数が無い_読めない_table_の字が違う問いは_400_で_源
     let fake = source(minimal).await;
     let app = app(&ci(&fake), Config::default());
     for (path, code) in [
-        ("/api/frame?source=ci", "errors.rows.missing"),
+        ("/api/frame?source=ci-runs", "errors.rows.missing"),
         (
-            "/api/frame?source=ci&from=2026-12-01T00:00:00Z",
+            "/api/frame?source=ci-runs&from=2026-12-01T00:00:00Z",
             "errors.rows.missing",
         ),
-        ("/api/frame?source=ci&from=x&to=y", "errors.rows.time"),
+        ("/api/frame?source=ci-runs&from=x&to=y", "errors.rows.time"),
         (
-            "/api/frame?source=ci&from=2026-01-01T00:00:00Z&to=2027-01-03T00:00:00Z",
+            "/api/frame?source=ci-runs&from=2026-01-01T00:00:00Z&to=2027-01-03T00:00:00Z",
             "errors.rows.tooLong",
         ),
         (
-            "/api/frame?source=ci&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&table=Runs",
+            "/api/frame?source=ci-runs&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&table=Runs",
             "errors.source.table",
         ),
         (
-            "/api/frame?source=ci&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&table=",
+            "/api/frame?source=ci-runs&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&table=",
             "errors.source.table",
         ),
     ] {
@@ -303,14 +503,19 @@ async fn 源の答えが_frame_として読めない_版が違う_2xx_でない�
             json(StatusCode::OK, &MINIMAL.replace("[12.5, 4.0]", "[12.5]"))
         }),
         ("UTF-8 でない", || {
-            (StatusCode::OK, Bytes::from_static(&[0xff, 0xfe, b'{'])).into_response()
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                Bytes::from_static(&[0xff, 0xfe, b'{']),
+            )
+                .into_response()
         }),
-        ("空の本文", || StatusCode::OK.into_response()),
+        ("空の本文", || json(StatusCode::OK, "")),
     ];
     for (what, reply) in unreadable {
         let fake = source(reply).await;
         let (status, headers, body) =
-            send(&app(&ci(&fake), Config::default()), get(&frame("ci"))).await;
+            send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.invalid");
         assert_eq!(
             message, "源の答えが受け渡しの形（hexascope/1）でない",
@@ -342,7 +547,7 @@ async fn 源の答えが_frame_として読めない_版が違う_2xx_でない�
     for (what, reply) in failed {
         let fake = source(reply).await;
         let (status, headers, body) =
-            send(&app(&ci(&fake), Config::default()), get(&frame("ci"))).await;
+            send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
         assert_eq!(message, "源に聞けない", "{what}");
         assert!(!body.contains("秘密"), "{what}: {body}");
@@ -352,33 +557,45 @@ async fn 源の答えが_frame_として読めない_版が違う_2xx_でない�
 
 #[tokio::test]
 async fn 源が落ちている時は_502() {
-    let app = app(&format!("ci={}/frames", nowhere().await), Config::default());
+    let app = app(
+        &format!("{NAME}={}/frames", nowhere().await),
+        Config::default(),
+    );
     let started = Instant::now();
-    let (status, headers, body) = send(&app, get(&frame("ci"))).await;
+    let (status, headers, body) = send(&app, get(&frame(NAME))).await;
     let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
     assert_eq!(message, "源に聞けない");
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
-/// どの問いにも、答える前に `delay` 待つ偽の源と、同時に捌いていた問いの、いちばん多かった数。
-async fn slow_source(delay: Duration) -> (Fake, Arc<AtomicUsize>) {
-    let running = Arc::new(AtomicUsize::new(0));
-    let most = Arc::new(AtomicUsize::new(0));
-    let (r, m) = (running.clone(), most.clone());
+/// 同時に捌いていた問いの数と、そのいちばん多かった数（偽の源いくつかで分け合う）。
+#[derive(Default)]
+struct Gauge {
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+/// どの問いにも、答える前に `delay` 待ち、名 `name` の [`MINIMAL`] を返す偽の源。捌く数は `gauge` に数える。
+async fn slow_named(delay: Duration, name: &'static str, gauge: Arc<Gauge>) -> Fake {
     let routes = Router::new().route(
         PATH,
         route(move || {
-            let (running, most) = (r.clone(), m.clone());
+            let gauge = gauge.clone();
             async move {
-                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
-                most.fetch_max(now, Ordering::SeqCst);
+                let now = gauge.running.fetch_add(1, Ordering::SeqCst) + 1;
+                gauge.most.fetch_max(now, Ordering::SeqCst);
                 tokio::time::sleep(delay).await;
-                running.fetch_sub(1, Ordering::SeqCst);
-                minimal()
+                gauge.running.fetch_sub(1, Ordering::SeqCst);
+                json(StatusCode::OK, &MINIMAL.replace(NAME, name))
             }
         }),
     );
-    (Fake::start(routes).await, most)
+    Fake::start(routes).await
+}
+
+/// どの問いにも、答える前に `delay` 待つ偽の源（名は [`NAME`]）。
+async fn slow_source(delay: Duration) -> Fake {
+    slow_named(delay, NAME, Arc::default()).await
 }
 
 #[tokio::test]
@@ -390,7 +607,7 @@ async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_50
     assert_eq!(Config::default().source_budget, hexascope::SOURCE_BUDGET);
 
     // どの問いにも 5 秒かかる源。期限は 1 秒。
-    let (fake, _) = slow_source(Duration::from_secs(5)).await;
+    let fake = slow_source(Duration::from_secs(5)).await;
     let app = app(
         &ci(&fake),
         Config {
@@ -402,7 +619,7 @@ async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_50
         let app = app.clone();
         tokio::spawn(async move {
             let started = Instant::now();
-            let answer = send(&app, get(&frame("ci"))).await;
+            let answer = send(&app, get(&frame(NAME))).await;
             (answer, started.elapsed())
         })
     };
@@ -410,7 +627,7 @@ async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_50
     // 2 つ目は 500 ms 並んで待ち、初めの問いが期限（1 秒）で退いてから読み始める。期限は、並んだ時から数えるので、
     // 読めるのは残りの 500 ms だけ（読み始めてから 1 秒なら 1.5 秒かかる）。
     let started = Instant::now();
-    let (status, headers, body) = send(&app, get(&frame("ci"))).await;
+    let (status, headers, body) = send(&app, get(&frame(NAME))).await;
     let took = started.elapsed();
     let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
     assert_eq!(message, "源に聞けない");
@@ -431,30 +648,41 @@ async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_50
 }
 
 #[tokio::test]
-async fn 源を読むのは_源ごとに_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503() {
+async fn 外の源を読むのは_源みなで_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503() {
     assert_eq!(hexascope::MAX_WAITING, 4);
-    let (fake, most) = slow_source(Duration::from_millis(300)).await;
-    let app = app(&ci(&fake), Config::default());
-    let mut waiting = Vec::new();
-    for _ in 0..5 {
-        let app = app.clone();
-        waiting.push(tokio::spawn(
-            async move { send(&app, get(&frame("ci"))).await },
-        ));
-    }
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    // 6 つ目は、並ばせずに断る。
-    let started = Instant::now();
-    let (status, headers, body) = send(&app, get(&frame("ci"))).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    let (message, code) = refused(&headers, &body, "Unavailable");
-    assert_eq!(code, "errors.source.busy");
-    assert_eq!(
-        message,
-        "源を読む問いが並びすぎている。少し待ってから送り直す"
+    // 2 つの源（ci-runs・deploys）。どちらも 300 ms かかる。同時に捌く数は、2 つを合わせて数える。
+    let gauge = Arc::new(Gauge::default());
+    let a = slow_named(Duration::from_millis(300), NAME, gauge.clone()).await;
+    let b = slow_named(Duration::from_millis(300), "deploys", gauge.clone()).await;
+    let app = app(
+        &format!("{NAME}={}{PATH},deploys={}{PATH}", a.url(), b.url()),
+        Config::default(),
     );
-    assert!(started.elapsed() < Duration::from_millis(150));
-    // その間も、castlist の翻訳の道は、源の並びに関わらず受ける（ここの castlist は届かないので 502）。
+    // 1 つが読み、4 つが待つ（源を交互に）。
+    let mut waiting = Vec::new();
+    for n in 0..5 {
+        let app = app.clone();
+        let name = [NAME, "deploys"][n % 2];
+        waiting.push(tokio::spawn(async move {
+            (name, send(&app, get(&frame(name))).await)
+        }));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    // 6 つ目は、ほかの源への問いでも、並ばせずに断る。
+    for name in ["deploys", NAME] {
+        let started = Instant::now();
+        let (status, headers, body) = send(&app, get(&frame(name))).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{name}: {body}");
+        let (message, code) = refused(&headers, &body, "Unavailable");
+        assert_eq!(code, "errors.source.busy");
+        assert_eq!(
+            message,
+            "源を読む問いが並びすぎている。少し待ってから送り直す"
+        );
+        assert!(started.elapsed() < Duration::from_millis(150));
+    }
+    // その間も、castlist の翻訳の道は、外の源の並びに関わらず受ける（ここの castlist は届かないので 502）。
     let (status, _, _) = send(
         &app,
         get(&format!("/api/frame?from={}&to={}", DAY.0, DAY.1)),
@@ -463,12 +691,16 @@ async fn 源を読むのは_源ごとに_1_度に_1_つ_待ちが_4_つを超え
     assert_eq!(status, StatusCode::BAD_GATEWAY);
 
     for task in waiting {
-        let (status, _, body) = task.await.unwrap();
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body, MINIMAL);
+        let (name, (status, _, body)) = task.await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{name}: {body}");
+        assert_eq!(body, MINIMAL.replace(NAME, name));
     }
-    assert_eq!(fake.seen().len(), 5);
-    assert_eq!(most.load(Ordering::SeqCst), 1, "源を同時に読むのは 1 つ");
+    assert_eq!(a.seen().len() + b.seen().len(), 5);
+    assert_eq!(
+        gauge.most.load(Ordering::SeqCst),
+        1,
+        "外の源を同時に読むのは、源みなで 1 つ"
+    );
 }
 
 /// 64 KiB ずつ、終わり無く流れる本文（大きさを言わない）。
@@ -491,7 +723,7 @@ impl http_body::Body for Endless {
 
 #[tokio::test]
 async fn 大きすぎる答えは_読みながら数えて切り_502() {
-    assert_eq!(hexascope::SOURCE_MAX_BYTES, 8 * 1024 * 1024);
+    assert_eq!(hexascope::SOURCE_MAX_BYTES, 4 * 1024 * 1024);
     assert_eq!(
         Config::default().source_max_bytes,
         hexascope::SOURCE_MAX_BYTES
@@ -522,7 +754,7 @@ async fn 大きすぎる答えは_読みながら数えて切り_502() {
     for (what, reply) in replies {
         let fake = source(reply).await;
         let started = Instant::now();
-        let (status, headers, body) = send(&app(&ci(&fake), config()), get(&frame("ci"))).await;
+        let (status, headers, body) = send(&app(&ci(&fake), config()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.tooLarge");
         assert_eq!(message, "源の答えが 1 MiB を超えた", "{what}");
         assert!(started.elapsed() < Duration::from_secs(2), "{what}");
@@ -536,7 +768,7 @@ async fn 大きすぎる答えは_読みながら数えて切り_502() {
         )
     })
     .await;
-    let (status, _, body) = send(&app(&ci(&fake), config()), get(&frame("ci"))).await;
+    let (status, _, body) = send(&app(&ci(&fake), config()), get(&frame(NAME))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body.len(), 1024 * 1024);
 }
