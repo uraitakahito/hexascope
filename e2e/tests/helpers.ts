@@ -18,6 +18,20 @@ export const WITH_DOCS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_PORT
 /** roster の docs の代わり（e2e/docs-stub.mjs）。 */
 export const DOCS_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_STUB_PORT}`;
 
+/** 外の源（e2e/frame-stub.mjs。名は e2e）を設定した hexascope（castlist は上と同じ。playwright.config.ts の 7 つ目）。 */
+export const WITH_SOURCES = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_SOURCES_PORT}`;
+
+/** 外の源の代わり（e2e/frame-stub.mjs）。 */
+export const FRAME_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_FRAME_STUB_PORT}`;
+
+/** 外の源（frame-stub.mjs）の frame を、画面が数えた時の数と、手がかりの初めの割り当て（散布図）。 */
+export const STUB = {
+  name: 'e2e',
+  /** 5 行・4 点（同じ 1 時間の枠・同じ repo の初めの 2 行が、1 点にまとまる）。 */
+  counts: { rows: 5, points: 4 },
+  slots: { x: 'time', y: 'minutes', color: 'repo', size: 'runs' },
+};
+
 /**
  * 見本の行（tests/seed.setup.ts が置く）を、画面が数えた時の数。
  * 置くのは 8 行: 直近の 6 行（うち 2 行は、同じ席・同じ 10 分の枠・同じモデル・同じ手伝いの種類で、1 点にまとまる）と、

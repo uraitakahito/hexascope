@@ -295,6 +295,16 @@ impl Room {
         }
     }
 
+    /// 源を替えた: 割り当て `slots` で初めから（目は既定・選んだ点も描いた印も無い）。点の描き手は保つ（次に描く枚で、
+    /// 新しい点を送る）。
+    pub(crate) fn restart(&mut self, slots: SpaceSlots) {
+        let renderer = self.renderer.take();
+        *self = Self {
+            renderer,
+            ..Self::new(slots)
+        };
+    }
+
     /// 割り当てが替わった（目を既定に戻し、点の値を作り直す）。
     pub(crate) fn reassigned(&mut self) {
         self.eye = Eye::default();

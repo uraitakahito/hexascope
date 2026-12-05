@@ -21,8 +21,8 @@ use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Renderer, Room};
 use crate::state::{
-    Aligned, Aligns, Chosen, Docs, Failure, Period, Pinned, REFRESH_MS, Request, Screen, Slots,
-    SpaceSlots, Spacings, Start, Status, letters, scale_id, usage,
+    Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Period, Pinned, REFRESH_MS, Request, Screen,
+    Slots, SpaceSlots, Spacings, Start, Status, letters, scale_id, usage,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -156,6 +156,15 @@ impl Dots {
     }
 }
 
+/// 入口の URL の源（`#source=<名>`）の代わりに castlist を読んでいる訳。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Fallback {
+    /// 源の一覧を読めない（読めたら、その名の源に替える）。
+    Unlisted(String),
+    /// 源の一覧に、その名が無い。
+    Dropped(String),
+}
+
 /// 画面。
 #[derive(Debug, Default)]
 pub struct App {
@@ -184,8 +193,22 @@ pub struct App {
     wanted: bool,
     /// 前に読み始めた時刻（UNIX の時刻。ミリ秒）。
     asked_at: Option<i64>,
-    /// いま読んでいる問いの期間（答えが届いた時に、今の期間と違えば、その答えは捨てる）。
-    asked_for: Option<Period>,
+    /// いま読んでいる問いの期間と源（答えが届いた時に、今の期間か源と違えば、その答えは捨てる）。
+    asked_for: Option<(Period, Option<String>)>,
+    /// 源の一覧（`/api/sources` の名。castlist が頭）。まだ届いていなければ無い（届くまでは castlist だけとみなす）。
+    sources: Option<Vec<String>>,
+    /// 今の源（外の源の名）。castlist なら無い。
+    source: Option<String>,
+    /// 源の一覧を読み始めたか（開いて初めの 1 度）。
+    sources_asked: bool,
+    /// 源の一覧の読み直しを求められた（一覧が読めないまま、読み直した時）。
+    sources_wanted: bool,
+    /// 源の一覧を読んでいる間（[`App::sources_request`] が真を返してから、結果を渡されるまで）。
+    sources_loading: bool,
+    /// 入口の URL の源（`#source=`）の代わりに castlist を読んでいる訳（帯に出す）。
+    fallback: Option<Fallback>,
+    /// 最後に描いた源の切り替えの button の中心（切り替えの名の順。描いていなければ空。`data-sources-at`）。
+    source_spots: Vec<Pos2>,
     /// 読めた答えの数。図の範囲（寄せた所・動かした所）は、答えごとに初めに戻す。
     generation: u64,
     /// いま出している図の範囲（X の下・X の上・Y の下・Y の上）。
@@ -248,6 +271,7 @@ impl App {
             room: Room::new(start.space),
             strip: Strip::starting(start.window, start.play),
             filter: start.filter,
+            source: start.source,
             ..Self::default()
         }
     }
@@ -269,15 +293,15 @@ impl App {
         self
     }
 
-    /// 読んでいた問いが、今の期間の物でなければ真（読んでいる間に、期間を選び替えた）。その答えと訳は捨て、
-    /// 今の期間で、すぐに読み直す（選び替えた時に、もう読み直しを求めてある）。
+    /// 読んでいた問いが、今の期間と源の物でなければ真（読んでいる間に、期間か源を選び替えた）。その答えと訳は捨て、
+    /// 今の期間と源で、すぐに読み直す（選び替えた時に、もう読み直しを求めてある）。
     fn stale(&mut self) -> bool {
         self.loading = false;
-        self.asked_for.take() != Some(self.period)
+        self.asked_for.take() != Some((self.period, self.source.clone()))
     }
 
-    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間を選び替えていたら、前の期間の答え
-    /// なので、出さない。
+    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間か源を選び替えていたら、前の期間か源の
+    /// 答えなので、出さない。
     pub fn loaded(&mut self, frame: &Frame) {
         if self.stale() {
             return;
@@ -287,7 +311,8 @@ impl App {
 
     /// 読めた frame を出す。途中までの訳（`truncatedBy`）は `pages`・`time` だけを読む。
     ///
-    /// 初めの答えでは、入口の URL の欄の引数を、その frame の列で読み直す（[`App::reread`]）。
+    /// 初めの答え（開いて初めの答えと、源を替えて初めの答え）では、入口の URL の欄の引数を、その frame の列で読み直す
+    /// （[`App::reread`]）。
     /// frame の手がかり: 初めの割り当て（`defaults`）は、初めの答えにだけ、入口の URL が決めていない置き場に当てる（後の
     /// 答えでは、人の選びを保つ）。解説を結ぶ列（`explain`）は答えごと。出してよい画面（`views`）は答えごとに当て、今の画面が許されなければ、許された初めの画面に
     /// する。主の量（`primary`）は写し（[`View::primary`]）が持つ。
@@ -300,12 +325,13 @@ impl App {
         let span = Span::parse(&frame.from, &frame.to);
         let view = View::from_frame(frame);
         let hints = &frame.hints;
+        // 初めの答え: まだ答えを出していない（開いて初めてか、源を替えた後。源を替えると前の答えを捨てる）。
+        let first = self.loaded.is_none();
         self.failure = None;
         self.dots = None;
         // 図の範囲は、答えごとに初めに戻す（前の答えの範囲のままだと、新しい点が枠の外に出る）。
         self.generation += 1;
         self.bounds = None;
-        let first = self.generation == 1;
         let reread = first && self.reread(&view);
         let hinted = first
             && (self.slots.hint(&view, &hints.scatter, self.pinned.scatter)
@@ -379,8 +405,8 @@ impl App {
         self.room.refiltered(&self.matched);
     }
 
-    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間を選び替えていたら、
-    /// 前の期間の訳なので、出さない。
+    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間か源を選び替えていたら、
+    /// 前の期間か源の訳なので、出さない。
     pub fn failed(&mut self, why: Failure) {
         if self.stale() {
             return;
@@ -404,6 +430,92 @@ impl App {
         true
     }
 
+    /// 源の一覧（`/api/sources` を今読み始めるべきなら真: 開いて初めの 1 度と、一覧が読めないまま読み直した時（「読み直す」・
+    /// 「もう 1 度」・期間の選び替え・10 分おきの読み直し）。真を返した時から、[`App::sources_loaded`] か
+    /// [`App::sources_failed`] を渡されるまでが読んでいる間で、その間と、一覧を読めた後は偽。
+    pub fn sources_request(&mut self) -> bool {
+        if self.sources.is_some()
+            || self.sources_loading
+            || (self.sources_asked && !self.sources_wanted)
+        {
+            return false;
+        }
+        self.sources_asked = true;
+        self.sources_wanted = false;
+        self.sources_loading = true;
+        true
+    }
+
+    /// 源の一覧（`/api/sources` の名の並び。castlist が頭）を渡す。2 つ以上なら、左の盤に源の切り替えを出す。入口の URL の源
+    /// （`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んでいた入口の源が一覧に
+    /// 在れば、その源に替えて読む（[`App::reselect`]）。
+    pub fn sources_loaded(&mut self, names: Vec<String>) {
+        self.sources_loading = false;
+        // 一覧が読めない間に castlist で読んでいた入口の源: 在れば、その源に替えて読む。
+        if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {
+            self.fallback = None;
+            if names.contains(&name) {
+                self.sources = Some(names);
+                self.reselect(Some(name));
+                return;
+            }
+            self.fallback = Some(Fallback::Dropped(name));
+        } else if let Some(name) = self.source.take_if(|s| !names.contains(s)) {
+            // 入口の源が一覧に無い（まだ何も読んでいないので、castlist で読み始めるだけ）。
+            self.fallback = Some(Fallback::Dropped(name));
+        }
+        self.sources = Some(names);
+    }
+
+    /// 源の一覧を読めなかった: 一覧は無いまま（切り替えは出さない）。入口の URL の源を待っていたら、代わりに castlist で読み、
+    /// 帯に出す。一覧は、次の読み直しの時に読み直す（[`App::sources_request`]）。
+    pub fn sources_failed(&mut self) {
+        self.sources_loading = false;
+        if self.sources.is_none()
+            && let Some(name) = self.source.take()
+        {
+            self.fallback = Some(Fallback::Unlisted(name));
+        }
+    }
+
+    /// 今の源の名（castlist か、外の源の名）。
+    pub fn source(&self) -> &str {
+        self.source.as_deref().unwrap_or(CASTLIST)
+    }
+
+    /// 左の盤の切り替えに出す源（2 つ以上在る時だけ）。
+    fn offered(&self) -> Option<&[String]> {
+        self.sources.as_deref().filter(|names| names.len() >= 2)
+    }
+
+    /// 源を替える（castlist なら無い）: 前の源の答え・読めなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
+    /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替えを捨て、その源で、すぐに読み直す。期間・最後に触った図・
+    /// 割り（表の開け閉めも）・言語・絞りの字・解説は保つ。時の窓は外し、再生を止める（期間の選び替えと同じ）。
+    fn reselect(&mut self, source: Option<String>) {
+        if self.source == source {
+            return;
+        }
+        self.source = source;
+        self.fallback = None;
+        self.wanted = true;
+        self.loaded = None;
+        self.failure = None;
+        // 割り当ては、入口の URL の欄の引数だけを残して初めから（初めの答えで、その frame の列で読み直し、手がかりを当てる）。
+        let start = Start::parse(&self.hash, usage());
+        self.slots = start.slots;
+        self.pinned = start.pinned;
+        self.room.restart(start.space);
+        self.dots = None;
+        self.bounds = None;
+        self.hovered = None;
+        self.plotted = None;
+        self.ring = None;
+        self.matched.clear();
+        self.matcher = None;
+        self.sheet.sort = None;
+        self.strip.clear();
+    }
+
     /// 解説の読みの結果を渡す（設定が無ければ [`Docs::Off`]、読めなければ [`Docs::Failed`]。読み直しで読めなかった時は、
     /// 前に読めた表を捨てる（docs が消した・替えた物を出し続けない））。
     pub fn docs_loaded(&mut self, docs: Docs) {
@@ -425,17 +537,28 @@ impl App {
         if self.loading {
             return None;
         }
+        // 入口の URL の外の源は、源の一覧が届くまで読まない（一覧に無い名なら、castlist に落とすため）。
+        if self.source.is_some() && self.sources.is_none() {
+            return None;
+        }
         let due = self
             .asked_at
             .is_none_or(|asked| now_ms.saturating_sub(asked) >= REFRESH_MS);
         if !self.wanted && !due {
             return None;
         }
+        // 一覧が読めないまま読み直す（開いて初めの読みでない）なら、一覧も読み直す。
+        if self.asked_at.is_some() && self.sources.is_none() && !self.sources_loading {
+            self.sources_wanted = true;
+        }
         self.wanted = false;
         self.loading = true;
         self.asked_at = Some(now_ms);
-        self.asked_for = Some(self.period);
-        Some(Request::back(now_ms, self.period.days()))
+        self.asked_for = Some((self.period, self.source.clone()));
+        Some(Request {
+            source: self.source.clone(),
+            ..Request::back(now_ms, self.period.days())
+        })
     }
 
     /// 読めた答えの期間（読めていない・読めない期間なら無い）。
@@ -663,6 +786,14 @@ impl App {
             as_of: loaded.and_then(|l| l.as_of.clone()).unwrap_or_default(),
             lang: self.lang.id(),
             docs: self.docs.id(),
+            source: self.source().to_owned(),
+            sources: self.offered().map(|n| n.join(",")).unwrap_or_default(),
+            sources_at: self
+                .source_spots
+                .iter()
+                .map(|at| format!("{:.1},{:.1}", at.x, at.y))
+                .collect::<Vec<_>>()
+                .join(";"),
         }
     }
 
@@ -685,12 +816,16 @@ impl App {
         }
         self.top(ui);
         self.notices(ui);
-        if let Some(loaded) = &self.loaded {
-            // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。
-            if self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space) {
-                self.room
-                    .detail(ui, &loaded.view, loaded.explainer(self.docs.table()));
-            }
+        // 右の盤（選んだ点）: 選んだ点が在る時と、空間の枚が見えている時（選んでいない時は、選び方の字）。
+        if let Some(loaded) = &self.loaded
+            && (self.room.chosen.is_some() || self.layout.visible().contains(&Pane::Space))
+        {
+            self.room
+                .detail(ui, &loaded.view, loaded.explainer(self.docs.table()));
+        }
+        // 左の盤: 読めた時と、源の切り替えを出す時（読んでいる間・読めない間も、源を替えられる）。
+        self.source_spots.clear();
+        if self.loaded.is_some() || self.offered().is_some() {
             self.side(ui);
         }
         if let Some(loaded) = &self.loaded
@@ -853,19 +988,31 @@ impl App {
             return;
         };
         let mut lines = Vec::new();
+        let source = self.source();
         if let Some(why) = self.failure {
             lines.push(t_args(
                 "notice-failure",
                 &[
-                    ("title", why.title().into()),
-                    ("text", why.text().into()),
+                    ("title", why.title_for(source).into()),
+                    ("text", why.text_for(source).into()),
                     ("time", clock(loaded.as_of.as_deref()).into()),
                 ],
             ));
         }
         match loaded.cut {
             Some(Cut::Pages) => lines.push(t("notice-cut-pages")),
-            Some(Cut::Time) => lines.push(t("notice-cut-time")),
+            Some(Cut::Time) => lines.push(t_args("notice-cut-time", &[("source", source.into())])),
+            None => {}
+        }
+        match &self.fallback {
+            Some(Fallback::Unlisted(name)) => lines.push(t_args(
+                "notice-source-unlisted",
+                &[("source", name.as_str().into())],
+            )),
+            Some(Fallback::Dropped(name)) => lines.push(t_args(
+                "notice-source-dropped",
+                &[("source", name.as_str().into())],
+            )),
             None => {}
         }
         if lines.is_empty() {
@@ -880,10 +1027,15 @@ impl App {
             });
     }
 
-    /// 左の盤: 今の画面の欄の割り当て（散布図は X 軸・Y 軸・色・大きさ、空間は Z 軸も）と、色と大きさの凡例。
+    /// 左の盤: 源の切り替え（源が 2 つ以上の時だけ）と、今の画面の欄の割り当て（散布図は X 軸・Y 軸・色・大きさ、空間は
+    /// Z 軸も）と、色と大きさの凡例。まだ読めていなければ、源の切り替えだけ。
     fn side(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
             ui.add_space(6.0);
+            self.source_switch(ui);
+            if self.loaded.is_none() {
+                return;
+            }
             ui.label(RichText::new(t("side-fields")).strong());
             ui.label(mute(&t("side-fields-hint")));
             // 図の枚がどれも見えていなければ（表の tab だけを開いた時）、割り当ては出さない。
@@ -1005,6 +1157,31 @@ impl App {
         });
     }
 
+    /// 左の盤の頭: 源の切り替え（源が 2 つ以上の時だけ。名は `/api/sources` の名）。今の源でない名を押すと、その源で
+    /// 読み直す（[`App::reselect`]）。button の中心は `data-sources-at` に書く。
+    fn source_switch(&mut self, ui: &mut egui::Ui) {
+        let Some(names) = self.offered().map(<[String]>::to_vec) else {
+            return;
+        };
+        ui.label(RichText::new(t("side-source")).strong());
+        let now = self.source().to_owned();
+        let mut picked = None;
+        ui.horizontal_wrapped(|ui| {
+            for name in names {
+                let response = ui.selectable_label(name == now, name.as_str());
+                self.source_spots.push(response.rect.center());
+                if response.clicked() && name != now {
+                    picked = Some(name);
+                }
+            }
+        });
+        ui.add_space(4.0);
+        if let Some(name) = picked {
+            self.reselect((name != CASTLIST).then_some(name));
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// 表の行を拾い直し（答え・窓・絞り・並びが替わった時だけ。行が 0 の答えでも拾い直し、data-listed を 0 にする）、表を
     /// しまっている間は、中央の下に、しまった帯（「表を出す」・絞りの欄・点の数）を出す。帯を出すのは、割りを描く時（読めて
     /// いて、この期間に行が在る時）だけ。時の帯の後・中央の前に描くので、時の帯の上に出る。
@@ -1049,20 +1226,28 @@ impl App {
         let Some(loaded) = &self.loaded else {
             match self.failure {
                 Some(why) if !self.loading => {
-                    if unreachable(ui, why) {
+                    if unreachable(ui, why, self.source()) {
                         self.wanted = true;
                         self.docs_wanted = true;
                     }
                 }
                 _ => {
-                    ui.centered_and_justified(|ui| ui.label(t("center-loading")));
+                    let text = t_args("center-loading", &[("source", self.source().into())]);
+                    ui.centered_and_justified(|ui| ui.label(text));
                 }
             }
             return;
         };
         let window = self.strip.window;
         if loaded.view.is_empty() {
-            ui.centered_and_justified(|ui| ui.label(t("center-empty")));
+            // castlist の行は使用量の行。外の源の行は、源の名で言う。
+            let text = match &self.source {
+                None => t("center-empty"),
+                Some(source) => {
+                    t_args("center-empty-source", &[("source", source.as_str().into())])
+                }
+            };
+            ui.centered_and_justified(|ui| ui.label(text));
             return;
         }
         let aligned = self
@@ -1570,12 +1755,12 @@ fn size_notes(screen: Screen, agg: Option<&Agg>) -> Vec<String> {
     notes
 }
 
-/// 初めて開いて届かない時の画面。「もう 1 度」が押されたら真。
-fn unreachable(ui: &mut egui::Ui, why: Failure) -> bool {
+/// 初めて開いて（か、源を替えて）届かない時の画面（題と訳は、読んだ源 `source` の名で言う）。「もう 1 度」が押されたら真。
+fn unreachable(ui: &mut egui::Ui, why: Failure, source: &str) -> bool {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.3);
-        ui.label(RichText::new(why.title()).strong().size(18.0));
-        ui.label(RichText::new(why.text()).color(MUTE));
+        ui.label(RichText::new(why.title_for(source)).strong().size(18.0));
+        ui.label(RichText::new(why.text_for(source)).color(MUTE));
         ui.add_space(8.0);
         ui.button(t("retry")).clicked()
     })

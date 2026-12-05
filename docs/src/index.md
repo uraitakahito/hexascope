@@ -14,7 +14,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
 - `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。`?source=<名>` を付ければ、外の源の frame の中継（下の「外の源」）。
-- `GET /api/sources`（源の一覧。下の「`/api/sources`」）。
+- `GET /api/sources`（源の一覧。画面が開いた時に読み、源が 2 つ以上なら左の盤で源を切り替えられる。下の「`/api/sources`」）。
 - `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
 - 手伝いの種類の解説（点の吹き出しと右の盤。[画面](ui.md) の「手伝いの種類の解説」）。解説の文は roster の docs の頁「[手伝いの種類](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。

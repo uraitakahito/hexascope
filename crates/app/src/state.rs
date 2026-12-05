@@ -442,6 +442,9 @@ impl SpaceSlots {
     }
 }
 
+/// 組み込みの源（castlist の翻訳）の名（`/api/sources` の `builtin`）。`/api/frame` に `source` を付けずに読む源。
+pub const CASTLIST: &str = "castlist";
+
 /// 入口の URL が決めた置き場（frame の手がかりの初めの割り当てより強い。[`Slots::hint`]）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pinned {
@@ -468,6 +471,8 @@ pub struct Start {
     pub filter: String,
     /// 入口の URL が決めた置き場（欄の引数の在った置き場）。
     pub pinned: Pinned,
+    /// 入口の源（`source=<名>`）。無いか `castlist` なら無い（castlist）。
+    pub source: Option<String>,
 }
 
 impl Start {
@@ -479,6 +484,8 @@ impl Start {
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
+    /// `source` は入口の源の名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在る源かは、ここでは見ない（画面が
+    /// `/api/sources` の一覧で見て、無い名なら castlist に落とす。[`crate::App::sources_loaded`]）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
     /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、行の無い使用量の列 [`usage`] で読み、初めの答えが
@@ -522,6 +529,15 @@ impl Start {
                 "filter" => {
                     if let Some(text) = unescape(value) {
                         start.filter = text;
+                    }
+                    continue;
+                }
+                "source" => {
+                    // 源の名の形でない字は読み飛ばす。castlist（組み込みの源）は無い（`source` を付けずに読む）。
+                    if value == CASTLIST {
+                        start.source = None;
+                    } else if frame::slug(value) {
+                        start.source = Some(value.to_owned());
                     }
                     continue;
                 }
@@ -706,6 +722,8 @@ fn start_ms(view: &View, i: usize) -> Option<i64> {
 pub struct Request {
     pub from: String,
     pub to: String,
+    /// 読む源（外の源の名）。castlist なら無い（`source` を付けない）。
+    pub source: Option<String>,
 }
 
 impl Request {
@@ -715,12 +733,18 @@ impl Request {
         Self {
             from: utc(to - days * 24 * 60 * 60),
             to: utc(to),
+            source: None,
         }
     }
 
-    /// 読む先の path と引数（`/api/frame?from=…&to=…`）。時刻は UTC の `Z` の字なので、そのまま書ける。
+    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外の源なら `&source=<名>` を足す）。時刻は UTC の `Z` の字、源の名は
+    /// 英小文字・数字・`-` なので、そのまま書ける。
     pub fn path(&self) -> String {
-        format!("/api/frame?from={}&to={}", self.from, self.to)
+        let path = format!("/api/frame?from={}&to={}", self.from, self.to);
+        match &self.source {
+            Some(source) => format!("{path}&source={source}"),
+            None => path,
+        }
     }
 }
 
@@ -737,8 +761,11 @@ fn utc(seconds: i64) -> String {
 pub enum Failure {
     /// hexascope のサーバーにつながらない。
     Connect,
-    /// サーバーが castlist に聞けなかった（`/api/frame` の 502）。
-    Castlist,
+    /// サーバーが源（castlist か外の源）に聞けなかった（`/api/frame` の 502）。
+    Source,
+    /// 外の源に届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
+    /// `errors.source.invalid`・`errors.source.mismatch`・`errors.source.tooLarge`。型・形・問いとの照らし・大きさ）。
+    SourceUnreadable,
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
     Busy,
     /// ほかの状態の答え。
@@ -748,40 +775,70 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// 帯と、初めて届かない時の画面の題（訳ごと）。
+    /// castlist を読んだ時の、帯と初めて届かない時の画面の題（[`Failure::title_for`]）。
     pub fn title(self) -> String {
+        self.title_for(CASTLIST)
+    }
+
+    /// 源 `source`（castlist か外の源の名）を読んだ時の、帯と初めて届かない時の画面の題（訳ごと）。
+    pub fn title_for(self, source: &str) -> String {
         match self {
-            // castlist の名を出すのは、castlist に聞けなかった時だけ（ほかの訳で出すと、見る人を castlist に向けてしまう）。
-            Failure::Castlist => t("failure-castlist-title"),
+            // 源の名を出すのは、源に聞けなかった時だけ（ほかの訳で出すと、見る人を源に向けてしまう）。
+            Failure::Source => t_args("failure-source-title", &[("source", source.into())]),
             Failure::Connect => t("failure-connect-title"),
             Failure::Busy => t("failure-busy-title"),
+            Failure::SourceUnreadable => t_args(
+                "failure-source-unreadable-title",
+                &[("source", source.into())],
+            ),
             Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
         }
     }
 
-    /// 画面に出す訳の字。
+    /// castlist を読んだ時の、画面に出す訳の字（[`Failure::text_for`]）。
     pub fn text(self) -> String {
+        self.text_for(CASTLIST)
+    }
+
+    /// 源 `source` を読んだ時の、画面に出す訳の字。
+    pub fn text_for(self, source: &str) -> String {
         match self {
             Failure::Connect => t("failure-connect"),
-            Failure::Castlist => t("failure-castlist"),
+            Failure::Source => t_args("failure-source", &[("source", source.into())]),
             Failure::Busy => t("failure-busy"),
             // 状態の番号は数え上げでないので、字で渡す（`1,000` のような形にしない）。
             Failure::Status(status) => {
                 t_args("failure-status", &[("status", status.to_string().into())])
+            }
+            Failure::SourceUnreadable => {
+                t_args("failure-source-unreadable", &[("source", source.into())])
             }
             Failure::Unreadable => t("failure-unreadable"),
         }
     }
 }
 
-/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。200 のほかは、本文を読まない。
+/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。502 は、本文の `code` で、源に届かない
+/// （[`Failure::Source`]。castlist の翻訳の `errors.upstream`・`errors.source.upstream`・知らない code・読めない本文）と、
+/// 届いたが答えを断った（[`Failure::SourceUnreadable`]）に分ける。200 と 502 のほかは、本文を読まない。
 pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
     match status {
         200 => std::str::from_utf8(body)
             .ok()
             .and_then(|text| Frame::parse(text).ok())
             .ok_or(Failure::Unreadable),
-        502 => Err(Failure::Castlist),
+        502 => {
+            let answer = serde_json::from_slice::<serde_json::Value>(body).ok();
+            match answer.as_ref().and_then(|a| a.get("code")?.as_str()) {
+                Some(
+                    "errors.source.type"
+                    | "errors.source.invalid"
+                    | "errors.source.mismatch"
+                    | "errors.source.tooLarge",
+                ) => Err(Failure::SourceUnreadable),
+                _ => Err(Failure::Source),
+            }
+        }
         503 => Err(Failure::Busy),
         other => Err(Failure::Status(other)),
     }
@@ -849,6 +906,26 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
     }
     let raw = serde_json::from_slice(body).map_err(|e| format!("{source} を読めない: {e}"))?;
     AgentDocs::from_raw(source, raw)
+}
+
+/// `/api/sources` の答えを、源の名の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
+/// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。
+pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<String>, String> {
+    if status != 200 {
+        return Err(format!("/api/sources が {status}"));
+    }
+    let answer: serde_json::Value =
+        serde_json::from_slice(body).map_err(|e| format!("/api/sources を読めない: {e}"))?;
+    let Some(list) = answer.get("sources").and_then(|s| s.as_array()) else {
+        return Err("/api/sources の sources が並びでない".to_owned());
+    };
+    let mut names = vec![CASTLIST.to_owned()];
+    for name in list.iter().filter_map(|s| s.get("name")?.as_str()) {
+        if frame::slug(name) && !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
 }
 
 /// 画面に渡す設定（`/api/config` の答え）。
@@ -928,6 +1005,13 @@ pub struct Status {
     pub lang: &'static str,
     /// 手伝いの種類の解説の読みの状態（[`Docs::id`]）。
     pub docs: &'static str,
+    /// 今の源の名（`data-source`。castlist か、外の源の名）。
+    pub source: String,
+    /// 左の盤の源の切り替えに出している源の名（`data-sources`。`,` でつなぐ）。切り替えを出していなければ空。
+    pub sources: String,
+    /// 源の切り替えの button の中心（`data-sources-at`。画面の点の単位の `x,y` を、`sources` の順に `;` でつなぐ）。
+    /// 切り替えを描いていなければ空。
+    pub sources_at: String,
 }
 
 /// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
@@ -960,6 +1044,73 @@ mod tests {
     }
 
     use crate::i18n::Lang;
+
+    #[test]
+    fn 入口の_source_は源の名の形だけを読み_castlist_と空は無い() {
+        let source = |hash: &str| Start::parse(hash, usage()).source;
+        assert_eq!(source("#source=e2e"), Some("e2e".to_owned()));
+        assert_eq!(
+            source("#source=ci-runs2&days=7"),
+            Some("ci-runs2".to_owned())
+        );
+        // castlist（組み込みの源）・空・源の名の形でない字は無い（castlist）。
+        for hash in [
+            "",
+            "#source=castlist",
+            "#source=",
+            "#source=E2E",
+            "#source=-a",
+            "#source=a%20b",
+        ] {
+            assert_eq!(source(hash), None, "{hash}");
+        }
+        // 同じ名が 2 度在れば、後の物（読めない字は読み飛ばし、前の物のまま）。
+        assert_eq!(source("#source=a&source=b"), Some("b".to_owned()));
+        assert_eq!(source("#source=a&source=B"), Some("a".to_owned()));
+        assert_eq!(source("#source=a&source=castlist"), None);
+        // 言語を替えて URL を書き替えても、source は残る。
+        assert_eq!(
+            source(&hash_with_lang("#source=e2e", crate::i18n::Lang::En)),
+            Some("e2e".to_owned())
+        );
+    }
+
+    #[test]
+    fn 外の源の問いには_source_を付け_castlist_には付けない() {
+        let mut request = Request::back(NOW, 7);
+        assert_eq!(request.source, None);
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z"
+        );
+        request.source = Some("e2e".to_owned());
+        assert_eq!(
+            request.path(),
+            "/api/frame?from=2026-11-21T12:34:56Z&to=2026-11-28T12:34:56Z&source=e2e"
+        );
+    }
+
+    #[test]
+    fn 源の一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
+        let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
+        assert_eq!(
+            read_sources(200, body),
+            Ok(vec![
+                "castlist".to_owned(),
+                "e2e".to_owned(),
+                "ci-runs".to_owned()
+            ])
+        );
+        // castlist が無ければ頭に足し、源の名の形でない名・2 度目の名・名の無い物は捨てる。
+        let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
+        assert_eq!(
+            read_sources(200, body),
+            Ok(vec!["castlist".to_owned(), "e2e".to_owned()])
+        );
+        assert!(read_sources(404, b"{}").is_err());
+        assert!(read_sources(200, b"not json").is_err());
+        assert!(read_sources(200, br#"{"sources":"castlist"}"#).is_err());
+    }
 
     #[test]
     fn 言語を替えると_url_の_lang_だけを書き替える() {
@@ -1722,7 +1873,7 @@ mod tests {
     fn 読めなかった訳の字() {
         for (why, text) in [
             (Failure::Connect, "hexascope のサーバーにつながりません"),
-            (Failure::Castlist, "サーバーが castlist に聞けません"),
+            (Failure::Source, "サーバーが castlist に聞けません"),
             (
                 Failure::Busy,
                 "サーバーが混んでいるか、時間がかかりすぎました",
@@ -1762,7 +1913,7 @@ mod tests {
         );
         // 状態で分ける（本文は読まない）。
         for (status, why) in [
-            (502, Failure::Castlist),
+            (502, Failure::Source),
             (503, Failure::Busy),
             (400, Failure::Status(400)),
         ] {
@@ -1770,6 +1921,36 @@ mod tests {
         }
         assert_eq!(read(404, b"").map(|f| f.rows()), Err(Failure::Status(404)));
         assert_eq!(read(204, b"").map(|f| f.rows()), Err(Failure::Status(204)));
+    }
+
+    #[test]
+    fn 答えの_502_は本文の_code_で_届かないと_届いたが読めないに分ける() {
+        let error =
+            |code: &str| format!(r#"{{"message":"m","code":"{code}","values":{{}}}}"#).into_bytes();
+        for (code, why) in [
+            // castlist の翻訳の 502（今までどおり、届かない）。
+            ("errors.upstream", Failure::Source),
+            ("errors.source.upstream", Failure::Source),
+            ("errors.source.type", Failure::SourceUnreadable),
+            ("errors.source.invalid", Failure::SourceUnreadable),
+            ("errors.source.mismatch", Failure::SourceUnreadable),
+            ("errors.source.tooLarge", Failure::SourceUnreadable),
+            // 知らない code は、届かない。
+            ("errors.source.other", Failure::Source),
+        ] {
+            assert_eq!(
+                read(502, &error(code)).map(|f| f.rows()),
+                Err(why),
+                "{code}"
+            );
+        }
+        // 読めない本文も、届かない。
+        assert_eq!(read(502, b"").map(|f| f.rows()), Err(Failure::Source));
+        assert_eq!(read(502, b"<html>").map(|f| f.rows()), Err(Failure::Source));
+        assert_eq!(
+            Failure::SourceUnreadable.title_for("e2e"),
+            "e2e の答えを読めません"
+        );
     }
 
     #[test]

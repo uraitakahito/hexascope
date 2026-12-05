@@ -2,9 +2,6 @@
 
 hexascope に、新しいデータ源（以下「源」）を見せたい人向けの手引き。形の決まりは [受け渡し](protocol.md)。ここには、作り方と確かめ方を置く。
 
-> [!NOTE]
-> 画面で源を選ぶのは、次の版で足す（t-uh32 の段 2-2）。今の版では、server が外の源を読んで `/api/frame?source=<名>` で返すところまで（下の「hexascope に足す」）。
-
 ## いちばん小さい源
 
 時刻・名の欄 1 つ・数の欄 1 つの源。`GET` に、窓 `[from, to)` の行を frame で返すだけでよい。
@@ -94,7 +91,7 @@ hexascope に、新しいデータ源（以下「源」）を見せたい人向�
 1. 源を、hexascope の container から届く所で動かす（同じ network の container なら、名 `<container の名>.box` で届く）。源は `http://` で `GET` を受ければよい（`https://` は受けない）。
 2. hexascope の設定 `HEXASCOPE_SOURCES` に `名=http://<host>:<port>/<path>` を書く（いくつもなら `,` で並べる）。名は frame の `source.name` と同じ字にする（英小文字・数字・`-`。`castlist` は使えない。違えば、hexascope は答えを「問いと合わない」として 502 にする）。道は無くてよい（段に `.`・`..`・空（`//`）は置けない）。`?`（引数）は書けないので、源の道は引数無しで決める。
 3. hexascope を起こし直す（設定は起きる時に 1 度読む。形が違えば、訳を出して起きない）。起きた時の行の `sources=` に名が出る。
-4. `GET /api/sources` に名が出て、`GET /api/frame?source=<名>&from=…&to=…` が源の frame を返すかを見る（書き方の決まりと誤りの訳は [動かす](run.md) の「設定」と [概要](index.md) の「外の源」）。
+4. `GET /api/sources` に名が出て、`GET /api/frame?source=<名>&from=…&to=…` が源の frame を返すかを見る。画面では、左の盤の頭の「源」で名を押すか、`#source=<名>` で開くと、その源を読む（[画面](ui.md) の「源」）（書き方の決まりと誤りの訳は [動かす](run.md) の「設定」と [概要](index.md) の「外の源」）。
 
 - hexascope は、源に `Host: <host>:<port>`（設定に書いた字のまま）と `Accept: application/json` だけを送る。源は、見る人の browser の header（`Cookie` など）を受けない。
 - 答えは `200` で、`Content-Type: application/json`（`; charset=utf-8` などの引数は可）にする。
@@ -105,4 +102,4 @@ hexascope に、新しいデータ源（以下「源」）を見せたい人向�
 
 1. frame が形に合うかを、JSON Schema（[`protocol/hexascope-1.schema.json`](protocol/hexascope-1.schema.json)）で確かめる。例: `check-jsonschema --schemafile hexascope-1.schema.json answer.json`。
 2. 列の数と `values` の数、各列の長さが同じかを見る（JSON Schema では書けないので、hexascope が確かめ、合わなければ「読めない」にする）。
-3. 手元の hexascope に向けて（上の「hexascope に足す」）、`/api/frame?source=<名>` が 200 で frame を返すかを見る（画面で選んで見るのは、次の版から）。
+3. 手元の hexascope に向けて（上の「hexascope に足す」）、`/api/frame?source=<名>` が 200 で frame を返すかを見る。画面を `#source=<名>` で開き、`document.body` の `data-source` がその名で、`data-state` が `ready` になるか（読めなければ「（名）に届きません」）を見る。
