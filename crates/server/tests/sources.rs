@@ -382,19 +382,19 @@ async fn slow_source(delay: Duration) -> (Fake, Arc<AtomicUsize>) {
 }
 
 #[tokio::test]
-async fn 源を読む全体の期限を過ぎれば_502_並んで待つ内に過ぎれば_503() {
+async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_502() {
     // 既定は、castlist を読む全体と同じ 15 秒で、/api/frame の時間切れより短い。
     assert_eq!(hexascope::SOURCE_BUDGET, Duration::from_secs(15));
     assert_eq!(hexascope::SOURCE_BUDGET, hexascope::UPSTREAM_BUDGET);
     assert!(hexascope::SOURCE_BUDGET < hexascope::ROWS_TIMEOUT);
     assert_eq!(Config::default().source_budget, hexascope::SOURCE_BUDGET);
 
-    // どの問いにも 3 秒かかる源。期限は 500 ms。
-    let (fake, _) = slow_source(Duration::from_secs(3)).await;
+    // どの問いにも 5 秒かかる源。期限は 1 秒。
+    let (fake, _) = slow_source(Duration::from_secs(5)).await;
     let app = app(
         &ci(&fake),
         Config {
-            source_budget: Duration::from_millis(500),
+            source_budget: Duration::from_secs(1),
             ..Config::default()
         },
     );
@@ -406,31 +406,28 @@ async fn 源を読む全体の期限を過ぎれば_502_並んで待つ内に過
             (answer, started.elapsed())
         })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    // 2 つ目は、1 つ目が読む間、並んで待ち、期限で断る。
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // 2 つ目は 500 ms 並んで待ち、初めの問いが期限（1 秒）で退いてから読み始める。期限は、並んだ時から数えるので、
+    // 読めるのは残りの 500 ms だけ（読み始めてから 1 秒なら 1.5 秒かかる）。
     let started = Instant::now();
     let (status, headers, body) = send(&app, get(&frame("ci"))).await;
     let took = started.elapsed();
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
-    let (message, code) = refused(&headers, &body, "Unavailable");
-    assert_eq!(code, "errors.source.waited");
-    assert_eq!(
-        message,
-        "源を読む順が、期限までに回ってこなかった。少し待ってから送り直す"
-    );
+    let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
+    assert_eq!(message, "源に聞けない");
     assert!(
-        took >= Duration::from_millis(350) && took < Duration::from_millis(1500),
-        "{took:?}"
+        took >= Duration::from_millis(900) && took < Duration::from_millis(1300),
+        "並んだ時から 1 秒で返る: {took:?}"
     );
 
     // 1 つ目は、読む間に期限が来て 502。
     let ((status, headers, body), took) = first.await.unwrap();
     bad_gateway(status, &headers, &body, "errors.source.upstream");
     assert!(
-        took >= Duration::from_millis(500) && took < Duration::from_millis(1500),
+        took >= Duration::from_millis(1000) && took < Duration::from_millis(1400),
         "{took:?}"
     );
-    assert_eq!(fake.seen().len(), 1);
+    // どちらも、源に 1 度ずつ聞き始めている（送り直さない）。
+    assert_eq!(fake.seen().len(), 2);
 }
 
 #[tokio::test]

@@ -1418,8 +1418,8 @@ pub(crate) fn timestamp(text: &str) -> Option<i64> {
     i64::try_from(t.unix_timestamp_nanos().div_euclid(1_000_000)).ok()
 }
 
-/// 源と表の名（英小文字・数字で始まり、英小文字・数字・`-`）。
-fn slug(name: &str) -> bool {
+/// 源と表の名（英小文字・数字で始まり、英小文字・数字・`-`）。server が、設定の源の名と、問いの `table` を確かめるのにも使う。
+pub fn slug(name: &str) -> bool {
     let lower = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     name.starts_with(lower) && name.chars().all(|c| lower(c) || c == '-')
 }

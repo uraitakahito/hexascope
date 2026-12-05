@@ -352,11 +352,15 @@ fn 外の源を書けば_起きた時の行に_書いた順の名が出て_聞�
     assert!(!server.line.contains("/frames/ci"), "{}", server.line);
     let (status, answer) = server.get("/api/sources", "127.0.0.1");
     assert_eq!(status, 200, "{answer}");
-    assert!(
-        answer.ends_with(
-            r#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"ci-runs","kind":"external"},{"name":"b2","kind":"external"}]}"#
-        ),
-        "{answer}"
+    let (_, body) = answer.split_once("\r\n\r\n").expect("頭と本文");
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"sources": [
+            {"name": "castlist", "kind": "builtin"},
+            {"name": "ci-runs", "kind": "external"},
+            {"name": "b2", "kind": "external"},
+        ]})
     );
 }
 

@@ -5,6 +5,7 @@
 //! | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //! | `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
+//! | `HEXASCOPE_SOURCES` | 外の源（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（源は castlist だけ） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。
 //!
@@ -14,6 +15,8 @@
 //! path は英数字と `/`・`-`・`_`・`.`・`~` だけ・`/` で終わらない（CSP の source は、`/` で終わらない path ならその URL だけに当たる）。
 //! `?`・`#`・`;`・`,`・空白・利用者の名は受けない。ブラウザが読む URL と字のまま同じになるよう、host の大文字・書かなくてよい port
 //! （`https` の `:443`・`http` の `:80`）・path の `.`・`..`・空の段（`//`）も受けない（受けると、画面の比べと CSP が黙って合わない）。
+//! 外の源の聞く先は、server だけが読む先（画面は読まず、CSP にも書かない）。castlist と同じ `http://<host>:<port>` に、
+//! 道（英数字と `/`・`-`・`_`・`.`・`~`）を付けてよい形だけを受ける。
 
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -72,7 +75,10 @@ impl Settings {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
             agent_docs,
-            sources: Vec::new(),
+            sources: get("HEXASCOPE_SOURCES")
+                .map(|value| parse_sources(&value))
+                .transpose()?
+                .unwrap_or_default(),
         })
     }
 }
@@ -122,6 +128,74 @@ pub fn parse_docs_url(url: &str) -> Result<String, String> {
     }
 }
 
+/// 外の源の一覧（`名=http://<host>:<port>/<path>` を `,` で並べた字）を読む。形が違えば、訳（`HEXASCOPE_SOURCES` の名から始まる）。
+/// 名は frame の `source.name` と同じ決まり（[`hexascope_core::frame::slug`]）で、重ならず、組み込みの源（castlist）の名でもない。
+fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
+    const NAME: &str = "HEXASCOPE_SOURCES";
+    let mut sources: Vec<Source> = Vec::new();
+    for item in value.split(',') {
+        let (name, url) = item
+            .split_once('=')
+            .filter(|(name, url)| !name.is_empty() && !url.is_empty())
+            .ok_or_else(|| {
+                format!("{NAME} は 名=http://<host>:<port>/<path> を , で並べた形（{item}）")
+            })?;
+        if !hexascope_core::frame::slug(name) {
+            return Err(format!(
+                "{NAME} の名は 英小文字・数字・- だけで、英小文字か数字で始まる（{name}）"
+            ));
+        }
+        if name == CASTLIST_SOURCE {
+            return Err(format!(
+                "{NAME} の名 {name} は、組み込みの源（{CASTLIST_SOURCE}）の名と重なる"
+            ));
+        }
+        if sources.iter().any(|source| source.name == name) {
+            return Err(format!("{NAME} の名 {name} が 2 度ある"));
+        }
+        let (authority, path) = parse_source_url(url).ok_or_else(|| {
+            format!(
+                "{NAME} の {name} は http://<host>:<port>/<path> の形で、path は無くてよく、英数字と / - _ . ~ だけ（{url}）"
+            )
+        })?;
+        sources.push(Source {
+            name: name.to_owned(),
+            authority,
+            path,
+        });
+    }
+    Ok(sources)
+}
+
+/// 外の源の聞く先 `http://<host>:<port>[/<path>]` を、つなぐ先（`<host>:<port>`）と道（無ければ `/`）に分ける。
+/// host と port は castlist に聞く先と同じ決まり。path は英数字と `/`・`-`・`_`・`.`・`~` だけ（`?`・`#`・`%`・空白は受けない）。
+/// 利用者の名（`user@`）は host の字に入らないので、受けない。
+fn parse_source_url(url: &str) -> Option<(String, String)> {
+    let rest = url.strip_prefix("http://")?;
+    let (authority, path) = match rest.find('/') {
+        Some(at) => rest.split_at(at),
+        None => (rest, "/"),
+    };
+    let path_ok = path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'));
+    (host_port(authority) && path_ok).then(|| (authority.to_owned(), path.to_owned()))
+}
+
+/// `<host>:<port>` の形か（host は英数字と `.`・`-`、port は 1〜65535）。
+fn host_port(authority: &str) -> bool {
+    let Some((host, port)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+    let port_ok =
+        port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0);
+    host_ok && port_ok
+}
+
 /// `http://<host>:<port>`（後ろの `/` は無くてよい）を、後ろの `/` の無い形にそろえる。path・利用者の名・`https://` は受けない。
 fn parse_base(url: &str) -> Result<String, String> {
     let rule = || format!("http://<host>:<port> の形（{url}）");
@@ -129,14 +203,7 @@ fn parse_base(url: &str) -> Result<String, String> {
         .strip_prefix("http://")
         .map(|rest| rest.strip_suffix('/').unwrap_or(rest))
         .ok_or_else(rule)?;
-    let (host, port) = addr.rsplit_once(':').ok_or_else(rule)?;
-    let host_ok = !host.is_empty()
-        && host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
-    let port_ok =
-        port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0);
-    if !host_ok || !port_ok {
+    if !host_port(addr) {
         return Err(rule());
     }
     Ok(format!("http://{addr}"))

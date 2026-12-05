@@ -1,15 +1,17 @@
 //! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
-//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 2 つ:
+//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:
 //! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
-//! castlist を呼ぶ所は `upstream.rs`）と `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
+//! castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外の源の frame の中継。`sources.rs`）と、`/api/sources`（源の一覧。
+//! `sources.rs`）と、`/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
 mod guard;
 mod licenses;
 mod rows;
+mod sources;
 mod upstream;
 mod web;
 
@@ -127,12 +129,17 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
     let relay = Arc::new(rows::Relay::new(settings, &config));
     let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
     let answer_settings = Arc::new(settings.clone());
+    let list_settings = answer_settings.clone();
     let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route(rows::PATH, get(rows::frame))
         .route(
             CONFIG_PATH,
             get(move || async move { config_answer(&answer_settings) }),
+        )
+        .route(
+            sources::PATH,
+            get(move || async move { sources::list(&list_settings) }),
         );
     let licenses_dir = Arc::new(config.licenses_dir.clone());
     router =

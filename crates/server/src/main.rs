@@ -26,7 +26,7 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL で起きる）";
+const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL・HEXASCOPE_SOURCES で起きる）";
 
 /// 起きて、止める合図まで受け続ける。
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
@@ -46,12 +46,19 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             )
         })?;
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
+    // 外の源は、名だけを書いた順に出す（無ければ -）。
+    let sources: Vec<&str> = settings.sources.iter().map(|s| s.name.as_str()).collect();
     tracing::info!(
-        "hexascope {} listen={} castlist={} agent_docs={}",
+        "hexascope {} listen={} castlist={} agent_docs={} sources={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
         settings.castlist,
         settings.agent_docs.as_deref().unwrap_or("-"),
+        if sources.is_empty() {
+            "-".to_owned()
+        } else {
+            sources.join(",")
+        },
     );
     axum::serve(listener, hexascope::app(&settings))
         .with_graceful_shutdown(async move {

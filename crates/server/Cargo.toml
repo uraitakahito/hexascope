@@ -1,4 +1,4 @@
-# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行を frame にして返す /api/frame・画面に渡す設定 /api/config）。
+# hexascope の server。AI の使用量を見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行を frame にして返し、外の源の frame を中継する /api/frame・源の一覧 /api/sources・画面に渡す設定 /api/config）。
 # data は持たない。
 # binary は hexascope-server（src/main.rs）。
 [package]
@@ -25,9 +25,14 @@ aws-smithy-types = "1.9.4"
 hexascope-core = { path = "../core" }
 # query は、/api/frame の引数（from・to）を読むため。
 axum = { version = "0.8.9", default-features = false, features = ["http1", "query", "tokio"] }
-# 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。
+# 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。外の源の答えの本文を、上限まで数えながら読む。
 http-body = "1"
 http-body-util = "0.1"
+# 外の源に聞く HTTP/1.1 の client（1 度ごとにつなぐ。TLS は無い）。どちらも lock に前からある版と features（axum・smithy の client が使う物）。
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# 外の源に送る引数（from・to・table・next）を、URL の字にする。lock に前からある版（axum の query が使う物）。
+serde_urlencoded = "0.7"
 # 配る file の ETag（中身の SHA-256 の頭）。
 sha2 = "0.11"
 # /api/frame の引数の形。
