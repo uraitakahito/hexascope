@@ -151,8 +151,8 @@ fn missing(lang: Lang, key: &str, why: &str) -> String {
     key.to_owned()
 }
 
-/// 列の名（欄の名）。引く順: 列の `label` の今の言語の字・訳の file の名（使用量の frame の列の id の名。[`known`]）・
-/// 列の `label` のほかの言語の字・列の id。無い列は空。
+/// 列の名（欄の名）。引く順: 列の `label` の今の言語の字・列の `label` のほかの言語の字・訳の file の名（使用量の
+/// frame の列の id の名。[`known`]）・列の id。源の書いた名を、使用量の名より先に取る。無い列は空。
 pub fn label(view: &View, column: impl ColumnRef) -> String {
     let Some(field) = view.field(column) else {
         return String::new();
@@ -162,8 +162,8 @@ pub fn label(view: &View, column: impl ColumnRef) -> String {
         Lang::En => (&field.label.en, &field.label.ja),
     };
     here.clone()
-        .or_else(|| known(&field.name))
         .or_else(|| other.clone())
+        .or_else(|| known(&field.name))
         .unwrap_or_else(|| field.name.clone())
 }
 

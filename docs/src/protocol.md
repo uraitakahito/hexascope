@@ -77,7 +77,7 @@ GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の�
 | `name` | 要る | 列の id（英字で始まり、英字・数字・`_`）。URL の `#x=…` などと `data-` の欄に書く字。frame の中で重ならない |
 | `type` | 要る | `datetime`（RFC 3339 の字）・`string`・`integer`・`number` |
 | `role` | 要る | `time`（時刻。1 つの frame に 1 つまで）・`dimension`（名の欄。色・カテゴリの軸）・`measure`（数の欄） |
-| `label` | 任意 | 見せる名（`ja`・`en`）。無ければ、画面の訳の file の名、それも無ければ `name` |
+| `label` | 任意 | 見せる名（`ja`・`en`）。画面の言語の字が無ければ、ほかの言語の字、どちらも無ければ画面の訳の file の名、それも無ければ `name` |
 | `description` | 任意 | 1 行の説明（`ja`・`en`）。吹き出しと右の盤に出す |
 | `unit` | 任意 | 単位（[UCUM](https://ucum.org/) の字。例 `h`・`min`・`{token}`・`{turn}`）。同じ単位の数の軸どうしは、1 単位の長さをそろえられる |
 | `currency` | 任意 | 金額の通貨（ISO 4217。例 `USD`）。UCUM に通貨は無いので、`unit` とは別に書く（両方は書かない）。目盛りと点の字に通貨の印を付ける。同じ通貨の数の軸どうしも、1 単位の長さをそろえられる（`unit` の列と `currency` の列どうしは、そろえない） |

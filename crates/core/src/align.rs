@@ -7,7 +7,7 @@
 //! そろえられる軸は、単位（[`View::unit`]。列の `unit` か `currency`）と刻み方（[`Spacing`]）がどちらも同じ数の軸が
 //! 2 本以上ある組の軸だけ（`unit` の列と `currency` の列は、そろえない）。
 //! 軸は 3 本までなので、そういう組は図に 1 つしか無い（2 組できるには 4 本要る）。
-use crate::dim::{Axis, Spacing, Unit};
+use crate::dim::{Axis, Kind, Spacing, Unit};
 use crate::view::View;
 
 /// 潰れるとみなす幅の比。組の中で、ある軸の座標の幅が、いちばん広い軸の幅のこれより狭い時、そろえると、その軸は
@@ -53,7 +53,11 @@ pub fn why_not(view: &View, axes: &[Axis], k: usize) -> Option<Unaligned> {
         return None;
     }
     let Some(unit) = view.unit(axis.column) else {
-        return Some(Unaligned::NotNumber);
+        return Some(if view.kind(axis.column) == Some(Kind::Number) {
+            Unaligned::NoUnit
+        } else {
+            Unaligned::NotNumber
+        });
     };
     // 同じ単位の軸は在るが、刻み方が違う。
     let same_unit = axes
