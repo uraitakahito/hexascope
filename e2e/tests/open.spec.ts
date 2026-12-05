@@ -25,7 +25,10 @@ test('入口を開くと、見本の行を読んで、既定の割り当てで�
   expect(problems).toEqual([]);
 });
 
-test('canvas は窓と同じ大きさで、絵が描かれている（1 色の塗りつぶしではない）', async ({ page }) => {
+// canvas の下の、許しの文への link の行の高さ（app.css の #licenses。行 15px と上下の余白 3px）。
+const LICENSES_LINE = 18;
+
+test('canvas は窓の幅と、下の link の行を除いた高さで、絵が描かれている（1 色の塗りつぶしではない）', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page);
 
@@ -34,12 +37,13 @@ test('canvas は窓と同じ大きさで、絵が描かれている（1 色の�
   await expect(page.locator('canvas')).toHaveCount(1);
   await expect(page.locator('#message')).toBeHidden();
   const viewport = page.viewportSize()!;
-  // 画面の上の大きさは、窓と同じ。
-  expect(await canvas.boundingBox()).toEqual({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+  // 画面の上の大きさは、窓の幅と、窓の高さから link の行を引いた物。
+  const height = viewport.height - LICENSES_LINE;
+  expect(await canvas.boundingBox()).toEqual({ x: 0, y: 0, width: viewport.width, height });
   // 描く面の大きさ（canvas の width・height）は、それに画面の密度を掛けた物（egui が合わせる）。
   await expect
     .poll(() => canvas.evaluate((c: HTMLCanvasElement) => [c.width, c.height, window.devicePixelRatio]))
-    .toEqual([viewport.width, viewport.height, 1]);
+    .toEqual([viewport.width, height, 1]);
 
   // 写しを取って、色の数を数える（絵の比べはしない）。地・盤・字・点で、少なくとも 8 色は在る。
   // `ready` を書いた枠が描き終わるまでの間が在るので、数が届くまで取り直す。
@@ -54,3 +58,31 @@ test('canvas は窓と同じ大きさで、絵が描かれている（1 色の�
 
   expect(problems).toEqual([]);
 });
+
+// 0.17.0 から 0.19.0 まで、link は canvas の右下の隅に重ねてあり、時の帯の棒（散布図）や右の盤（空間）に重なっていた（t-xkc3）。
+// canvas の下の行に置くので、画面のどの部品にも重ならない。散布図と空間、広い窓と狭い窓で見る。
+for (const [view, width, height] of [
+  ['scatter', 1280, 800],
+  ['space', 1280, 800],
+  ['scatter', 900, 600],
+  ['space', 900, 600],
+] as const) {
+  test(`licenses の link は canvas の下の行の右の端に在り、canvas に重ならない（${view}・${width}×${height}）`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openReady(page, `/#view=${view}`);
+    await expect(body(page)).toHaveAttribute('data-panes', view);
+
+    const link = page.locator('a#licenses');
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', 'licenses/hexascope-web.third-party.txt');
+    const canvas = (await page.locator('canvas#screen').boundingBox())!;
+    const box = (await link.boundingBox())!;
+    // link の上の端は canvas の下の端より下で、窓の内に収まり、右の端に寄っている。
+    expect(box.y).toBeGreaterThanOrEqual(canvas.y + canvas.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    expect(box.x + box.width).toBeGreaterThan(width - 10);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    // 時の帯（中央の下）は canvas の内に描くので、link とは重ならない。
+    expect(canvas.y + canvas.height).toBe(height - LICENSES_LINE);
+  });
+}
