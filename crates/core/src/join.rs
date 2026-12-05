@@ -20,7 +20,7 @@
 //!   時刻の無い点。点の時刻の表で時刻の無い点（`any` で鍵の無い点など）は、`tables` の並びで、時刻を決めた表のほかの、
 //!   初めにその鍵と時刻の列を持つ表の遅い時刻で埋め、どれにも無ければ時刻の無い点（[`crate::View::from_join`] は、時刻の無い点も捨てない）。
 //! - 主の量: 時刻を決めた表（無ければ `left` の表か初めの表）の主の量。
-//! - 源の名は結びの `id`、見せる名は結びの `label`。窓は初めの表の窓。答えた時刻（`asOf`）は、結ぶ表のいちばん古い時刻
+//! - データソースの名は結びの `id`、見せる名は結びの `label`。窓は初めの表の窓。答えた時刻（`asOf`）は、結ぶ表のいちばん古い時刻
 //!   （どれかの表に無ければ無い）。どれかの表が途中まで（`truncated`）なら、
 //!   結んだ表も途中までで、訳は初めの途中までの表の `<番号>.<訳>`（訳が無ければ番号）。
 //!
@@ -96,7 +96,7 @@ pub enum JoinError {
         /// 渡した frame の数。
         frames: usize,
     },
-    /// 渡した frame（番号）が、結びの表（源の名と表の名）と違う。
+    /// 渡した frame（番号）が、結びの表（データソースの名と表の名）と違う。
     Table(usize),
     /// 表（番号）の frame に、`on` の `entity` の列が無い。
     Entity(usize),
@@ -182,7 +182,7 @@ impl Grouped<'_> {
     }
 }
 
-/// 結ぶ。`frames` は、結びの `tables` と同じ並びの表の frame。`tables_of` は [`Joined::known`] と同じ（源の表の一覧で、
+/// 結ぶ。`frames` は、結びの `tables` と同じ並びの表の frame。`tables_of` は [`Joined::known`] と同じ（データソースの表の一覧で、
 /// 表の名を照らす。[`crate::frame::JoinTable::names`]）。
 pub fn join<'a>(
     joined: &Joined,
@@ -528,7 +528,7 @@ fn values(frame: &Frame, c: usize, time: Option<usize>, groups: &[Option<&[usize
     }
 }
 
-/// いくつかの frame の手がかりの結びを集める。frame ごとに、自分の表（源の表の一覧で照らす。[`crate::frame::JoinTable::names`]）を
+/// いくつかの frame の手がかりの結びを集める。frame ごとに、自分の表（データソースの表の一覧で照らす。[`crate::frame::JoinTable::names`]）を
 /// 含む結びだけを取り、同じ `id` の結びは（同じ frame の中でも、別の frame からでも）中身が同じなら 1 つ・違えばみな捨て、
 /// 知らない表を指す結び（[`Joined::known`]）と、表の名を一覧で埋めると同じ表が 2 度並ぶ結び（[`Joined::repeated`]）も捨てる。`tables_of` は [`Joined::known`] と同じ。
 pub fn gather<'a, 'b>(
@@ -564,7 +564,7 @@ mod tests {
     const ISSUES: &str = include_str!("../../../docs/src/protocol/example-issues.json");
     const EVENTS: &str = include_str!("../../../docs/src/protocol/example-events.json");
 
-    /// 源 `test` の表 `table`（窓は 2026-12-01 から 2026-12-08）。
+    /// データソース `test` の表 `table`（窓は 2026-12-01 から 2026-12-08）。
     fn table(table: &str, fields: Value, values: Value, hints: Value) -> Frame {
         Frame::parse(
             &json!({
@@ -599,7 +599,7 @@ mod tests {
         )
     }
 
-    /// 源 `test` の表 `names` を `on` の `issue` で結ぶ結び。
+    /// データソース `test` の表 `names` を `on` の `issue` で結ぶ結び。
     fn spec(names: &[&str], require: Require) -> Joined {
         Joined {
             id: "j".into(),
@@ -670,7 +670,7 @@ mod tests {
         serde_json::from_str::<Value>(ISSUES).unwrap()["hints"]["joined"][0].clone()
     }
 
-    /// どの源も表の一覧を持たない（源の一覧には在る）。
+    /// どのデータソースも表の一覧を持たない（データソースの一覧には在る）。
     fn open(_: &str) -> Option<Option<&'static [String]>> {
         Some(None)
     }
@@ -1036,7 +1036,7 @@ mod tests {
                 })
             );
         }
-        // 表の名を書かない項（既定の表）と、表を名乗る frame は、源の表の一覧の初めの名で照らす。一覧が無ければ違う表。
+        // 表の名を書かない項（既定の表）と、表を名乗る frame は、データソースの表の一覧の初めの名で照らす。一覧が無ければ違う表。
         let mut other = s.clone();
         other.tables[0].table = None;
         assert_eq!(join(&other, &[&a, &b], open), Err(JoinError::Table(0)));
@@ -1395,7 +1395,7 @@ mod tests {
         // 既定の表が events なら、違う表どうし。
         let other = ["events".to_owned(), "issues".to_owned()];
         assert_eq!(gather([&frame], |_| Some(Some(&other[..]))).len(), 1);
-        // 一覧を持たない源は、今のまま（違う表とみなす）。
+        // 一覧を持たないデータソースは、今のまま（違う表とみなす）。
         assert_eq!(gather([&frame], open).len(), 1);
     }
 
@@ -1423,13 +1423,13 @@ mod tests {
     fn 集めた結びから_自分の表を含まない結びと知らない表の結びを捨てる() {
         let issues = Frame::parse(ISSUES).unwrap();
         let events = Frame::parse(EVENTS).unwrap();
-        // 源 tracker が表の一覧を持ち、その一覧に events が無ければ捨てる。源の一覧に無い源でも捨てる。
+        // データソース tracker が表の一覧を持ち、その一覧に events が無ければ捨てる。データソースの一覧に無いデータソースでも捨てる。
         let only = ["issues".to_owned()];
         assert!(gather([&issues, &events], |_| Some(Some(&only[..]))).is_empty());
         assert!(gather([&issues, &events], |_| None).is_empty());
         let both = ["issues".to_owned(), "events".to_owned()];
         assert_eq!(gather([&issues], |_| Some(Some(&both[..]))).len(), 1);
-        // 自分の項に表の名を書かない結び: frame の表の名と、源の表の一覧の初めの名で照らす。
+        // 自分の項に表の名を書かない結び: frame の表の名と、データソースの表の一覧の初めの名で照らす。
         let mut v: Value = serde_json::from_str(ISSUES).unwrap();
         v["hints"]["joined"][0]["tables"][0]
             .as_object_mut()

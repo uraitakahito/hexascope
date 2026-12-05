@@ -3,7 +3,7 @@
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
 //! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:
 //! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
-//! `?table=events` なら castlist の出来事の表。`events.rs`。castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外の源の frame の中継。`sources.rs`）と、`/api/sources`（源の一覧。
+//! `?table=events` なら castlist の出来事の表。`events.rs`。castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外のデータソースの frame の中継。`sources.rs`）と、`/api/sources`（データソースの一覧。
 //! `sources.rs`）と、`/api/config`（画面に渡す設定。agent type の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
@@ -78,11 +78,11 @@ pub const ROWS_TIMEOUT: Duration = Duration::from_secs(20);
 /// 本文の上限（axum の既定と同じ 2 MiB）。超えれば 413 `PayloadTooLarge` で返す。
 pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-/// 外の源を読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）にかけてよい長さ。castlist を読む全体の長さ
+/// 外のデータソースを読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）にかけてよい長さ。castlist を読む全体の長さ
 /// （[`UPSTREAM_BUDGET`]）と同じで、`/api/frame` の時間切れ（[`ROWS_TIMEOUT`]）より短い。
 pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
 
-/// 外の源の答えの本文の上限。読みながら数え、越えれば切って 502。castlist の翻訳の答え（上限ちょうどで memory の山が
+/// 外のデータソースの答えの本文の上限。読みながら数え、越えれば切って 502。castlist の翻訳の答え（上限ちょうどで memory の山が
 /// 約 95 MiB）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
 pub const SOURCE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
@@ -101,9 +101,9 @@ pub struct Config {
     pub max_pages: usize,
     /// `/licenses/<名>` が読む folder（既定は [`DEFAULT_LICENSES_DIR`]。image の `/licenses`）。
     pub licenses_dir: PathBuf,
-    /// 外の源を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`SOURCE_BUDGET`]）。
+    /// 外のデータソースを読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`SOURCE_BUDGET`]）。
     pub source_budget: Duration,
-    /// 外の源の答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
+    /// 外のデータソースの答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
     pub source_max_bytes: usize,
     /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。
     pub events_budget: Duration,

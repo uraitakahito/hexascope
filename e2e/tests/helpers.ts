@@ -18,13 +18,13 @@ export const WITH_DOCS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_PORT
 /** roster の docs の代わり（e2e/docs-stub.mjs）。 */
 export const DOCS_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_STUB_PORT}`;
 
-/** 外の源（e2e/frame-stub.mjs。名は e2e）を設定した hexascope（castlist は上と同じ。playwright.config.ts の 7 つ目）。 */
+/** 外のデータソース（e2e/frame-stub.mjs。名は e2e）を設定した hexascope（castlist は上と同じ。playwright.config.ts の 7 つ目）。 */
 export const WITH_SOURCES = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_SOURCES_PORT}`;
 
-/** 外の源の代わり（e2e/frame-stub.mjs）。 */
+/** 外のデータソースの代わり（e2e/frame-stub.mjs）。 */
 export const FRAME_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_FRAME_STUB_PORT}`;
 
-/** 外の源を 2 つ（frame-stub.mjs の e2e と tracker）設定した hexascope（castlist は上と同じ。playwright.config.ts の 8 つ目）。 */
+/** 外のデータソースを 2 つ（frame-stub.mjs の e2e と tracker）設定した hexascope（castlist は上と同じ。playwright.config.ts の 8 つ目）。 */
 export const WITH_JOINS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_JOINS_PORT}`;
 
 /**
@@ -33,7 +33,7 @@ export const WITH_JOINS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_JOINS_PO
  */
 export const JOINED = {
   id: 'issue-cost',
-  /** 源のまま（tracker の既定の表）: 4 行・4 点（課題 A-1・A-2・A-3 と、課題の無い行）。 */
+  /** データソースのまま（tracker の既定の表）: 4 行・4 点（課題 A-1・A-2・A-3 と、課題の無い行）。 */
   source: { rows: 4, points: 4 },
   /** 結んだ点: 素の行は 4 + 5 行・点は課題の表の課題ごとに 3 つ。 */
   counts: { rows: 9, points: 3 },
@@ -46,7 +46,7 @@ export const JOINED = {
   unmatched: '1/0,0.25/4',
 };
 
-/** 外の源（frame-stub.mjs）の frame を、画面が数えた時の数と、手がかりの初めの割り当て（散布図）。 */
+/** 外のデータソース（frame-stub.mjs）の frame を、画面が数えた時の数と、手がかりの初めの割り当て（散布図）。 */
 export const STUB = {
   name: 'e2e',
   /** 5 行・4 点（同じ 1 時間の枠・同じ repo の初めの 2 行が、1 点にまとまる）。 */

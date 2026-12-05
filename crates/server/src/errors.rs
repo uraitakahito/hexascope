@@ -51,22 +51,24 @@ fn ja(key: &'static str) -> &'static str {
         }
         "errors.upstream" => "castlist に聞けない",
         "errors.table.unknown" => "知らない表の名",
-        "errors.source.unknown" => "知らない源の名",
+        "errors.source.unknown" => "知らないデータソースの名",
         "errors.source.table" => "table は 英小文字・数字・- だけで、英小文字か数字で始まる名",
-        "errors.source.busy" => "源を読む問いが並びすぎている。少し待ってから送り直す",
+        "errors.source.busy" => "データソースを読む問いが並びすぎている。少し待ってから送り直す",
         "errors.source.waited" => {
-            "源を読む順が、期限までに回ってこなかった。少し待ってから送り直す"
+            "データソースを読む順が、期限までに回ってこなかった。少し待ってから送り直す"
         }
-        "errors.source.upstream" => "源に聞けない",
-        "errors.source.tooLarge" => "源の答えが {{n}} MiB を超えた",
-        "errors.source.invalid" => "源の答えが受け渡しの形（hexascope/1）でない",
-        "errors.source.type" => "源の答えの型が application/json でない",
-        "errors.source.mismatch" => "源の答えが問いと合わない（源の名・期間・表のどれか）",
+        "errors.source.upstream" => "データソースに聞けない",
+        "errors.source.tooLarge" => "データソースの答えが {{n}} MiB を超えた",
+        "errors.source.invalid" => "データソースの答えが受け渡しの形（hexascope/1）でない",
+        "errors.source.type" => "データソースの答えの型が application/json でない",
+        "errors.source.mismatch" => {
+            "データソースの答えが問いと合わない（データソースの名・期間・表のどれか）"
+        }
         _ => key,
     }
 }
 
-/// 守りの層と、castlist や外の源を読む道（`/api/frame`）が返す誤りの答え。castlist・pagetray・callboard の誤りと同じ restJson1 の形にする:
+/// 守りの層と、castlist や外のデータソースを読む道（`/api/frame`）が返す誤りの答え。castlist・pagetray・callboard の誤りと同じ restJson1 の形にする:
 /// header `X-Amzn-Errortype` に型の名（`kind`）、本文は JSON の `{"message":…,"code":…,"values":{…}}`。
 /// `message` は日本語の字、`code` はその字の鍵、`values` は差し込む値。
 pub fn reply(status: StatusCode, kind: &'static str, message: &Text) -> Response {

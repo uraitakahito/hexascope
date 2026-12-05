@@ -1,9 +1,9 @@
 //! 画面。上の帯（名・画面の切り替え・期間・読み直す・読めた時刻）・知らせの帯（途中まで・届かない・結べない）・
-//! 左の盤（源の切り替え・点の種類の段・結べなかった物の注・最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。
+//! 左の盤（データソースの切り替え・点の種類の段・結べなかった物の注・最後に触った図の欄の割り当てと凡例）・中央（散布図・空間・表の割り。
 //! [`crate::panes`]）・右の盤（空間が見えている時と、点を選んだ時。選んだ点の中身と、結んだ点なら表ごとの素の行）・
 //! 中央の下の時の帯（棒・時の窓・再生）。空間の画面は [`crate::space`]、時の帯は [`crate::strip`]。
 //!
-//! 点の種類: 源のまま（今の源の既定の表の行）か、読んだ frame の手がかりの `joined` で名を付けた結び。結びは、結びの表を
+//! 点の種類: データソースのまま（今のデータソースの既定の表の行）か、読んだ frame の手がかりの `joined` で名を付けた結び。結びは、結びの表を
 //! 1 つずつ読み（[`App::poll`]）、みな読めたら芯で結んで（[`hexascope_core::join::join`]）出す。結んだ物も覚えない。
 //!
 //! 最後に触った図（[`App::screen`]。`data-view`）: 図の枚の中を押す（引く・押して選ぶも）か、その tab を開くと、その図に
@@ -106,14 +106,14 @@ struct Loaded {
     explain: Option<Explain>,
     /// 出してよい画面（frame の手がかりの `views`。[`Screen::ALL`] の順）。
     screens: Vec<Screen>,
-    /// 結んだ点なら、結んだ物（源のままなら無い）。
+    /// 結んだ点なら、結んだ物（データソースのままなら無い）。
     joint: Option<Joint>,
-    /// 源のままなら、読んだ frame（源の一覧が届いた時に、手がかりの結びを集め直す。結んだ点なら [`Joint::frames`]）。
+    /// データソースのままなら、読んだ frame（データソースの一覧が届いた時に、手がかりの結びを集め直す。結んだ点なら [`Joint::frames`]）。
     frame: Option<Frame>,
 }
 
 impl Loaded {
-    /// 出している点の元の frame（源のままなら読んだ frame、結んだ点なら結びの表の frame）。
+    /// 出している点の元の frame（データソースのままなら読んだ frame、結んだ点なら結びの表の frame）。
     fn frames(&self) -> &[Frame] {
         match (&self.joint, &self.frame) {
             (Some(joint), _) => &joint.frames,
@@ -143,7 +143,7 @@ enum Unjoined {
     Join(JoinError),
     /// 読んだ表のどれも、もう結びを述べていない。
     Gone,
-    /// 入口の `#points=` の結びを探す間に、読めない源が在って、探しきれなかった（読めなかった源の名）。
+    /// 入口の `#points=` の結びを探す間に、読めないデータソースが在って、探しきれなかった（読めなかったデータソースの名）。
     Unsearched(Vec<String>),
 }
 
@@ -164,15 +164,15 @@ impl Unjoined {
 /// 読みの回の用（[`Round`]）。
 #[derive(Debug)]
 enum Errand {
-    /// 今の源の既定の表を読む（源のまま）。
+    /// 今のデータソースの既定の表を読む（データソースのまま）。
     Source,
-    /// 入口の `#points=` の結びを、源の一覧の順に、源の既定の表の手がかりから探す（読めなかった源の名）。
+    /// 入口の `#points=` の結びを、データソースの一覧の順に、データソースの既定の表の手がかりから探す（読めなかったデータソースの名）。
     Seek(Vec<String>),
     /// 結びの表を、結びの `tables` の順に読む（読めた frame）。
     Join(Joined, Vec<Frame>),
 }
 
-/// 読みの回: 1 つずつ読む問いの残りと、その用。回は、始めた時の期間・源・点の種類（`key`）の物で、答えが届いた時に今のと
+/// 読みの回: 1 つずつ読む問いの残りと、その用。回は、始めた時の期間・データソース・点の種類（`key`）の物で、答えが届いた時に今のと
 /// 違えば（読んでいる間に選び替えた）捨てる。
 #[derive(Debug)]
 struct Round {
@@ -184,10 +184,10 @@ struct Round {
     errand: Errand,
 }
 
-/// 読みの回を見分ける、期間・源・点の種類（結びの id）。
+/// 読みの回を見分ける、期間・データソース・点の種類（結びの id）。
 type Key = (Period, Option<String>, Option<String>);
 
-/// 源 `source`（castlist は `source` を付けない）の表 `table` の問い（期間は `base` の物）。
+/// データソース `source`（castlist は `source` を付けない）の表 `table` の問い（期間は `base` の物）。
 fn ask(base: &Request, source: &str, table: Option<String>) -> Request {
     Request {
         source: (source != CASTLIST).then(|| source.to_owned()),
@@ -205,7 +205,7 @@ fn cut_of(frame: &Frame) -> Option<Cut> {
     }
 }
 
-/// 結びの表 `item` の、画面に出す名（`<源の名>/<表の名>`。既定の表は源の名だけ）。読めなかった表にも使うので、frame でなく
+/// 結びの表 `item` の、画面に出す名（`<データソースの名>/<表の名>`。既定の表はデータソースの名だけ）。読めなかった表にも使うので、frame でなく
 /// 結びの字から作る。
 fn item_name(joined: &Joined, table: usize) -> String {
     joined
@@ -295,12 +295,12 @@ impl Dots {
     }
 }
 
-/// 入口の URL の源（`#source=<名>`）の代わりに castlist を読んでいる訳。
+/// 入口の URL のデータソース（`#source=<名>`）の代わりに castlist を読んでいる訳。
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Fallback {
-    /// 源の一覧を読めない（読めたら、その名の源に替える）。
+    /// データソースの一覧を読めない（読めたら、その名のデータソースに替える）。
     Unlisted(String),
-    /// 源の一覧に、その名が無い。
+    /// データソースの一覧に、その名が無い。
     Dropped(String),
 }
 
@@ -332,23 +332,23 @@ pub struct App {
     wanted: bool,
     /// 前に読み始めた時刻（UNIX の時刻。ミリ秒）。
     asked_at: Option<i64>,
-    /// 源の一覧（`/api/sources` の名。castlist が頭）。まだ届いていなければ無い（届くまでは castlist だけとみなす）。
+    /// データソースの一覧（`/api/sources` の名。castlist が頭）。まだ届いていなければ無い（届くまでは castlist だけとみなす）。
     sources: Option<Vec<String>>,
-    /// 源の一覧の、表の一覧を書いた源の表の名（`/api/sources` の `tables`。並びの初めが既定の表）。結びの表を照らす。
+    /// データソースの一覧の、表の一覧を書いたデータソースの表の名（`/api/sources` の `tables`。並びの初めが既定の表）。結びの表を照らす。
     tables: Vec<(String, Vec<String>)>,
-    /// 今の源（外の源の名）。castlist なら無い。
+    /// 今のデータソース（外のデータソースの名）。castlist なら無い。
     source: Option<String>,
-    /// 源の一覧を読み始めたか（開いて初めの 1 度）。
+    /// データソースの一覧を読み始めたか（開いて初めの 1 度）。
     sources_asked: bool,
-    /// 源の一覧の読み直しを求められた（一覧が読めないまま、読み直した時）。
+    /// データソースの一覧の読み直しを求められた（一覧が読めないまま、読み直した時）。
     sources_wanted: bool,
-    /// 源の一覧を読んでいる間（[`App::sources_request`] が真を返してから、結果を渡されるまで）。
+    /// データソースの一覧を読んでいる間（[`App::sources_request`] が真を返してから、結果を渡されるまで）。
     sources_loading: bool,
-    /// 入口の URL の源（`#source=`）の代わりに castlist を読んでいる訳（帯に出す）。
+    /// 入口の URL のデータソース（`#source=`）の代わりに castlist を読んでいる訳（帯に出す）。
     fallback: Option<Fallback>,
-    /// 最後に描いた源の切り替えの button の中心（切り替えの名の順。描いていなければ空。`data-sources-at`）。
+    /// 最後に描いたデータソースの切り替えの button の中心（切り替えの名の順。描いていなければ空。`data-sources-at`）。
     source_spots: Vec<Pos2>,
-    /// 今の点の種類（結びの id）。源のままなら無い。
+    /// 今の点の種類（結びの id）。データソースのままなら無い。
     points: Option<String>,
     /// 今の点の種類の結び（入口の `#points=` の結びを、まだ見つけていなければ無い）。
     spec: Option<Joined>,
@@ -358,9 +358,9 @@ pub struct App {
     round: Option<Round>,
     /// 結びを描けない訳（今の結びの、いちばん新しい読み）。
     unjoined: Option<Unjoined>,
-    /// 入口の `#points=` の結びが、どの源の既定の表にも無かった（その id。帯に出す）。
+    /// 入口の `#points=` の結びが、どのデータソースの既定の表にも無かった（その id。帯に出す）。
     missing: Option<String>,
-    /// 最後に描いた点の種類の段の button の中心（頭が「源のまま」。描いていなければ空。`data-kinds-at`）。
+    /// 最後に描いた点の種類の段の button の中心（頭が「データソースのまま」。描いていなければ空。`data-kinds-at`）。
     kind_spots: Vec<Pos2>,
     /// 読めた答えの数。図の範囲（寄せた所・動かした所）は、答えごとに初めに戻す。
     generation: u64,
@@ -421,8 +421,8 @@ impl App {
     /// （まだ何も読んでいない）。欄の引数は、まだ frame が無いので、行の無い使用量の列（[`usage`]）で読み、初めの答えが
     /// 届いたら、その frame の列で読み直す（[`App::loaded`]）。
     ///
-    /// 点の種類（`#points=<結びの id>`）が在れば、源（`#source=`）は読み飛ばす（結びは源をまたぐ）。結びは、源の一覧の順に
-    /// 源の既定の表を読んで、その手がかりから探す（[`App::poll`]）。どの源にも無ければ、源のまま（castlist）で出し、帯に出す。
+    /// 点の種類（`#points=<結びの id>`）が在れば、データソース（`#source=`）は読み飛ばす（結びはデータソースをまたぐ）。結びは、データソースの一覧の順に
+    /// データソースの既定の表を読んで、その手がかりから探す（[`App::poll`]）。どのデータソースにも無ければ、データソースのまま（castlist）で出し、帯に出す。
     pub fn starting(hash: &str) -> Self {
         let mut start = Start::parse(hash, usage());
         if start.points.is_some() {
@@ -461,12 +461,12 @@ impl App {
         self
     }
 
-    /// 今の読みの回を見分ける、期間・源・点の種類。
+    /// 今の読みの回を見分ける、期間・データソース・点の種類。
     fn key(&self) -> Key {
         (self.period, self.source.clone(), self.points.clone())
     }
 
-    /// 答えか訳が届いた: 今の読みの回を返す。回が、今の期間・源・点の種類の物でなければ（読んでいる間に選び替えた。選び替えた
+    /// 答えか訳が届いた: 今の読みの回を返す。回が、今の期間・データソース・点の種類の物でなければ（読んでいる間に選び替えた。選び替えた
     /// 時に、もう読み直しを求めてある）、回を捨てて無い（その答えと訳は出さない）。
     fn arrived(&mut self) -> Option<Round> {
         self.loading = false;
@@ -474,9 +474,9 @@ impl App {
         (round.key == self.key()).then_some(round)
     }
 
-    /// 源の名で、源の一覧（結びの表を照らす。[`Joined::known`]・[`hexascope_core::frame::JoinTable::names`]）を引く: 一覧に
-    /// 在る源（一覧がまだ無ければ castlist だけ）は、その表の一覧（`/api/sources` の `tables`。書かれていなければ、表の一覧を
-    /// 知らない源）。
+    /// データソースの名で、データソースの一覧（結びの表を照らす。[`Joined::known`]・[`hexascope_core::frame::JoinTable::names`]）を引く: 一覧に
+    /// 在るデータソース（一覧がまだ無ければ castlist だけ）は、その表の一覧（`/api/sources` の `tables`。書かれていなければ、表の一覧を
+    /// 知らないデータソース）。
     fn tables_of<'s>(&'s self) -> impl Fn(&str) -> Option<Option<&'s [String]>> + 's {
         move |name| {
             let known = self
@@ -497,8 +497,8 @@ impl App {
         join::gather(frames, self.tables_of())
     }
 
-    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間・源・点の種類を選び替えていたら、前の
-    /// 問いの答えなので、出さない。回の用ごとに: 源のままなら出し、結びを探しているなら手がかりを見て、結びの表を読んで
+    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間・データソース・点の種類を選び替えていたら、前の
+    /// 問いの答えなので、出さない。回の用ごとに: データソースのままなら出し、結びを探しているなら手がかりを見て、結びの表を読んで
     /// いるなら、みな読めたら結んで出す。
     pub fn loaded(&mut self, frame: &Frame) {
         let Some(Round {
@@ -518,7 +518,7 @@ impl App {
             Errand::Seek(missed) => {
                 let id = self.points.clone().unwrap_or_default();
                 if let Some(spec) = self.gather([frame]).into_iter().find(|j| j.id == id) {
-                    // 見つけた: 結びを述べた源を今の源にし（源のままに戻すと、その源）、すぐに結びの表を読む。
+                    // 見つけた: 結びを述べたデータソースを今のデータソースにし（データソースのままに戻すと、そのデータソース）、すぐに結びの表を読む。
                     self.source =
                         (frame.source.name != CASTLIST).then(|| frame.source.name.clone());
                     self.spec = Some(spec);
@@ -552,9 +552,9 @@ impl App {
         }
     }
 
-    /// 入口の `#points=` の結びが、源の既定の表の手がかりに見つからなかった。読めなかった源（`missed`）が在れば、無いとは
+    /// 入口の `#points=` の結びが、データソースの既定の表の手がかりに見つからなかった。読めなかったデータソース（`missed`）が在れば、無いとは
     /// 言えないので、結びを残して「探しきれなかった」訳を出す（次の読み直しで、初めから探し直す）。みな読めて無ければ、
-    /// 源のまま（castlist）で読み、帯に出す。
+    /// データソースのまま（castlist）で読み、帯に出す。
     fn unseek(&mut self, id: String, missed: Vec<String>) {
         if !missed.is_empty() {
             self.unjoined = Some(Unjoined::Unsearched(missed));
@@ -577,7 +577,7 @@ impl App {
         };
         self.spec = Some(spec.clone());
         if spec.tables != asked.tables {
-            // 源が結びの表を替えた: 読んだ表は前の結びの物なので結ばず、新しい結びの表をすぐに読み直す。
+            // データソースが結びの表を替えた: 読んだ表は前の結びの物なので結ばず、新しい結びの表をすぐに読み直す。
             self.wanted = true;
             return;
         }
@@ -607,7 +607,7 @@ impl App {
         }
     }
 
-    /// 読めた frame を出す（源のまま）。途中までの訳（`truncatedBy`）は `pages`・`time` だけを読む。
+    /// 読めた frame を出す（データソースのまま）。途中までの訳（`truncatedBy`）は `pages`・`time` だけを読む。
     fn show(&mut self, frame: &Frame) {
         self.present(
             frame,
@@ -624,7 +624,7 @@ impl App {
     /// 写し `view`（`frame` の写し。結んだ点なら、結んだ表 `frame` の写し）を出す。`rows` はまとめる前の行の数、`cut` は
     /// 途中までの訳。
     ///
-    /// 初めの答え（開いて初めの答えと、源か点の種類を替えて初めの答え）では、入口の URL の欄の引数を、その frame の列で
+    /// 初めの答え（開いて初めの答えと、データソースか点の種類を替えて初めの答え）では、入口の URL の欄の引数を、その frame の列で
     /// 読み直す（[`App::reread`]）。
     /// frame の手がかり: 初めの割り当て（`defaults`）は、初めの答えにだけ、入口の URL が決めていない置き場に当てる（後の
     /// 答えでは、人の選びを保つ）。解説を結ぶ列（`explain`）は答えごと。出してよい画面（`views`）は答えごとに当て、今の画面が許されなければ、許された初めの画面に
@@ -639,7 +639,7 @@ impl App {
     ) {
         let span = Span::parse(&frame.from, &frame.to);
         let hints = &frame.hints;
-        // 初めの答え: まだ答えを出していない（開いて初めてか、源か点の種類を替えた後。替えると前の答えを捨てる）。
+        // 初めの答え: まだ答えを出していない（開いて初めてか、データソースか点の種類を替えた後。替えると前の答えを捨てる）。
         let first = self.loaded.is_none();
         self.failure = None;
         self.dots = None;
@@ -721,15 +721,15 @@ impl App {
         self.room.refiltered(&self.matched);
     }
 
-    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間・源・点の種類を選び替えていたら、
-    /// 前の問いの訳なので、出さない。結びを探している間に読めない源は飛ばし、結びの表を読めなければ、結びを描かずに訳を出す。
+    /// 読めなかった訳を渡す。前に読めた行は、出したままにする。読んでいる間に期間・データソース・点の種類を選び替えていたら、
+    /// 前の問いの訳なので、出さない。結びを探している間に読めないデータソースは飛ばし、結びの表を読めなければ、結びを描かずに訳を出す。
     pub fn failed(&mut self, why: Failure) {
         let Some(round) = self.arrived() else {
             return;
         };
         match round.errand {
             Errand::Source => self.failure = Some(why),
-            // 読めない源は飛ばし、名を控える（終わりまで見つからなければ、「探しきれなかった」の訳に出す）。
+            // 読めないデータソースは飛ばし、名を控える（終わりまで見つからなければ、「探しきれなかった」の訳に出す）。
             Errand::Seek(mut missed) => {
                 missed.push(
                     round
@@ -771,7 +771,7 @@ impl App {
         true
     }
 
-    /// 源の一覧（`/api/sources` を今読み始めるべきなら真: 開いて初めの 1 度と、一覧が読めないまま読み直した時（「読み直す」・
+    /// データソースの一覧（`/api/sources` を今読み始めるべきなら真: 開いて初めの 1 度と、一覧が読めないまま読み直した時（「読み直す」・
     /// 「もう 1 度」・期間の選び替え・10 分おきの読み直し）。真を返した時から、[`App::sources_loaded`] か
     /// [`App::sources_failed`] を渡されるまでが読んでいる間で、その間と、一覧を読めた後は偽。
     pub fn sources_request(&mut self) -> bool {
@@ -787,10 +787,10 @@ impl App {
         true
     }
 
-    /// 源の一覧（`/api/sources` の源の並び。castlist が頭。源ごとの表の一覧も）を渡す。2 つ以上なら、左の盤に源の切り替えを
-    /// 出す。入口の URL の源（`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んで
-    /// いた入口の源が一覧に在れば、その源に替えて読む（[`App::reselect`]）。表の一覧は、結びの表を照らすのに使い、出している
-    /// frame の手がかりから結びを集め直す（一覧の前は castlist だけを知っていたので、外の源を含む結びを捨てていた）。
+    /// データソースの一覧（`/api/sources` のデータソースの並び。castlist が頭。データソースごとの表の一覧も）を渡す。2 つ以上なら、左の盤にデータソースの切り替えを
+    /// 出す。入口の URL のデータソース（`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んで
+    /// いた入口のデータソースが一覧に在れば、そのデータソースに替えて読む（[`App::reselect`]）。表の一覧は、結びの表を照らすのに使い、出している
+    /// frame の手がかりから結びを集め直す（一覧の前は castlist だけを知っていたので、外のデータソースを含む結びを捨てていた）。
     pub fn sources_loaded<L: Into<Listed>>(&mut self, list: Vec<L>) {
         let list: Vec<Listed> = list.into_iter().map(Into::into).collect();
         self.tables = list
@@ -800,15 +800,15 @@ impl App {
         let names: Vec<String> = list.into_iter().map(|l| l.name).collect();
         self.sources_loading = false;
         self.listed(names);
-        // 一覧が届く前に集めた結びは、castlist だけを知る源として集めた物。今出している frame の手がかりから集め直す。
+        // 一覧が届く前に集めた結びは、castlist だけを知るデータソースとして集めた物。今出している frame の手がかりから集め直す。
         if let Some(loaded) = &self.loaded {
             self.joins = self.gather(loaded.frames());
         }
     }
 
-    /// 源の一覧の名を当てる（[`App::sources_loaded`]）。
+    /// データソースの一覧の名を当てる（[`App::sources_loaded`]）。
     fn listed(&mut self, names: Vec<String>) {
-        // 一覧が読めない間に castlist で読んでいた入口の源: 在れば、その源に替えて読む。
+        // 一覧が読めない間に castlist で読んでいた入口のデータソース: 在れば、そのデータソースに替えて読む。
         if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {
             self.fallback = None;
             if names.contains(&name) {
@@ -818,13 +818,13 @@ impl App {
             }
             self.fallback = Some(Fallback::Dropped(name));
         } else if let Some(name) = self.source.take_if(|s| !names.contains(s)) {
-            // 入口の源が一覧に無い（まだ何も読んでいないので、castlist で読み始めるだけ）。
+            // 入口のデータソースが一覧に無い（まだ何も読んでいないので、castlist で読み始めるだけ）。
             self.fallback = Some(Fallback::Dropped(name));
         }
         self.sources = Some(names);
     }
 
-    /// 源の一覧を読めなかった: 一覧は無いまま（切り替えは出さない）。入口の URL の源を待っていたら、代わりに castlist で読み、
+    /// データソースの一覧を読めなかった: 一覧は無いまま（切り替えは出さない）。入口の URL のデータソースを待っていたら、代わりに castlist で読み、
     /// 帯に出す。一覧は、次の読み直しの時に読み直す（[`App::sources_request`]）。
     pub fn sources_failed(&mut self) {
         self.sources_loading = false;
@@ -835,21 +835,21 @@ impl App {
         }
     }
 
-    /// 今の源の名（castlist か、外の源の名）。
+    /// 今のデータソースの名（castlist か、外のデータソースの名）。
     pub fn source(&self) -> &str {
         self.source.as_deref().unwrap_or(CASTLIST)
     }
 
-    /// 左の盤の切り替えに出す源（2 つ以上在る時だけ。結びを選んでいる間は、結びが源をまたぐので出さない）。
+    /// 左の盤の切り替えに出すデータソース（2 つ以上在る時だけ。結びを選んでいる間は、結びがデータソースをまたぐので出さない）。
     fn offered(&self) -> Option<&[String]> {
         self.sources
             .as_deref()
             .filter(|names| names.len() >= 2 && self.points.is_none())
     }
 
-    /// 左の盤の点の種類の段に出す結び（id と見せる名。頭の「源のまま」は含まない）。読んだ frame が結びを述べず、結びも
+    /// 左の盤の点の種類の段に出す結び（id と見せる名。頭の「データソースのまま」は含まない）。読んだ frame が結びを述べず、結びも
     /// 選んでいなければ空（段を出さない）。今の結びが集めた結びに無い（探している間・描けない時）なら、終わりに足す
-    /// （源のままに戻せるように）。
+    /// （データソースのままに戻せるように）。
     fn kinds(&self) -> Vec<(String, Text)> {
         let mut kinds: Vec<(String, Text)> = self
             .joins
@@ -878,8 +878,8 @@ impl App {
         }
     }
 
-    /// 源を替える（castlist なら無い）: 前の源の答え・読めなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
-    /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替え・点の種類の段を捨て、その源で、すぐに読み直す（[`App::restart`]）。
+    /// データソースを替える（castlist なら無い）: 前のデータソースの答え・読めなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
+    /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替え・点の種類の段を捨て、そのデータソースで、すぐに読み直す（[`App::restart`]）。
     fn reselect(&mut self, source: Option<String>) {
         if self.source == source {
             return;
@@ -890,8 +890,8 @@ impl App {
         self.restart();
     }
 
-    /// 点の種類を替える（`points` は結びの id、`spec` はその結び。源のままなら、どちらも無い）: 前の答えなどを捨て、
-    /// すぐに読み直す（[`App::restart`]。結びなら結びの表を、源のままなら今の源の既定の表を）。点の種類の段は保つ。
+    /// 点の種類を替える（`points` は結びの id、`spec` はその結び。データソースのままなら、どちらも無い）: 前の答えなどを捨て、
+    /// すぐに読み直す（[`App::restart`]。結びなら結びの表を、データソースのままなら今のデータソースの既定の表を）。点の種類の段は保つ。
     fn repoint(&mut self, points: Option<String>, spec: Option<Joined>) {
         if self.points == points {
             return;
@@ -901,7 +901,7 @@ impl App {
         self.restart();
     }
 
-    /// 源か点の種類を替えた: 前の答え・読めなかった訳と結べなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
+    /// データソースか点の種類を替えた: 前の答え・読めなかった訳と結べなかった訳・選んだ点・割り当て（入口の URL で決めた欄のほかは、
     /// 新しい frame の手がかりで初めから）・空間の目・表の並べ替えを捨て、すぐに読み直す。期間・最後に触った図・
     /// 割り（表の開け閉めも）・言語・絞りの字・解説は保つ。時の窓は外し、再生を止める（期間の選び替えと同じ）。
     fn restart(&mut self) {
@@ -947,7 +947,7 @@ impl App {
         if self.loading {
             return None;
         }
-        // 読みの回の続き（今の期間・源・点の種類の回なら、残りの問いを 1 つずつ、すぐに出す）。
+        // 読みの回の続き（今の期間・データソース・点の種類の回なら、残りの問いを 1 つずつ、すぐに出す）。
         let key = self.key();
         if let Some(mut round) = self.round.take().filter(|round| round.key == key)
             && let Some(request) = round.queue.pop_front()
@@ -957,11 +957,11 @@ impl App {
             self.loading = true;
             return Some(request);
         }
-        // 入口の URL の外の源は、源の一覧が届くまで読まない（一覧に無い名なら、castlist に落とすため）。
+        // 入口の URL の外のデータソースは、データソースの一覧が届くまで読まない（一覧に無い名なら、castlist に落とすため）。
         if self.source.is_some() && self.sources.is_none() {
             return None;
         }
-        // 入口の URL の結びは、源の一覧が届くまで（読めなかったと分かるまで）探さない（一覧の源を探すため）。
+        // 入口の URL の結びは、データソースの一覧が届くまで（読めなかったと分かるまで）探さない（一覧のデータソースを探すため）。
         let seek = self.points.is_some() && self.spec.is_none();
         let settled = self.sources_asked && !self.sources_loading;
         if seek && self.sources.is_none() && !settled {
@@ -1373,7 +1373,7 @@ impl App {
             self.room
                 .detail(ui, &loaded.view, loaded.explainer(self.docs.table()), &raw);
         }
-        // 左の盤: 読めた時と、源の切り替えか点の種類の段を出す時（読んでいる間・読めない間も、源と点の種類を替えられる）。
+        // 左の盤: 読めた時と、データソースの切り替えか点の種類の段を出す時（読んでいる間・読めない間も、データソースと点の種類を替えられる）。
         self.source_spots.clear();
         self.kind_spots.clear();
         if self.loaded.is_some() || self.offered().is_some() || !self.kinds().is_empty() {
@@ -1609,8 +1609,8 @@ impl App {
             });
     }
 
-    /// 左の盤: 源の切り替え（源が 2 つ以上の時だけ）と、今の画面の欄の割り当て（散布図は X 軸・Y 軸・色・大きさ、空間は
-    /// Z 軸も）と、色と大きさの凡例。まだ読めていなければ、源の切り替えだけ。
+    /// 左の盤: データソースの切り替え（データソースが 2 つ以上の時だけ）と、今の画面の欄の割り当て（散布図は X 軸・Y 軸・色・大きさ、空間は
+    /// Z 軸も）と、色と大きさの凡例。まだ読めていなければ、データソースの切り替えだけ。
     fn side(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("side").exact_size(236.0).show(ui, |ui| {
             ui.add_space(6.0);
@@ -1741,7 +1741,7 @@ impl App {
         });
     }
 
-    /// 左の盤の頭: 源の切り替え（源が 2 つ以上の時だけ。名は `/api/sources` の名）。今の源でない名を押すと、その源で
+    /// 左の盤の頭: データソースの切り替え（データソースが 2 つ以上の時だけ。名は `/api/sources` の名）。今のデータソースでない名を押すと、そのデータソースで
     /// 読み直す（[`App::reselect`]）。button の中心は `data-sources-at` に書く。
     fn source_switch(&mut self, ui: &mut egui::Ui) {
         let Some(names) = self.offered().map(<[String]>::to_vec) else {
@@ -1766,7 +1766,7 @@ impl App {
         }
     }
 
-    /// 左の盤の、源の下の段: 点の種類（読んだ frame が結びを述べた時と、結びを選んでいる時だけ）。頭が「源のまま」（今の源の
+    /// 左の盤の、データソースの下の段: 点の種類（読んだ frame が結びを述べた時と、結びを選んでいる時だけ）。頭が「データソースのまま」（今のデータソースの
     /// 表の行）、後が名を付けた結び。押すと、その点の種類で読み直す（[`App::repoint`]）。button の中心は `data-kinds-at` に書く。
     fn kind_switch(&mut self, ui: &mut egui::Ui) {
         let kinds = self.kinds();
@@ -1962,7 +1962,7 @@ impl App {
         };
         let window = self.strip.window;
         if loaded.view.is_empty() {
-            // castlist の行は使用量の行。外の源の行は、源の名で言う。結んだ点は、結びの名で言う。
+            // castlist の行は使用量の行。外のデータソースの行は、データソースの名で言う。結んだ点は、結びの名で言う。
             let text = match (&loaded.joint, &self.source) {
                 (Some(_), _) => {
                     t_args("center-empty-joined", &[("join", self.join_label().into())])
@@ -2549,7 +2549,7 @@ fn size_legend(ui: &mut egui::Ui, screen: Screen, view: &View, column: usize) {
     }
 }
 
-/// 大きさの凡例の注: 束ねた点の値が足した値でない時（源の `agg` が最大・最小）は、そのことを書く（大きい点ほど量が多い、
+/// 大きさの凡例の注: 束ねた点の値が足した値でない時（データソースの `agg` が最大・最小）は、そのことを書く（大きい点ほど量が多い、
 /// と読み違えないように）。空間では、遠近で遠い点が小さく見えることも書く。
 fn size_notes(screen: Screen, agg: Option<&Agg>) -> Vec<String> {
     let mut notes = Vec::new();
@@ -2564,7 +2564,7 @@ fn size_notes(screen: Screen, agg: Option<&Agg>) -> Vec<String> {
     notes
 }
 
-/// 初めて開いて（か、源を替えて）届かない時の画面（題と訳は、読んだ源 `source` の名で言う）。「もう 1 度」が押されたら真。
+/// 初めて開いて（か、データソースを替えて）届かない時の画面（題と訳は、読んだデータソース `source` の名で言う）。「もう 1 度」が押されたら真。
 fn unreachable(ui: &mut egui::Ui, why: Failure, source: &str) -> bool {
     retry(ui, &why.title_for(source), &why.text_for(source))
 }

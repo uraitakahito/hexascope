@@ -2363,7 +2363,7 @@ mod tests {
     /// docs の最小の frame（CI の回。手がかりも鍵も束ねの枠も無い）。
     const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
 
-    /// 手で組んだ frame（使用量でない源）: 時の枠 1 時間・鍵は repo と隠した走り手の id・金額（USD・下の端 $0.01・小数 2〜6 桁）・
+    /// 手で組んだ frame（使用量でないデータソース）: 時の枠 1 時間・鍵は repo と隠した走り手の id・金額（USD・下の端 $0.01・小数 2〜6 桁）・
     /// 走った回の数（整数）・1 回あたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
     fn runs() -> Frame {
         let v = serde_json::json!({

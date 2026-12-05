@@ -6,7 +6,7 @@
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //! | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
 //! | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書く | 無い（`term` を書かない） |
-//! | `HEXASCOPE_SOURCES` | 外の源（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（源は castlist だけ） |
+//! | `HEXASCOPE_SOURCES` | 外のデータソース（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（データソースは castlist だけ） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。
 //!
@@ -16,7 +16,7 @@
 //! path は英数字と `/`・`-`・`_`・`.`・`~` だけ・`/` で終わらない（CSP の source は、`/` で終わらない path ならその URL だけに当たる）。
 //! `?`・`#`・`;`・`,`・空白・利用者の名は受けない。ブラウザが読む URL と字のまま同じになるよう、host の大文字・書かなくてよい port
 //! （`https` の `:443`・`http` の `:80`）・path の `.`・`..`・空の段（`//`）も受けない（受けると、画面の比べと CSP が黙って合わない）。
-//! 外の源の聞く先は、server だけが読む先（画面は読まず、CSP にも書かない）。castlist と同じ `http://<host>:<port>` に、
+//! 外のデータソースの聞く先は、server だけが読む先（画面は読まず、CSP にも書かない）。castlist と同じ `http://<host>:<port>` に、
 //! 道（英数字と `/`・`-`・`_`・`.`・`~`。段に `.`・`..`・空（`//`）は置かない）を付けてよい形だけを受ける。
 
 /// 待ち受ける所の既定（container の中）。
@@ -32,14 +32,14 @@ pub struct Settings {
     pub agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（[`parse_glossary_url`] で確かめた字）。無ければ、翻訳は `term` を書かない。
     pub castlist_glossary: Option<String>,
-    /// 外の源（`HEXASCOPE_SOURCES`。書いた順）。無ければ、源は castlist だけ。
+    /// 外のデータソース（`HEXASCOPE_SOURCES`。書いた順）。無ければ、データソースは castlist だけ。
     pub sources: Vec<Source>,
 }
 
-/// 組み込みの源（castlist の翻訳）の名。
+/// 組み込みのデータソース（castlist の翻訳）の名。
 pub const CASTLIST_SOURCE: &str = "castlist";
 
-/// 外の源 1 つ（`HEXASCOPE_SOURCES` の 1 項目）。frame（`hexascope/1`）をそのまま返す。
+/// 外のデータソース 1 つ（`HEXASCOPE_SOURCES` の 1 項目）。frame（`hexascope/1`）をそのまま返す。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     /// 名（英小文字・数字・`-`。英小文字か数字で始まる。frame の `source.name` と同じ決まり）。
@@ -167,8 +167,8 @@ pub fn parse_docs_url(url: &str) -> Result<String, String> {
     }
 }
 
-/// 外の源の一覧（`名=http://<host>:<port>/<path>` を `,` で並べた字）を読む。形が違えば、訳（`HEXASCOPE_SOURCES` の名から始まる）。
-/// 名は frame の `source.name` と同じ決まり（[`hexascope_core::frame::slug`]）で、重ならず、組み込みの源（castlist）の名でもない。
+/// 外のデータソースの一覧（`名=http://<host>:<port>/<path>` を `,` で並べた字）を読む。形が違えば、訳（`HEXASCOPE_SOURCES` の名から始まる）。
+/// 名は frame の `source.name` と同じ決まり（[`hexascope_core::frame::slug`]）で、重ならず、組み込みのデータソース（castlist）の名でもない。
 fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
     const NAME: &str = "HEXASCOPE_SOURCES";
     let mut sources: Vec<Source> = Vec::new();
@@ -186,7 +186,7 @@ fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
         }
         if name == CASTLIST_SOURCE {
             return Err(format!(
-                "{NAME} の名 {name} は、組み込みの源（{CASTLIST_SOURCE}）の名と重なる"
+                "{NAME} の名 {name} は、組み込みのデータソース（{CASTLIST_SOURCE}）の名と重なる"
             ));
         }
         if sources.iter().any(|source| source.name == name) {
@@ -206,7 +206,7 @@ fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
     Ok(sources)
 }
 
-/// 外の源の聞く先 `http://<host>:<port>[/<path>]` を、つなぐ先（`<host>:<port>`）と道（無ければ `/`）に分ける。
+/// 外のデータソースの聞く先 `http://<host>:<port>[/<path>]` を、つなぐ先（`<host>:<port>`）と道（無ければ `/`）に分ける。
 /// host と port は castlist に聞く先と同じ決まり。path は英数字と `/`・`-`・`_`・`.`・`~` だけ（`?`・`#`・`%`・空白は受けない）で、
 /// 段に `.`・`..`・空（`//`）が無い。
 /// 利用者の名（`user@`）は host の字に入らないので、受けない。
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn 源の一覧は_書かなければ空で_書けば書いた順の名と聞く先() {
+    fn データソースの一覧は_書かなければ空で_書けば書いた順の名と聞く先() {
         assert_eq!(read(&[CASTLIST]).unwrap().sources, []);
         assert_eq!(
             read(&[CASTLIST, ("HEXASCOPE_SOURCES", "")])
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn 源の一覧の項目の形が違えば_項目を書いて断る() {
+    fn データソースの一覧の項目の形が違えば_項目を書いて断る() {
         for (value, item) in [
             ("ci", "ci"),
             ("=http://h:1", "=http://h:1"),
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn 源の名の字が違えば_名を書いて断る() {
+    fn データソースの名の字が違えば_名を書いて断る() {
         for name in ["CI", "c_i", "-ci", "c i", "c.i", "名"] {
             assert_eq!(
                 read(&[
@@ -514,10 +514,10 @@ mod tests {
     }
 
     #[test]
-    fn 源の名が重なれば_castlist_と同じ名も_断る() {
+    fn データソースの名が重なれば_castlist_と同じ名も_断る() {
         assert_eq!(
             read(&[CASTLIST, ("HEXASCOPE_SOURCES", "castlist=http://h:1/x")]).unwrap_err(),
-            "HEXASCOPE_SOURCES の名 castlist は、組み込みの源（castlist）の名と重なる"
+            "HEXASCOPE_SOURCES の名 castlist は、組み込みのデータソース（castlist）の名と重なる"
         );
         assert_eq!(
             read(&[
@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn 源の聞く先の形が違えば_名と値を書いて断る() {
+    fn データソースの聞く先の形が違えば_名と値を書いて断る() {
         for url in [
             "https://h:1/x",
             "ftp://h:1/x",

@@ -15,7 +15,7 @@
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
 //! - castlist を読み終えたら、表・頁の数・行の数・並んで待った長さ・読んだ長さを記録に 1 行残す（[`logged`]。castlist への重さを測る）。
 //!
-//! 引数 `source` が castlist でない名なら、ここでは読まず、外の源の中継（`sources.rs`）に渡す。castlist の知らない表は 404。
+//! 引数 `source` が castlist でない名なら、ここでは読まず、外のデータソースの中継（`sources.rs`）に渡す。castlist の知らない表は 404。
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -94,7 +94,7 @@ pub(crate) enum Refusal {
     Waited,
 }
 
-/// castlist（と、外の源みなで 1 つ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
+/// castlist（と、外のデータソースみなで 1 つ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
 #[derive(Debug)]
 pub(crate) struct Queue {
     /// 読んでいる 1 つと、並んで待つ物の席。
@@ -152,7 +152,7 @@ pub(crate) struct Relay {
     agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`）。列の `term` を書く。
     castlist_glossary: Option<String>,
-    /// 外の源（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
+    /// 外のデータソース（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
     sources: Sources,
 }
 
@@ -174,8 +174,8 @@ impl Relay {
     }
 }
 
-/// 引数。`source` が無いか `castlist` なら castlist の翻訳（`table` は表を選ぶ。無ければ使用量）、ほかは外の源の中継（`table`・
-/// `next` を源に渡す）。castlist の翻訳は `next` を読まない（1 度の答えで読み切る）。
+/// 引数。`source` が無いか `castlist` なら castlist の翻訳（`table` は表を選ぶ。無ければ使用量）、ほかは外のデータソースの中継（`table`・
+/// `next` をデータソースに渡す）。castlist の翻訳は `next` を読まない（1 度の答えで読み切る）。
 #[derive(Debug, Deserialize)]
 pub(crate) struct Params {
     from: Option<String>,
@@ -256,9 +256,9 @@ pub(crate) async fn frame(
     match params.table.as_deref() {
         None | Some(USAGE) => usage(&relay, &params).await,
         Some(EVENTS) => crate::events::frame(&relay, &params).await,
-        // 形の悪い名は、外の源の中継と同じ 400。
+        // 形の悪い名は、外のデータソースの中継と同じ 400。
         Some(table) if !slug(table) => invalid(&Text::new("errors.source.table")),
-        // 知らない表は、知らない源と同じ形の 404（castlist に聞かない）。
+        // 知らない表は、知らないデータソースと同じ形の 404（castlist に聞かない）。
         Some(_) => reply(
             StatusCode::NOT_FOUND,
             "NotFound",
@@ -329,7 +329,7 @@ pub(crate) fn json(body: impl Into<Body>) -> Response {
         .into_response()
 }
 
-/// 引数の期間 `[from, to)` を確かめ、UTC のミリ秒にそろえる（castlist の翻訳と外の源の中継で同じ）。
+/// 引数の期間 `[from, to)` を確かめ、UTC のミリ秒にそろえる（castlist の翻訳と外のデータソースの中継で同じ）。
 /// 断る時は、その答え（400。大きいので箱に入れる）。
 pub(crate) fn window(params: &Params) -> Result<(OffsetDateTime, OffsetDateTime), Box<Response>> {
     let (Some(from), Some(to)) = (params.from.as_deref(), params.to.as_deref()) else {

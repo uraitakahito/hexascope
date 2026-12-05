@@ -1,17 +1,17 @@
 //! memory の測り: 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/frame` を
 //! 1 度呼び、その process の memory の山（peak RSS）を出す。もう 1 つは、その castlist の翻訳を 1 度呼び、それが返るまで、
-//! 上限ちょうど（4 MiB に近い）の frame を返す外の源の中継を 1 度に 1 つずつ呼び続けた時の山を出す（中継は 20 ms ほどで終わるので、
+//! 上限ちょうど（4 MiB に近い）の frame を返す外のデータソースの中継を 1 度に 1 つずつ呼び続けた時の山を出す（中継は 20 ms ほどで終わるので、
 //! 1 度だけでは castlist の山と重ならない。review-34）。
-//! 外の源へ投げた度数も、`--nocapture` の出力に出す。
+//! 外のデータソースへ投げた度数も、`--nocapture` の出力に出す。
 //!
 //! 遅いので、ふだんの `cargo test` と CI では流さない（`#[ignore]`）。流し方（出す binary と同じ release の作りで測る）:
 //!
 //! ```sh
 //! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_frame_で_1_度返した時の_memory_の山
-//! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山
+//! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの_castlist_と外のデータソースを同時に読んだ時の_memory_の山
 //! ```
 //!
-//! 偽の castlist と偽の外の源は、この試験の process の中に立てる（測る binary とは別の process なので、偽の源の memory は数に入らない）。
+//! 偽の castlist と偽の外のデータソースは、この試験の process の中に立てる（測る binary とは別の process なので、偽のデータソースの memory は数に入らない）。
 //! 行は、本物に近い大きさ（1 行およそ 950 byte の JSON。段（`buckets`）を 3 つと、額の内訳の 5 つを持つ）。
 // 試験の道具は同期で書く（塞ぐ所は、塞いでよい糸に出す）。
 #![allow(clippy::disallowed_methods)]
@@ -324,13 +324,13 @@ async fn 上限ちょうどの行を_frame_で_1_度返した時の_memory_の�
     );
 }
 
-/// 外の源の答えの上限（`hexascope::SOURCE_MAX_BYTES`）。
+/// 外のデータソースの答えの上限（`hexascope::SOURCE_MAX_BYTES`）。
 const SOURCE_LIMIT: usize = 4 * 1024 * 1024;
 
-/// 外の源の名。
+/// 外のデータソースの名。
 const SOURCE: &str = "big-frames";
 
-/// castlist と同じ期間（31 日）。外の源の frame の `from`・`to` も、この字。
+/// castlist と同じ期間（31 日）。外のデータソースの frame の `from`・`to` も、この字。
 const WINDOW: (&str, &str) = ("2026-10-29T00:00:00Z", "2026-11-29T00:00:00Z");
 
 /// `n` 行の frame（時刻・席・model・agent type・額・トークン。数の多い列ばかりの、小さな行）。
@@ -353,7 +353,7 @@ fn big_frame(n: usize) -> String {
     ]);
     json!({
         "protocol": "hexascope/1",
-        "source": {"name": SOURCE, "title": {"ja": "大きな源", "en": "Big source"}},
+        "source": {"name": SOURCE, "title": {"ja": "大きなデータソース", "en": "Big source"}},
         "from": WINDOW.0,
         "to": WINDOW.1,
         "fields": [
@@ -381,12 +381,12 @@ fn frame_at_limit() -> (usize, String) {
     (n, body)
 }
 
-/// castlist の翻訳（答えの列と frame を同時に持つ終わりの方が山）と、外の源の中継の山を重ねて測る。中継は 20 ms ほどで終わるので、
-/// castlist への問いが返るまで、外の源への問いを投げ続ける（外の源の並びは外の源みなで 1 つなので、1 度に 1 つずつ。前の答えを
+/// castlist の翻訳（答えの列と frame を同時に持つ終わりの方が山）と、外のデータソースの中継の山を重ねて測る。中継は 20 ms ほどで終わるので、
+/// castlist への問いが返るまで、外のデータソースへの問いを投げ続ける（外のデータソースの並びは外のデータソースみなで 1 つなので、1 度に 1 つずつ。前の答えを
 /// 読み終えてから次を投げる）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "memory の測り。遅いので、手で流す（file の頭の命令）"]
-async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山() {
+async fn 上限ちょうどの_castlist_と外のデータソースを同時に読んだ時の_memory_の山() {
     assert_eq!(hexascope::SOURCE_MAX_BYTES, SOURCE_LIMIT);
     let (castlist, _) = castlist_at_limit().await;
     let (rows, big) = frame_at_limit();
@@ -408,14 +408,14 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
         tokio::task::spawn_blocking(move || {
             let served = start(&castlist, Some(DOCS), Some(&sources));
             let port = served.port;
-            // castlist の翻訳は別の糸で 1 度呼ぶ（castlist の翻訳と外の源の中継は、並びが別なので、同時に読む）。
+            // castlist の翻訳は別の糸で 1 度呼ぶ（castlist の翻訳と外のデータソースの中継は、並びが別なので、同時に読む）。
             let castlist = std::thread::spawn(move || {
                 fetch(
                     port,
                     &format!("/api/frame?from={}&to={}", WINDOW.0, WINDOW.1),
                 )
             });
-            // その糸が終わるまで、外の源を 1 度に 1 つずつ呼び続ける（少なくとも 1 度。糸が落ちても、終われば止まる）。
+            // その糸が終わるまで、外のデータソースを 1 度に 1 つずつ呼び続ける（少なくとも 1 度。糸が落ちても、終われば止まる）。
             let mut relays = 0_usize;
             let mut slowest = Duration::ZERO;
             let source_body = loop {
@@ -428,7 +428,7 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
                 );
                 relays += 1;
                 slowest = slowest.max(took);
-                // 外の源の本文は、どの度も、源が返した字のまま。
+                // 外のデータソースの本文は、どの度も、データソースが返した字のまま。
                 assert_eq!(body, expected.as_bytes(), "{relays} 度目の中継");
                 if castlist.is_finished() {
                     break body;
@@ -466,13 +466,13 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
         mib(castlist_body.len() as u64)
     );
     println!(
-        "  外の源の中継: {rows} 行・{:.2} MiB（{} byte。上限 {SOURCE_LIMIT} byte）・{relays} 度（castlist の翻訳が返るまで。いちばん長い 1 度は {slowest:.2?}）",
+        "  外のデータソースの中継: {rows} 行・{:.2} MiB（{} byte。上限 {SOURCE_LIMIT} byte）・{relays} 度（castlist の翻訳が返るまで。いちばん長い 1 度は {slowest:.2?}）",
         mib(source_body.len() as u64),
         source_body.len()
     );
     println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
     println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
-    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33。2026-12-05 に castlist が返るまで外の源を読み続けて測った山は 124.1〜136.1 MiB）。
+    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33。2026-12-05 に castlist が返るまで外のデータソースを読み続けて測った山は 124.1〜136.1 MiB）。
     assert!(
         mib(peak) < 150.0,
         "memory の山が 150 MiB を越えた: {:.1} MiB",
