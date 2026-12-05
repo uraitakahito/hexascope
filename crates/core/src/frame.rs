@@ -1430,11 +1430,21 @@ fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
 
 /// 列の `term` を、受ける形の時だけ読む（受けなければ `None`。列も frame も読む）。
 ///
-/// 受けるのは、scheme が小文字の `http://` か `https://` で、host の在る絶対 URL。利用者の名（`@`）・空白・制御の字を含む物は
-/// 受けない（`https://127.0.0.1:8808@evil.example/` は、見せる host と開く先が違うため）。host は、`//` の後から、最初の
-/// `/`・`?`・`#` の前まで（port を含む）。画面は URL を新しい tab で開くだけで、先を読まない。
+/// 受けるのは、scheme が小文字の `http://` か `https://` で、host の在る絶対 URL。画面は host を開く前に字で見せるので、
+/// 見せる host と開く host がずれる物は受けない:
+/// - host（と port）は ASCII の字だけ: 名は `A-Z a-z 0-9 . -`、IPv6 は `[` `]` の内の 16 進の字・`:`・`.`、port は `:` と数字。
+///   国際化した domain は、源が punycode（`xn--`）で書く（`https://gооgle.com/` の `о` のような、似た別の字を見せないため）。
+///   利用者の名（`@`。`https://127.0.0.1:8808@evil.example/`）・`%`（host で戻される）も、この字の組の外なので受けない。
+/// - URL のどこにも、空白・制御の字（Cc）・見えない書式の字（Cf の主な物: U+200B〜U+200F・U+202A〜U+202E・U+2060〜U+2064・
+///   U+2066〜U+2069・U+FEFF）・`\`（ブラウザは http・https の `\` を `/` と読む）を含まない。path の ASCII でない字（日本語の
+///   目印など）は受ける。
+///
+/// JSON Schema（`docs/src/protocol/hexascope-1.schema.json`）の `term` の型は、同じ決まりを正規表現で書いた物（試験が突き合わせる）。
 fn term(url: &str) -> Option<Term> {
-    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '\\' || invisible(c))
+    {
         return None;
     }
     let rest = url
@@ -1442,13 +1452,49 @@ fn term(url: &str) -> Option<Term> {
         .or_else(|| url.strip_prefix("http://"))?;
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let host = &rest[..end];
-    if host.is_empty() || host.contains('@') {
+    if !authority(host) {
         return None;
     }
     Some(Term {
         url: url.to_owned(),
         host: host.to_owned(),
     })
+}
+
+/// 見えない書式の字（Unicode の Cf の主な物。字の並びを逆さに描かせる・幅の無い字）。
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// URL の host と port（`名[:port]` か `[IPv6][:port]`）が、ASCII の受ける字だけで書かれているか。
+fn authority(text: &str) -> bool {
+    let port = if let Some(rest) = text.strip_prefix('[') {
+        let Some((inner, port)) = rest.split_once(']') else {
+            return false;
+        };
+        if inner.is_empty()
+            || !inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        {
+            return false;
+        }
+        port
+    } else {
+        let (name, port) = text.split_at(text.find(':').unwrap_or(text.len()));
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        {
+            return false;
+        }
+        port
+    };
+    match port.strip_prefix(':') {
+        None => port.is_empty(),
+        Some(digits) => !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()),
+    }
 }
 
 /// RFC 3339 の時刻を、UNIX の時刻のミリ秒にする。
@@ -1715,21 +1761,78 @@ mod tests {
         }
     }
 
+    /// 芯が受ける term と、取り出す host（JSON Schema の型の試験も、同じ表を使う）。
+    const TERMS_OK: &[(&str, &str)] = &[
+        (
+            "https://uraitakahito.github.io/castlist/glossary.html#api-request",
+            "uraitakahito.github.io",
+        ),
+        (
+            "http://127.0.0.1:8808/glossary/castlist.api-request",
+            "127.0.0.1:8808",
+        ),
+        ("https://example.com", "example.com"),
+        ("https://example.com?x=1", "example.com"),
+        ("http://[::1]:8808/x", "[::1]:8808"),
+        (
+            "https://uraitakahito.github.io/castlist/glossary.html#文脈の長さ",
+            "uraitakahito.github.io",
+        ),
+        ("https://xn--fsq.example/", "xn--fsq.example"),
+    ];
+
+    /// 芯が捨てる term（JSON Schema の型も断る）。
+    const TERMS_NG: &[&str] = &[
+        "javascript:alert(1)",
+        "/glossary/castlist.api-request",
+        "glossary.html#x",
+        "HTTP://example.com/",
+        "Https://example.com/",
+        "ftp://example.com/x",
+        "https://127.0.0.1:8808@evil.example/",
+        "https://user@example.com/",
+        "https://exa mple.com/",
+        "https://example.com/a b",
+        "https://example.com/\u{7}",
+        "https://",
+        "https:///x",
+        "https:example.com",
+        "",
+        "https://g\u{043E}\u{043E}gle.com/",
+        "https://example.com\u{202E}moc.elgoog/",
+        "https://exa\u{200B}mple.com/",
+        "https://example.com/\u{FEFF}x",
+        "https://evil.example\\.good.example/",
+        "https://example.com/a\\b",
+        "https://ex%61mple.com/",
+        "https://example.com:/",
+        "https://example.com:80a/",
+        "https://[::1/",
+        "https://[]/",
+        "https://[::1]x/",
+    ];
+
+    #[test]
+    fn json_schema_の_term_の型は_芯と同じ字を受け_断る() {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../docs/src/protocol/hexascope-1.schema.json"
+        ))
+        .unwrap();
+        let pattern = schema["properties"]["fields"]["items"]["properties"]["term"]["pattern"]
+            .as_str()
+            .expect("Schema の term に pattern が無い");
+        let re = regex::Regex::new(pattern).unwrap();
+        for &(url, _) in TERMS_OK {
+            assert!(re.is_match(url), "Schema が受けない: {url:?}");
+        }
+        for &url in TERMS_NG {
+            assert!(!re.is_match(url), "Schema が受けてしまう: {url:?}");
+        }
+    }
+
     #[test]
     fn 列の_term_を読み_host_を取り出す() {
-        for (url, host) in [
-            (
-                "https://uraitakahito.github.io/castlist/glossary.html#api-request",
-                "uraitakahito.github.io",
-            ),
-            (
-                "http://127.0.0.1:8808/glossary/castlist.api-request",
-                "127.0.0.1:8808",
-            ),
-            ("https://example.com", "example.com"),
-            ("https://example.com?x=1", "example.com"),
-            ("http://[::1]:8808/x", "[::1]:8808"),
-        ] {
+        for &(url, host) in TERMS_OK {
             let mut v = minimal();
             v["fields"][2]["term"] = json!(url);
             let frame = read(v).unwrap_or_else(|e| panic!("{url}: {e}"));
@@ -1748,23 +1851,7 @@ mod tests {
 
     #[test]
     fn 受ける形でない_term_は_term_だけを捨てる() {
-        for url in [
-            "javascript:alert(1)",
-            "/glossary/castlist.api-request",
-            "glossary.html#x",
-            "HTTP://example.com/",
-            "Https://example.com/",
-            "ftp://example.com/x",
-            "https://127.0.0.1:8808@evil.example/",
-            "https://user@example.com/",
-            "https://exa mple.com/",
-            "https://example.com/a b",
-            "https://example.com/\u{7}",
-            "https://",
-            "https:///x",
-            "https:example.com",
-            "",
-        ] {
+        for &url in TERMS_NG {
             let mut v = minimal();
             v["fields"][2]["term"] = json!(url);
             let frame = read(v).unwrap_or_else(|e| panic!("{url:?}: {e}"));
