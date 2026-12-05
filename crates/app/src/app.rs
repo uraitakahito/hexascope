@@ -7,14 +7,14 @@
 //! なる。上の帯の「散布図」「空間」も、その図にして、その tab を開く。左の盤が替えるのは、この図の割り当て。
 //! 時の窓の外の点は、どちらの図でも灰で薄く描き、指で選ばない。
 //!
-//! HTTP を持たない。読めた答え（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
+//! HTTP を持たない。読めた frame（[`App::loaded`]）と読めなかった訳（[`App::failed`]）と今の時刻（[`App::poll`]）は、
 //! 外（wasm の入口か、試験）から渡す。
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
 use hexascope_core::align::{self, Note};
 use hexascope_core::frame::Explain;
 use hexascope_core::{
-    AgentDocs, Answer, Axis, Bars, Cut, Eye, Frame, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing,
-    Span, Unit, View, Window, frame_of, ramp,
+    AgentDocs, Axis, Bars, Cut, Eye, Frame, Kind, Matcher, RADIUS_MAX, RADIUS_MIN, Spacing, Span,
+    Unit, View, Window, ramp,
 };
 
 use crate::i18n::{self, Lang, t, t_args};
@@ -30,17 +30,6 @@ use crate::theme::{self, ACCENT, BG, CARD, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSI
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
 const LEGEND_NAMES: usize = 12;
-
-/// 解説（[`AgentDocs`]）を結ぶ列の決め方（読めた答えごと）。
-#[derive(Debug)]
-enum Explained {
-    /// frame の手がかりの `explain`。解説の URL が、読めた解説の URL（hexascope の設定の URL）と同じ時だけ使う
-    /// （[`Explain::allowed`]）。
-    Hint(Explain),
-    /// 仮の橋の答え（`/api/rows`。手がかりの `explain` を持たない）: 使用量の frame の手伝いの種類の列（この番号）に、
-    /// 画面が `/api/config` の URL から読んだ解説を結ぶ。段 1-8 で、画面が `/api/frame` を読むようになったら消す。
-    Bridge(usize),
-}
 
 /// 解説を結ぶ列と、その解説（凡例・吹き出し・右の盤が、この列の名に解説を出す）。
 #[derive(Clone, Copy, Debug)]
@@ -99,8 +88,9 @@ struct Loaded {
     span: Option<Span>,
     /// 期間を分けた棒の金額（時の帯）。
     bars: Bars,
-    /// 解説を結ぶ列の決め方（無ければ解説を出さない）。
-    explain: Option<Explained>,
+    /// 解説を結ぶ列（frame の手がかりの `explain`。無ければ解説を出さない）。解説の URL が、読めた解説の URL（hexascope の
+    /// 設定の URL）と同じ時だけ使う（[`Explain::allowed`]）。
+    explain: Option<Explain>,
     /// 出してよい画面（frame の手がかりの `views`。[`Screen::ALL`] の順）。
     screens: Vec<Screen>,
 }
@@ -109,13 +99,11 @@ impl Loaded {
     /// 解説を結ぶ列と、その解説（読めた解説 `docs` が無いか、手がかりの解説の URL が読めた解説の URL と違えば無い）。
     fn explainer<'a>(&self, docs: Option<&'a AgentDocs>) -> Option<Explainer<'a>> {
         let docs = docs?;
-        let column = match self.explain.as_ref()? {
-            Explained::Hint(explain) => explain
-                .allowed(Some(docs.source()))
-                .then_some(explain.field)?,
-            Explained::Bridge(column) => *column,
-        };
-        Some(Explainer { docs, column })
+        let explain = self.explain.as_ref()?;
+        explain.allowed(Some(docs.source())).then_some(Explainer {
+            docs,
+            column: explain.field,
+        })
     }
 }
 
@@ -167,6 +155,8 @@ pub struct App {
     slots: Slots,
     /// 入口の URL が決めた置き場（初めの答えの手がかりの割り当てを当てない）。
     pinned: Pinned,
+    /// 入口の URL の `#` から後ろの字（初めの答えが届いたら、その frame の列で欄の引数を読み直す）。
+    hash: String,
     /// 空間の画面の状態。
     room: Room,
     /// 前に読めた答え（届かなくなっても、出したままにする）。
@@ -226,9 +216,13 @@ impl App {
         Self::default()
     }
 
-    /// 初めの状態（期間と欄の割り当て）を決めて始める画面（まだ何も読んでいない）。
-    pub fn starting(start: Start) -> Self {
+    /// 入口の URL の `#` から後ろの字（[`Start::parse`]）で、初めの状態（期間・画面・欄の割り当てなど）を決めて始める画面
+    /// （まだ何も読んでいない）。欄の引数は、まだ frame が無いので、行の無い使用量の列（[`usage`]）で読み、初めの答えが
+    /// 届いたら、その frame の列で読み直す（[`App::loaded`]）。
+    pub fn starting(hash: &str) -> Self {
+        let start = Start::parse(hash, usage());
         Self {
+            hash: hash.to_owned(),
             period: start.period,
             screen: start.screen,
             layout: Layout::new(start.screen),
@@ -265,34 +259,22 @@ impl App {
         self.asked_for.take() != Some(self.period)
     }
 
-    /// 読めた答えを渡す（仮の橋で使用量の frame にして写す。[`frame_of`]）。読んでいる間に期間を選び替えていたら、
-    /// 前の期間の答えなので、出さない。解説は、手伝いの種類の列に結ぶ（[`Explained::Bridge`]）。
-    pub fn loaded(&mut self, answer: Answer) {
+    /// 読めた frame を渡す（欄の選びは frame の隠していない列）。読んでいる間に期間を選び替えていたら、前の期間の答え
+    /// なので、出さない。
+    pub fn loaded(&mut self, frame: &Frame) {
         if self.stale() {
             return;
         }
-        let frame = frame_of(&answer);
-        let agent = frame.fields.iter().position(|f| f.name == "agent");
-        self.show(&frame, answer.rows.len(), agent.map(Explained::Bridge));
+        self.show(frame);
     }
 
-    /// 読めた frame を渡す（[`App::loaded`] と同じ。欄の選びは frame の隠していない列）。読んでいる間に期間を選び替えて
-    /// いたら、出さない。解説は、手がかりの `explain` の列に結ぶ（[`Explained::Hint`]）。
-    pub fn loaded_frame(&mut self, frame: &Frame) {
-        if self.stale() {
-            return;
-        }
-        let explain = frame.hints.explain.clone().map(Explained::Hint);
-        self.show(frame, frame.rows(), explain);
-    }
-
-    /// 読めた frame（まとめる前の行の数は `rows`、解説の結び方は `explain`）を出す。途中までの訳（`truncatedBy`）は
-    /// `pages`・`time` だけを読む。
+    /// 読めた frame を出す。途中までの訳（`truncatedBy`）は `pages`・`time` だけを読む。
     ///
+    /// 初めの答えでは、入口の URL の欄の引数を、その frame の列で読み直す（[`App::reread`]）。
     /// frame の手がかり: 初めの割り当て（`defaults`）は、初めの答えにだけ、入口の URL が決めていない置き場に当てる（後の
-    /// 答えでは、人の選びを保つ）。出してよい画面（`views`）は答えごとに当て、今の画面が許されなければ、許された初めの画面に
+    /// 答えでは、人の選びを保つ）。解説を結ぶ列（`explain`）は答えごと。出してよい画面（`views`）は答えごとに当て、今の画面が許されなければ、許された初めの画面に
     /// する。主の量（`primary`）は写し（[`View::primary`]）が持つ。
-    fn show(&mut self, frame: &Frame, rows: usize, explain: Option<Explained>) {
+    fn show(&mut self, frame: &Frame) {
         let cut = match frame.truncated_by.as_deref() {
             Some("pages") => Some(Cut::Pages),
             Some("time") => Some(Cut::Time),
@@ -306,12 +288,14 @@ impl App {
         // 図の範囲は、答えごとに初めに戻す（前の答えの範囲のままだと、新しい点が枠の外に出る）。
         self.generation += 1;
         self.bounds = None;
-        let hinted = self.generation == 1
+        let first = self.generation == 1;
+        let reread = first && self.reread(&view);
+        let hinted = first
             && (self.slots.hint(&view, &hints.scatter, self.pinned.scatter)
                 | self.room.slots.hint(&view, &hints.space, self.pinned.space));
         // 割り当ての欄が答えの frame に無ければ、既定の決め方で埋める（使用量の答えでは替わらない）。
         self.slots.fit(&view);
-        if self.room.slots.fit(&view) || hinted {
+        if self.room.slots.fit(&view) || hinted || reread {
             self.room.reassigned();
         }
         let screens = Screen::allowed(hints.views.as_deref());
@@ -327,16 +311,32 @@ impl App {
         self.loaded = Some(Loaded {
             bars: span.map(|s| view.bars(s)).unwrap_or_default(),
             view,
-            rows,
+            rows: frame.rows(),
             cut,
             as_of: frame.as_of.clone(),
             span,
-            explain,
+            explain: frame.hints.explain.clone(),
             screens,
         });
         // 新しい答え: 点が替わったので、決まりが同じでも引き直す。
         self.matcher = None;
         self.refilter();
+    }
+
+    /// 入口の URL の欄の引数（割り当て・刻み方・そろえ）を、初めの答えの frame の列 `view` で読み直す（入口では、行の無い
+    /// 使用量の列で読んだ）。決めた置き場（[`Pinned`]）も、その frame の選びに在る id だけにする。答えの前に人が割り当てを
+    /// 替えていれば（入口で読んだ割り当てと違えば）、人の選びを保つ。空間の割り当てを替えたら真。
+    fn reread(&mut self, view: &View) -> bool {
+        let before = Start::parse(&self.hash, usage());
+        if self.slots != before.slots || self.room.slots != before.space {
+            return false;
+        }
+        let start = Start::parse(&self.hash, view);
+        self.slots = start.slots;
+        self.pinned = start.pinned;
+        let moved = self.room.slots != start.space;
+        self.room.slots = start.space;
+        moved
     }
 
     /// 今の答えの写し。まだ読めていなければ、行の無い使用量の答えの写し（[`usage`]。欄の種類と既定の刻み方を引く）。
@@ -1922,17 +1922,10 @@ pub(crate) fn tooltip(
         .layout_no_wrap(text.clone(), FontId::proportional(12.0), FG)
         .size()
         .x;
-    // 解説は、結ぶ列の行の下に足す。使用量の吹き出し（`point-hover`）は、結ぶ列が手伝いの種類（2 行目）の時だけ。
-    let doc = explainer.and_then(|e| {
-        let line = if usage_hover(view) {
-            (view.fields()[e.column].name == "agent").then_some(1)?
-        } else {
-            listed(view).iter().position(|c| *c == e.column)?
-        };
-        Some((line, e.docs.get(&view.text(e.column, i))))
-    });
-    let galley = painter.layout_job(hover_job(
-        &text,
+    let doc = explainer.map(|e| (e.column, e.docs.get(&view.text(e.column, i))));
+    let galley = painter.layout_job(point_job(
+        view,
+        i,
         doc,
         hover_wrap(plain, frame.width() - margin.x * 2.0 - 8.0),
     ));
@@ -1957,6 +1950,17 @@ pub(crate) fn tooltip(
     painter.galley(rect.min + margin, galley, FG);
 }
 
+/// 点 `i` の吹き出しの字の組み。解説（`doc`: 結ぶ列の番号と、その値の解説）は、結ぶ列の行の後に足す（[`hover_lines`]。
+/// 使用量の吹き出し（`point-hover`）は、結ぶ列が手伝いの種類の時だけ）。
+fn point_job(
+    view: &View,
+    i: usize,
+    doc: Option<(usize, Option<&hexascope_core::AgentDoc>)>,
+    wrap: f32,
+) -> egui::text::LayoutJob {
+    hover_job(&hover_lines(view, i), doc, wrap)
+}
+
 /// 吹き出しの折り返しの幅の下限（要約が、短い行に合わせて細く折れすぎない）。
 const HOVER_WRAP_MIN: f32 = 240.0;
 
@@ -1971,26 +1975,37 @@ fn usage_hover(view: &View) -> bool {
     LISTED.iter().all(|id| view.index(id).is_some())
 }
 
-/// 点の吹き出しの字。使用量の frame（[`usage_hover`]）は `point-hover` の訳に点 `i` の欄の字を差し込んだ物、ほかの frame は
-/// 出す列（[`listed`]）ごとに 1 行の `名: 値`。
+/// 点の吹き出しの字（行を改行でつないだ物。[`hover_lines`]）。
 fn hover_text(view: &View, i: usize) -> String {
+    hover_lines(view, i)
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 点の吹き出しの行（その行の列と字）。使用量の frame（[`usage_hover`]）は `point-hover` の訳に点 `i` の欄の字を差し込んだ物を
+/// 行に分け、2 行目（「モデル ・ 手伝いの種類」。ja.ftl・en.ftl とも同じ並び）を手伝いの種類の列の行にする（ほかの行は列を
+/// 持たない）。ほかの frame は、出す列（[`listed`]）ごとに `名: 値` の 1 組（名や値に改行が在っても、1 つの列の組のまま。
+/// 解説の行は、その列の組の後に入る）。
+fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
     if !usage_hover(view) {
         return listed(view)
             .into_iter()
             .map(|c| {
-                t_args(
+                let line = t_args(
                     "point-hover-line",
                     &[
                         ("name", i18n::label(view, c).into()),
                         ("value", i18n::field(view, c, i).into()),
                     ],
-                )
+                );
+                (Some(c), line)
             })
-            .collect::<Vec<_>>()
-            .join("\n");
+            .collect();
     }
     let field = |id: &str| i18n::field(view, id, i).into();
-    t_args(
+    let text = t_args(
         "point-hover",
         &[
             ("time", field("time")),
@@ -2012,7 +2027,12 @@ fn hover_text(view: &View, i: usize) -> String {
             ("cost-input", field("inputCost")),
             ("context", field("maxContext")),
         ],
-    )
+    );
+    let agent = view.index("agent");
+    text.split('\n')
+        .enumerate()
+        .map(|(n, line)| (agent.filter(|_| n == 1), line.to_owned()))
+        .collect()
 }
 
 /// 凡例の hover の 1 行: 手伝いの種類 `name` の docs の要約か、「docs に解説なし」。
@@ -2021,12 +2041,11 @@ fn agent_doc_line(docs: &AgentDocs, name: &str) -> String {
         .map_or_else(|| t("agent-docs-none"), |doc| doc.summary.clone())
 }
 
-/// 点の吹き出しの字の組み: 吹き出しの字に、解説の行を足す。解説の行は、`doc` の行の番号（0 から。使用量の吹き出しは
-/// 2 行目の「モデル ・ 手伝いの種類」。`point-hover` の訳の並び。ja.ftl・en.ftl とも同じ）の行の下に、`└ <要約>`（青）か
-/// `└ docs に解説なし`（薄字）で入れる。`doc` が `None` なら解説を読めていない（設定が無い・読めない）か結ぶ列が無いので、
-/// 足さない。字は `wrap` の幅で折り返す（[`hover_wrap`]）。
+/// 点の吹き出しの字の組み: 吹き出しの行（[`hover_lines`]）に、解説の行を足す。解説の行は、`doc` の列（結ぶ列の番号）の行の
+/// 後に、`└ <要約>`（青）か `└ docs に解説なし`（薄字）で入れる。`doc` が `None` なら解説を読めていない（設定が無い・
+/// 読めない）か結ぶ列が無いので、足さない。字は `wrap` の幅で折り返す（[`hover_wrap`]）。
 fn hover_job(
-    text: &str,
+    lines: &[(Option<usize>, String)],
     doc: Option<(usize, Option<&hexascope_core::AgentDoc>)>,
     wrap: f32,
 ) -> egui::text::LayoutJob {
@@ -2034,13 +2053,13 @@ fn hover_job(
     let format = |color: Color32| egui::TextFormat::simple(font.clone(), color);
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap;
-    for (n, line) in text.split('\n').enumerate() {
+    for (n, (column, line)) in lines.iter().enumerate() {
         if n > 0 {
             job.append("\n", 0.0, format(FG));
         }
         job.append(line, 0.0, format(FG));
         if let Some((at, doc)) = doc
-            && n == at
+            && *column == Some(at)
         {
             let (line, color) = match doc {
                 Some(doc) => (doc.summary.clone(), ACCENT),
@@ -2061,15 +2080,18 @@ mod tests {
     fn view() -> View {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
-            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
-            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "withoutCosts": 0,
+            "truncated": false, "truncatedBy": null,
+            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
             "rows": {
                 "t": ["2026-11-01T00:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                 "costMicroUsd": [1000], "inputTokens": [0], "outputTokens": [10], "cacheReadTokens": [0],
                 "cacheWriteTokens": [0], "cacheReadCostMicroUsd": [0], "cacheWriteCostMicroUsd": [0], "outputCostMicroUsd": [0], "inputCostMicroUsd": [0], "turns": [1], "maxContext": [100]
             }
         });
-        View::new(&serde_json::from_value::<Answer>(body).unwrap())
+        View::from_frame(&hexascope_core::usage_frame(
+            &serde_json::from_value::<Answer>(body).unwrap(),
+            None,
+        ))
     }
 
     /// 刻みを知らない目盛り（字の細かさは、ふだんの書き方）。
@@ -2252,10 +2274,22 @@ mod tests {
         assert_eq!(fraction(1.0 / 23.0), "1/30");
     }
 
+    /// 試験の結ぶ列の番号。
+    const EXPLAINED: usize = 7;
+
+    /// 吹き出しの行: 字を改行で分け、`at` 行目を結ぶ列（[`EXPLAINED`]）の行にする。
+    fn tagged(text: &str, at: usize) -> Vec<(Option<usize>, String)> {
+        text.split('\n')
+            .enumerate()
+            .map(|(n, line)| ((n == at).then_some(EXPLAINED), line.to_owned()))
+            .collect()
+    }
+
     #[test]
     fn 吹き出しは_2_行目の下に解説の行を足し_読めていなければ足さない() {
         crate::i18n::set(Lang::Ja);
         let text = "時刻\nモデル ・ main\n席 ・ 役割\n金額";
+        let lines_of = tagged(text, 1);
         let doc = hexascope_core::AgentDoc {
             url: "https://docs.example/a/#main".to_owned(),
             summary: "席の本体の会話。".to_owned(),
@@ -2273,7 +2307,7 @@ mod tests {
                 .color
         };
         // 解説が在る名: 2 行目の下に「└ 要約」（青）。
-        let job = hover_job(text, Some((1, Some(&doc))), 1000.0);
+        let job = hover_job(&lines_of, Some((EXPLAINED, Some(&doc))), 1000.0);
         assert_eq!(
             lines(&job),
             [
@@ -2287,11 +2321,11 @@ mod tests {
         assert_eq!(color_of(&job, "└ 席"), ACCENT);
         assert_eq!(color_of(&job, "金額"), FG);
         // docs に無い名: 「└ docs に解説なし」（薄字）。
-        let job = hover_job(text, Some((1, None)), 1000.0);
+        let job = hover_job(&lines_of, Some((EXPLAINED, None)), 1000.0);
         assert_eq!(lines(&job)[2], "└ docs に解説なし");
         assert_eq!(color_of(&job, "└ docs"), MUTE);
         // 読めていない（設定が無い・読めない）: 今のまま。
-        assert_eq!(hover_job(text, None, 1000.0).text, text);
+        assert_eq!(hover_job(&lines_of, None, 1000.0).text, text);
     }
 
     #[test]
@@ -2334,6 +2368,35 @@ mod tests {
     }
 
     #[test]
+    fn 値に改行のある列が在っても_解説の行は_explain_の列の行の後に付く() {
+        crate::i18n::set(Lang::Ja);
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "note", "type": "string", "role": "dimension"},
+                {"name": "lane", "type": "string", "role": "dimension"},
+                {"name": "minutes", "type": "number", "role": "measure"}
+            ],
+            "values": [["a\nb"], ["main"], [5.0]]
+        });
+        let view = View::from_frame(&Frame::parse(&frame.to_string()).unwrap());
+        let doc = hexascope_core::AgentDoc {
+            url: "https://docs.example/a/#main".to_owned(),
+            summary: "席の本体の会話。".to_owned(),
+        };
+        let lane = view.index("lane").unwrap();
+        let job = point_job(&view, 0, Some((lane, Some(&doc))), 1000.0);
+        let lines: Vec<&str> = job.text.split('\n').collect();
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("└ "))
+            .expect("解説の行");
+        assert_eq!(lines[at - 1], "lane: main", "{lines:?}");
+        assert_eq!(lines[at + 1], "minutes: 5", "{lines:?}");
+    }
+
+    #[test]
     fn 吹き出しの折り返しの幅は_ほかの行の幅か下限で_枚の内に収める() {
         assert_eq!(hover_wrap(300.0, 1000.0), 300.0);
         assert_eq!(hover_wrap(100.0, 1000.0), HOVER_WRAP_MIN);
@@ -2357,8 +2420,8 @@ mod tests {
         let wrap = 260.0;
         let galley = ctx.fonts_mut(|f| {
             f.layout_job(hover_job(
-                "time\nmodel ・ main\nactor",
-                Some((1, Some(&doc))),
+                &tagged("time\nmodel ・ main\nactor", 1),
+                Some((EXPLAINED, Some(&doc))),
                 wrap,
             ))
         });

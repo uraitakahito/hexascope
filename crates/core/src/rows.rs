@@ -1,11 +1,11 @@
-//! `/api/rows` の答えの形と、castlist の `ListUsage` の行を、その形（列ごとの配列）に移す計算。
+//! castlist の `ListUsage` の行から組んだ答え（server の `/api/frame` の翻訳の元）の形と、行をその形（列ごとの配列）に移す計算。
 //!
 //! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。席（アクター）・model・役割・課題・
 //! 手伝いの種類は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 /// 役割と課題を読むラベルの鍵。課題は `tpm.subject` を先に見て、無ければ `tpm.key`。
 const ROLE: &str = "tpm.role";
@@ -32,7 +32,7 @@ pub fn key(labels: &HashMap<String, String>) -> Option<&str> {
 }
 
 /// 行を、途中までで切った訳。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Cut {
     /// 読む頁の上限に当たった。
@@ -41,8 +41,10 @@ pub enum Cut {
     Time,
 }
 
-/// `/api/rows` の答え。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// castlist の行から組んだ答え（server の `/api/frame` の翻訳の元。[`crate::usage_frame`]）。
+///
+/// JSON には書かない。JSON から読めるのは、試験が見本の答えを組むため（ここに無い鍵は読み捨てる）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Answer {
     /// castlist が答えた時刻（最後に読んだ頁の `asOf`。RFC 3339）。castlist を 1 度も読まなかった答えでは無い。
@@ -53,29 +55,23 @@ pub struct Answer {
     /// 行が、期間の全部でない（途中までで切った）。訳は `truncated_by`。
     pub truncated: bool,
     pub truncated_by: Option<Cut>,
-    /// 期間を分けた窓の数。
-    pub windows: u32,
-    /// castlist に聞いた回数（答えの返った頁の数）。
-    pub castlist_calls: u32,
     /// 名の表（行に初めて出た順）。[`Columns`] の同じ名の列が、ここへの番号を持つ。
     /// `actors` は席（アクター）の名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
     /// 同じ名が 2 度出うる（出し手の違うアクター）。
     pub actors: Vec<String>,
-    /// 席（アクター）の id の表（[`Answer::actors`] と同じ並び。castlist のアクターの id）。server の中だけで使い
-    /// （`/api/frame` の列 `actorId`）、`/api/rows` の答えには書かない（画面が読む形を変えない。読んだ答えでは空）。
+    /// 席（アクター）の id の表（[`Answer::actors`] と同じ並び。castlist のアクターの id。`/api/frame` の列 `actorId`）。
+    /// JSON からは読まない（読んだ答えでは空）。
     #[serde(skip)]
     pub actor_ids: Vec<String>,
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub keys: Vec<String>,
     pub agents: Vec<String>,
-    /// 額の内訳が無いので、足さなかった行の数（castlist 2.3.0 より前に送った行）。
-    pub without_costs: u32,
     pub rows: Columns,
 }
 
 /// 行（列ごとの配列。行の数は、どの列も同じ）。並びは castlist が返した順（窓の順、窓の内は受けた順）。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Columns {
     /// 区間の終わりの時刻（castlist の行の `toAt`。RFC 3339）。
@@ -163,7 +159,7 @@ pub struct Meta {
     pub to: String,
     /// 途中までで切ったなら、その訳。
     pub cut: Option<Cut>,
-    pub windows: u32,
+    /// castlist に聞いた回数（答えの返った頁の数）。答えには書かない（server が、読めたかの判定と記録に使う）。
     pub castlist_calls: u32,
 }
 
@@ -217,7 +213,6 @@ pub struct Builder {
     roles: Table,
     keys: Table,
     agents: Table,
-    without_costs: u32,
     rows: Columns,
 }
 
@@ -238,7 +233,7 @@ impl Builder {
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
     /// アクターは頁をまたいで持たない（席の番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
     /// 席の名も役割も課題も [`NO_NAME`]。ラベルの無い行は、役割も課題も [`NO_NAME`]。
-    /// 額の内訳の無い行は足さず、数だけを数える（[`Answer::without_costs`]）。
+    /// 額の内訳の無い行（castlist 2.3.0 より前に送った行）は足さない。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
         // この頁のアクター → （席の名, 役割, 課題）。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
         let seats: HashMap<&str, (&str, &str, &str)> = actors
@@ -256,7 +251,6 @@ impl Builder {
             .collect();
         for row in rows {
             let Some(costs) = row.costs else {
-                self.without_costs = self.without_costs.saturating_add(1);
                 continue;
             };
             let (name, role, key) = seats
@@ -301,15 +295,12 @@ impl Builder {
             to: meta.to,
             truncated: meta.cut.is_some(),
             truncated_by: meta.cut,
-            windows: meta.windows,
-            castlist_calls: meta.castlist_calls,
             actors: self.actors.names,
             actor_ids: self.actors.ids,
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,
             agents: self.agents.names,
-            without_costs: self.without_costs,
             rows: self.rows,
         }
     }
@@ -377,19 +368,12 @@ mod tests {
         assert_eq!(answer.rows.len(), 0);
         assert!(!answer.truncated);
         assert_eq!(
-            serde_json::to_value(&answer).unwrap(),
-            serde_json::json!({
-                "asOf": null, "from": "2026-11-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
-                "truncated": false, "truncatedBy": null, "windows": 0, "castlistCalls": 0,
-                "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
-                "withoutCosts": 0,
-                "rows": {
-                    "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
-                    "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
-                    "cacheWriteTokens": [], "cacheReadCostMicroUsd": [], "cacheWriteCostMicroUsd": [],
-                    "outputCostMicroUsd": [], "inputCostMicroUsd": [], "turns": [], "maxContext": [],
-                },
-            })
+            answer,
+            Answer {
+                from: "2026-11-29T00:00:00Z".to_owned(),
+                to: "2026-11-29T00:00:00Z".to_owned(),
+                ..Answer::default()
+            }
         );
     }
 
@@ -444,7 +428,6 @@ mod tests {
             from: "2026-11-22T00:00:00Z".to_owned(),
             to: "2026-11-23T00:00:00Z".to_owned(),
             cut: None,
-            windows: 1,
             castlist_calls: 1,
         });
         assert_eq!(
@@ -485,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn 額の内訳は行の物を写し_cache_書きは_2_つの和_内訳の無い行は足さずに数える() {
+    fn 額の内訳は行の物を写し_cache_書きは_2_つの和_内訳の無い行は足さない() {
         let mut builder = Builder::new();
         let with = |model, costs| Row {
             costs,
@@ -510,7 +493,6 @@ mod tests {
         );
         assert_eq!(builder.len(), 2);
         let answer = builder.finish(Meta::default());
-        assert_eq!(answer.without_costs, 2);
         assert_eq!(answer.models, ["m1", "m2"]);
         let rows = &answer.rows;
         assert_eq!(rows.model, [0, 1]);
@@ -518,12 +500,6 @@ mod tests {
         assert_eq!(rows.cache_write_cost_micro_usd, [54_000, 0]);
         assert_eq!(rows.output_cost_micro_usd, [20, 0]);
         assert_eq!(rows.input_cost_micro_usd, [1, 0]);
-        let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(json["withoutCosts"], 2);
-        assert_eq!(
-            json["rows"]["cacheWriteCostMicroUsd"],
-            serde_json::json!([54_000, 0])
-        );
     }
 
     #[test]
@@ -652,27 +628,31 @@ mod tests {
         assert_eq!(answer.rows.actor, [0, 1, 0, 2, 3, 2]);
         // 席の id の表は、名の表と同じ並び（頁のアクターに無い行も、行の id）。
         assert_eq!(answer.actor_ids, ["a", "b", "y", "z"]);
-        // id の表は `/api/rows` の答えに書かず、読んだ答えでは空。
-        let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(json.get("actorIds"), None);
-        assert!(json.as_object().unwrap().keys().all(|k| !k.contains("Id")));
-        let back: Answer = serde_json::from_value(json).unwrap();
-        assert!(back.actor_ids.is_empty());
-        assert_eq!(back.actors, answer.actors);
     }
 
     #[test]
-    fn 切った訳は_pages_か_time_の字で書き_読み戻せる() {
-        for (cut, word) in [(Cut::Pages, "pages"), (Cut::Time, "time")] {
-            let answer = Builder::new().finish(Meta {
-                cut: Some(cut),
-                ..Meta::default()
+    fn json_から読む_切った訳は_pages_か_time_の字_id_の表と知らない鍵は読み捨てる() {
+        for (word, cut) in [("pages", Cut::Pages), ("time", Cut::Time)] {
+            let json = serde_json::json!({
+                "asOf": "2026-11-23T00:00:00Z", "from": "2026-11-22T00:00:00Z", "to": "2026-11-23T00:00:00Z",
+                "truncated": true, "truncatedBy": word,
+                // 前の答えに在った鍵と、id の表は読まない。
+                "windows": 1, "castlistCalls": 2, "withoutCosts": 3, "actorIds": ["a"],
+                "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+                "rows": {
+                    "t": ["2026-11-22T01:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
+                    "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],
+                    "cacheWriteTokens": [5], "cacheReadCostMicroUsd": [6], "cacheWriteCostMicroUsd": [7],
+                    "outputCostMicroUsd": [8], "inputCostMicroUsd": [9], "turns": [10], "maxContext": [11],
+                },
             });
-            let json = serde_json::to_value(&answer).unwrap();
-            assert_eq!(json["truncated"], true);
-            assert_eq!(json["truncatedBy"], word);
-            let back: Answer = serde_json::from_value(json).unwrap();
-            assert_eq!(back, answer);
+            let answer: Answer = serde_json::from_value(json).unwrap();
+            assert!(answer.truncated);
+            assert_eq!(answer.truncated_by, Some(cut));
+            assert!(answer.actor_ids.is_empty());
+            assert_eq!(answer.actors, ["se.1"]);
+            assert_eq!(answer.rows.len(), 1);
+            assert_eq!(answer.rows.max_context, [11]);
         }
     }
 }

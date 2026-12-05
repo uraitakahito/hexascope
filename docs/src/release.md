@@ -9,7 +9,7 @@ image は public で、だれでも取って中を見られる。**出すのは 
 5. release の中身の一覧が「`hexascope-server` と `licenses`（file 6 つ。下の「image に入る物」）だけ」であることを見る（この時、image はもう public。違っていたら、すぐ下の「機微な物が出てしまった時」をする）。
 6. 同じ tag の push で、docs の workflow（`.github/workflows/docs.yml`）が本を GitHub Pages（https://uraitakahito.github.io/hexascope/）に出す。出たのを見る。
 7. roster で、`.hexascope-version` を新しい版にする PR を出す（DevOps Engineer 担当が、この版で起こす。roster の docs の「開発」）。
-8. DevOps Engineer 担当に、[動かす](run.md) の「版を上げる」を頼む（roster では `roster ask devops`）。castlist の版も上げる release なら、先に castlist を上げてから hexascope を上げる（新しい操作を呼ぶ hexascope を、古い castlist に向けると、`/api/rows` が 502 になる）。
+8. DevOps Engineer 担当に、[動かす](run.md) の「版を上げる」を頼む（roster では `roster ask devops`）。castlist の版も上げる release なら、先に castlist を上げてから hexascope を上げる（新しい操作を呼ぶ hexascope を、古い castlist に向けると、`/api/frame` が 502 になる）。
 
 - 出した tag は打ち直さない（digest が変わり、書き留めた値と合わなくなる）。直す時は、次の版を出す。
 - **rc**: tag に `-rc.` の付く物（`v<版>-rc.<n>`。`Cargo.toml` の版も `CHANGELOG.md` の節も `<版>-rc.<n>`）は、GitHub の pre-release にする。作り方と確かめは、ほかの tag と同じ。
@@ -42,7 +42,7 @@ image は外に出す物なので、入ってよい物を決めてあり、CI（
 | 許しの文（`/licenses`） | 第三者の crate の一覧（server の `hexascope-server.third-party.txt` と、画面の wasm の `hexascope-web.third-party.txt`。cargo-about が build の段で `Cargo.lock` から作る）・Rust の std とその依存の `rust-std-COPYRIGHT.html`（toolchain の `COPYRIGHT-library.html`）・static に入る musl libc の `musl-COPYRIGHT`・LICENSE の file も authors も持たない crate の著作権の行の `third-party-holders.txt`・hexascope の `hexascope-LICENSE`。型どおりの文の crate が、みな authors か著作権の行を持つ。画面の一覧と std の HTML は、server が `/licenses/` の道で browser にも返す（[画面](ui.md) の「配る file と CSP」） | `about.toml`・`about.hbs`・`licenses/`・`ci/check-licenses.sh` |
 | 設定 | 環境変数は待ち受けの 1 つだけ（聞く先は、動かす時に渡す）。label は `org.opencontainers.image.source`・`version`・`revision` だけ。開ける port は 8080 だけ | `ci/check-image.sh` の頭 |
 | binary の中の字 | home の path・mail の形・秘密の鍵や token の頭が無い。gitleaks も掛ける（source にも）。埋め込んだ画面（wasm）の中の字も、binary の字として一緒に見る | `ci/scan-binary.sh`・`ci/strings-deny.txt`・`ci/strings-allow.txt` |
-| 動くか | 空の image の中で起き、`/healthz` の `web` が `built`（埋め込んだ画面が build した物）で、画面の wasm が本物（型・頭の印・1 MB より大きい）で、入口の HTML に CSP が付き、外の Host と browser からの書き込みを断り（断る答えは restJson1 の形）、画面と一緒に配る物の許しの文が `/licenses/` で読めて（決めた名のほかは 404）、`/api/config` が設定（解説の JSON の URL。ここでは `null`）を返し、出した版の castlist の image に名で届いて `/api/rows` が 200 を返し、castlist を止めると 502 を返し、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>` |
+| 動くか | 空の image の中で起き、`/healthz` の `web` が `built`（埋め込んだ画面が build した物）で、画面の wasm が本物（型・頭の印・1 MB より大きい）で、入口の HTML に CSP が付き、外の Host と browser からの書き込みを断り（断る答えは restJson1 の形）、画面と一緒に配る物の許しの文が `/licenses/` で読めて（決めた名のほかは 404）、`/api/config` が設定（解説の JSON の URL。ここでは `null`）を返し、出した版の castlist の image に名で届いて `/api/frame` が 200 を返し、castlist を止めると 502 を返し、止める合図で終わって起こし直せる | `ci/smoke-image.sh <image>` |
 
 - binary には、画面（入口の HTML・style・起こす script・tab の印と、build した `hexascope.js`・`hexascope_bg.wasm`）が埋め込まれる。wasm には、egui の持つ font が入る。Node と Playwright（ブラウザの試験）は入らない。
 - 画面を build しないで作った binary には、代わりの物が埋め込まれる（`/healthz` の `web` が `placeholder`）。`Containerfile` は、server の build の前に `ci/build-web.sh` を流し、`ci/smoke-image.sh` が `built` であることを見るので、代わりの物を出す image は release に通らない。

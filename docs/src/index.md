@@ -13,57 +13,36 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
-- `GET /api/rows`（castlist の使用量の行の中継。下の「`/api/rows`」）。
-- `GET /api/frame`（同じ行を、受け渡しの frame にして返す castlist の翻訳。下の「`/api/frame`」）。
+- `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。
 - `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
 - 手伝いの種類の解説（点の吹き出しと右の盤。[画面](ui.md) の「手伝いの種類の解説」）。解説の文は roster の docs の頁「[手伝いの種類](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
 要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳。下の「額の内訳」）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
 
-## `/api/rows`
+## `/api/frame`
 
-`GET /api/rows?from=<RFC 3339>&to=<RFC 3339>`。castlist の `ListUsage`（`GET /api/usage`）を、聞かれるたびに読んで、小さな形で返す。hexascope は何も覚えない（控えも cache も持たない）。castlist には `GET` しか送らない。
+`GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`。castlist の `ListUsage`（`GET /api/usage`）を、聞かれるたびに読んで、受け渡しの frame（[受け渡し](protocol.md) の `hexascope/1`。表 `usage`）にして返す、castlist の翻訳。画面は、これを読む。hexascope は何も覚えない（控えも cache も持たない）。castlist には `GET` しか送らない。列と手がかりは [`protocol/example-usage.json`](protocol/example-usage.json) と同じ。
 
 - `from`・`to` は、行の区間の終わりの時刻（`toAt`）の窓（`from ≤ toAt < to`。始めは含み、終わりは含まない）。どちらも要る。時刻の帯（`+09:00` など）を付ける時は、URL では `+` を `%2B` と書く。
-- `from` が `to` より前でなければ、空の答え（castlist は呼ばない）。
-- 行をまとめない・並べ替えない（castlist が返した順: 窓の順で、窓の内は castlist が受けた順）。同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（まとめるのは読む側。画面のまとめ方は [画面](ui.md) の「行のまとめ」）。
+- `from` が `to` より前でなければ、行の無い frame（castlist は呼ばない）。
+- 行をまとめない・並べ替えない（castlist が返した順: 窓の順で、窓の内は castlist が受けた順）。同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（束ねるのは読む側。画面の束ね方は [画面](ui.md) の「行のまとめ」）。
+- frame の頭: `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。行が期間の全部でない時は `truncated: true` と、その訳 `truncatedBy`（`"pages"`・`"time"`。下の「上限」）。全部なら `truncated: false`（`truncatedBy` は書かない）。
+- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、席の id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。1 回あたりの金額（`costPerResponse`）は値を持たない（みな `null`。読む側が束ねた後に出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
+- `hints.explain`（手伝いの種類の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
+- 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
+- 大きさ: 名を行ごとに書くので、同じ字が多く、gzip でよく縮む。見本の 1,000 行（席 12・model 3・手伝いの種類 4）で 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。
+- 前の中継の道 `GET /api/rows`（castlist の行を、名の表への番号の形で返していた物）は無い（404）。
 
-```json
-{
-  "asOf": "2026-11-29T00:00:01.234Z", "from": "2026-10-29T00:00:00Z", "to": "2026-11-29T00:00:00Z",
-  "truncated": false, "truncatedBy": null,
-  "windows": 1, "castlistCalls": 2,
-  "actors": ["se.1"], "models": ["claude-opus-5-5"], "roles": ["software-engineer", "（無し）"], "keys": ["t-0001"], "agents": ["main", "Explore"],
-  "withoutCosts": 0,
-  "rows": {
-    "t": ["2026-11-22T22:18:20.906Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
-    "costMicroUsd": [74120], "inputTokens": [30], "outputTokens": [1200], "cacheReadTokens": [90000],
-    "cacheWriteTokens": [4000], "cacheReadCostMicroUsd": [18000], "cacheWriteCostMicroUsd": [32000],
-    "outputCostMicroUsd": [24000], "inputCostMicroUsd": [120], "turns": [3], "maxContext": [61000]
-  }
-}
-```
-
-| 欄 | 中身 |
-|---|---|
-| `asOf` | castlist が答えた時刻（最後に読んだ頁の `asOf`）。castlist を 1 度も読まなかった答えでは `null` |
-| `from`・`to` | 聞かれた期間（UTC に直した物） |
-| `truncated`・`truncatedBy` | 行が期間の全部でない時に `true` と、その訳（`"pages"`・`"time"`。下の「上限」）。全部なら `false` と `null` |
-| `windows`・`castlistCalls` | 期間を分けた窓の数と、castlist に聞いた回数（答えの返った頁の数） |
-| `actors`・`models`・`roles`・`keys`・`agents` | 名の表（行に出た順）。`rows` の `actor`・`model`・`role`・`key`・`agent` が、ここへの番号を持つ。`actors` は席（アクター）の名で、番号はアクターの id ごとに振る（出し手の違うアクターは同じ名を持ちうるので、同じ名が 2 度出うる） |
-| `withoutCosts` | 額の内訳が無いので、`rows` に入れなかった行の数（castlist 2.3.0 より前に送った行。下の「額の内訳」）。無ければ 0 |
-| `rows` | 行。列ごとの配列で、行の数はどの列も同じ（例の行は、書きがみな 1 時間の物）。`t` は行の `toAt`、`cacheWriteTokens` は 5 分の物と 1 時間の物の和。額は 100 万分の 1 ドル。`cacheReadCostMicroUsd`・`cacheWriteCostMicroUsd`・`outputCostMicroUsd`・`inputCostMicroUsd` は額の内訳（下の「額の内訳」） |
-
-名の引き方は、callboard の使用量の画面と同じ: 役割（`roles`）はアクターのラベル `tpm.role`、課題（`keys`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。席（`actors`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。手伝い（subagent）の種類（`agents`）は行の `agent` で、本体の回（`agent` の無い行）は `main`。
+名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。席（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、席は隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。手伝い（subagent）の種類（`agent`）は行の `agent` で、本体の回（`agent` の無い行）は `main`。
 
 ### 額の内訳
 
-額の内訳（cache 読み・cache 書き・出力・入力）は、castlist の行の物を写す。castlist は 2.3.0 から、行に額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・`cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）を持つ。内訳は roster が送る物で、roster が回ごとに、自分の値段の表で計算する。5 つの和は、行の額（`costMicroUsd`）に合う。hexascope は値段の表を持たず、計算もしない。
+額の内訳（cache 読み・cache 書き・出力・入力）は、castlist の行の物を写す。castlist は 2.3.0 から、行に額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・`cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）を持つ。内訳は roster が送る物で、roster が回ごとに、自分の値段の表で計算する。5 つの和は、行の額（`cost`）に合う。hexascope は値段の表を持たず、計算もしない。
 
-- `cacheWriteCostMicroUsd` は、5 分の物と 1 時間の物の和。ほかの 3 つは、そのまま写す。
-- **内訳の無い行（castlist 2.3.0 より前に送った行）は、`rows` に入れない。** 名の表にも入らない。数だけを `withoutCosts` に入れる（画面は、この数を出さない）。
-- castlist 2.3.0 より古い castlist に向けると、行はどれも内訳を持たないので、`rows` は空で、行の数はみな `withoutCosts` に入る。
+- `cacheWriteCost` は、5 分の物と 1 時間の物の和。ほかの 3 つ（`cacheReadCost`・`outputCost`・`inputCost`）は、そのまま写す。
+- **内訳の無い行（castlist 2.3.0 より前に送った行）は、frame に入れない。** その行の名（モデル・席など）も出ない。数もどこにも書かない。
+- castlist 2.3.0 より古い castlist に向けると、行はどれも内訳を持たないので、frame の行は 0。
 
 ### 上限
 
@@ -75,7 +54,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 | 読む頁（窓をまたいで合わせた数） | 100 頁（行は多くて 10 万行） | そこまでの行を、`truncated: true`・`truncatedBy: "pages"` を付けて 200 で返す |
 | castlist への 1 回の問い | 3 秒 | 502 `BadGateway` |
 | castlist を読む全体（並んで待つ時間も含む） | 15 秒 | そこまでの行を、`truncated: true`・`truncatedBy: "time"` を付けて 200 で返す |
-| `/api/rows`・`/api/frame` の 1 つの問い合わせ | 20 秒（ほかの道は 5 秒） | 503 `Unavailable` |
+| `/api/frame` の 1 つの問い合わせ | 20 秒（ほかの道は 5 秒） | 503 `Unavailable` |
 | 同時に castlist を読む問い | 1 度に 1 つ（後の問いは、並んで待つ） | 並んだ順に読む。並んで待つ時間も期限（15 秒）の内に数え、期限までに 1 頁も読めなければ 503 `Unavailable`（行が無いのでなく、読めなかったので、「途中まで」の空の答えにはしない） |
 | 並んで待つ問い | 4 つ | 5 つ目は、待たせずに 503 `Unavailable` |
 
@@ -83,18 +62,6 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - castlist に聞けない時（つながらない・答えない・2xx でない答え・読めない答え）は 502 `BadGateway`。途中まで読めていても、行は返さない。訳は記録（stdout）に 1 行残し、答えには castlist の誤りの字を出さない。
 - 引数の誤り（`from`・`to` が無い・RFC 3339 として読めない・UTC に直すと年が 0〜9999 に収まらない・366 日を超える）は 400 `ValidationException`。
 - `from`・`to` は、UTC のミリ秒にそろえてから castlist に聞く（ミリ秒より下は切る。castlist が比べる細かさと同じ）。答えの `from`・`to` も、そろえた後の字。
-- 答えは `application/json` で、`Cache-Control: no-store` を付ける。`Accept-Encoding: gzip` の問いには、gzip で返す。
-
-## `/api/frame`
-
-`GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`。`/api/rows` と同じ行を castlist から読み、受け渡しの frame（[受け渡し](protocol.md) の `hexascope/1`。表 `usage`）にして返す、castlist の翻訳。列と手がかりは [`protocol/example-usage.json`](protocol/example-usage.json) と同じ。画面は、まだ `/api/rows` を読む。
-
-- 引数・窓・頁・上限・誤り（400・502・503）は、`/api/rows` と同じ（上の「上限」）。castlist を読む順（1 度に 1 つ。並んで待てるのは 4 つ）も、`/api/rows` と分け合う。上限で切れた時は、frame の `truncated: true` と `truncatedBy`（`"pages"`・`"time"`）。
-- `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。
-- 値は、`/api/rows` の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に（役割・課題・席の名・手伝いの種類の引き方は `/api/rows` と同じ）、席の id（`actorId`）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。1 回あたりの金額（`costPerResponse`）は値を持たない（みな `null`。読む側が束ねた後に出す）。額の内訳の無い行は入れない（数も書かない）。
-- `hints.explain`（手伝いの種類の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
-- 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
-- 大きさ: 名を行ごとに書くので、`/api/rows` より大きい。見本の 1,000 行（席 12・model 3・手伝いの種類 4）で、`/api/rows` の 100 KB（gzip 34 KB）に対して 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。
 
 ## `/api/config`
 
@@ -108,6 +75,6 @@ castlist・pagetray・callboard と同じ守りを、hexascope の入口に持�
 - hexascope は書く道を持たない。`GET`・`HEAD` のほかの要求は、`Origin` が付いていれば 403（browser で開いたほかのページからの書き込みを断る物）、付いていなくても 405。
 - 画面（HTML）の応答には Content-Security-Policy を付け、hexascope 自身が配る script と style だけを許す（inline の script と style も断る。入口の HTML は、配る file を指すだけ）。`script-src` には `'wasm-unsafe-eval'` を足してある。画面を WebAssembly で配るためで、wasm を組んで動かすことだけを許し、JavaScript の `eval` は許さない。`connect-src` は `'self'` で、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL 1 つを足す（画面が手伝いの種類の解説の JSON を直に読むため。path が `/` で終わらない URL なので、その URL だけに当たり、同じ host のほかの頁には広がらない。URL の字は起きる時に確かめ、`;`・`,`・空白などは受けない）。許しの文の `/licenses/rust-std-COPYRIGHT.html`（外から来た HTML）だけは、より狭い `default-src 'none'` を付ける（何も読ませない）。
 - どの答えにも、型の推し量りを止める header（`X-Content-Type-Options: nosniff`）と、referrer を送らせない header（`Referrer-Policy: no-referrer`）を付ける。
-- 1 つの問い合わせは 5 秒まで（`/api/rows`・`/api/frame` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
+- 1 つの問い合わせは 5 秒まで（`/api/frame` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
 - 断る答えは、castlist・pagetray・callboard と同じ形の JSON（header `X-Amzn-Errortype` に型の名、本文に `message`・`code`・`values`）。`Host`・`Origin`・method で断った要求は、記録（stdout）に 1 行残す。
 - 動かす時は、host（hexascope を動かす機械）の `127.0.0.1` だけに出す（[動かす](run.md)）。container を起こす・止める・版を上げるのは、roster では DevOps Engineer 担当だけ（repo の設定の `infra.hexascope` は `tpm`）。

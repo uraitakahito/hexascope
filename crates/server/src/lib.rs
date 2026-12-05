@@ -1,9 +1,9 @@
 //! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
-//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ: `/api/rows`（castlist の使用量の行の中継。画面が読む。`rows.rs`。castlist を呼ぶ所は `upstream.rs`）・
-//! `/api/frame`（同じ行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。`rows.rs`）と
-//! `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
+//! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 2 つ:
+//! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
+//! castlist を呼ぶ所は `upstream.rs`）と `/api/config`（画面に渡す設定。手伝いの種類の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
 mod errors;
@@ -64,10 +64,10 @@ pub fn config_answer(settings: &Settings) -> Response {
         .into_response()
 }
 
-/// 1 つの問い合わせにかけてよい長さ（`/api/rows`・`/api/frame` のほかの道）。過ぎれば 503 `Unavailable` で返す（castlist・pagetray・callboard と同じ）。
+/// 1 つの問い合わせにかけてよい長さ（`/api/frame` のほかの道）。過ぎれば 503 `Unavailable` で返す（castlist・pagetray・callboard と同じ）。
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `/api/rows`・`/api/frame` の 1 つの問い合わせにかけてよい長さ。castlist を何頁も読むので、ほかの道より長い。
+/// `/api/frame` の 1 つの問い合わせにかけてよい長さ。castlist を何頁も読むので、ほかの道より長い。
 /// castlist を読む全体にかけてよい長さ（[`UPSTREAM_BUDGET`]）より長くする（呼ぶ先を待つ長さは、自分の時間切れより短く）。
 pub const ROWS_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -77,9 +77,9 @@ pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 /// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// 1 つの問い合わせにかけてよい長さ（`/api/rows`・`/api/frame` のほかの道。既定は [`REQUEST_TIMEOUT`]）。
+    /// 1 つの問い合わせにかけてよい長さ（`/api/frame` のほかの道。既定は [`REQUEST_TIMEOUT`]）。
     pub timeout: Duration,
-    /// `/api/rows`・`/api/frame` の 1 つの問い合わせにかけてよい長さ（既定は [`ROWS_TIMEOUT`]）。
+    /// `/api/frame` の 1 つの問い合わせにかけてよい長さ（既定は [`ROWS_TIMEOUT`]）。
     pub rows_timeout: Duration,
     /// castlist への 1 回の問いを待つ長さ（既定は [`UPSTREAM_TIMEOUT`]）。
     pub upstream_timeout: Duration,
@@ -112,14 +112,11 @@ pub fn app(settings: &Settings) -> Router {
 /// 動かす Router（守りの層と、中継の道の上限の設定を渡す）。
 pub fn app_with(settings: &Settings, config: Config) -> Router {
     let relay = Arc::new(rows::Relay::new(settings, &config));
-    let timeouts = guard::Timeouts::new(config.timeout)
-        .path(rows::PATH, config.rows_timeout)
-        .path(rows::FRAME_PATH, config.rows_timeout);
+    let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
     let answer_settings = Arc::new(settings.clone());
     let mut router = Router::new()
         .route("/healthz", get(healthz))
-        .route(rows::PATH, get(rows::rows))
-        .route(rows::FRAME_PATH, get(rows::frame))
+        .route(rows::PATH, get(rows::frame))
         .route(
             CONFIG_PATH,
             get(move || async move { config_answer(&answer_settings) }),
@@ -140,7 +137,7 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
     }
     router
         .with_state(relay)
-        // 一番内に置く: 道の答え（画面の file・`/api/rows`・`/api/frame`・`/api/config` など）だけを、
+        // 一番内に置く: 道の答え（画面の file・`/api/frame`・`/api/config` など）だけを、
         // `Accept-Encoding: gzip` の問いに gzip で返す。
         // 守りの層が断る答えは縮めない。`HEAD` の本文を捨てる層（guard）より内なので、`HEAD` の header は `GET` と同じ。
         .layer(CompressionLayer::new())

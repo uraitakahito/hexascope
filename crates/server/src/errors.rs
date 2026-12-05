@@ -54,7 +54,7 @@ fn ja(key: &'static str) -> &'static str {
     }
 }
 
-/// 守りの層と、中継の道（`/api/rows`・`/api/frame`）が返す誤りの答え。castlist・pagetray・callboard の誤りと同じ restJson1 の形にする:
+/// 守りの層と、castlist を読む道（`/api/frame`）が返す誤りの答え。castlist・pagetray・callboard の誤りと同じ restJson1 の形にする:
 /// header `X-Amzn-Errortype` に型の名（`kind`）、本文は JSON の `{"message":…,"code":…,"values":{…}}`。
 /// `message` は日本語の字、`code` はその字の鍵、`values` は差し込む値。
 pub fn reply(status: StatusCode, kind: &'static str, message: &Text) -> Response {

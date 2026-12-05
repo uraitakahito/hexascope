@@ -1,14 +1,13 @@
-//! `GET /api/rows?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）の、素の中継。
-//! `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`: 同じ行を、受け渡しの frame（`hexascope/1`。表 `usage`）にして返す、castlist の翻訳。
+//! `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）を、受け渡しの frame（`hexascope/1`。
+//! 表 `usage`）にして返す、castlist の翻訳。
 //!
-//! どちらも、聞かれるたびに castlist を読み、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にする。`/api/rows` は、それを
-//! そのまま返し、`/api/frame` は、それを翻訳（[`hexascope_core::usage_frame`]）に通して返す。読み方・上限・誤りは、2 つの道で同じ
-//! （[`collect`]）。何も覚えない（控えも cache も持たない）。
+//! 聞かれるたびに castlist を読み（[`collect`]）、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にしてから、翻訳
+//! （[`hexascope_core::usage_frame`]）に通して返す。何も覚えない（控えも cache も持たない）。
 //!
 //! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
 //!   頁を受けたら、その場で列に移し、元の行は持たない。
-//! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さず、数だけを答えに書く（`withoutCosts`。frame には書かない）。
-//! - castlist を読むのは 1 度に 1 つ（[`Queue`]。2 つの道で分け合う）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
+//! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さない（frame に入らない）。
+//! - castlist を読むのは 1 度に 1 つ（[`Queue`]）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を超えたら、すぐ断る。
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
 //!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
@@ -34,11 +33,8 @@ use crate::config::Settings;
 use crate::errors::{Text, reply};
 use crate::upstream::{Castlist, Failed};
 
-/// 行の中継の道の path。
-pub(crate) const PATH: &str = "/api/rows";
-
 /// frame の道の path。
-pub(crate) const FRAME_PATH: &str = "/api/frame";
+pub(crate) const PATH: &str = "/api/frame";
 
 /// 1 頁の行の数。castlist の `ListUsage` が 1 頁に返す上限（既定は 100 なので、必ず付けて聞く。聞く回数を減らすため）。
 pub const PAGE_SIZE: i32 = 1000;
@@ -110,7 +106,7 @@ impl Queue {
     }
 }
 
-/// 中継の道が持つ物。
+/// frame の道が持つ物。
 #[derive(Debug)]
 pub(crate) struct Relay {
     castlist: Castlist,
@@ -145,8 +141,8 @@ fn invalid(message: &Text) -> Response {
     reply(StatusCode::BAD_REQUEST, "ValidationException", message)
 }
 
-fn unavailable(key: &'static str, path: &'static str) -> Response {
-    tracing::info!(reason = key, path, "refused");
+fn unavailable(key: &'static str) -> Response {
+    tracing::info!(reason = key, path = PATH, "refused");
     reply(
         StatusCode::SERVICE_UNAVAILABLE,
         "Unavailable",
@@ -195,34 +191,19 @@ fn text(t: &DateTime) -> Result<String, Failed> {
     })
 }
 
-/// `GET /api/rows`。
-pub(crate) async fn rows(
-    State(relay): State<Arc<Relay>>,
-    params: Result<Query<Params>, QueryRejection>,
-) -> Response {
-    let (answer, turn) = match collect(&relay, params, PATH).await {
-        Ok(read) => read,
-        Err(refused) => return *refused,
-    };
-    let body = serde_json::to_vec(&answer).expect("答えは JSON にできる");
-    // 読む順は、答えを JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。
-    drop(turn);
-    json(body)
-}
-
 /// `GET /api/frame`。
 pub(crate) async fn frame(
     State(relay): State<Arc<Relay>>,
     params: Result<Query<Params>, QueryRejection>,
 ) -> Response {
-    let (answer, turn) = match collect(&relay, params, FRAME_PATH).await {
+    let (answer, turn) = match collect(&relay, params).await {
         Ok(read) => read,
         Err(refused) => return *refused,
     };
     let frame = usage_frame(&answer, relay.agent_docs.as_deref());
     drop(answer);
     let body = serde_json::to_vec(&frame).expect("frame は JSON にできる");
-    // 読む順は、frame を JSON にし終えるまで握る（`/api/rows` と同じ）。
+    // 読む順は、frame を JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。
     drop(frame);
     drop(turn);
     json(body)
@@ -241,11 +222,10 @@ fn json(body: Vec<u8>) -> Response {
 }
 
 /// 引数を確かめ、読む順を待って castlist を読み、答えにする。読む順（読んだ時は在る）は返し、呼ぶ側が答えを JSON にし終えるまで握る。
-/// 断る時は、その答え（400・502・503。大きいので箱に入れる）。`path` は記録に書く道。
+/// 断る時は、その答え（400・502・503。大きいので箱に入れる）。
 async fn collect<'a>(
     relay: &'a Relay,
     params: Result<Query<Params>, QueryRejection>,
-    path: &'static str,
 ) -> Result<(Answer, Option<Turn<'a>>), Box<Response>> {
     // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
     let deadline = Instant::now() + relay.budget;
@@ -270,7 +250,6 @@ async fn collect<'a>(
     let mut meta = Meta {
         from: utc(from),
         to: utc(to),
-        windows: u32::try_from(windows.len()).unwrap_or(u32::MAX),
         ..Meta::default()
     };
     // 窓が無い（`from >= to`）なら、castlist を呼ばず、並びもしない。
@@ -279,8 +258,8 @@ async fn collect<'a>(
     } else {
         match relay.queue.enter(deadline).await {
             Ok(turn) => Some(turn),
-            Err(Refusal::Busy) => return Err(Box::new(unavailable("errors.rows.busy", path))),
-            Err(Refusal::Waited) => return Err(Box::new(unavailable("errors.rows.waited", path))),
+            Err(Refusal::Busy) => return Err(Box::new(unavailable("errors.rows.busy"))),
+            Err(Refusal::Waited) => return Err(Box::new(unavailable("errors.rows.waited"))),
         }
     };
     if turn.is_some() {
@@ -293,7 +272,7 @@ async fn collect<'a>(
         // 1 頁も読めずに期限が来た（並んで待つ内に期限を使った）。行が無いのでなく、読めなかったので、
         // 「途中まで」の空の答えにしない。
         if meta.cut == Some(Cut::Time) && meta.castlist_calls == 0 {
-            return Err(Box::new(unavailable("errors.rows.waited", path)));
+            return Err(Box::new(unavailable("errors.rows.waited")));
         }
         if let Some(cut) = meta.cut {
             tracing::warn!(
@@ -302,7 +281,7 @@ async fn collect<'a>(
                 calls = meta.castlist_calls,
                 from = meta.from,
                 to = meta.to,
-                path,
+                path = PATH,
                 "行を途中で切った"
             );
         }

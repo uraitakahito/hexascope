@@ -14,7 +14,7 @@ test('#days で初めの期間が替わり、読む期間と行の数が替わ�
     // 90 日: 40 日前の行も入る。
     [90, SAMPLE.quarter],
   ] as const) {
-    const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
+    const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/frame');
     // hash だけが違う URL は、開き直しにならない。入口の外へ出てから開く（画面は、開いた時に 1 度だけ hash を読む）。
     await page.goto('about:blank');
     await openReady(page, `/#days=${days}`);
@@ -122,7 +122,7 @@ test('開き直す（reload）と、同じ引数のまま読み直す', async ({
   const before = await body(page).getAttribute('data-as-of');
   expect(before).toBeTruthy();
 
-  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
+  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/frame');
   await page.reload();
   await rows;
   await expect(body(page)).toHaveAttribute('data-state', 'ready');

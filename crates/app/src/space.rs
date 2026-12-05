@@ -319,7 +319,9 @@ impl Room {
         self.chosen = self
             .chosen
             .take()
-            .and_then(|(key, _)| key.find(view).map(|i| (key, i)));
+            .and_then(|(key, _)| key.find(view))
+            // data-selected の字は、今の答えの点から作り直す（同じ id の席の名が替わっていれば、今の名）。
+            .and_then(|i| Chosen::of(view, i).map(|chosen| (chosen, i)));
     }
 
     /// 最後に描いた、点 `i` の画面の上の位置。
@@ -1021,8 +1023,8 @@ mod tests {
     fn answer() -> Answer {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
-            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
-            "actors": ["se.1", "tpm.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "withoutCosts": 0,
+            "truncated": false, "truncatedBy": null,
+            "actors": ["se.1", "tpm.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
             "rows": {
                 "t": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"], "actor": [0, 1], "model": [0, 0],
                 "role": [0, 0], "key": [0, 0], "agent": [0, 0], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
@@ -1034,8 +1036,32 @@ mod tests {
     }
 
     #[test]
+    fn 読み直しで選んだ点を引き直すと_data_selected_の字も今の答えの名にする() {
+        // 同じ席の id（actorId）のまま、席の名が替わった答え（review-27）。
+        let mut before = answer();
+        before.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        let mut after = before.clone();
+        after.actors[1] = "tpm.renamed".to_owned();
+        let view = View::from_frame(&hexascope_core::usage_frame(&before, None));
+        let mut room = Room::new(SpaceSlots::default());
+        let chosen = Chosen::of(&view, 1).unwrap();
+        assert!(chosen.text().starts_with("tpm.1|"), "{}", chosen.text());
+        room.chosen = Some((chosen, 1));
+        room.answered(&View::from_frame(&hexascope_core::usage_frame(
+            &after, None,
+        )));
+        let (chosen, i) = room.chosen.clone().expect("同じ id の点を選んだまま");
+        assert_eq!(i, 1);
+        assert!(
+            chosen.text().starts_with("tpm.renamed|"),
+            "{}",
+            chosen.text()
+        );
+    }
+
+    #[test]
     fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
-        let view = View::new(&answer());
+        let view = View::from_frame(&hexascope_core::usage_frame(&answer(), None));
         let mut room = Room::new(SpaceSlots::default());
         let fresh = |room: &mut Room| {
             dots(
@@ -1108,7 +1134,7 @@ mod tests {
         // （CPU の決め（時刻の無い点は窓の外）と同じ）。
         // 時刻の在る点は、期間の初めからの秒。
         let dots = Dots::new(
-            &View::new(&answer()),
+            &View::from_frame(&hexascope_core::usage_frame(&answer(), None)),
             &SpaceSlots::default(),
             lens,
             &[],

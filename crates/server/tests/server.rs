@@ -1,5 +1,5 @@
 //! 受け入れの試験: 本物の binary（hexascope-server）を空いた port で起こし、生の HTTP/1.1 で叩く。
-//! castlist を読む道（`/api/rows`）は、偽の castlist を process の中に立てる道筋の試験（`rows.rs`）で見る。
+//! castlist を読む道（`/api/frame`）は、偽の castlist を process の中に立てる道筋の試験（`frame.rs`）で見る。
 // 試験の道具は同期で書く（async の中ではないので、糸を塞いでも困らない）。
 #![allow(clippy::disallowed_methods)]
 
@@ -26,7 +26,7 @@ fn command(env: &[(&str, &str)]) -> Command {
     command
 }
 
-/// castlist に聞く先の、試験の値。ここの試験は `/api/rows` を呼ばないので、書くだけで、つながない。
+/// castlist に聞く先の、試験の値。ここの試験は `/api/frame` を呼ばないので、書くだけで、つながない。
 const CASTLIST: (&str, &str) = ("HEXASCOPE_CASTLIST_URL", "http://127.0.0.1:9");
 
 /// 起こした hexascope-server。落とす時に止める。

@@ -1,9 +1,8 @@
 //! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする翻訳。
 //!
-//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]。段 1-7）。画面は、まだ
-//! `/api/rows` の答えを、これで frame にする（[`frame_of`]。仮の橋。画面が `/api/frame` を読むようになる段 1-8 で消す）。
-//! 一般のまとめ方（[`crate::points::merge`]）を今の答えで試し、段 1-3a までの画面のまとめ方の写し（`legacy`。試験の時だけ）と
-//! 同じ点になることを確かめるのにも使う。列の記述と手がかりは、ここ 1 つが持つ（`docs/src/protocol/example-usage.json` と同じ）。
+//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]）。画面は、その frame を
+//! 読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりは、ここ 1 つが持つ
+//! （`docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
     Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, Role, Slots, Source, Text,
     ViewName, timestamp,
@@ -18,9 +17,9 @@ const BUCKET_MS: i64 = 10 * 60 * 1000;
 ///
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
 /// USD に、数は `f64` にする。席の id（`actorId`）は、答えが席の id の表（[`Answer::actor_ids`]。server が組んだ答え）を持てば
-/// castlist のアクターの id、持たなければ（`/api/rows` から読んだ答え）席の名の表の番号を字にした物（番号はアクターの id ごとに
+/// castlist のアクターの id、持たなければ（試験の道具が組んだ答え）席の名の表の番号を字にした物（番号はアクターの id ごとに
 /// 振るので、同じ答えの中では id と 1 対 1）。1 回あたりの金額（比の列）は値を持たない
-/// （束ねた点の比は、回の数が 0 なら無い。今の画面は、その点を下の端に置き「—」と書くので、写す側で無い値をそう見せる）。列の長さが足りない行は、今の画面のまとめ方と同じく捨てる
+/// （束ねた点の比は、回の数が 0 なら無い。画面は、その点を下の端に置き「—」と書く）。列の長さが足りない行は捨てる
 /// （どの列も、いちばん短い列の長さまで）。
 pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
     let fields = fields();
@@ -137,17 +136,10 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
     }
 }
 
-/// 画面が読んだ `/api/rows` の答えを、frame にする仮の橋（解説の結びは持たない。画面は解説の URL を `/api/config` から別に読む）。
-///
-/// 段 1-8 で消す（画面が `/api/frame` を読む）。
-pub fn frame_of(answer: &Answer) -> Frame {
-    usage_frame(answer, None)
-}
-
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
 /// 席は、id の列 `actorId`（鍵。画面には出さない）で束ね、名の列 `actor` は遅い行の名を見せる（出し手の違うアクターは
-/// 同じ名を持ちうるので、名で束ねると、今の画面のまとめ方と違う点になる）。
+/// 同じ名を持ちうるので、名で束ねると、別の席が 1 つの点になる）。
 fn fields() -> Vec<Field> {
     let base = |name: &str, kind: FieldType, role: Role| Field {
         name: name.to_owned(),
@@ -229,120 +221,8 @@ fn fields() -> Vec<Field> {
     fields
 }
 
-/// 段 1-3a までの画面のまとめ方（`view::merge` と、決まった欄の点 `Point`）の写し。一般のまとめ方と画面の写しが、
-/// 今までと同じ点を作ることを比べる試験だけが使う（段 1-8 で、橋と一緒に消す）。
-#[cfg(test)]
-pub(crate) mod legacy {
-    use std::collections::HashMap;
-
-    use time::OffsetDateTime;
-    use time::format_description::well_known::Rfc3339;
-
-    use crate::rows::Answer;
-
-    /// 時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
-    pub const FRAME_SECONDS: i64 = 600;
-
-    /// まとめた行（図の点 1 つ）。名の欄は、答えの名の表への番号。
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Point {
-        /// 時刻（UNIX の時刻。ミリ秒）。まとめた行のうち、遅い方。
-        pub t_ms: i64,
-        pub actor: u32,
-        pub model: u32,
-        pub role: u32,
-        pub key: u32,
-        pub agent: u32,
-        pub cost_micro_usd: i64,
-        pub input_tokens: i64,
-        pub output_tokens: i64,
-        pub cache_read_tokens: i64,
-        pub cache_write_tokens: i64,
-        /// 金額の内訳（100 万分の 1 ドル）: cache 読み・cache 書き・出力・入力。
-        pub cache_read_cost_micro_usd: i64,
-        pub cache_write_cost_micro_usd: i64,
-        pub output_cost_micro_usd: i64,
-        pub input_cost_micro_usd: i64,
-        pub turns: i64,
-        pub max_context: i64,
-    }
-
-    /// 答えの `i` 行目を、点にする。時刻を読めない行と、列の長さが足りない行は無い。
-    fn point(answer: &Answer, i: usize) -> Option<Point> {
-        let rows = &answer.rows;
-        let t = OffsetDateTime::parse(rows.t.get(i)?, &Rfc3339).ok()?;
-        Some(Point {
-            t_ms: i64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok()?,
-            actor: *rows.actor.get(i)?,
-            model: *rows.model.get(i)?,
-            role: *rows.role.get(i)?,
-            key: *rows.key.get(i)?,
-            agent: *rows.agent.get(i)?,
-            cost_micro_usd: *rows.cost_micro_usd.get(i)?,
-            input_tokens: *rows.input_tokens.get(i)?,
-            output_tokens: *rows.output_tokens.get(i)?,
-            cache_read_tokens: *rows.cache_read_tokens.get(i)?,
-            cache_write_tokens: *rows.cache_write_tokens.get(i)?,
-            cache_read_cost_micro_usd: *rows.cache_read_cost_micro_usd.get(i)?,
-            cache_write_cost_micro_usd: *rows.cache_write_cost_micro_usd.get(i)?,
-            output_cost_micro_usd: *rows.output_cost_micro_usd.get(i)?,
-            input_cost_micro_usd: *rows.input_cost_micro_usd.get(i)?,
-            turns: *rows.turns.get(i)?,
-            max_context: *rows.max_context.get(i)?,
-        })
-    }
-
-    /// 行をまとめる。同じ席・同じ時の枠（[`FRAME_SECONDS`]）・同じモデル・同じ手伝いの種類の行を 1 つにし、数は足し、
-    /// `maxContext` は大きい方、時刻は遅い方（役割と課題は、その遅い方の行の物）を取る。並びは、鍵が初めて出た順。
-    /// 時刻を読めない行と、列の長さが足りない行は捨てる。
-    pub fn merge(answer: &Answer) -> Vec<Point> {
-        let mut points: Vec<Point> = Vec::new();
-        // 鍵（席・時の枠・モデル・手伝いの種類）→ `points` の中の位置。
-        let mut seen: HashMap<(u32, i64, u32, u32), usize> = HashMap::new();
-        for i in 0..answer.rows.len() {
-            let Some(row) = point(answer, i) else {
-                continue;
-            };
-            let frame = row.t_ms.div_euclid(FRAME_SECONDS * 1000);
-            let at = *seen
-                .entry((row.actor, frame, row.model, row.agent))
-                .or_insert(points.len());
-            let Some(p) = points.get_mut(at) else {
-                points.push(row);
-                continue;
-            };
-            if row.t_ms > p.t_ms {
-                p.t_ms = row.t_ms;
-                p.role = row.role;
-                p.key = row.key;
-            }
-            p.cost_micro_usd = p.cost_micro_usd.saturating_add(row.cost_micro_usd);
-            p.input_tokens = p.input_tokens.saturating_add(row.input_tokens);
-            p.output_tokens = p.output_tokens.saturating_add(row.output_tokens);
-            p.cache_read_tokens = p.cache_read_tokens.saturating_add(row.cache_read_tokens);
-            p.cache_write_tokens = p.cache_write_tokens.saturating_add(row.cache_write_tokens);
-            p.cache_read_cost_micro_usd = p
-                .cache_read_cost_micro_usd
-                .saturating_add(row.cache_read_cost_micro_usd);
-            p.cache_write_cost_micro_usd = p
-                .cache_write_cost_micro_usd
-                .saturating_add(row.cache_write_cost_micro_usd);
-            p.output_cost_micro_usd = p
-                .output_cost_micro_usd
-                .saturating_add(row.output_cost_micro_usd);
-            p.input_cost_micro_usd = p
-                .input_cost_micro_usd
-                .saturating_add(row.input_cost_micro_usd);
-            p.turns = p.turns.saturating_add(row.turns);
-            p.max_context = p.max_context.max(row.max_context);
-        }
-        points
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::legacy::{self, Point};
     use super::*;
     use crate::frame::{Column, Explain};
     use crate::points::{Merged, MergedColumn, merge};
@@ -435,70 +315,14 @@ mod tests {
         }
     }
 
-    fn close(a: Option<f64>, b: f64, what: &str) {
-        let a = a.unwrap_or_else(|| panic!("{what} が無い"));
-        assert!((a - b).abs() < 1e-9, "{what}: {a} と {b}");
-    }
-
-    /// 一般のまとめ方（橋を通した frame）が、今の画面のまとめ方と、点ごと・列ごとに同じことを確かめる。
-    fn same(a: &Answer) {
-        let points: Vec<Point> = legacy::merge(a);
-        let m = merge(&frame_of(a));
-        assert_eq!(m.len(), points.len(), "{m:#?}\n{points:#?}");
-        let names = |table: &[String], n: u32| table[n as usize].clone();
-        for (i, p) in points.iter().enumerate() {
-            assert_eq!(m.t_ms[i], Some(p.t_ms), "点 {i} の時刻");
-            for (field, table, n) in [
-                ("actor", &a.actors, p.actor),
-                ("model", &a.models, p.model),
-                ("role", &a.roles, p.role),
-                ("key", &a.keys, p.key),
-                ("agent", &a.agents, p.agent),
-            ] {
-                let (got, index) = category(&m, field);
-                assert_eq!(names(got, index[i]), names(table, n), "点 {i} の {field}");
-            }
-            for (field, micro) in [
-                ("cost", p.cost_micro_usd),
-                ("cacheReadCost", p.cache_read_cost_micro_usd),
-                ("cacheWriteCost", p.cache_write_cost_micro_usd),
-                ("outputCost", p.output_cost_micro_usd),
-                ("inputCost", p.input_cost_micro_usd),
-            ] {
-                close(numbers(&m, field)[i], micro as f64 / 1e6, field);
-            }
-            for (field, n) in [
-                ("inputTokens", p.input_tokens),
-                ("outputTokens", p.output_tokens),
-                ("cacheReadTokens", p.cache_read_tokens),
-                ("cacheWriteTokens", p.cache_write_tokens),
-                ("turns", p.turns),
-                ("maxContext", p.max_context),
-            ] {
-                assert_eq!(numbers(&m, field)[i], Some(n as f64), "点 {i} の {field}");
-            }
-            // 1 回あたりの金額: 今の画面は、回の数が 0 の点を値の無い物として書く（字は「—」）。
-            let per = numbers(&m, "costPerResponse")[i];
-            if p.turns > 0 {
-                close(
-                    per,
-                    p.cost_micro_usd as f64 / 1e6 / p.turns as f64,
-                    "costPerResponse",
-                );
-            } else {
-                assert_eq!(per, None, "点 {i} の costPerResponse");
-            }
-        }
-    }
-
     #[test]
-    fn 橋の列と手がかりは_docs_の例と同じ() {
+    fn 翻訳の列と手がかりは_docs_の例と同じ() {
         let example = Frame::parse(EXAMPLE).unwrap();
-        let frame = frame_of(&Answer::default());
+        let frame = usage_frame(&Answer::default(), None);
         assert_eq!(frame.fields, example.fields);
         assert_eq!(frame.source, example.source);
         assert_eq!(frame.table, example.table);
-        // 解説の URL は server の設定から来るので、橋は持たない。
+        // 解説の URL は server の設定から来るので、渡さなければ持たない。
         assert_eq!(
             example.hints.explain,
             Some(Explain {
@@ -518,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn 橋の値は_時刻をミリ秒_名を字_額を_usd_にする() {
+    fn 翻訳の値は_時刻をミリ秒_名を字_額を_usd_にする() {
         let mut a = answer(&[
             R {
                 t: "2026-12-04T10:03:00Z",
@@ -543,7 +367,7 @@ mod tests {
         a.as_of = Some("2026-12-04T20:00:00.123Z".to_owned());
         a.truncated = true;
         a.truncated_by = Some(Cut::Pages);
-        let frame = frame_of(&a);
+        let frame = usage_frame(&a, None);
         assert_eq!(frame.from, a.from);
         assert_eq!(frame.to, a.to);
         assert_eq!(frame.as_of, a.as_of);
@@ -614,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn 橋は_列の長さが足りない行と_名の表に無い番号を_今のまとめ方と同じに扱う() {
+    fn 翻訳は_列の長さが足りない行を捨て_名の表に無い番号は名の無い値にする() {
         let mut a = answer(&[
             BASE,
             R {
@@ -624,12 +448,12 @@ mod tests {
         ]);
         // 2 行目だけ、数の列が 1 つ足りない（今のまとめ方は、その行を捨てる）。
         a.rows.turns.pop();
-        assert_eq!(frame_of(&a).rows(), 1);
-        same(&a);
+        assert_eq!(usage_frame(&a, None).rows(), 1);
+        assert_eq!(merge(&usage_frame(&a, None)).len(), 1);
         // 名の表に無い番号は、名の無い行（束ねた点では「（無し）」）。
         let mut a = answer(&[BASE]);
         a.rows.role[0] = 9;
-        let frame = frame_of(&a);
+        let frame = usage_frame(&a, None);
         assert_eq!(
             frame.columns[frame.index("role").unwrap()],
             Column::Text(vec![None])
@@ -640,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn 今のまとめ方と同じ_席_枠_モデル_手伝いの種類で束ね_数は足し_文脈は大きい方_時刻は遅い方() {
+    fn 席_枠_モデル_手伝いの種類で束ねる() {
         // view.rs の試験と同じ行。
         let full = R {
             cost: 100,
@@ -692,46 +516,12 @@ mod tests {
                 ..full
             },
         ]);
-        assert_eq!(legacy::merge(&a).len(), 5);
-        same(&a);
+        // 席・枠・モデル・手伝いの種類で束ねた点の中身は、view.rs の同じ行の試験で見る。
+        assert_eq!(merge(&usage_frame(&a, None)).len(), 5);
     }
 
     #[test]
-    fn 今のまとめ方と同じ_日をまたぐ枠と_読めない時刻の行と_行の無い答え() {
-        same(&answer(&[
-            R {
-                t: "2026-11-22T23:59:59Z",
-                ..BASE
-            },
-            R {
-                t: "2026-11-23T00:00:00Z",
-                ..BASE
-            },
-            R {
-                t: "2026-11-23T00:09:00Z",
-                ..BASE
-            },
-        ]));
-        same(&answer(&[
-            BASE,
-            R {
-                t: "きのう",
-                actor: "se.2",
-                ..BASE
-            },
-            R {
-                actor: "se.3",
-                ..BASE
-            },
-        ]));
-        let empty = Answer::default();
-        assert!(legacy::merge(&empty).is_empty());
-        assert!(merge(&frame_of(&empty)).is_empty());
-        same(&empty);
-    }
-
-    #[test]
-    fn 今のまとめ方と同じ_1_つの枠に席_モデル_手伝いの種類がいくつも() {
+    fn _1_つの枠に席_モデル_手伝いの種類がいくつも在れば別の点() {
         let mut rows = Vec::new();
         let times = [
             "2026-11-22T10:00:00Z",
@@ -767,12 +557,11 @@ mod tests {
         }
         let a = answer(&rows);
         // 10:00〜10:10 の 8 つの鍵と、10:10〜10:20 の 8 つの鍵。
-        assert_eq!(legacy::merge(&a).len(), 16);
-        same(&a);
+        assert_eq!(merge(&usage_frame(&a, None)).len(), 16);
     }
 
     #[test]
-    fn 今のまとめ方と同じ_同じ時刻の行の役割と課題は先に来た行の物_回の数が_0_の比は無い() {
+    fn 同じ時刻の行の役割と課題は先に来た行の物_回の数が_0_の比は無い() {
         let a = answer(&[
             R {
                 t: "2026-11-22T10:01:00Z",
@@ -813,17 +602,17 @@ mod tests {
                 ..BASE
             },
         ]);
-        let points = legacy::merge(&a);
-        assert_eq!(points.len(), 2);
-        assert_eq!(a.roles[points[0].role as usize], "tpm");
-        assert_eq!(a.keys[points[0].key as usize], "t-2");
-        same(&a);
-        let m = merge(&frame_of(&a));
+        let m = merge(&usage_frame(&a, None));
+        assert_eq!(m.len(), 2);
+        let (roles, index) = category(&m, "role");
+        assert_eq!(roles[index[0] as usize], "tpm");
+        let (keys, index) = category(&m, "key");
+        assert_eq!(keys[index[0] as usize], "t-2");
         assert_eq!(numbers(&m, "costPerResponse"), [None, None]);
     }
 
     #[test]
-    fn 今のまとめ方と同じ_同じ名の別の席は別の点() {
+    fn 同じ名の別の席は別の点() {
         let mut a = answer(&[
             R { cost: 100, ..BASE },
             R {
@@ -841,13 +630,11 @@ mod tests {
         a.actors.push("se.1".to_owned());
         a.rows.actor[1] = 1;
         assert_eq!(a.actors, ["se.1", "se.1"]);
-        let points = legacy::merge(&a);
-        assert_eq!(points.len(), 2);
-        same(&a);
-        let m = merge(&frame_of(&a));
+        let m = merge(&usage_frame(&a, None));
+        assert_eq!(m.len(), 2);
         assert_eq!(numbers(&m, "cost"), [Some(0.0005), Some(0.0002)]);
         // 席の名の列は鍵でなく、遅い行の名を見せる。id の列は画面に出さない。
-        let frame = frame_of(&a);
+        let frame = usage_frame(&a, None);
         let actor = &frame.fields[frame.index("actor").unwrap()];
         assert!(!actor.key && !actor.hidden);
         let id = &frame.fields[frame.index("actorId").unwrap()];
@@ -864,8 +651,8 @@ mod tests {
             },
             BASE,
         ]);
-        // 読んだ答え（`/api/rows`）は id の表を持たない: 番号の字。
-        let frame = frame_of(&a);
+        // id の表を持たない答え（試験の道具が組んだ物）: 番号の字。
+        let frame = usage_frame(&a, None);
         let ids = |frame: &Frame| frame.columns[frame.index("actorId").unwrap()].clone();
         assert_eq!(
             ids(&frame),
@@ -882,9 +669,9 @@ mod tests {
                 Some("019a-se".into())
             ])
         );
-        assert_eq!(frame, frame_of(&a));
+        assert_eq!(frame, usage_frame(&a, None));
         // 束ね方は、番号の時と同じ。
-        same(&a);
+        assert_eq!(merge(&frame).len(), merge(&usage_frame(&a, None)).len());
     }
 
     #[test]
@@ -988,13 +775,12 @@ mod tests {
                 ..BASE
             },
         ]);
-        let m = merge(&frame_of(&a));
+        let m = merge(&usage_frame(&a, None));
         assert_eq!(category(&m, "actor").0, a.actors);
         assert_eq!(category(&m, "model").0, a.models);
-        // 束ねて消えた行の役割（tpm）も、表には残る（今の画面のカテゴリの並びと同じ）。
+        // 束ねて消えた行の役割（tpm）も、表には残る。
         assert_eq!(category(&m, "role").0, a.roles);
         assert_eq!(category(&m, "key").0, a.keys);
         assert_eq!(category(&m, "agent").0, a.agents);
-        same(&a);
     }
 }

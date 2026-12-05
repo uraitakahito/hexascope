@@ -4,7 +4,7 @@ import { DOWN, body, collectProblems } from './helpers';
 
 test('castlist に届かない時は、初めの読みが 502 で、data-state が error になる', async ({ page }) => {
   const problems = collectProblems(page);
-  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
+  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/frame');
   await page.goto(`${DOWN}/`);
   expect((await rows).status()).toBe(502);
   await expect(body(page)).toHaveAttribute('data-state', 'error');

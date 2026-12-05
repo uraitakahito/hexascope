@@ -201,7 +201,7 @@ pub struct Hints {
     pub scatter: Slots,
     /// 空間の初めの割り当て。
     pub space: Slots,
-    /// 主の量（`measure` の列の番号）。
+    /// 主の量（隠していない `measure` の列の番号）。
     pub primary: Option<usize>,
     /// 名の欄に結ぶ解説。
     pub explain: Option<Explain>,
@@ -1335,7 +1335,8 @@ fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
     Hints {
         scatter: slots("scatter", false),
         space: slots("space", true),
-        primary: find(obj.get("primary"), Some(Role::Measure)),
+        // 主の量は、隠していない measure の列（時の帯・カテゴリの並び・表の並べ替えが同じ列を使う。表に出ない列で並べない）。
+        primary: find(obj.get("primary"), Some(Role::Measure)).filter(|i| !fields[*i].hidden),
         explain,
         views,
     }
@@ -1811,6 +1812,19 @@ mod tests {
         assert_eq!(frame.hints.primary, None);
         assert_eq!(frame.hints.explain, None);
         assert_eq!(frame.hints.views, Some(vec![ViewName::Space]));
+    }
+
+    #[test]
+    fn 手がかりの_primary_が隠した_measure_の列なら捨てる() {
+        let mut v = with_field(
+            json!({"name": "secret", "type": "number", "role": "measure", "hidden": true}),
+            json!([1.0, 2.0]),
+        );
+        v["hints"] = json!({"primary": "secret"});
+        assert_eq!(read(v.clone()).unwrap().hints.primary, None);
+        // 隠していなければ使う。
+        v["fields"][3]["hidden"] = json!(false);
+        assert_eq!(read(v).unwrap().hints.primary, Some(3));
     }
 
     #[test]

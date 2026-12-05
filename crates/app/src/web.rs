@@ -1,7 +1,7 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
 //! ここは薄い層: 初めの状態（期間・画面・欄の割り当て）を URL の `#` の引数から決め、空間の点の GPU の描き手を画面に渡し、
-//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/rows` を読み、答えか訳を画面に渡す。
+//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame` を読み、frame か訳を画面に渡す。
 //! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
 //! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
@@ -10,21 +10,19 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hexascope_core::Answer;
+use hexascope_core::Frame;
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
-use crate::state::{
-    Docs, Failure, Request, Start, Status, hash_with_lang, read, read_config, read_docs,
-};
+use crate::state::{Docs, Failure, Request, Status, hash_with_lang, read, read_config, read_docs};
 use crate::{App, theme};
 
 /// 画面を描いている間、次の読み直しの時を見るために、描き直す間。
 const TICK: Duration = Duration::from_secs(5);
 
 /// 読んだ結果の置き場（読み終えた側が置き、描く側が取る）。
-type Inbox = Arc<Mutex<Option<Result<Answer, Failure>>>>;
+type Inbox = Arc<Mutex<Option<Result<Frame, Failure>>>>;
 
 /// 解説の読みの結果の置き場。
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
@@ -68,7 +66,7 @@ impl WebHandle {
                         .as_ref()
                         .ok_or("eframe did not provide a wgpu render state")?;
                     Ok(Box::new(Shell {
-                        app: App::starting(start())
+                        app: App::starting(&hash())
                             .with_lang(lang())
                             .with_renderer(Box::new(Gpu::new(state))),
                         ..Shell::default()
@@ -79,12 +77,12 @@ impl WebHandle {
     }
 }
 
-/// 初めの状態。入口の URL の `#` の引数（`location.hash`）を、開いた時に 1 度だけ読む。読めなければ既定。
-fn start() -> Start {
-    let hash = web_sys::window()
+/// 入口の URL の `#` から後ろの字（`location.hash`）。開いた時に 1 度だけ読む（初めの状態は、これで決める。
+/// [`App::starting`]）。読めなければ空（既定）。
+fn hash() -> String {
+    web_sys::window()
         .and_then(|window| window.location().hash().ok())
-        .unwrap_or_default();
-    Start::parse(&hash, crate::state::usage())
+        .unwrap_or_default()
 }
 
 /// 初めの言語。`boot.js` が `<html lang>` に書いた物（`ja`・`en`）。読めなければ日本語。
@@ -131,7 +129,7 @@ impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let result = self.inbox.lock().ok().and_then(|mut inbox| inbox.take());
         match result {
-            Some(Ok(answer)) => self.app.loaded(answer),
+            Some(Ok(frame)) => self.app.loaded(&frame),
             Some(Err(why)) => self.app.failed(why),
             None => {}
         }
@@ -168,13 +166,13 @@ impl eframe::App for Shell {
     }
 }
 
-/// `/api/rows` を読み、結果を `inbox` に置いて、描き直しを求める。
+/// `/api/frame` を読み、結果を `inbox` に置いて、描き直しを求める。
 fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     ehttp::fetch(ehttp::Request::get(request.path()), move |response| {
         let result = match response {
             Ok(response) => read(response.status, &response.bytes),
             Err(error) => {
-                log::warn!("/api/rows を読めない: {error}");
+                log::warn!("/api/frame を読めない: {error}");
                 Err(Failure::Connect)
             }
         };
