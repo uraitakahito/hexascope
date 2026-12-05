@@ -482,8 +482,26 @@ pub struct Bands {
 
 /// 軸 1 本の区画と境の線。カテゴリでない欄と、名の無い欄は無し。
 pub fn bands(view: &View, axis: impl AxisRef) -> Option<Bands> {
-    let _ = (view, axis);
-    None
+    let axis = view.axis(axis);
+    if view.kind(axis.column) != Some(Kind::Category) {
+        return None;
+    }
+    let n = view.categories(axis.column).len();
+    if n == 0 {
+        return None;
+    }
+    let cells = (0..n)
+        .map(|i| {
+            let at = i as f64;
+            Cell {
+                lo: at - 0.5,
+                hi: at + 0.5,
+                fill: i % 2 == 0,
+            }
+        })
+        .collect();
+    let dividers = (1..n).map(|i| i as f64 - 0.5).collect();
+    Some(Bands { cells, dividers })
 }
 
 /// 帯を描く面（3D の、床と 2 枚の奥の壁）。
@@ -502,8 +520,12 @@ pub enum Plane {
 /// x に沿う壁は x、でなければ z。y に沿う壁は y、でなければ z。どれも描かなければ無し。
 /// 境の線は塗る軸に依らず、帯を描く軸で、その面を張る物にはみな引く（画面が決める）。
 pub fn painted(plane: Plane, banded: [bool; 3]) -> Option<usize> {
-    let _ = (plane, banded);
-    None
+    let order = match plane {
+        Plane::Floor => [0, 1],
+        Plane::WallX => [0, 2],
+        Plane::WallY => [1, 2],
+    };
+    order.into_iter().find(|&k| banded[k])
 }
 
 /// 3D の軸 `k`（0・1・2）の区画 1 つの、画面の上の長さ（画面の点の単位）。箱の中心を通る軸の向きの線分（長さは辺の 2 倍
@@ -511,14 +533,29 @@ pub fn painted(plane: Plane, banded: [bool; 3]) -> Option<usize> {
 /// 今の目でなく既定の目で量るので、回しても寄っても替わらない（閾の近くで帯が点いたり消えたりしない）。
 /// 写らない・名の無い時は 0。
 pub fn cell_length(edges: [f32; 3], k: usize, n: usize, rect: Rect) -> f32 {
-    let _ = (edges, k, n, rect);
-    0.0
+    if k >= 3 || n == 0 || !(rect.width() > 0.0 && rect.height() > 0.0) {
+        return 0.0;
+    }
+    let m = Eye::default().matrix(rect.aspect());
+    let end = |sign: f32| {
+        let mut p = [0.0; 3];
+        p[k] = sign * edges[k];
+        project(&m, p, rect)
+    };
+    let (Some(from), Some(to)) = (end(-1.0), end(1.0)) else {
+        return 0.0;
+    };
+    let length = (to.x - from.x).hypot(to.y - from.y) / n as f32;
+    if length.is_finite() { length } else { 0.0 }
 }
 
 /// 3D の軸ごとに、帯と境の線を描くか: カテゴリの欄で、区画 1 つの長さ（[`cell_length`]）が [`BAND_MIN`] 以上の軸。
 pub fn banded(view: &View, axes: Axes, edges: [f32; 3], rect: Rect) -> [bool; 3] {
-    let _ = (view, axes, edges, rect);
-    [false; 3]
+    let axes = axes.axes();
+    [0, 1, 2].map(|k| {
+        view.kind(axes[k].column) == Some(Kind::Category)
+            && cell_length(edges, k, view.categories(axes[k].column).len(), rect) >= BAND_MIN
+    })
 }
 
 /// 軸の目盛り 1 つ。
