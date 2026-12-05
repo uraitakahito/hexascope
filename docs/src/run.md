@@ -38,7 +38,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
 - `HEXASCOPE_AGENT_DOCS_URL` は、手伝いの種類の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「手伝いの種類の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
-- **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/rows` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、図と表に何も出さず、帯で行の数を知らせる（[概要](index.md) の「額の内訳」）。
+- **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/frame` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、frame の行は 0 で、画面は「この期間に、使用量の行は有りません。」と出す（[概要](index.md) の「額の内訳」）。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8804:8080` と書くと LAN に開く。
@@ -58,7 +58,7 @@ container start hexascope
 
 1. 今の版を見る: `curl -s http://127.0.0.1:8804/healthz` の `version`。
 2. [CHANGELOG.md](https://github.com/uraitakahito/hexascope/blob/main/CHANGELOG.md) の、今の版より後から上げる版までの節を読む。各節の「動かし方」の行に、その版に上げる時に替える物（image・設定（環境変数）・container の名・口）を書いてある（節の頭の 1 文にも、castlist の要る版と、前と同じ物を書いてある）。替える物があれば、6 の命令をそれに合わせる。
-3. castlist が、上げる版の要る版より古ければ、先に castlist を上げる（古い castlist に向けると、hexascope は起きるが `/api/rows` が 502 になる）。
+3. castlist が、上げる版の要る版より古ければ、先に castlist を上げる（古い castlist に向けると、hexascope は起きるが `/api/frame` が 502 になる）。
 4. image を取り、digest を見る:
 
    ```sh
