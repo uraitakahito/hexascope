@@ -3087,7 +3087,7 @@ fn 空間で_x_と_y_をそろえると辺の比が幅の比になり_そろえ�
     assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1・Z は伸ばす");
 }
 
-/// 手伝いの種類の解説の見本（docs の `agents.json` を読んで確かめた表）。`main` だけを持つ（`Explore` は持たない）。
+/// agent type の解説の見本（docs の `agents.json` を読んで確かめた表）。`main` だけを持つ（`Explore` は持たない）。
 fn docs() -> hexascope_core::AgentDocs {
     let raw = serde_json::from_value(json!({
         "version": 1,
@@ -3095,7 +3095,7 @@ fn docs() -> hexascope_core::AgentDocs {
         "agents": [{
             "name": "main",
             "url": "https://docs.example/roster/agents/#main",
-            "summary": "席の本体の会話。手伝いでない回。"
+            "summary": "席の本体の会話。subagent でない回。"
         }]
     }))
     .unwrap();
@@ -3131,7 +3131,7 @@ fn 解説は_開いて初めの_1_度と_読み直すの後に読み_読む間�
 }
 
 #[test]
-fn 右の盤は_手伝いの種類の下に_docs_の要約と_link_を出し_無い名は解説なしと頁への_link() {
+fn 右の盤は_agent_type_の下に_docs_の要約と_link_を出し_無い名は解説なしと頁への_link() {
     // 解説を読めていない時は、今のまま（要約も link も出さない）。
     let mut harness = space(answer(sample()));
     let at = spot(&harness, 2);
@@ -3142,10 +3142,20 @@ fn 右の盤は_手伝いの種類の下に_docs_の要約と_link_を出し_無
     // 読めた: 点 2 は main なので、要約と、節への link。
     harness.state_mut().docs_loaded(Docs::Ready(docs()));
     harness.run();
-    assert!(shown(&harness, "席の本体の会話。手伝いでない回。"));
+    assert!(shown(&harness, "席の本体の会話。subagent でない回。"));
     let link = harness.get_by_label(DOCS_LINK);
     assert_eq!(link.accesskit_node().role(), Role::Link);
     assert!(!shown(&harness, DOCS_NONE));
+    // link は、用語の項の link と同じく、押すと入口が取り出す所に積む（入口が opener を渡さずに開く。egui の Hyperlink で開かない）。
+    assert!(
+        harness.state_mut().take_opens().is_empty(),
+        "押すまでは積まない"
+    );
+    press(&mut harness, DOCS_LINK);
+    assert_eq!(
+        harness.state_mut().take_opens(),
+        vec!["https://docs.example/roster/agents/#main".to_owned()]
+    );
     // Explore の点（行 2。点 0〜3 のどれか）を選ぶと、docs に無い名なので「docs に解説なし」と、頁への link。
     let explore = (0..4)
         .find(|&i| {
@@ -3549,7 +3559,7 @@ fn explained(frame: &str) -> Harness<'static, App> {
     harness
 }
 
-const MAIN_SUMMARY: &str = "席の本体の会話。手伝いでない回。";
+const MAIN_SUMMARY: &str = "席の本体の会話。subagent でない回。";
 
 #[test]
 fn 解説は_explain_の列に結び_explain_の_url_が設定と違うか_explain_が無ければ出さない() {

@@ -374,7 +374,7 @@ pub struct App {
     polled_at: Option<i64>,
     /// 最後の枚で、散布図の指の下に在った点。
     hovered: Option<usize>,
-    /// 押された用語の項の link の URL（[`App::take_opens`] で入口が取り出して開く）。
+    /// 押された link（用語の項・agent type の解説）の URL（[`App::take_opens`] で入口が取り出して開く）。
     opens: Vec<String>,
     /// 最後に描いた散布図の、図の座標と画面の写し。
     plotted: Option<egui_plot::PlotTransform>,
@@ -394,7 +394,7 @@ pub struct App {
     sheet: Sheet,
     /// 上の帯の、名（hexascope）の後ろから「読み直す」までの幅（前の枚で量った物。狭い窓で名を落とすかを決める）。
     top_rest: f32,
-    /// 手伝いの種類の解説（roster の docs から、開いている間だけ読む。hexascope は持たない）。
+    /// agent type の解説（roster の docs から、開いている間だけ読む。hexascope は持たない）。
     docs: Docs,
     /// 解説を読み始めたか（開いて初めの 1 度）。
     docs_asked: bool,
@@ -411,7 +411,7 @@ impl App {
         Self::default()
     }
 
-    /// 押された用語の項の link の URL を取り出す（取り出した後は空）。ブラウザの入口が毎枚呼び、新しい tab で開く
+    /// 押された link（用語の項・agent type の解説）の URL を取り出す（取り出した後は空）。ブラウザの入口が毎枚呼び、新しい tab で開く
     /// （開く側は opener を渡さない）。画面は URL の先を読まない。
     pub fn take_opens(&mut self) -> Vec<String> {
         std::mem::take(&mut self.opens)
@@ -755,7 +755,7 @@ impl App {
         }
     }
 
-    /// 解説（手伝いの種類の docs）を今読み始めるべきなら真（開いて初めの 1 度と、「読み直す」・「もう 1 度」の後）。
+    /// 解説（agent type の docs）を今読み始めるべきなら真（開いて初めの 1 度と、「読み直す」・「もう 1 度」の後）。
     /// 真を返した時から、[`App::docs_loaded`] を渡されるまでが読んでいる間（前に読めた表は、その間も出したまま）。
     /// 読んでいる間は偽（読み直しの求めは残し、届いた後に読む）。
     pub fn docs_request(&mut self) -> bool {
@@ -1398,7 +1398,7 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(10.0))
             .show(ui, |ui| self.center(ui));
-        // この枚で押された用語の link の URL を、入口が取り出す所へ移す（[`term_link`]）。
+        // この枚で押された link の URL を、入口が取り出す所へ移す（[`term_link`]・[`queue_open`]）。
         if let Some(urls) = ui
             .ctx()
             .data_mut(|d| d.remove_temp::<Vec<String>>(opened_id()))
@@ -2265,13 +2265,22 @@ fn slot(
     }
 }
 
-/// 用語の項を開く時に `window.open` へ渡す features。opener も referrer も渡さない（開いた頁が `window.opener` で
+/// 用語の項と agent type の解説を開く時に `window.open` へ渡す features。opener も referrer も渡さない（開いた頁が `window.opener` で
 /// この tab を動かせないように）。ブラウザの入口（`web.rs`）が使い、試験が字を確かめる。
 pub const OPEN_FEATURES: &str = "noopener,noreferrer";
 
-/// 押された用語の link の URL を、描く間だけ置く egui の一時の置き場の id。
+/// 押された link（用語の項・agent type の解説）の URL を、描く間だけ置く egui の一時の置き場の id。
 fn opened_id() -> egui::Id {
     egui::Id::unique("hexascope-opened-terms")
+}
+
+/// 押された link の URL を [`opened_id`] の置き場に積む。[`App::ui`] が描いた後に取り出し、[`App::take_opens`] で入口が
+/// 新しい tab で開く（opener も referrer も渡さない。[`OPEN_FEATURES`]）。egui の `Hyperlink` は opener を渡して開くので使わない。
+pub(crate) fn queue_open(ctx: &egui::Context, url: String) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<String>>(opened_id())
+            .push(url)
+    });
 }
 
 /// 割り当ての欄（置き場の id と列の id。空の列の id は無い欄）のうち、用語の項の在る物を `<置き場>=<URL>` で空白に並べる
@@ -2302,11 +2311,7 @@ pub(crate) fn term_link(
             let name = t_args("term-open-for", &[("dim", label.into())]);
             link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
             if link.clicked() {
-                let url = term.url.clone();
-                ui.ctx().data_mut(|d| {
-                    d.get_temp_mut_or_default::<Vec<String>>(opened_id())
-                        .push(url)
-                });
+                queue_open(ui.ctx(), term.url.clone());
             }
             ui.label(mute(&term.host));
         }
@@ -3071,7 +3076,7 @@ pub(crate) fn tooltip(
 }
 
 /// 点 `i` の吹き出しの字の組み。解説（`doc`: 結ぶ列の番号と、その値の解説）は、結ぶ列の行の後に足す（[`hover_lines`]。
-/// 使用量の吹き出し（`point-hover`）は、結ぶ列が手伝いの種類の時だけ）。
+/// 使用量の吹き出し（`point-hover`）は、結ぶ列が agent type の時だけ）。
 fn point_job(
     view: &View,
     i: usize,
@@ -3105,7 +3110,7 @@ fn hover_text(view: &View, i: usize) -> String {
 }
 
 /// 点の吹き出しの行（その行の列と字）。使用量の frame（[`usage_hover`]）は `point-hover` の訳に点 `i` の欄の字を差し込んだ物を
-/// 行に分け、2 行目（「モデル ・ 手伝いの種類」。ja.ftl・en.ftl とも同じ並び）を手伝いの種類の列の行にする（ほかの行は列を
+/// 行に分け、2 行目（「モデル ・ agent type」。ja.ftl・en.ftl とも同じ並び）を agent type の列の行にする（ほかの行は列を
 /// 持たない）。ほかの frame は、出す列（[`listed`]）ごとに `名: 値` の 1 組（名や値に改行が在っても、1 つの列の組のまま。
 /// 解説の行は、その列の組の後に入る）。
 fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
@@ -3157,7 +3162,7 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
         .collect()
 }
 
-/// 凡例の hover の 1 行: 手伝いの種類 `name` の docs の要約か、「docs に解説なし」。
+/// 凡例の hover の 1 行: agent type `name` の docs の要約か、「docs に解説なし」。
 fn agent_doc_line(docs: &AgentDocs, name: &str) -> String {
     docs.get(name)
         .map_or_else(|| t("agent-docs-none"), |doc| doc.summary.clone())
@@ -3476,12 +3481,12 @@ mod tests {
     }
 
     #[test]
-    fn 吹き出しの解説の行は_本物の訳の_2_行目_手伝いの種類の行_の下に入る() {
+    fn 吹き出しの解説の行は_本物の訳の_2_行目_agent_type_の行_の下に入る() {
         for lang in [Lang::Ja, Lang::En] {
             crate::i18n::set(lang);
             let text = hover_text(&view(), 0);
             let lines: Vec<&str> = text.split('\n').collect();
-            // 見本の点の手伝いの種類は main。訳の 2 行目が「モデル ・ 手伝いの種類」の行。
+            // 見本の点の agent type は main。訳の 2 行目が「モデル ・ agent type」の行。
             assert!(lines[1].ends_with("main"), "{lang:?}: {text}");
             assert!(
                 lines.iter().skip(2).all(|l| !l.contains("main")),

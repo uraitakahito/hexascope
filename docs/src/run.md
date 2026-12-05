@@ -21,7 +21,7 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 |---|---|---|
 | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080`（image の既定のままでよい） |
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（必ず書く） |
-| `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL。画面（ブラウザ）が直に読む | 無い（解説を出さない） |
+| `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL。画面（ブラウザ）が直に読む | 無い（解説を出さない） |
 | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`。例 8804 では `http://127.0.0.1:8808`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書き、画面の欄の ℹ と右の盤に用語集への link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない | 無い（`term` を書かない） |
 | `HEXASCOPE_SOURCES` | 外の源（受け渡しの frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（例 `ci-runs=http://ci-frames.box:8080/frames/ci,deploys=http://deploys.box:9000`）。server が読み、`/api/frame?source=<名>` で中継する | 無い（源は castlist だけ） |
 
@@ -49,7 +49,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
 - `HEXASCOPE_CASTLIST_GLOSSARY_URL` は、用語集の道具（OpenMetadata）の口。開くのは見る人のブラウザなので、host の口（`127.0.0.1:8808`）で書く（container の名ではない）。OpenMetadata が起きていない機械では書かない（書くと、開けない link が出る）。
-- `HEXASCOPE_AGENT_DOCS_URL` は、手伝いの種類の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「手伝いの種類の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
+- `HEXASCOPE_AGENT_DOCS_URL` は、agent type の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「agent type の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
 - **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う。2.4.0 で足した行の `totalInputTokens` は、無ければ欄「total input tokens の和」と「1 リクエストあたりの total input tokens」が空になるだけ）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/frame` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、frame の行は 0 で、画面は「この期間に、使用量の行は有りません。」と出す（[概要](index.md) の「額の内訳」）。
 
 > [!WARNING]

@@ -333,7 +333,7 @@ const SOURCE: &str = "big-frames";
 /// castlist と同じ期間（31 日）。外の源の frame の `from`・`to` も、この字。
 const WINDOW: (&str, &str) = ("2026-10-29T00:00:00Z", "2026-11-29T00:00:00Z");
 
-/// `n` 行の frame（時刻・席・model・手伝いの種類・額・トークン。数の多い列ばかりの、小さな行）。
+/// `n` 行の frame（時刻・席・model・agent type・額・トークン。数の多い列ばかりの、小さな行）。
 fn big_frame(n: usize) -> String {
     let values = json!([
         (0..n).map(at).collect::<Vec<_>>(),

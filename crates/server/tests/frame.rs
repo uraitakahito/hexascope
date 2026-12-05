@@ -72,7 +72,7 @@ fn times(json: &Value, frame: &Frame) -> Vec<String> {
 
 const DAY: (&str, &str) = ("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z");
 
-/// 席・役割・課題・手伝いの種類の違う 5 行と、額の内訳の無い 2 行と、そのアクター。
+/// 席・役割・課題・agent type の違う 5 行と、額の内訳の無い 2 行と、そのアクター。
 fn ledger() -> Ledger {
     Ledger::new(vec![
         usage_row(
@@ -976,7 +976,7 @@ fn gzip(body: &[u8]) -> usize {
     encoder.finish().unwrap().len()
 }
 
-/// 見本の行（1 日に散らした `n` 行。席 12・モデル 3・手伝いの種類 4・数はばらつかせる）とアクター。
+/// 見本の行（1 日に散らした `n` 行。席 12・モデル 3・agent type 4・数はばらつかせる）とアクター。
 fn typical(n: usize) -> Ledger {
     let ids: Vec<String> = (0..12)
         .map(|i| format!("019a{i:04x}-0000-7000-8000-0000000000{i:02}"))

@@ -419,7 +419,7 @@ impl Room {
                             });
                             ui.allocate_ui(vec2(value_width, 0.0), |ui| {
                                 ui.set_width(value_width);
-                                // 手伝いの種類の解説は、値の下に積む（この列は横に並べる行の中なので、縦の枠を作る）。
+                                // agent type の解説は、値の下に積む（この列は横に並べる行の中なので、縦の枠を作る）。
                                 ui.vertical(|ui| {
                                     ui.add(
                                         egui::Label::new(
@@ -1147,8 +1147,9 @@ fn raw_rows(ui: &mut egui::Ui, raw: &[Raw]) {
     }
 }
 
-/// 右の盤の手伝いの種類の値の下: docs の要約（青・折り返す）と節への link。無い名は「docs に解説なし」と、頁の頭への link
-/// （頁の URL が設定と同じ origin の時だけ）。link は新しい tab で開く。
+/// 右の盤の agent type の値の下: docs の要約（青・折り返す）と節への link。無い名は「docs に解説なし」と、頁の頭への link
+/// （頁の URL が設定と同じ origin の時だけ）。link は、用語の項の link と同じく、opener を渡さずに新しい tab で開く
+/// （[`crate::app::queue_open`]）。
 fn agent_detail(ui: &mut egui::Ui, docs: &AgentDocs, name: &str) {
     // docs に無い名の link は、その名の節が在るように読めないよう、頁の頭への字（「解説の頁 ↗」）にする。
     let (summary, url, color, link) = match docs.get(name) {
@@ -1167,10 +1168,12 @@ fn agent_detail(ui: &mut egui::Ui, docs: &AgentDocs, name: &str) {
     };
     ui.add(egui::Label::new(RichText::new(summary).size(11.5).color(color)).wrap());
     if let Some(url) = url {
-        ui.add(
-            egui::Hyperlink::from_label_and_url(RichText::new(link).size(11.5), url)
-                .open_in_new_tab(true),
-        );
+        let response = ui
+            .add(egui::Link::new(RichText::new(link).size(11.5)))
+            .on_hover_text(url);
+        if response.clicked() {
+            crate::app::queue_open(ui.ctx(), url.to_owned());
+        }
     }
 }
 

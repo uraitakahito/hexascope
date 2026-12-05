@@ -1,5 +1,5 @@
 //! 画面に渡す設定の道 `/api/config` と、設定から組む CSP。
-//! - `/api/config` は、手伝いの種類の解説の JSON の URL（`HEXASCOPE_AGENT_DOCS_URL`。無ければ `null`）を返すだけ。
+//! - `/api/config` は、agent type の解説の JSON の URL（`HEXASCOPE_AGENT_DOCS_URL`。無ければ `null`）を返すだけ。
 //!   前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` は読まない（`/api/four-keys` も無い）。
 //! - URL があれば、画面（HTML）の CSP の `connect-src` に、その URL だけを足す（画面が直に読むため）。無ければ今の CSP のまま。
 mod common;

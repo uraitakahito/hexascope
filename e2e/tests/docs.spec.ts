@@ -1,4 +1,4 @@
-// 手伝いの種類の解説（roster の docs の agents.json）。hexascope は解説を持たず、画面が設定の URL から直に読む。
+// agent type の解説（roster の docs の agents.json）。hexascope は解説を持たず、画面が設定の URL から直に読む。
 // 相手は、解説の JSON の URL（docs の代わりの e2e/docs-stub.mjs）を設定した hexascope（playwright.config.ts の 5 つ目）と、
 // 設定の無い hexascope（baseURL）。
 import { expect, test } from '@playwright/test';
@@ -16,7 +16,7 @@ test('設定が在れば、画面は解説の JSON を直に読み（CSP が許�
   await expect(body(page)).toHaveAttribute('data-docs', 'ready');
   expect(await hits(request)).toBeGreaterThan(before);
 
-  // 点を選ぶ（右の盤に、手伝いの種類の要約と docs への link が出る。字は canvas の中なので、写しで見る）。
+  // 点を選ぶ（右の盤に、agent type の要約と docs への link が出る。字は canvas の中なので、写しで見る）。
   const probe = await body(page).getAttribute('data-probe');
   expect(probe).toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
   const [x, y] = probe!.split(',').map(Number);

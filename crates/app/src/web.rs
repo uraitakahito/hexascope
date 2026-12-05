@@ -4,7 +4,7 @@
 //! を読んで源の一覧を渡し（読めなければ、画面が求めた時（読み直し）に読み直す）、空間の点の GPU の描き手を画面に渡し、
 //! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外の源なら `?source=<名>` を、結びの
 //! 既定でない表なら `&table=<名>` を付けて）を読み、frame か訳を画面に渡す（結びの表は、画面が 1 つずつ求める）。
-//! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
+//! agent type の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
 //! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 //! 言語は、入口の `boot.js` が決めて `<html lang>` に書いた物を、起きた時に読む（決めは `boot.js` の 1 か所だけ）。
@@ -186,9 +186,9 @@ impl eframe::App for Shell {
     }
 }
 
-/// 用語の項の URL を新しい tab で開く。opener も referrer も渡さない（`noopener,noreferrer`。開いた頁が `window.opener` で
+/// 用語の項と agent type の解説の URL を新しい tab で開く。opener も referrer も渡さない（`noopener,noreferrer`。開いた頁が `window.opener` で
 /// この tab を動かせないように）。egui の link の開き方（`window.open(url, "_blank")`）は opener を渡すので使わない。
-/// URL はどの源も書ける字なので、芯（`frame.rs` の `term`）が受ける形に絞ってある。
+/// URL はどの源も書ける字なので、芯が受ける形に絞ってある（用語の項は `frame.rs` の `term`、解説は `agent_docs.rs` の、設定と同じ origin）。
 fn open(url: &str) {
     if let Some(window) = web_sys::window() {
         // noopener の時、ブラウザは null を返す（開けたかは分からない）。
@@ -260,7 +260,7 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
             match docs {
                 Ok(docs) => put(Docs::Ready(docs), &ctx),
                 Err(error) => {
-                    log::warn!("手伝いの種類の解説を読めない: {error}");
+                    log::warn!("agent type の解説を読めない: {error}");
                     put(Docs::Failed, &ctx);
                 }
             }

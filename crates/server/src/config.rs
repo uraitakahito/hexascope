@@ -4,7 +4,7 @@
 //! |---|---|---|
 //! | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080` |
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
-//! | `HEXASCOPE_AGENT_DOCS_URL` | 手伝いの種類の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
+//! | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
 //! | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書く | 無い（`term` を書かない） |
 //! | `HEXASCOPE_SOURCES` | 外の源（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（源は castlist だけ） |
 //!
@@ -28,7 +28,7 @@ pub struct Settings {
     pub listen: String,
     /// castlist に聞く先（`http://<host>:<port>`。後ろの `/` は無い）。
     pub castlist: String,
-    /// 手伝いの種類の解説の JSON の URL（[`parse_docs_url`] で確かめた字）。無ければ、画面は解説を出さない。
+    /// agent type の解説の JSON の URL（[`parse_docs_url`] で確かめた字）。無ければ、画面は解説を出さない。
     pub agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（[`parse_glossary_url`] で確かめた字）。無ければ、翻訳は `term` を書かない。
     pub castlist_glossary: Option<String>,

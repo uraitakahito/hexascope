@@ -1,7 +1,7 @@
 //! castlist の `ListUsage` の行から組んだ答え（server の `/api/frame` の翻訳の元）の形と、行をその形（列ごとの配列）に移す計算。
 //!
 //! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。席（アクター）・model・役割・課題・
-//! 手伝いの種類は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
+//! agent type は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
 use std::collections::HashMap;
 
@@ -15,7 +15,7 @@ const KEY: &str = "tpm.key";
 /// 役割・課題のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
 pub const NO_NAME: &str = "（無し）";
 
-/// 本体の回（行に `agent` の欄が無い）の、手伝いの種類の表の字。
+/// main の回（行に `agent` の欄が無い）の、agent type の表の字。
 pub const MAIN: &str = "main";
 
 /// 役割の名（ラベル `tpm.role`）。無ければ無い。
@@ -120,7 +120,7 @@ impl Columns {
 pub struct Row<'a> {
     pub actor_id: &'a str,
     pub model: &'a str,
-    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    /// agent type の名。main の回なら無い。
     pub agent: Option<&'a str>,
     /// 区間の終わりの時刻（`toAt`。RFC 3339）。
     pub t: String,

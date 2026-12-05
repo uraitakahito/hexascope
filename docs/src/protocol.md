@@ -126,7 +126,7 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 |---|---|
 | `defaults` | 画面ごとの初めの割り当て（`scatter`: `x`・`y`・`color`・`size`。`space`: `x`・`y`・`z`・`color`・`size`）。値は列の `name`。`size` は `measure` の列だけ、`x`・`y`・`z`・`color` はどの役の列も（`dimension` も `time` も）指せる。無い列・役の合わない列（`size` に `measure` でない列）は捨て、画面は隠した列（`hidden`）も当てない。捨てた置き場は、hexascope の一般の決め方（時刻の列・初めの `measure`・初めの `dimension`）で埋める。画面の URL（`#`）で書いた欄が先で、初めの答えにだけ効く（読み直しでは人の選びを保つ） |
 | `primary` | 主の量（隠していない `measure` の列）。隠した列・`measure` でない列・無い列なら捨てる（書かれなかったのと同じ）。時の帯の棒と、カテゴリの並び（大きい順）に使う。無ければ点の数。表の初めの並べ替え（大きい順）にも使い、無ければ表は並べ替えない（frame の行の順） |
-| `explain` | 名の欄に解説を結ぶ: `field`（`dimension` の列）・`docs`（解説の JSON の URL。形は [画面](ui.md) の「手伝いの種類の解説」）。**hexascope の設定で許した URL（`HEXASCOPE_AGENT_DOCS_URL`）と同じ時だけ使い、違えば捨てる**（ブラウザが読む先を源に決めさせない。CSP は変わらない） |
+| `explain` | 名の欄に解説を結ぶ: `field`（`dimension` の列）・`docs`（解説の JSON の URL。形は [画面](ui.md) の「agent type の解説」）。**hexascope の設定で許した URL（`HEXASCOPE_AGENT_DOCS_URL`）と同じ時だけ使い、違えば捨てる**（ブラウザが読む先を源に決めさせない。CSP は変わらない） |
 | `views` | 出してよい画面（`scatter`・`space`）。無ければ両方。知らない語は捨て、みな捨てられたら書かれなかったのと同じ（両方）。時の帯と表は、どの画面にも付く部品なので、ここには書かない |
 | `joined` | 名を付けた結びの並び（下の「表と結び」）。初めの見え方でなく、点の種類を足す手がかり |
 

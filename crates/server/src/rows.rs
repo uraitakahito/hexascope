@@ -148,7 +148,7 @@ pub(crate) struct Relay {
     pub(crate) events_max_pages: usize,
     /// 出来事の表の行の上限（[`EVENTS_MAX_ROWS`]）。
     pub(crate) events_max_rows: usize,
-    /// 手伝いの種類の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
+    /// agent type の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
     agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`）。列の `term` を書く。
     castlist_glossary: Option<String>,

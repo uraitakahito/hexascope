@@ -21,7 +21,7 @@ pub const SE: &str = "019a0000-0000-7000-8000-000000000003";
 pub const TPM: &str = "019a0000-0000-7000-8000-000000000002";
 pub const BARE: &str = "019a0000-0000-7000-8000-000000000009";
 
-/// 数の 1 行（Usage）。`agent` が在れば手伝い（subagent）の回。`to_at` は区間の終わりの時刻。`counts` は、既定の値に重ねる欄。
+/// 数の 1 行（Usage）。`agent` が在れば subagent の回。`to_at` は区間の終わりの時刻。`counts` は、既定の値に重ねる欄。
 /// 額の内訳の 5 つ（castlist 2.3.0 から）は、既定で 0 で在る（無い行は [`without_costs`] で作る）。
 pub fn usage_row(id: &str, actor: &str, agent: Option<&str>, to_at: &str, counts: Value) -> Value {
     let mut row = json!({

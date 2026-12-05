@@ -789,7 +789,7 @@ mod tests {
     }
 
     #[test]
-    fn 席_枠_モデル_手伝いの種類で束ねる() {
+    fn 席_枠_モデル_agent_type_で束ねる() {
         // view.rs の試験と同じ行。
         let full = R {
             cost: 100,
@@ -841,12 +841,12 @@ mod tests {
                 ..full
             },
         ]);
-        // 席・枠・モデル・手伝いの種類で束ねた点の中身は、view.rs の同じ行の試験で見る。
+        // 席・枠・モデル・agent type で束ねた点の中身は、view.rs の同じ行の試験で見る。
         assert_eq!(merge(&usage_frame(&a, None)).len(), 5);
     }
 
     #[test]
-    fn _1_つの枠に席_モデル_手伝いの種類がいくつも在れば別の点() {
+    fn _1_つの枠に席_モデル_agent_type_がいくつも在れば別の点() {
         let mut rows = Vec::new();
         let times = [
             "2026-11-22T10:00:00Z",
