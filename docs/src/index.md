@@ -6,15 +6,15 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 > **hexascope はデータを持たない**（表示と分析に特化する。Product Manager の決まり、2026-12-04）。hexascope が持つのは、画面の言葉（`crates/app/locales/*.ftl`）・計算の仕方・URL の設定だけ。値とその意味（使用量の行・agent type の解説など）は、ほかの持ち主（castlist・roster の docs）から、開いている間だけ読んで出す（控えも cache も写しも持たない）。新しい欄や解説を足す時も、この決まりを守る（持ち主の側に置き、hexascope は読む）。
 
 - 画面は Rust と WebAssemblyで作り、hexascope のサーバーが配る。
-- データは castlist（アクターの台帳）から読む。設定で、受け渡しの frame をそのまま返す外の源も足せる（下の「外の源」）。hexascope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
+- データは castlist（アクターの台帳）から読む。設定で、受け渡しの frame をそのまま返す外のデータソースも足せる（下の「外のデータソース」）。hexascope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
 今あるのは:
 
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
-- `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。`?table=events` を付ければ、castlist の出来事の表（下の「出来事の表」）。`?source=<名>` を付ければ、外の源の frame の中継（下の「外の源」）。
-- `GET /api/sources`（源の一覧と、castlist の表の一覧。画面が開いた時に読み、源が 2 つ以上なら左の盤で源を切り替えられる。下の「`/api/sources`」）。
+- `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。`?table=events` を付ければ、castlist の出来事の表（下の「出来事の表」）。`?source=<名>` を付ければ、外のデータソースの frame の中継（下の「外のデータソース」）。
+- `GET /api/sources`（データソースの一覧と、castlist の表の一覧。画面が開いた時に読み、データソースが 2 つ以上なら左の盤でデータソースを切り替えられる。下の「`/api/sources`」）。
 - `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
 - agent type の解説（点の吹き出しと右の盤。[画面](ui.md) の「agent type の解説」）。解説の文は roster の docs の頁「[agent type](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
@@ -136,31 +136,31 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 
 `pages` と `rows` は castlist に投げた検索の数と読んだ行、`read_ms` は castlist がそれに使った長さ（その間、castlist を読むほかの問いは待つ）。31 日と 366 日（期間の上限）で `truncated_by=time`・`truncated_by=pages` が出れば、上限で切れている。比べに、同じ期間の使用量の表（`table` を書かない）の行も読む。
 
-## 外の源
+## 外のデータソース
 
-設定 `HEXASCOPE_SOURCES` に書いた源（受け渡しの frame をそのまま返す物。作り方は [源を作る](sources.md)、設定の書き方は [動かす](run.md) の「設定」）を、`GET /api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>[&table=<表の名>][&next=<頁の印>]` で中継する。`source` が無いか `castlist` なら、今までどおり castlist の翻訳（上の「`/api/frame`」）。
+設定 `HEXASCOPE_SOURCES` に書いたデータソース（受け渡しの frame をそのまま返す物。作り方は [データソースを作る](sources.md)、設定の書き方は [動かす](run.md) の「設定」）を、`GET /api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>[&table=<表の名>][&next=<頁の印>]` で中継する。`source` が無いか `castlist` なら、今までどおり castlist の翻訳（上の「`/api/frame`」）。
 
-- hexascope は、聞かれるたびに源へ 1 度 `GET <源の道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
+- hexascope は、聞かれるたびにデータソースへ 1 度 `GET <データソースの道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
 - 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。何も覚えない（控えも cache も持たない）。
-- 引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、castlist の翻訳と同じ 400 `ValidationException`。`table` が英小文字・数字・`-` の名でなければ 400。どちらも源には聞かない。
-- 知らない源の名は 404 `NotFound`（源に聞かない）。
-- 源に聞けない時（つながらない・期限までに読み終えない・`200` でない答え）は 502 `BadGateway`（`code` は `errors.source.upstream`）、答えが大きすぎれば 502（`errors.source.tooLarge`）、型が `application/json` でなければ 502（`errors.source.type`）、frame として読めなければ 502（`errors.source.invalid`）、問いと合わなければ 502（`errors.source.mismatch`）。訳は記録（stdout）に 1 行残し、答えには源の字（誤りの字・聞く先）を出さない。
-- 画面は、外の源を直に読まない（読むのは server）。だから CSP は変わらない。
+- 引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、castlist の翻訳と同じ 400 `ValidationException`。`table` が英小文字・数字・`-` の名でなければ 400。どちらもデータソースには聞かない。
+- 知らないデータソースの名は 404 `NotFound`（データソースに聞かない）。
+- データソースに聞けない時（つながらない・期限までに読み終えない・`200` でない答え）は 502 `BadGateway`（`code` は `errors.source.upstream`）、答えが大きすぎれば 502（`errors.source.tooLarge`）、型が `application/json` でなければ 502（`errors.source.type`）、frame として読めなければ 502（`errors.source.invalid`）、問いと合わなければ 502（`errors.source.mismatch`）。訳は記録（stdout）に 1 行残し、答えにはデータソースの字（誤りの字・聞く先）を出さない。
+- 画面は、外のデータソースを直に読まない（読むのは server）。だから CSP は変わらない。
 
 | 上限 | 数 | 当たった時 |
 |---|---|---|
-| 源を読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで。問いを受けた時から数える） | 15 秒（castlist を読む全体と同じ） | 502 `BadGateway`（並ぶ内に期限が来れば 503 `Unavailable`） |
-| 答えの本文 | 4 MiB（源ごと。読みながら数える。大きさを言う答えは読む前に断る） | 502 `BadGateway` |
-| 同時に外の源を読む問い | 外の源みなで 1 度に 1 つ（どの源への問いも、1 つの並びで待つ。castlist の翻訳の並びとは別なので、castlist と外の源 1 つは同時に読む） | 並んだ順に読む |
-| 並んで待つ問い | 外の源みなで 4 つ | 5 つ目は、どの源への問いでも、待たせずに 503 `Unavailable` |
+| データソースを読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで。問いを受けた時から数える） | 15 秒（castlist を読む全体と同じ） | 502 `BadGateway`（並ぶ内に期限が来れば 503 `Unavailable`） |
+| 答えの本文 | 4 MiB（データソースごと。読みながら数える。大きさを言う答えは読む前に断る） | 502 `BadGateway` |
+| 同時に外のデータソースを読む問い | 外のデータソースみなで 1 度に 1 つ（どのデータソースへの問いも、1 つの並びで待つ。castlist の翻訳の並びとは別なので、castlist と外のデータソース 1 つは同時に読む） | 並んだ順に読む |
+| 並んで待つ問い | 外のデータソースみなで 4 つ | 5 つ目は、どのデータソースへの問いでも、待たせずに 503 `Unavailable` |
 
-並びを外の源みなで 1 つにし、答えを 4 MiB までにするのは、server の memory を抑えるため（同時に持つ外の源の答えと、それを確かめるために読んだ frame は 1 つ分だけ。castlist の翻訳の上限ちょうどの答えと同時でも、container の memory 200 MiB に余りを残す。試験 `rows_memory` の `上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山` で測る。castlist の翻訳が返るまで外の源を読み続けて、2 つの山を重ねる。2026-12-05 に測った山は 124.1〜136.1 MiB（外の源を 49〜57 度読んだ間）で、castlist の翻訳だけの時は 94.9 MiB）。
+並びを外のデータソースみなで 1 つにし、答えを 4 MiB までにするのは、server の memory を抑えるため（同時に持つ外のデータソースの答えと、それを確かめるために読んだ frame は 1 つ分だけ。castlist の翻訳の上限ちょうどの答えと同時でも、container の memory 200 MiB に余りを残す。試験 `rows_memory` の `上限ちょうどの_castlist_と外のデータソースを同時に読んだ時の_memory_の山` で測る。castlist の翻訳が返るまで外のデータソースを読み続けて、2 つの山を重ねる。2026-12-05 に測った山は 124.1〜136.1 MiB（外のデータソースを 49〜57 度読んだ間）で、castlist の翻訳だけの時は 94.9 MiB）。
 
-`/api/frame` の 1 つの問い合わせの時間切れ（20 秒）は、外の源の中継にも同じに掛かる。外の源の答えは 1 度で読み切る（`next` を辿って次の頁を読みには行かない。frame の `next` は、そのまま画面に返る）。
+`/api/frame` の 1 つの問い合わせの時間切れ（20 秒）は、外のデータソースの中継にも同じに掛かる。外のデータソースの答えは 1 度で読み切る（`next` を辿って次の頁を読みには行かない。frame の `next` は、そのまま画面に返る）。
 
 ## `/api/sources`
 
-`GET /api/sources`。源の一覧を返す:
+`GET /api/sources`。データソースの一覧を返す:
 
 ```json
 {"sources": [
@@ -172,7 +172,7 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 ]}
 ```
 
-castlist（組み込みの源。`kind` は `builtin`）が先で、外の源（`external`）は設定に書いた順。聞く先の URL は出さない（画面は源を直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` は源の表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist だけが持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目）。外の源の表は hexascope が知らないので書かない。
+castlist（組み込みのデータソース。`kind` は `builtin`）が先で、外のデータソース（`external`）は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` はデータソースの表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist だけが持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目）。外のデータソースの表は hexascope が知らないので書かない。
 
 ## `/api/config`
 

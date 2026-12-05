@@ -1,6 +1,6 @@
-//! 外の源（設定 `HEXASCOPE_SOURCES`）: 源の一覧の道 `GET /api/sources`（castlist の表の一覧も）と、`GET /api/frame?source=<名>` の中継。
+//! 外のデータソース（設定 `HEXASCOPE_SOURCES`）: データソースの一覧の道 `GET /api/sources`（castlist の表の一覧も）と、`GET /api/frame?source=<名>` の中継。
 //!
-//! 外の源は、受け渡しの frame（`hexascope/1`）をそのまま返す物。hexascope は、聞かれるたびに源を 1 度 `GET` し、返った本文を
+//! 外のデータソースは、受け渡しの frame（`hexascope/1`）をそのまま返す物。hexascope は、聞かれるたびにデータソースを 1 度 `GET` し、返った本文を
 //! [`Frame::parse`] で確かめてから、字を変えずに画面に返す。何も覚えない（控えも cache も持たない）。
 //!
 //! 守り（castlist の翻訳と同じ考え方）:
@@ -8,11 +8,11 @@
 //!   `Accept` だけで、browser から来た header は何も渡さない。移した先（3xx）へは、ついて行かない。接続は使い回さない。
 //! - 読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）に期限（[`crate::SOURCE_BUDGET`]）を置く。期限は問いを受けた時から
 //!   数え、読む内に過ぎれば 502、並ぶ内に過ぎれば 503（読む順は先に並んだ物から空くので、ふつうは読み始めてから 502 になる）。
-//! - 外の源を読むのは、源みなで 1 度に 1 つ（castlist の翻訳と同じ形の並びを、外の源みなで 1 つ持つ。castlist の並びとは別。
-//!   [`MAX_WAITING`] を超えた問いは、すぐ 503）。同時に memory に持つ外の源の答えと、読んだ frame を、1 つ分に抑えるため。
+//! - 外のデータソースを読むのは、データソースみなで 1 度に 1 つ（castlist の翻訳と同じ形の並びを、外のデータソースみなで 1 つ持つ。castlist の並びとは別。
+//!   [`MAX_WAITING`] を超えた問いは、すぐ 503）。同時に memory に持つ外のデータソースの答えと、読んだ frame を、1 つ分に抑えるため。
 //! - 答えの本文は、読みながら数え、上限（[`crate::SOURCE_MAX_BYTES`]）を越えれば切って 502。
-//! - 200 でない答え・型が `application/json` でない答え・読めない frame・問いと合わない frame（源の名・`from`・`to`・問いに
-//!   書いた `table`）は 502。訳は記録（stdout）に 1 行残し、答えには源の字（誤りの字・聞く先）を出さない。
+//! - 200 でない答え・型が `application/json` でない答え・読めない frame・問いと合わない frame（データソースの名・`from`・`to`・問いに
+//!   書いた `table`）は 502。訳は記録（stdout）に 1 行残し、答えにはデータソースの字（誤りの字・聞く先）を出さない。
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -31,12 +31,12 @@ use crate::config::{CASTLIST_SOURCE, Settings, Source};
 use crate::errors::{Text, reply};
 use crate::rows::{MAX_WAITING, Params, Queue, Refusal, json, utc, window};
 
-/// 源の一覧の道の path。
+/// データソースの一覧の道の path。
 pub(crate) const PATH: &str = "/api/sources";
 
-/// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "builtin" | "external"}, …]}`。castlist が先で、外の源は
-/// 設定に書いた順。聞く先の URL は出さない（画面は源を直に読まないので要らず、中の host と port を外に見せない）。
-/// castlist だけが表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）を持つ。外の源の表は
+/// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "builtin" | "external"}, …]}`。castlist が先で、外のデータソースは
+/// 設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。
+/// castlist だけが表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）を持つ。外のデータソースの表は
 /// hexascope が知らないので書かない。
 pub(crate) fn list(settings: &Settings) -> Response {
     let tables: Vec<_> = TABLES
@@ -63,7 +63,7 @@ pub(crate) fn list(settings: &Settings) -> Response {
     json(serde_json::json!({ "sources": sources }).to_string())
 }
 
-/// 知らない源の名への答え（404）。
+/// 知らないデータソースの名への答え（404）。
 pub(crate) fn unknown() -> Response {
     reply(
         StatusCode::NOT_FOUND,
@@ -72,7 +72,7 @@ pub(crate) fn unknown() -> Response {
     )
 }
 
-/// 外の源みな（設定に書いた順）と、それらを読む順（源みなで 1 つ）。
+/// 外のデータソースみな（設定に書いた順）と、それらを読む順（データソースみなで 1 つ）。
 #[derive(Debug)]
 pub(crate) struct Sources {
     list: Vec<Upstream>,
@@ -95,7 +95,7 @@ impl Sources {
         }
     }
 
-    /// 名の源を中継する。知らない名なら 404。
+    /// 名のデータソースを中継する。知らない名なら 404。
     pub(crate) async fn relay(&self, name: &str, params: &Params) -> Response {
         match self
             .list
@@ -108,7 +108,7 @@ impl Sources {
     }
 }
 
-/// 外の源 1 つと、その上限。
+/// 外のデータソース 1 つと、その上限。
 #[derive(Debug)]
 struct Upstream {
     source: Source,
@@ -116,7 +116,7 @@ struct Upstream {
     max_bytes: usize,
 }
 
-/// 源に聞けなかった訳（記録に書く。答えには出さない）。
+/// データソースに聞けなかった訳（記録に書く。答えには出さない）。
 #[derive(Debug)]
 enum Fault {
     /// つながらない・送れない・本文を読み終えられない。
@@ -144,7 +144,7 @@ impl std::fmt::Display for Fault {
 }
 
 impl Upstream {
-    /// 引数を確かめ、読む順を待って源を読み、確かめた本文をそのまま返す。断る時は、その答え（400・502・503）。
+    /// 引数を確かめ、読む順を待ってデータソースを読み、確かめた本文をそのまま返す。断る時は、その答え（400・502・503）。
     async fn relay(&self, queue: &Queue, params: &Params) -> Response {
         // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
         let deadline = Instant::now() + self.budget;
@@ -182,7 +182,7 @@ impl Upstream {
                     source = self.source.name,
                     api = self.source.url(),
                     error,
-                    "源の答えを frame として読めない"
+                    "データソースの答えを frame として読めない"
                 );
                 return bad_gateway(&Text::new("errors.source.invalid"));
             }
@@ -191,7 +191,7 @@ impl Upstream {
                     source = self.source.name,
                     api = self.source.url(),
                     error,
-                    "源の答えが問いと合わない"
+                    "データソースの答えが問いと合わない"
                 );
                 return bad_gateway(&Text::new("errors.source.mismatch"));
             }
@@ -200,7 +200,7 @@ impl Upstream {
         json(body)
     }
 
-    /// 読んだ frame が問いと合わない所（無ければ `None`）: 源の名が設定の名と違う・`from`・`to` が問いと違う時刻
+    /// 読んだ frame が問いと合わない所（無ければ `None`）: データソースの名が設定の名と違う・`from`・`to` が問いと違う時刻
     /// （字でなく時刻で比べる）・問いに `table` を書いた時に frame の `table` が違う。
     fn differs(
         &self,
@@ -237,7 +237,7 @@ impl Upstream {
         format!("{}?{query}", self.source.path)
     }
 
-    /// 源に 1 度 `GET` し、200 の答えの本文を、上限まで数えながら読む。
+    /// データソースに 1 度 `GET` し、200 の答えの本文を、上限まで数えながら読む。
     async fn fetch(&self, target: &str) -> Result<Bytes, Fault> {
         let http = |e: &dyn std::fmt::Display| Fault::Http(e.to_string());
         let stream = tokio::net::TcpStream::connect(self.source.authority.as_str())
@@ -287,7 +287,7 @@ impl Upstream {
             source = self.source.name,
             api = self.source.url(),
             error = %fault,
-            "源に聞けない"
+            "データソースに聞けない"
         );
         match fault {
             Fault::TooLarge => bad_gateway(

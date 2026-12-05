@@ -1,8 +1,8 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・源・点の種類）を URL の `#` の引数から決め、開いた時に `/api/sources`
-//! を読んで源の一覧を渡し（読めなければ、画面が求めた時（読み直し）に読み直す）、空間の点の GPU の描き手を画面に渡し、
-//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外の源なら `?source=<名>` を、結びの
+//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・データソース・点の種類）を URL の `#` の引数から決め、開いた時に `/api/sources`
+//! を読んでデータソースの一覧を渡し（読めなければ、画面が求めた時（読み直し）に読み直す）、空間の点の GPU の描き手を画面に渡し、
+//! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外のデータソースなら `?source=<名>` を、結びの
 //! 既定でない表なら `&table=<名>` を付けて）を読み、frame か訳を画面に渡す（結びの表は、画面が 1 つずつ求める）。
 //! agent type の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
 //! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
@@ -32,7 +32,7 @@ type Inbox = Arc<Mutex<Option<Result<Frame, Failure>>>>;
 /// 解説の読みの結果の置き場。
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
 
-/// 源の一覧の読みの結果の置き場（読めなければ `None` を置く）。
+/// データソースの一覧の読みの結果の置き場（読めなければ `None` を置く）。
 type SourcesInbox = Arc<Mutex<Option<Option<Vec<Listed>>>>>;
 
 /// JavaScript から起こす取っ手。
@@ -188,7 +188,7 @@ impl eframe::App for Shell {
 
 /// 用語の項と agent type の解説の URL を新しい tab で開く。opener も referrer も渡さない（`noopener,noreferrer`。開いた頁が `window.opener` で
 /// この tab を動かせないように）。egui の link の開き方（`window.open(url, "_blank")`）は opener を渡すので使わない。
-/// URL はどの源も書ける字なので、芯が受ける形に絞ってある（用語の項は `frame.rs` の `term`、解説は `agent_docs.rs` の、設定と同じ origin）。
+/// URL はどのデータソースも書ける字なので、芯が受ける形に絞ってある（用語の項は `frame.rs` の `term`、解説は `agent_docs.rs` の、設定と同じ origin）。
 fn open(url: &str) {
     if let Some(window) = web_sys::window() {
         // noopener の時、ブラウザは null を返す（開けたかは分からない）。
@@ -214,14 +214,14 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
-/// `/api/sources` を読み、源の名の並び（読めなければ無い。訳は console の警告に 1 行）を `inbox` に置いて、描き直しを求める。
+/// `/api/sources` を読み、データソースの名の並び（読めなければ無い。訳は console の警告に 1 行）を `inbox` に置いて、描き直しを求める。
 fn fetch_sources(inbox: SourcesInbox, ctx: egui::Context) {
     ehttp::fetch(ehttp::Request::get("/api/sources"), move |response| {
         let names = response
             .map_err(|e| e.to_string())
             .and_then(|r| read_sources(r.status, &r.bytes))
             .inspect_err(|error| {
-                log::warn!("源の一覧を読めない（読み直しの時に読み直す）: {error}")
+                log::warn!("データソースの一覧を読めない（読み直しの時に読み直す）: {error}")
             })
             .ok();
         if let Ok(mut inbox) = inbox.lock() {

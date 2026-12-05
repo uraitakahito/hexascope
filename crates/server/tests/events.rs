@@ -447,7 +447,7 @@ async fn 表の名_usage_は今の使用量の_frame_知らない表は_404_形�
     let called = fake.seen().len();
     assert_eq!(called, 3);
 
-    // 知らない表は 404（知らない源と同じ形）。
+    // 知らない表は 404（知らないデータソースと同じ形）。
     for path in [
         format!("/api/frame?table=issues&from={}&to={}", DAY.0, DAY.1),
         format!(
@@ -461,7 +461,7 @@ async fn 表の名_usage_は今の使用量の_frame_知らない表は_404_形�
         assert_eq!(code, "errors.table.unknown");
         assert_eq!(message, "知らない表の名");
     }
-    // 形の悪い表の名は、外の源と同じ 400。
+    // 形の悪い表の名は、外のデータソースと同じ 400。
     let (status, headers, body) = send(
         &app,
         get(&format!(

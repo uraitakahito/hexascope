@@ -1,13 +1,13 @@
 // 結びの点の種類（docs/src/ui.md の「点の種類」）。castlist だけの hexascope（baseURL）でも、castlist の使用量の表が出来事の表
 // との結び usage-events を述べるので、段が出る（相手の castlist は出した版の castlist-server。出来事は、見本の席を置いた時に
-// castlist が残す物）。ほかの相手は、外の源を 2 つ（e2e/frame-stub.mjs の e2e と tracker）設定した
+// castlist が残す物）。ほかの相手は、外のデータソースを 2 つ（e2e/frame-stub.mjs の e2e と tracker）設定した
 // hexascope（playwright.config.ts の 8 つ目）。tracker の既定の表（課題の見積もり）が、自分の表と e2e の usage の表（課題を
-// 持つ使用量）の結び issue-cost を述べる（源をまたぐ結び）。点の種類の button と右の盤の字は canvas の中なので、画面が
+// 持つ使用量）の結び issue-cost を述べる（データソースをまたぐ結び）。点の種類の button と右の盤の字は canvas の中なので、画面が
 // data-kinds-at に書く中心を押し、data- の欄で確かめる。
 import { expect, test, type Page } from '@playwright/test';
 import { HEXASCOPE, JOINED, SAMPLE, WITH_JOINS, body, collectProblems, expectCounts, expectSlots, openReady } from './helpers';
 
-/** 点の種類の段の `k` 番目の button の中心（`data-kinds-at`。0 は「源のまま」）。 */
+/** 点の種類の段の `k` 番目の button の中心（`data-kinds-at`。0 は「データソースのまま」）。 */
 async function kindAt(page: Page, k: number): Promise<{ x: number; y: number }> {
   const text = (await body(page).getAttribute('data-kinds-at')) ?? '';
   expect(text, 'data-kinds-at').toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?(;\d+(\.\d+)?,\d+(\.\d+)?)+$/);
@@ -15,13 +15,13 @@ async function kindAt(page: Page, k: number): Promise<{ x: number; y: number }> 
   return { x, y };
 }
 
-/** `/api/frame` の問いで、源 `source`（castlist は無い）の表 `table`（既定の表は無い）の物か。 */
+/** `/api/frame` の問いで、データソース `source`（castlist は無い）の表 `table`（既定の表は無い）の物か。 */
 const frameOf = (source: string | null, table: string | null) => (r: { url(): string }) => {
   const url = new URL(r.url());
   return url.pathname === '/api/frame' && url.searchParams.get('source') === source && url.searchParams.get('table') === table;
 };
 
-test('結びを述べる源なら点の種類の段を出し、結びを選ぶと表をみな読んで結び、点の数・欄・注・素の行が替わる', async ({ page }) => {
+test('結びを述べるデータソースなら点の種類の段を出し、結びを選ぶと表をみな読んで結び、点の数・欄・注・素の行が替わる', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${WITH_JOINS}/#source=tracker&view=space`);
   await expect(body(page)).toHaveAttribute('data-source', 'tracker');
@@ -45,7 +45,7 @@ test('結びを述べる源なら点の種類の段を出し、結びを選ぶ�
   await expectCounts(page, JOINED.counts);
   await expect(body(page)).toHaveAttribute('data-unmatched', JOINED.unmatched);
   await expect(body(page)).toHaveAttribute('data-join-failure', '');
-  // 結びは源をまたぐので、源の切り替えは出さない。
+  // 結びはデータソースをまたぐので、データソースの切り替えは出さない。
   await expect(body(page)).toHaveAttribute('data-sources', '');
   await test.info().attach('joins-space', { body: await page.screenshot(), contentType: 'image/png' });
 
@@ -57,7 +57,7 @@ test('結びを述べる源なら点の種類の段を出し、結びを選ぶ�
   await expect(body(page)).toHaveAttribute('data-raw-rows', /^1,\d+$/);
   await test.info().attach('joins-raw-rows', { body: await page.screenshot(), contentType: 'image/png' });
 
-  // 源のままに戻す: tracker の既定の表を読み直し、源の切り替えも戻る。
+  // データソースのままに戻す: tracker の既定の表を読み直し、データソースの切り替えも戻る。
   const back = page.waitForResponse(frameOf('tracker', null));
   const raw = await kindAt(page, 0);
   await page.mouse.click(raw.x, raw.y);
@@ -85,7 +85,7 @@ test('散布図でも、結んだ点の欄は結んだ点の列（<表の番号>
   expect(problems).toEqual([]);
 });
 
-test('#points=<結びの id> で開くと、源の既定の表から結びを探して結び、#source= より勝つ', async ({ page }) => {
+test('#points=<結びの id> で開くと、データソースの既定の表から結びを探して結び、#source= より勝つ', async ({ page }) => {
   const problems = collectProblems(page);
   const usage = page.waitForResponse(frameOf('e2e', 'usage'));
   await openReady(page, `${WITH_JOINS}/#source=e2e&points=${JOINED.id}`);
@@ -94,13 +94,13 @@ test('#points=<結びの id> で開くと、源の既定の表から結びを探
   await expect(body(page)).toHaveAttribute('data-kind', 'joined');
   await expectCounts(page, JOINED.counts);
   await expect(body(page)).toHaveAttribute('data-unmatched', JOINED.unmatched);
-  // 今の源は、結びを述べた源（源のままに戻すと、その源）。
+  // 今のデータソースは、結びを述べたデータソース（データソースのままに戻すと、そのデータソース）。
   await expect(body(page)).toHaveAttribute('data-source', 'tracker');
   await expect(body(page)).toHaveAttribute('data-sources', '');
   expect(problems).toEqual([]);
 });
 
-test('#points= の結びがどの源にも無ければ、源のまま（castlist）で開き、data-join-failure は missing', async ({ page }) => {
+test('#points= の結びがどのデータソースにも無ければ、データソースのまま（castlist）で開き、data-join-failure は missing', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${WITH_JOINS}/#points=nope`);
   await expect(body(page)).toHaveAttribute('data-kind', 'source');

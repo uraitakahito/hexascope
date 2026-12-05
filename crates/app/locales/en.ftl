@@ -31,13 +31,13 @@ period-year = 1y
 ## 知らせの帯と、読めない時の画面
 
 notice-failure = { $title } ({ $text }). Showing rows read at { $time }.
-notice-source-unlisted = Cannot read the source list, so showing castlist instead of { $source } from #source. Reload to read the list again.
-notice-source-dropped = { $source } from #source is not in the source list, so showing castlist.
+notice-source-unlisted = Cannot read the data source list, so showing castlist instead of { $source } from #source. Reload to read the list again.
+notice-source-dropped = { $source } from #source is not in the data source list, so showing castlist.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the { $source } time limit. Shorten the period or reload later.
-notice-cut-joined = Partial: the source cut table { $table } short (keys without a partner and unmatched counts may grow).
+notice-cut-joined = Partial: the data source cut table { $table } short (keys without a partner and unmatched counts may grow).
 notice-joined-failure = { $title }: { $text }
-notice-points-missing = No table describes the #points join "{ $join }", so the source's own rows are shown.
+notice-points-missing = No table describes the #points join "{ $join }", so the data source's own rows are shown.
 joined-failure-title = Cannot draw the join "{ $join }"
 joined-failure-read = Cannot read table { $table } ({ $why })
 joined-failure-entity = Table { $table } has no { $on } key column
@@ -67,9 +67,9 @@ center-empty-joined = No points of the join "{ $join }" in this period.
 
 ## 左の盤
 
-side-source = Source
+side-source = Data source
 side-kind = Points
-side-kind-source = Source rows
+side-kind-source = Data source rows
 side-unmatched = Not joined
 side-unmatched-line = { $table }: rows without a key { $keyless } · keys without a partner { $partnerless } ({ $by })
 side-unmatched-sum = sum of { $field }

@@ -153,7 +153,7 @@ fn missing(lang: Lang, key: &str, why: &str) -> String {
 }
 
 /// 列の名（欄の名）。引く順: 列の `label` の今の言語の字・列の `label` のほかの言語の字・訳の file の名（使用量の
-/// frame の列の id の名。[`known`]）・列の id。源の書いた名を、使用量の名より先に取る。無い列は空。
+/// frame の列の id の名。[`known`]）・列の id。データソースの書いた名を、使用量の名より先に取る。無い列は空。
 pub fn label(view: &View, column: impl ColumnRef) -> String {
     view.field(column).map_or_else(String::new, field_label)
 }
@@ -165,7 +165,7 @@ pub fn field_label(field: &Field) -> String {
         .unwrap_or_else(|| field.name.clone())
 }
 
-/// 源の書いた見せる字の、今の言語の字（無ければ、ほかの言語の字。どちらも無ければ無い）。
+/// データソースの書いた見せる字の、今の言語の字（無ければ、ほかの言語の字。どちらも無ければ無い）。
 pub fn pick(text: &Text) -> Option<String> {
     let (here, other) = match lang() {
         Lang::Ja => (&text.ja, &text.en),
@@ -183,8 +183,8 @@ fn within<T>(lang: Lang, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// 表の名（結んだ点の欄の名・結べなかった物の注・右の盤の素の行に出す）: 表の frame の源の見せる名（無ければ源の名）。
-/// 源の既定でない表（frame の `table` が在る）は、見せる名に表の名を添える（同じ源の 2 つの表を見分ける）。
+/// 表の名（結んだ点の欄の名・結べなかった物の注・右の盤の素の行に出す）: 表の frame のデータソースの見せる名（無ければデータソースの名）。
+/// データソースの既定でない表（frame の `table` が在る）は、見せる名に表の名を添える（同じデータソースの 2 つの表を見分ける）。
 pub fn table_name(frame: &Frame) -> String {
     let title = pick(&frame.source.title).unwrap_or_else(|| frame.source.name.clone());
     match &frame.table {
@@ -216,8 +216,8 @@ pub fn joined_label(field: &Field, table: &Frame) -> Text {
     }
 }
 
-/// 列の 1 行の説明（源が frame の列の `description` に書いた物）。引く順: 今の言語の字・ほかの言語の字。無ければ `None`
-/// （訳の file には説明を持たない。意味を書くのは源）。
+/// 列の 1 行の説明（データソースが frame の列の `description` に書いた物）。引く順: 今の言語の字・ほかの言語の字。無ければ `None`
+/// （訳の file には説明を持たない。意味を書くのはデータソース）。
 pub fn description(view: &View, column: impl ColumnRef) -> Option<String> {
     pick(&view.field(column)?.description)
 }
@@ -342,7 +342,7 @@ mod tests {
         });
         let view = View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap());
         let names = || (0..5).map(|c| label(&view, c)).collect::<Vec<_>>();
-        // 訳の file の名は、使用量の frame の id の列（今までの欄の名と同じ字）。源が書いた label は、どの言語でも、
+        // 訳の file の名は、使用量の frame の id の列（今までの欄の名と同じ字）。データソースが書いた label は、どの言語でも、
         // 訳の file の名より先（review-24）。
         assert_eq!(names(), ["金額 (USD)", "minutes", "ホスト", "だけ", "回"]);
         set(Lang::En);
@@ -374,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn 欄の説明は源の_description_を今の言語_ほかの言語の順に引き_無ければ無い() {
+    fn 欄の説明はデータソースの_description_を今の言語_ほかの言語の順に引き_無ければ無い() {
         let usage = crate::state::usage();
         assert!(
             description(usage, "peakTotalInputTokens").is_some_and(|text| {

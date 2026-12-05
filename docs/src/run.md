@@ -11,7 +11,7 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 | container | `hexascope`（`127.0.0.1:8804` → 中の 8080。メモリは Apple Container の下限の 200 MiB、CPU は 1） |
 | URL | host のブラウザから `http://127.0.0.1:8804/`（画面） |
 | data | 無い（DB も volume も持たない） |
-| 記録 | `container logs hexascope`（stdout だけ。起きた時の行・止める合図・castlist や外の源に聞けなかった時の行・守りが断った要求の行・castlist を読み終えた時の行（`castlist を読んだ`。表・頁の数・行の数・長さ。[概要](index.md) の「castlist を読んだ記録」）。ほかの問い合わせごとの行は出さない） |
+| 記録 | `container logs hexascope`（stdout だけ。起きた時の行・止める合図・castlist や外のデータソースに聞けなかった時の行・守りが断った要求の行・castlist を読み終えた時の行（`castlist を読んだ`。表・頁の数・行の数・長さ。[概要](index.md) の「castlist を読んだ記録」）。ほかの問い合わせごとの行は出さない） |
 
 ## 設定
 
@@ -23,19 +23,19 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（必ず書く） |
 | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL。画面（ブラウザ）が直に読む | 無い（解説を出さない） |
 | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`。例 8804 では `http://127.0.0.1:8808`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書き、画面の欄の ℹ と右の盤に用語集への link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない | 無い（`term` を書かない） |
-| `HEXASCOPE_SOURCES` | 外の源（受け渡しの frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（例 `ci-runs=http://ci-frames.box:8080/frames/ci,deploys=http://deploys.box:9000`）。server が読み、`/api/frame?source=<名>` で中継する | 無い（源は castlist だけ） |
+| `HEXASCOPE_SOURCES` | 外のデータソース（受け渡しの frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（例 `ci-runs=http://ci-frames.box:8080/frames/ci,deploys=http://deploys.box:9000`）。server が読み、`/api/frame?source=<名>` で中継する | 無い（データソースは castlist だけ） |
 
 - 聞く先は `http://<host>:<port>` の形だけを受ける（path・`https://` は受けない）。
 - hexascope は container の中から聞くので、聞く先は同じ network の container の名で書く（container の中の `127.0.0.1` は container 自身で、host の port には届かない）。
 - castlist へは、つなぐ先に関わらず `Host: 127.0.0.1` で送る（castlist は、`Host` が `127.0.0.1`・`localhost` でない要求を断る）。castlist には `GET` しか送らない。
 - 解説の JSON の URL は `https://<host>[:<port>]/<path>` の形だけ（字の決まりは [開発](development.md) の設定の表）。
-- 外の源の決まり（違えば、訳を出して起きない）:
-  - 名は英小文字・数字・`-` だけで、英小文字か数字で始まる（frame の `source.name` と同じ決まり）。同じ名を 2 度書かない。`castlist` は組み込みの源（castlist の翻訳）の名なので使えない。
+- 外のデータソースの決まり（違えば、訳を出して起きない）:
+  - 名は英小文字・数字・`-` だけで、英小文字か数字で始まる（frame の `source.name` と同じ決まり）。同じ名を 2 度書かない。`castlist` は組み込みのデータソース（castlist の翻訳）の名なので使えない。
   - 聞く先は `http://<host>:<port>` に道を付けた形（道は無くてよく、無ければ `/`。英数字と `/`・`-`・`_`・`.`・`~` だけで、段に `.`・`..`・空（`//`）を置かない。後ろの `/` 1 つはよい）。`https://`・port の無い形・`?`（引数）・`#`・利用者の名（`user@`）は受けない。
   - 項目の間に空白を入れない。末尾の `,` も誤り。
-- 外の源へも container の中から聞くので、castlist と同じく、同じ network の container の名で書く。castlist と違い、`Host` は聞く先の `<host>:<port>` のまま送る（`127.0.0.1` に替えるのは castlist だけ）。外の源にも `GET` しか送らない。
-- 外の源の聞く先は画面に出さない（`/api/sources` は名と種類だけ）。画面は外の源を直に読まないので、CSP も変わらない。
-- 外の源は、外の源みなで 1 度に 1 つずつ読む（並んで待てるのは 4 つまで。castlist の翻訳の並びとは別）。源の答えは 4 MiB まで（越えれば 502）。源をいくつ書いても、server が同時に持つ外の源の答えは 1 つ分なので、container の memory（200 MiB）は替えなくてよい（[概要](index.md) の「外の源」）。
+- 外のデータソースへも container の中から聞くので、castlist と同じく、同じ network の container の名で書く。castlist と違い、`Host` は聞く先の `<host>:<port>` のまま送る（`127.0.0.1` に替えるのは castlist だけ）。外のデータソースにも `GET` しか送らない。
+- 外のデータソースの聞く先は画面に出さない（`/api/sources` は名と種類だけ）。画面は外のデータソースを直に読まないので、CSP も変わらない。
+- 外のデータソースは、外のデータソースみなで 1 度に 1 つずつ読む（並んで待てるのは 4 つまで。castlist の翻訳の並びとは別）。データソースの答えは 4 MiB まで（越えれば 502）。データソースをいくつ書いても、server が同時に持つ外のデータソースの答えは 1 つ分なので、container の memory（200 MiB）は替えなくてよい（[概要](index.md) の「外のデータソース」）。
 - 0.16.x まで読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` は読まない（書いたままの起こし方の行でも起きる。消してよい）。
 
 ## 起こす
@@ -45,7 +45,7 @@ container image pull ghcr.io/uraitakahito/hexascope:v<version>
 container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCOPE_CASTLIST_URL=http://castlist.box:8080 -e HEXASCOPE_AGENT_DOCS_URL=https://uraitakahito.github.io/roster/agents.json -e HEXASCOPE_CASTLIST_GLOSSARY_URL=http://127.0.0.1:8808 ghcr.io/uraitakahito/hexascope:v<version>
 ```
 
-外の源も見せる時は、`-e HEXASCOPE_SOURCES=…` を足す（例 `-e HEXASCOPE_SOURCES=ci-runs=http://ci-frames.box:8080/frames/ci`。源の作り方は [源を作る](sources.md)）。書かなければ、源は castlist だけ（今までと同じ）。
+外のデータソースも見せる時は、`-e HEXASCOPE_SOURCES=…` を足す（例 `-e HEXASCOPE_SOURCES=ci-runs=http://ci-frames.box:8080/frames/ci`。データソースの作り方は [データソースを作る](sources.md)）。書かなければ、データソースは castlist だけ（今までと同じ）。
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
 - `HEXASCOPE_CASTLIST_GLOSSARY_URL` は、用語集の道具（OpenMetadata）の口。開くのは見る人のブラウザなので、host の口（`127.0.0.1:8808`）で書く（container の名ではない）。OpenMetadata が起きていない機械では書かない（書くと、開けない link が出る）。
@@ -103,6 +103,6 @@ container start hexascope
 1. `container list` で `hexascope` が `running`。
 2. `curl -s http://127.0.0.1:8804/healthz` が `{"status":"ok","version":"<version>","now":"…","web":"built"}` の中身を返す（`version` が起こした版。**`web` が `built`**: 埋め込んだ画面が build した物。`placeholder` なら、画面の入っていない image）。これは hexascope 自身が生きているかで、castlist には聞かない。
 3. `lsof -nP -iTCP:8804 -sTCP:LISTEN` が `127.0.0.1:8804` だけを出す（`*:` で始まる行があれば LAN に開いている）。
-4. ブラウザで `http://127.0.0.1:8804/` を開き、散布図の画面が出る（[画面](ui.md)）。「castlist に届きません」と出た時は、 `container logs hexascope` の `呼ぶ先に聞けない` の行（`upstream=` 呼ぶ先・`api=` 聞く先・`error=` 詳しい訳。名が引けないのか、port が違うのか、castlist が古い（404）のかは、ここで分かる）を読む。外の源を書いた時は、`curl -s 'http://127.0.0.1:8804/api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>'` が frame を返すかを見る。502 なら、`container logs hexascope` の `源に聞けない`・`源の答えを frame として読めない`・`源の答えが問いと合わない` の行（`source=` 源の名・`api=` 聞く先・`error=` 詳しい訳）を読む。
+4. ブラウザで `http://127.0.0.1:8804/` を開き、散布図の画面が出る（[画面](ui.md)）。「castlist に届きません」と出た時は、 `container logs hexascope` の `呼ぶ先に聞けない` の行（`upstream=` 呼ぶ先・`api=` 聞く先・`error=` 詳しい訳。名が引けないのか、port が違うのか、castlist が古い（404）のかは、ここで分かる）を読む。外のデータソースを書いた時は、`curl -s 'http://127.0.0.1:8804/api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>'` が frame を返すかを見る。502 なら、`container logs hexascope` の `データソースに聞けない`・`データソースの答えを frame として読めない`・`データソースの答えが問いと合わない` の行（`source=` データソースの名・`api=` 聞く先・`error=` 詳しい訳）を読む。
 5. 画面が 403 になる時は、`container logs hexascope` の `refused` の行（`reason="host"` は `Host` が `127.0.0.1`・`localhost` でない、`reason="origin"` は `Origin` の付いた書く要求、`reason="method"` は `GET`・`HEAD` のほかの method）を読む。
-6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL> castlist_glossary=<用語集の道具の URL> sources=<外の源の名>` で終わる（`HEXASCOPE_AGENT_DOCS_URL` を書かなければ `agent_docs=-`、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を書かなければ `castlist_glossary=-`。`sources=` は外の源の名を書いた順に `,` でつないだ物で、聞く先は出さない。`HEXASCOPE_SOURCES` を書かなければ `sources=-`）。
+6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL> castlist_glossary=<用語集の道具の URL> sources=<外のデータソースの名>` で終わる（`HEXASCOPE_AGENT_DOCS_URL` を書かなければ `agent_docs=-`、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を書かなければ `castlist_glossary=-`。`sources=` は外のデータソースの名を書いた順に `,` でつないだ物で、聞く先は出さない。`HEXASCOPE_SOURCES` を書かなければ `sources=-`）。

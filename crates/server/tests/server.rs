@@ -155,7 +155,7 @@ impl Server {
 #[test]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）と、外の源の名（無ければ -）が出る。
+    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）と、外のデータソースの名（無ければ -）が出る。
     assert!(
         server
             .line
@@ -342,7 +342,7 @@ fn castlist_に聞く先が読めない値なら_訳を出して起きない() {
 }
 
 #[test]
-fn 外の源を書けば_起きた時の行に_書いた順の名が出て_聞く先は出さない() {
+fn 外のデータソースを書けば_起きた時の行に_書いた順の名が出て_聞く先は出さない() {
     let server = Server::start_with(&[(
         "HEXASCOPE_SOURCES",
         "ci-runs=http://127.0.0.1:9/frames/ci,b2=http://localhost:9",
@@ -373,7 +373,7 @@ fn 外の源を書けば_起きた時の行に_書いた順の名が出て_聞�
 }
 
 #[test]
-fn 外の源の一覧が読めない値なら_訳を出して起きない() {
+fn 外のデータソースの一覧が読めない値なら_訳を出して起きない() {
     for (value, want) in [
         (
             "ci",
@@ -385,7 +385,7 @@ fn 外の源の一覧が読めない値なら_訳を出して起きない() {
         ),
         (
             "castlist=http://127.0.0.1:9",
-            "HEXASCOPE_SOURCES の名 castlist は、組み込みの源（castlist）の名と重なる",
+            "HEXASCOPE_SOURCES の名 castlist は、組み込みのデータソース（castlist）の名と重なる",
         ),
         (
             "a=http://127.0.0.1:9,a=http://127.0.0.1:10",

@@ -2,7 +2,7 @@
 //!
 //! 画面を持たず、async でもなく、外にも触らない。server（答えを組む側）と、画面（答えを読む側。`crates/app`）の両方が使う。
 //! - [`agent_docs`]: agent type の解説（roster の docs の `agents.json`）を確かめて、名で引く表にする（[`AgentDocs`]）。解説の文は持たない。
-//! - [`frame`]: 受け渡しの frame（`hexascope/1`。どの源の行も同じ形で受ける）を読んで確かめ、型のある列にする（[`Frame`]）。
+//! - [`frame`]: 受け渡しの frame（`hexascope/1`。どのデータソースの行も同じ形で受ける）を読んで確かめ、型のある列にする（[`Frame`]）。
 //! - [`join`]: 名を付けた結び（手がかりの `joined`）で、いくつかの表の frame を、鍵ごとに束ねてから結ぶ（[`join::join`]）。
 //!   結んだ表は 1 つの [`Frame`] で、画面の計算は [`View::from_join`] で作る。
 //! - [`points`]: frame の行を、列の印（`bucket`・`key`・`agg`）のとおりに束ねて点にする、一般のまとめ方（[`points::merge`]・[`Merged`]）。

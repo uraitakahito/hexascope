@@ -377,7 +377,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events".to_owned(),
-            kinds_at: "37.0,84.0;109.8,84.0".to_owned(),
+            kinds_at: "53.2,84.0;142.2,84.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -1033,7 +1033,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events".to_owned(),
-            kinds_at: "37.0,84.0;109.8,84.0".to_owned(),
+            kinds_at: "53.2,84.0;142.2,84.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -3206,7 +3206,8 @@ fn 解説を読んでいる間に読み直すを押しても_新しい読みは�
 fn castlist_の使用量の_frame_は結び_usage_events_を述べるので_点の種類の段に出し_前の点の種類の課題は無い()
  {
     let harness = loaded(answer(sample()));
-    for label in ["点の種類", "源のまま", "席ごとの使用量と出来事"] {
+    for label in ["点の種類", "データソースのまま", "席ごとの使用量と出来事"]
+    {
         assert!(shown(&harness, label), "{label}");
     }
     assert_eq!(harness.state().status().kinds, "usage-events");
@@ -3630,12 +3631,12 @@ fn views_が空間だけなら空間で始め_views_の項がみな落ちたら�
     }
 }
 
-// ---- 源の切り替え（外の源。`/api/sources` に源が 2 つ以上在る時） ----
+// ---- データソースの切り替え（外のデータソース。`/api/sources` にデータソースが 2 つ以上在る時） ----
 
-/// 外の源の名（e2e の frame-stub.mjs と同じ名）。
+/// 外のデータソースの名（e2e の frame-stub.mjs と同じ名）。
 const STUB: &str = "e2e";
 
-/// 外の源の frame（使用量でない形: 時刻・名・数の列と手がかり。e2e の frame-stub.mjs と同じ形）。点は 3 つ。
+/// 外のデータソースの frame（使用量でない形: 時刻・名・数の列と手がかり。e2e の frame-stub.mjs と同じ形）。点は 3 つ。
 fn runs() -> Value {
     json!({
         "protocol": "hexascope/1",
@@ -3670,12 +3671,12 @@ fn stub_frame(json: Value) -> Frame {
     Frame::parse(&json.to_string()).unwrap()
 }
 
-/// castlist と外の源の 2 つ。
+/// castlist と外のデータソースの 2 つ。
 fn two() -> Vec<String> {
     vec!["castlist".to_owned(), STUB.to_owned()]
 }
 
-/// 源の切り替えの button の中心（`data-sources-at` の字の `k` 番目）。
+/// データソースの切り替えの button の中心（`data-sources-at` の字の `k` 番目）。
 fn source_at(harness: &Harness<'_, App>, k: usize) -> Pos2 {
     let text = harness.state().status().sources_at;
     let spot = text
@@ -3687,8 +3688,8 @@ fn source_at(harness: &Harness<'_, App>, k: usize) -> Pos2 {
 }
 
 #[test]
-fn 源が_castlist_だけなら切り替えを出さず_data_source_は_castlist() {
-    // 源の一覧がまだ届かない・届いても castlist だけ: どちらも今と同じ見え方。
+fn データソースが_castlist_だけなら切り替えを出さず_data_source_は_castlist() {
+    // データソースの一覧がまだ届かない・届いても castlist だけ: どちらも今と同じ見え方。
     for names in [None, Some(vec!["castlist".to_owned()])] {
         let mut app = App::new();
         if let Some(names) = names.clone() {
@@ -3697,7 +3698,7 @@ fn 源が_castlist_だけなら切り替えを出さず_data_source_は_castlist
         assert_eq!(app.poll(NOW).and_then(|r| r.source), None);
         app.loaded(&answer(sample()));
         let harness = harness(app);
-        assert!(!shown(&harness, "源"), "{names:?}");
+        assert!(!shown(&harness, "データソース"), "{names:?}");
         assert!(!shown(&harness, STUB), "{names:?}");
         let status = harness.state().status();
         assert_eq!(status.source, "castlist", "{names:?}");
@@ -3707,13 +3708,13 @@ fn 源が_castlist_だけなら切り替えを出さず_data_source_は_castlist
 }
 
 #[test]
-fn 源が_2_つ以上なら左の盤の割り当ての上に切り替えを出し_data_sources_に名と中心を書く() {
+fn データソースが_2_つ以上なら左の盤の割り当ての上に切り替えを出し_data_sources_に名と中心を書く() {
     let mut app = App::new();
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
     app.loaded(&answer(sample()));
     let harness = harness(app);
-    for label in ["源", "castlist", STUB] {
+    for label in ["データソース", "castlist", STUB] {
         assert!(shown(&harness, label), "{label}");
     }
     let status = harness.state().status();
@@ -3730,7 +3731,8 @@ fn 源が_2_つ以上なら左の盤の割り当ての上に切り替えを出�
 }
 
 #[test]
-fn 源を替えると_答えと選んだ点と割り当てを捨てて_その源で読み直し_期間と言語と表の開け閉めは保つ() {
+fn データソースを替えると_答えと選んだ点と割り当てを捨てて_そのデータソースで読み直し_期間と言語と表の開け閉めは保つ()
+ {
     let mut app = App::new();
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
@@ -3761,8 +3763,11 @@ fn 源を替えると_答えと選んだ点と割り当てを捨てて_その源
     // 読んでいる間も、切り替えは出したまま（戻せる）。
     assert!(shown(&harness, "castlist"));
     assert!(shown(&harness, "e2e の行を読んでいます…"));
-    // すぐに、その源で読む（期間は 90 日のまま）。
-    let request = harness.state_mut().poll(NOW + 2000).expect("外の源で読む");
+    // すぐに、そのデータソースで読む（期間は 90 日のまま）。
+    let request = harness
+        .state_mut()
+        .poll(NOW + 2000)
+        .expect("外のデータソースで読む");
     assert_eq!(request.source.as_deref(), Some(STUB));
     assert_eq!(request.from, "2026-08-30T12:34:58Z");
     assert_eq!(
@@ -3803,8 +3808,8 @@ fn 源を替えると_答えと選んだ点と割り当てを捨てて_その源
 }
 
 #[test]
-fn 源を替えても_入口の_url_で決めた欄は保ち_ほかは新しい_frame_の手がかり() {
-    // y=runs は castlist の frame に無いので、castlist では既定の金額。外の源では URL が手がかり（minutes）に勝つ。
+fn データソースを替えても_入口の_url_で決めた欄は保ち_ほかは新しい_frame_の手がかり() {
+    // y=runs は castlist の frame に無いので、castlist では既定の金額。外のデータソースでは URL が手がかり（minutes）に勝つ。
     let mut app = App::starting("#y=runs");
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
@@ -3823,7 +3828,8 @@ fn 源を替えても_入口の_url_で決めた欄は保ち_ほかは新しい_
 }
 
 #[test]
-fn 読んでいる間に源を替えたら_前の源の答えと訳は出さず_新しい源で読み直す() {
+fn 読んでいる間にデータソースを替えたら_前のデータソースの答えと訳は出さず_新しいデータソースで読み直す()
+ {
     let mut app = App::new();
     app.sources_loaded(two());
     // castlist の問いを出した所（まだ答えが無いが、切り替えは出す）。
@@ -3835,9 +3841,12 @@ fn 読んでいる間に源を替えたら_前の源の答えと訳は出さず_
     harness.run();
     let status = harness.state().status();
     assert_eq!((status.state, status.rows), ("loading", 0));
-    let request = harness.state_mut().poll(NOW + 1000).expect("外の源で読む");
+    let request = harness
+        .state_mut()
+        .poll(NOW + 1000)
+        .expect("外のデータソースで読む");
     assert_eq!(request.source.as_deref(), Some(STUB));
-    // 訳も同じ: 外の源を読んでいる間に castlist に戻したら、外の源の訳は出さない。
+    // 訳も同じ: 外のデータソースを読んでいる間に castlist に戻したら、外のデータソースの訳は出さない。
     press(&mut harness, "castlist");
     harness.state_mut().failed(Failure::Source);
     harness.run();
@@ -3853,7 +3862,8 @@ fn 読んでいる間に源を替えたら_前の源の答えと訳は出さず_
 }
 
 #[test]
-fn 入口の_source_は源の一覧が届くまで読まず_在る名ならその源_無い名なら_castlist() {
+fn 入口の_source_はデータソースの一覧が届くまで読まず_在る名ならそのデータソース_無い名なら_castlist()
+ {
     // 在る名: 一覧が届くまで読まない（castlist に落とすかが決まらない）。
     let mut app = App::starting("#source=e2e&days=7");
     assert_eq!(app.poll(NOW), None);
@@ -3897,14 +3907,14 @@ fn 入口の_source_は源の一覧が届くまで読まず_在る名ならそ�
 }
 
 #[test]
-fn 外の源の読み込み中と届かない時と行が無い時と途中までの字は_源の名を出す() {
+fn 外のデータソースの読み込み中と届かない時と行が無い時と途中までの字は_データソースの名を出す() {
     let mut app = App::starting("#source=e2e");
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
     let mut harness = harness(app);
     assert!(shown(&harness, "e2e の行を読んでいます…"));
     assert!(!shown(&harness, READING));
-    // 初めて開いて届かない: 題と訳に源の名。切り替えは出したまま（castlist に戻せる）。
+    // 初めて開いて届かない: 題と訳にデータソースの名。切り替えは出したまま（castlist に戻せる）。
     harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(shown(&harness, "e2e に届きません"));
@@ -3946,17 +3956,17 @@ fn 外の源の読み込み中と届かない時と行が無い時と途中ま�
 /// 一覧が読めなかった時の帯の字（`#source` の名を castlist に替えて読んでいる時）。
 fn unlisted(name: &str) -> String {
     format!(
-        "源の一覧を読めないので、#source の {name} の代わりに castlist を出しています。読み直すと、一覧も読み直します。"
+        "データソースの一覧を読めないので、#source の {name} の代わりに castlist を出しています。読み直すと、一覧も読み直します。"
     )
 }
 
 /// 一覧に無い名で落とした時の帯の字。
 fn dropped(name: &str) -> String {
-    format!("#source の {name} は源の一覧に無いので、castlist を出しています。")
+    format!("#source の {name} はデータソースの一覧に無いので、castlist を出しています。")
 }
 
 #[test]
-fn 一覧が読めなければ_castlist_で読んで帯に出し_読み直しで一覧も読み直し_読めれば_source_の源で読む()
+fn 一覧が読めなければ_castlist_で読んで帯に出し_読み直しで一覧も読み直し_読めれば_source_のデータソースで読む()
  {
     let mut app = App::starting("#source=e2e");
     // 開いた時に 1 度読む。読んでいる間は、2 度目を求めない。
@@ -3985,12 +3995,15 @@ fn 一覧が読めなければ_castlist_で読んで帯に出し_読み直しで
     assert!(harness.state_mut().sources_request());
     harness.state_mut().sources_loaded(two());
     harness.run();
-    // 一覧に在るので、#source の源に替えて読む（読んでいた castlist の答えは捨てる）。
+    // 一覧に在るので、#source のデータソースに替えて読む（読んでいた castlist の答えは捨てる）。
     assert_eq!(harness.state().status().source, STUB);
     harness.state_mut().loaded(&answer(sample()));
     harness.run();
     assert_eq!(harness.state().status().state, "loading");
-    let request = harness.state_mut().poll(NOW + 3000).expect("外の源で読む");
+    let request = harness
+        .state_mut()
+        .poll(NOW + 3000)
+        .expect("外のデータソースで読む");
     assert_eq!(request.source.as_deref(), Some(STUB));
     harness.state_mut().loaded(&stub_frame(runs()));
     harness.run();
@@ -4020,7 +4033,7 @@ fn 一覧が読めず_castlist_も届かない時は_もう_1_度と_10_分の�
 }
 
 #[test]
-fn source_の名が一覧に無ければ_castlist_で読み_帯に出し_源を替えると消える() {
+fn source_の名が一覧に無ければ_castlist_で読み_帯に出し_データソースを替えると消える() {
     let mut app = App::starting("#source=nope");
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
@@ -4035,7 +4048,7 @@ fn source_の名が一覧に無ければ_castlist_で読み_帯に出し_源を�
 }
 
 #[test]
-fn 外の源に届いたが答えを読めない時は_届かない時と別の題と訳() {
+fn 外のデータソースに届いたが答えを読めない時は_届かない時と別の題と訳() {
     let mut app = App::starting("#source=e2e");
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
@@ -4161,14 +4174,14 @@ fn data_の欄の_terms_に_割り当ての欄の用語の項を書く() {
 
 // ---- 結びの点の種類（手がかりの `joined` で名を付けた結び。左の盤の点の種類の段・`#points=`） ----
 
-/// 2 つ目の外の源の名（課題の見積もり。e2e の frame-stub.mjs の `/tracker` と同じ名）。
+/// 2 つ目の外のデータソースの名（課題の見積もり。e2e の frame-stub.mjs の `/tracker` と同じ名）。
 const TRACKER: &str = "tracker";
 
 /// 結びの id と見せる名。
 const JOIN: &str = "issue-cost";
 const JOIN_LABEL: &str = "課題ごとの見積もりと額";
 
-/// castlist・外の源 e2e・tracker の 3 つ。
+/// castlist・外のデータソース e2e・tracker の 3 つ。
 fn three() -> Vec<String> {
     vec!["castlist".to_owned(), STUB.to_owned(), TRACKER.to_owned()]
 }
@@ -4211,7 +4224,7 @@ fn issues() -> Value {
     })
 }
 
-/// e2e の使用量の表（`usage`）。課題 A-1 の行を `a1` 行（額 1.5 と 0.5 を交互に）・A-2 の行 1 つ（2.0）・課題の源に無い B-9 の行
+/// e2e の使用量の表（`usage`）。課題 A-1 の行を `a1` 行（額 1.5 と 0.5 を交互に）・A-2 の行 1 つ（2.0）・課題のデータソースに無い B-9 の行
 /// 1 つ（4.0）・課題の無い行 1 つ（0.25）。
 fn usage_rows(a1: usize) -> Value {
     let mut time = Vec::new();
@@ -4260,7 +4273,7 @@ fn usage_table() -> Value {
     usage_rows(2)
 }
 
-/// 点の種類の段の button の中心（`data-kinds-at` の字の `k` 番目。0 は「源のまま」）。
+/// 点の種類の段の button の中心（`data-kinds-at` の字の `k` 番目。0 は「データソースのまま」）。
 fn kind_at(harness: &Harness<'_, App>, k: usize) -> Pos2 {
     let text = harness.state().status().kinds_at;
     let spot = text
@@ -4271,7 +4284,7 @@ fn kind_at(harness: &Harness<'_, App>, k: usize) -> Pos2 {
     pos2(x.parse().unwrap(), y.parse().unwrap())
 }
 
-/// 源 tracker を出した画面（源の一覧は 3 つ）。
+/// データソース tracker を出した画面（データソースの一覧は 3 つ）。
 fn on_tracker() -> Harness<'static, App> {
     let mut app = App::starting("#source=tracker");
     app.sources_loaded(three());
@@ -4295,7 +4308,7 @@ fn joined_with(usage: Value) -> Harness<'static, App> {
 
 #[test]
 fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
-    // 結びを述べない外の源の frame と、結びを捨てた castlist の frame: どちらも今と同じ見え方。
+    // 結びを述べない外のデータソースの frame と、結びを捨てた castlist の frame: どちらも今と同じ見え方。
     let mut app = App::starting("#source=e2e");
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
@@ -4303,7 +4316,7 @@ fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
     let mut harness = harness(app);
     let check = |harness: &Harness<'_, App>| {
         assert!(!shown(harness, "点の種類"));
-        assert!(!shown(harness, "源のまま"));
+        assert!(!shown(harness, "データソースのまま"));
         let status = harness.state().status();
         assert_eq!(status.kind, "source");
         assert_eq!(
@@ -4329,9 +4342,10 @@ fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
 }
 
 #[test]
-fn 読んだ_frame_が結びを述べれば_源の段の下に点の種類の段を出し_源のままと結びの名を並べる() {
+fn 読んだ_frame_が結びを述べれば_データソースの段の下に点の種類の段を出し_データソースのままと結びの名を並べる()
+ {
     let harness = on_tracker();
-    for label in ["源", "点の種類", "源のまま", JOIN_LABEL] {
+    for label in ["データソース", "点の種類", "データソースのまま", JOIN_LABEL] {
         assert!(shown(&harness, label), "{label}");
     }
     let status = harness.state().status();
@@ -4339,7 +4353,7 @@ fn 読んだ_frame_が結びを述べれば_源の段の下に点の種類の段
     assert_eq!(status.kinds, JOIN);
     assert_eq!(status.sources, "castlist,e2e,tracker");
     assert_eq!((status.rows, status.points), (4, 4));
-    // 段は左の盤（幅 236）の、源の切り替えの下・欄の割り当ての題の上。頭が「源のまま」。
+    // 段は左の盤（幅 236）の、データソースの切り替えの下・欄の割り当ての題の上。頭が「データソースのまま」。
     let fields = harness.get_by_label("欄の割り当て").rect();
     let source = source_at(&harness, 0);
     for k in 0..2 {
@@ -4349,7 +4363,7 @@ fn 読んだ_frame_が結びを述べれば_源の段の下に点の種類の段
             "{k}: {at:?}"
         );
     }
-    let raw = harness.get_by_label("源のまま").rect().center();
+    let raw = harness.get_by_label("データソースのまま").rect().center();
     assert!((kind_at(&harness, 0) - raw).length() < 1.0);
     let join = harness.get_by_label(JOIN_LABEL).rect().center();
     assert!((kind_at(&harness, 1) - join).length() < 1.0);
@@ -4357,7 +4371,8 @@ fn 読んだ_frame_が結びを述べれば_源の段の下に点の種類の段
 }
 
 #[test]
-fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_data_joined_が替わり_源の切り替えを隠す() {
+fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_data_joined_が替わり_データソースの切り替えを隠す()
+ {
     let mut harness = on_tracker();
     press(&mut harness, JOIN_LABEL);
     let status = harness.state().status();
@@ -4366,15 +4381,15 @@ fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_da
         (status.state, status.rows, status.points),
         ("loading", 0, 0)
     );
-    // 結びは源をまたぐので、源の切り替えは出さない。点の種類の段は出したまま（源のままに戻せる）。
+    // 結びはデータソースをまたぐので、データソースの切り替えは出さない。点の種類の段は出したまま（データソースのままに戻せる）。
     assert_eq!(status.sources, "");
-    assert!(!shown(&harness, "源"));
-    assert!(shown(&harness, "源のまま"));
+    assert!(!shown(&harness, "データソース"));
+    assert!(shown(&harness, "データソースのまま"));
     assert!(shown(
         &harness,
         "結び「課題ごとの見積もりと額」の表を読んでいます…"
     ));
-    // 結びの表を、並びの順に 1 つずつ読む（同じ期間）。castlist でない源には source を、既定でない表には table を付ける。
+    // 結びの表を、並びの順に 1 つずつ読む（同じ期間）。castlist でないデータソースには source を、既定でない表には table を付ける。
     let first = harness.state_mut().poll(NOW + 1000).expect("tracker の表");
     assert_eq!(
         first.path(),
@@ -4416,7 +4431,7 @@ fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_da
         [status.x, status.y, status.color, status.size],
         ["0.time", "0.points", "issue", "0.points"].map(str::to_owned)
     );
-    // 欄の名は、列の名に表の名を添える（表の名は源の見せる名、表の名の在る表は「見せる名・表の名」）。鍵の列はそのまま。
+    // 欄の名は、列の名に表の名を添える（表の名はデータソースの見せる名、表の名の在る表は「見せる名・表の名」）。鍵の列はそのまま。
     assert!(shown(&harness, "縦: 見積もりの点数（課題）"));
     assert!(shown(&harness, "横: 更新した時刻（課題）"));
     choose(&mut harness, "Y 軸", "額（CI の回・usage）");
@@ -4434,8 +4449,8 @@ fn 結びを選ぶと_結びの表をみな読んで結び_点の数と欄と_da
     ));
     assert_eq!(harness.state().status().join_failure, "");
 
-    // 源のままに戻す: 今の源（tracker）の既定の表を読み直し、源の切り替えも戻る。
-    press(&mut harness, "源のまま");
+    // データソースのままに戻す: 今のデータソース（tracker）の既定の表を読み直し、データソースの切り替えも戻る。
+    press(&mut harness, "データソースのまま");
     let status = harness.state().status();
     assert_eq!((status.kind, status.joined.as_str()), ("source", ""));
     let request = harness
@@ -4477,20 +4492,21 @@ fn 結んだ点を選ぶと_右の盤に表ごとの素の行を出し_多けれ
     click_at(&mut harness, at);
     assert_eq!(harness.state().status().raw_rows, "1,5");
     assert!(shown(&harness, "ほか 2 行"));
-    // 源のままに戻せば、素の行は出さない。
-    press(&mut harness, "源のまま");
+    // データソースのままに戻せば、素の行は出さない。
+    press(&mut harness, "データソースのまま");
     assert_eq!(harness.state().status().raw_rows, "");
 }
 
 #[test]
-fn 入口の_points_は源の一覧を待ち_源の既定の表を順に読んで結びを探し_source_より勝つ() {
+fn 入口の_points_はデータソースの一覧を待ち_データソースの既定の表を順に読んで結びを探し_source_より勝つ()
+ {
     let mut app = App::starting("#points=issue-cost&source=e2e&days=7");
     let status = app.status();
     assert_eq!((status.kind, status.joined.as_str()), ("joined", JOIN));
-    // 源の一覧が届くまで読まない。
+    // データソースの一覧が届くまで読まない。
     assert_eq!(app.poll(NOW), None);
     app.sources_loaded(three());
-    // 一覧の順に、源の既定の表を読んで、結びを述べた frame を探す（#source= は読み飛ばす）。
+    // 一覧の順に、データソースの既定の表を読んで、結びを述べた frame を探す（#source= は読み飛ばす）。
     let request = app.poll(NOW + 1000).expect("castlist を読む");
     assert_eq!((request.source, request.table), (None, None));
     assert_eq!(request.from, "2026-11-21T12:34:57Z");
@@ -4521,21 +4537,21 @@ fn 入口の_points_は源の一覧を待ち_源の既定の表を順に読ん�
     let status = harness.state().status();
     assert_eq!((status.state, status.rows, status.points), ("ready", 9, 3));
     assert_eq!((status.kind, status.joined.as_str()), ("joined", JOIN));
-    // 今の源は、結びを述べた源（源のままに戻すと、その源）。
+    // 今のデータソースは、結びを述べたデータソース（データソースのままに戻すと、そのデータソース）。
     assert_eq!(status.source, TRACKER);
     assert_eq!(status.sources, "");
     assert_eq!(harness.state().period(), Period::Week);
 }
 
 #[test]
-fn 入口の_points_の結びがどの源にも無ければ_源のままで出し帯に訳を出す() {
+fn 入口の_points_の結びがどのデータソースにも無ければ_データソースのままで出し帯に訳を出す() {
     let mut app = App::starting("#points=nope");
     app.sources_loaded(two());
     assert_eq!(app.poll(NOW).expect("castlist").source, None);
     app.loaded(&answer(sample()));
     assert_eq!(app.poll(NOW).expect("e2e").source.as_deref(), Some(STUB));
     app.loaded(&stub_frame(runs()));
-    // どの源もみな読めて、見つからない: 源のまま（castlist）で読む（読めない源が在れば、探しきれなかった訳。別の試験）。
+    // どのデータソースもみな読めて、見つからない: データソースのまま（castlist）で読む（読めないデータソースが在れば、探しきれなかった訳。別の試験）。
     let request = app.poll(NOW).expect("castlist で読む");
     assert_eq!((request.source, request.table), (None, None));
     let status = app.status();
@@ -4548,7 +4564,7 @@ fn 入口の_points_の結びがどの源にも無ければ_源のままで出�
     assert_eq!(status.source, "castlist");
     assert!(shown(
         &harness,
-        "#points の結び「nope」を述べた表が見つからないので、源のままで出しています。"
+        "#points の結び「nope」を述べた表が見つからないので、データソースのままで出しています。"
     ));
 
     // 一覧が読めなければ、castlist だけを探す。
@@ -4558,12 +4574,15 @@ fn 入口の_points_の結びがどの源にも無ければ_源のままで出�
     app.sources_failed();
     assert_eq!(app.poll(NOW + 1000).expect("castlist").source, None);
     app.loaded(&answer(sample()));
-    assert_eq!(app.poll(NOW + 1000).expect("源のまま").source, None);
+    assert_eq!(
+        app.poll(NOW + 1000).expect("データソースのまま").source,
+        None
+    );
     assert_eq!(app.status().join_failure, "missing");
 }
 
 #[test]
-fn 結びの表を読めない時と結べない時は_描かずに訳を出し_源のままに戻せる() {
+fn 結びの表を読めない時と結べない時は_描かずに訳を出し_データソースのままに戻せる() {
     // 読めない: 結びの表の 2 つ目が届かない。
     let mut harness = on_tracker();
     press(&mut harness, JOIN_LABEL);
@@ -4583,7 +4602,7 @@ fn 結びの表を読めない時と結べない時は_描かずに訳を出し_
         &harness,
         "表 e2e/usage を読めません（e2e に届きません）"
     ));
-    assert!(shown(&harness, "源のまま"));
+    assert!(shown(&harness, "データソースのまま"));
     // 読み直す: 結びの表を初めから読む。
     press(&mut harness, RELOAD);
     let request = harness.state_mut().poll(NOW + 2000).expect("結びの表 0");
@@ -4627,7 +4646,7 @@ fn 結びの表のどれかが途中までなら_どの表かを帯に出す() {
     assert_eq!((status.state, status.truncated), ("ready", "time"));
     assert!(shown(
         &harness,
-        "途中まで: 表 CI の回・usage は源が途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。"
+        "途中まで: 表 CI の回・usage はデータソースが途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。"
     ));
 }
 
@@ -4699,7 +4718,8 @@ fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来�
 }
 
 #[test]
-fn 結びを探す間に読めない源が在れば_探しきれなかった訳を出し_結びを残して読み直しで探し直す() {
+fn 結びを探す間に読めないデータソースが在れば_探しきれなかった訳を出し_結びを残して読み直しで探し直す()
+ {
     let mut app = App::starting("#points=issue-cost");
     app.sources_loaded(three());
     assert_eq!(app.poll(NOW).expect("castlist").source, None);
@@ -4754,7 +4774,7 @@ fn 結びを探す間に読めない源が在れば_探しきれなかった訳�
         ("ready", 3, "")
     );
 
-    // 10 分の読み直しでも探し直す（どの源も読めなかった時も、探しきれなかった訳）。
+    // 10 分の読み直しでも探し直す（どのデータソースも読めなかった時も、探しきれなかった訳）。
     let mut app = App::starting("#points=issue-cost");
     app.sources_loaded(three());
     for _ in 0..3 {
@@ -4771,7 +4791,7 @@ fn 読んだ結びの表の並びが前と違えば_結ばずに新しい結び�
     let mut harness = on_tracker();
     press(&mut harness, JOIN_LABEL);
     assert!(harness.state_mut().poll(NOW + 1000).is_some());
-    // 源が結びの表を替えた（e2e の表 usage を usage2 に）。
+    // データソースが結びの表を替えた（e2e の表 usage を usage2 に）。
     let mut changed = issues();
     changed["hints"]["joined"][0]["tables"][1]["table"] = json!("usage2");
     harness.state_mut().loaded(&stub_frame(changed.clone()));
@@ -4800,8 +4820,8 @@ fn 読んだ結びの表の並びが前と違えば_結ばずに新しい結び�
 }
 
 #[test]
-fn 源の一覧が届いたら_出している_frame_の手がかりから結びを集め直す() {
-    // castlist の frame が、外の源 e2e の表を含む結びも述べる。一覧が届く前は、e2e を知らないので捨てる。
+fn データソースの一覧が届いたら_出している_frame_の手がかりから結びを集め直す() {
+    // castlist の frame が、外のデータソース e2e の表を含む結びも述べる。一覧が届く前は、e2e を知らないので捨てる。
     let mut frame = answer(sample());
     frame.hints.joined.push(Joined {
         id: "cost-runs".to_owned(),
@@ -4843,7 +4863,7 @@ fn 初めて結びを描けない時は_中央にもう_1_度の_button_を出�
 }
 
 #[test]
-fn 源の一覧の表の一覧で_表の名の無い結びの項と表の名の在る_frame_を照らす() {
+fn データソースの一覧の表の一覧で_表の名の無い結びの項と表の名の在る_frame_を照らす() {
     // tracker の frame が表の名 issues を名乗り、結びの項は表の名を書かない（既定の表）。
     let mut named = issues();
     named["table"] = json!("issues");

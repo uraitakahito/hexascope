@@ -176,7 +176,7 @@ fn cut_name(cut: Cut) -> String {
     .to_owned()
 }
 
-/// castlist の frame の源（使用量の表も出来事の表も同じ）。
+/// castlist の frame のデータソース（使用量の表も出来事の表も同じ）。
 fn source() -> Source {
     Source {
         name: "castlist".to_owned(),
@@ -1231,7 +1231,7 @@ mod tests {
         assert!(!at("actor").key);
         assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
         assert!(at("actorId").hidden && at("actorId").key);
-        // 種類は鍵で、見せる名と説明を持つ（画面の訳の file に無い列なので、源が名を書く）。
+        // 種類は鍵で、見せる名と説明を持つ（画面の訳の file に無い列なので、データソースが名を書く）。
         assert!(at("type").key && !at("type").hidden);
         assert_eq!(at("type").label.ja.as_deref(), Some("出来事の種類"));
         assert_eq!(at("type").label.en.as_deref(), Some("Event type"));

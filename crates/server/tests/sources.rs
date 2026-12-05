@@ -1,5 +1,5 @@
-//! 外の源（設定 `HEXASCOPE_SOURCES`）: 源の一覧の道 `GET /api/sources` と、`GET /api/frame?source=<名>` の中継。
-//! 偽の源（frame をそのまま返す server）を process の中に立て、hexascope の Router を直に呼び、答えと、偽の源が受けた要求
+//! 外のデータソース（設定 `HEXASCOPE_SOURCES`）: データソースの一覧の道 `GET /api/sources` と、`GET /api/frame?source=<名>` の中継。
+//! 偽のデータソース（frame をそのまま返す server）を process の中に立て、hexascope の Router を直に呼び、答えと、偽のデータソースが受けた要求
 //! （`fake.seen()`）の両方を見る。castlist の翻訳（`source` が無い・`castlist`）の中身は `frame.rs` で見る。
 mod common;
 
@@ -21,18 +21,18 @@ use hexascope::config::Settings;
 use hexascope_core::frame::Frame;
 use serde_json::{Value, json};
 
-/// いちばん小さい frame（本の「源を作る」の例）。改行と字下げも、そのまま画面に返るかを見る。
+/// いちばん小さい frame（本の「データソースを作る」の例）。改行と字下げも、そのまま画面に返るかを見る。
 const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
 
-/// 偽の源の道。
+/// 偽のデータソースの道。
 const PATH: &str = "/frames/ci";
 
-/// 偽の源の名（[`MINIMAL`] の `source.name` と同じ）。
+/// 偽のデータソースの名（[`MINIMAL`] の `source.name` と同じ）。
 const NAME: &str = "ci-runs";
 
 const DAY: (&str, &str) = ("2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z");
 
-/// `/api/frame` に、源の名を付けて聞く path。
+/// `/api/frame` に、データソースの名を付けて聞く path。
 fn frame(source: &str) -> String {
     format!("/api/frame?source={source}&from={}&to={}", DAY.0, DAY.1)
 }
@@ -52,12 +52,12 @@ fn app_on(castlist: &str, sources: &str, config: Config) -> Router {
     hexascope::app_with(&settings, config)
 }
 
-/// この答えを返す偽の源（道は [`PATH`]）。
+/// この答えを返す偽のデータソース（道は [`PATH`]）。
 async fn source(reply: fn() -> Response) -> Fake {
     Fake::start(Router::new().route(PATH, route(move || async move { reply() }))).await
 }
 
-/// 偽の源を 1 つ、名 [`NAME`]（frame の `source.name` と同じ）で書いた設定。
+/// 偽のデータソースを 1 つ、名 [`NAME`]（frame の `source.name` と同じ）で書いた設定。
 fn ci(fake: &Fake) -> String {
     format!("{NAME}={}{PATH}", fake.url())
 }
@@ -79,7 +79,7 @@ fn bad_gateway(
     message
 }
 
-/// 源の一覧の castlist の項: 表の一覧 `tables`（使用量が既定の表、出来事が 2 つ目）を持つ。
+/// データソースの一覧の castlist の項: 表の一覧 `tables`（使用量が既定の表、出来事が 2 つ目）を持つ。
 fn castlist() -> Value {
     json!({
         "name": "castlist",
@@ -92,7 +92,8 @@ fn castlist() -> Value {
 }
 
 #[tokio::test]
-async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞く先の_url_は出さない() {
+async fn データソースの一覧は_castlist_と設定のデータソースを_名と種類で返し_聞く先の_url_は出さない()
+ {
     let (status, headers, body) = send(
         &app(
             "ci-runs=http://127.0.0.1:18900/frames/ci,b2=http://source.box:8080",
@@ -108,7 +109,7 @@ async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞�
     );
     assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
     let got: Value = serde_json::from_str(&body).unwrap();
-    // castlist が先で、外の源は書いた順。castlist だけが表の一覧（初めが既定の表）を持つ。
+    // castlist が先で、外のデータソースは書いた順。castlist だけが表の一覧（初めが既定の表）を持つ。
     assert_eq!(
         got,
         json!({"sources": [
@@ -143,7 +144,7 @@ async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞�
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
-/// 問いの `from`・`to`（と `table`）を書き込んだ [`MINIMAL`] を返す偽の源。返した本文を残す。
+/// 問いの `from`・`to`（と `table`）を書き込んだ [`MINIMAL`] を返す偽のデータソース。返した本文を残す。
 async fn echo() -> (Fake, Arc<std::sync::Mutex<Vec<String>>>) {
     let sent: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let record = sent.clone();
@@ -172,7 +173,7 @@ async fn echo() -> (Fake, Arc<std::sync::Mutex<Vec<String>>>) {
 }
 
 #[tokio::test]
-async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文をそのまま返す() {
+async fn データソースの中継は_from_to_table_next_を付けて_get_し_返った本文をそのまま返す() {
     let (fake, sent) = echo().await;
     let app = app(&ci(&fake), Config::default());
     // 時刻は UTC のミリ秒にそろえて送る。頁の印は、URL にそのまま書けない字も、もらった字のまま送る。
@@ -180,7 +181,7 @@ async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文
                 &table=runs-2&next=a%20b%2B%2F%3D%26c";
     let (status, headers, body) = send(&app, get(path)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    // 本文は、源が返した字のまま（並べ直しも、詰めも、足しもしない）。
+    // 本文は、データソースが返した字のまま（並べ直しも、詰めも、足しもしない）。
     assert_eq!(body, sent.lock().unwrap()[0]);
     assert!(body.contains("\n  \"table\": \"runs-2\","), "{body}");
     Frame::parse(&body).unwrap();
@@ -210,14 +211,14 @@ async fn 源の中継は_from_to_table_next_を付けて_get_し_返った本文
     assert_eq!(query["from"], DAY.0);
     assert_eq!(query["to"], DAY.1);
 
-    // 覚えない: 聞かれるたびに源を読む。
+    // 覚えない: 聞かれるたびにデータソースを読む。
     let (status, _, _) = send(&app, get(&frame(NAME))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(fake.seen().len(), 3);
 }
 
 #[tokio::test]
-async fn 源の答えの名_期間_表が問いと合わなければ_502_期間は字でなく時刻で比べる() {
+async fn データソースの答えの名_期間_表が問いと合わなければ_502_期間は字でなく時刻で比べる() {
     type Reply = fn() -> Response;
     // 問いは DAY（2026-12-01T00:00:00Z から 2026-12-08T00:00:00Z）で、table=runs を付ける。
     let ask = format!("{}&table=runs", frame(NAME));
@@ -276,7 +277,7 @@ async fn 源の答えの名_期間_表が問いと合わなければ_502_期間�
         let (status, headers, body) = send(&app(&ci(&fake), Config::default()), get(&ask)).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.mismatch");
         assert_eq!(
-            message, "源の答えが問いと合わない（源の名・期間・表のどれか）",
+            message, "データソースの答えが問いと合わない（データソースの名・期間・表のどれか）",
             "{what}"
         );
         assert_eq!(fake.seen().len(), 1, "{what}");
@@ -317,7 +318,7 @@ async fn 源の答えの名_期間_表が問いと合わなければ_502_期間�
 }
 
 #[tokio::test]
-async fn 源の答えの型が_application_json_でなければ_502() {
+async fn データソースの答えの型が_application_json_でなければ_502() {
     type Reply = fn() -> Response;
     let wrong: [(&str, Reply); 4] = [
         ("text/html", || {
@@ -355,7 +356,10 @@ async fn 源の答えの型が_application_json_でなければ_502() {
         let (status, headers, body) =
             send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.type");
-        assert_eq!(message, "源の答えの型が application/json でない", "{what}");
+        assert_eq!(
+            message, "データソースの答えの型が application/json でない",
+            "{what}"
+        );
     }
     // 引数（charset など）と、大文字の字は受ける。
     let fine: [(&str, Reply); 2] = [
@@ -385,9 +389,9 @@ async fn 源の答えの型が_application_json_でなければ_502() {
 }
 
 #[tokio::test]
-async fn 源には_host_を聞く先の_host_のまま送り_browser_から来た_header_は渡さない() {
+async fn データソースには_host_を聞く先の_host_のまま送り_browser_から来た_header_は渡さない() {
     let fake = source(minimal).await;
-    // localhost で書いた源には、Host: localhost:<port> で送る（castlist の翻訳のように 127.0.0.1 に替えない）。
+    // localhost で書いたデータソースには、Host: localhost:<port> で送る（castlist の翻訳のように 127.0.0.1 に替えない）。
     let app = app(
         &format!("{NAME}=http://localhost:{}{PATH}", fake.addr.port()),
         Config::default(),
@@ -411,7 +415,7 @@ async fn 源には_host_を聞く先の_host_のまま送り_browser_から来�
         assert_eq!(seen[0].header(name), None, "{name}");
     }
 
-    // 127.0.0.1 で書いた源には、port 付きの Host: 127.0.0.1:<port>。
+    // 127.0.0.1 で書いたデータソースには、port 付きの Host: 127.0.0.1:<port>。
     let app = self::app(&ci(&fake), Config::default());
     let (status, _, _) = send(&app, get(&frame(NAME))).await;
     assert_eq!(status, StatusCode::OK);
@@ -422,7 +426,7 @@ async fn 源には_host_を聞く先の_host_のまま送り_browser_から来�
 }
 
 #[tokio::test]
-async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じで_外の源には聞かない() {
+async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じで_外のデータソースには聞かない() {
     let castlist =
         Fake::start(usage_routes(Ledger::new(vec![row_at("u-1", "2026-12-02T00:00:00Z")])).0).await;
     let fake = source(minimal).await;
@@ -447,7 +451,7 @@ async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じ�
 }
 
 #[tokio::test]
-async fn 知らない源の名は_404_で_どこにも聞かない() {
+async fn 知らないデータソースの名は_404_で_どこにも聞かない() {
     let fake = source(minimal).await;
     let app = app(&ci(&fake), Config::default());
     for name in ["nope", "ci", "CI-RUNS", "", "ci-runs%2Fx"] {
@@ -455,13 +459,13 @@ async fn 知らない源の名は_404_で_どこにも聞かない() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{name}: {body}");
         let (message, code) = refused(&headers, &body, "NotFound");
         assert_eq!(code, "errors.source.unknown");
-        assert_eq!(message, "知らない源の名");
+        assert_eq!(message, "知らないデータソースの名");
     }
     assert_eq!(fake.seen().len(), 0);
 }
 
 #[tokio::test]
-async fn 引数が無い_読めない_table_の字が違う問いは_400_で_源に聞かない() {
+async fn 引数が無い_読めない_table_の字が違う問いは_400_で_データソースに聞かない() {
     let fake = source(minimal).await;
     let app = app(&ci(&fake), Config::default());
     for (path, code) in [
@@ -493,7 +497,7 @@ async fn 引数が無い_読めない_table_の字が違う問いは_400_で_源
 }
 
 #[tokio::test]
-async fn 源の答えが_frame_として読めない_版が違う_2xx_でない時は_502_で_中身を出さない() {
+async fn データソースの答えが_frame_として読めない_版が違う_2xx_でない時は_502_で_中身を出さない() {
     type Reply = fn() -> Response;
     let unreadable: [(&str, Reply); 6] = [
         ("JSON でない", || {
@@ -527,7 +531,7 @@ async fn 源の答えが_frame_として読めない_版が違う_2xx_でない�
             send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.invalid");
         assert_eq!(
-            message, "源の答えが受け渡しの形（hexascope/1）でない",
+            message, "データソースの答えが受け渡しの形（hexascope/1）でない",
             "{what}"
         );
         assert!(!body.contains("秘密"), "{what}: {body}");
@@ -558,14 +562,14 @@ async fn 源の答えが_frame_として読めない_版が違う_2xx_でない�
         let (status, headers, body) =
             send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
-        assert_eq!(message, "源に聞けない", "{what}");
+        assert_eq!(message, "データソースに聞けない", "{what}");
         assert!(!body.contains("秘密"), "{what}: {body}");
         assert_eq!(fake.seen().len(), 1, "{what}");
     }
 }
 
 #[tokio::test]
-async fn 源が落ちている時は_502() {
+async fn データソースが落ちている時は_502() {
     let app = app(
         &format!("{NAME}={}/frames", nowhere().await),
         Config::default(),
@@ -573,18 +577,18 @@ async fn 源が落ちている時は_502() {
     let started = Instant::now();
     let (status, headers, body) = send(&app, get(&frame(NAME))).await;
     let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
-    assert_eq!(message, "源に聞けない");
+    assert_eq!(message, "データソースに聞けない");
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
-/// 同時に捌いていた問いの数と、そのいちばん多かった数（偽の源いくつかで分け合う）。
+/// 同時に捌いていた問いの数と、そのいちばん多かった数（偽のデータソースいくつかで分け合う）。
 #[derive(Default)]
 struct Gauge {
     running: AtomicUsize,
     most: AtomicUsize,
 }
 
-/// どの問いにも、答える前に `delay` 待ち、名 `name` の [`MINIMAL`] を返す偽の源。捌く数は `gauge` に数える。
+/// どの問いにも、答える前に `delay` 待ち、名 `name` の [`MINIMAL`] を返す偽のデータソース。捌く数は `gauge` に数える。
 async fn slow_named(delay: Duration, name: &'static str, gauge: Arc<Gauge>) -> Fake {
     let routes = Router::new().route(
         PATH,
@@ -602,20 +606,20 @@ async fn slow_named(delay: Duration, name: &'static str, gauge: Arc<Gauge>) -> F
     Fake::start(routes).await
 }
 
-/// どの問いにも、答える前に `delay` 待つ偽の源（名は [`NAME`]）。
+/// どの問いにも、答える前に `delay` 待つ偽のデータソース（名は [`NAME`]）。
 async fn slow_source(delay: Duration) -> Fake {
     slow_named(delay, NAME, Arc::default()).await
 }
 
 #[tokio::test]
-async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_502() {
+async fn データソースを読む全体の期限は_並んだ時から数え_過ぎれば_502() {
     // 既定は、castlist を読む全体と同じ 15 秒で、/api/frame の時間切れより短い。
     assert_eq!(hexascope::SOURCE_BUDGET, Duration::from_secs(15));
     assert_eq!(hexascope::SOURCE_BUDGET, hexascope::UPSTREAM_BUDGET);
     assert!(hexascope::SOURCE_BUDGET < hexascope::ROWS_TIMEOUT);
     assert_eq!(Config::default().source_budget, hexascope::SOURCE_BUDGET);
 
-    // どの問いにも 5 秒かかる源。期限は 1 秒。
+    // どの問いにも 5 秒かかるデータソース。期限は 1 秒。
     let fake = slow_source(Duration::from_secs(5)).await;
     let app = app(
         &ci(&fake),
@@ -639,7 +643,7 @@ async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_50
     let (status, headers, body) = send(&app, get(&frame(NAME))).await;
     let took = started.elapsed();
     let message = bad_gateway(status, &headers, &body, "errors.source.upstream");
-    assert_eq!(message, "源に聞けない");
+    assert_eq!(message, "データソースに聞けない");
     assert!(
         took >= Duration::from_millis(900) && took < Duration::from_millis(1300),
         "並んだ時から 1 秒で返る: {took:?}"
@@ -652,14 +656,15 @@ async fn 源を読む全体の期限は_並んだ時から数え_過ぎれば_50
         took >= Duration::from_millis(1000) && took < Duration::from_millis(1400),
         "{took:?}"
     );
-    // どちらも、源に 1 度ずつ聞き始めている（送り直さない）。
+    // どちらも、データソースに 1 度ずつ聞き始めている（送り直さない）。
     assert_eq!(fake.seen().len(), 2);
 }
 
 #[tokio::test]
-async fn 外の源を読むのは_源みなで_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503() {
+async fn 外のデータソースを読むのは_データソースみなで_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503()
+{
     assert_eq!(hexascope::MAX_WAITING, 4);
-    // 2 つの源（ci-runs・deploys）。どちらも 300 ms かかる。同時に捌く数は、2 つを合わせて数える。
+    // 2 つのデータソース（ci-runs・deploys）。どちらも 300 ms かかる。同時に捌く数は、2 つを合わせて数える。
     let gauge = Arc::new(Gauge::default());
     let a = slow_named(Duration::from_millis(300), NAME, gauge.clone()).await;
     let b = slow_named(Duration::from_millis(300), "deploys", gauge.clone()).await;
@@ -667,7 +672,7 @@ async fn 外の源を読むのは_源みなで_1_度に_1_つ_待ちが_4_つを
         &format!("{NAME}={}{PATH},deploys={}{PATH}", a.url(), b.url()),
         Config::default(),
     );
-    // 1 つが読み、4 つが待つ（源を交互に）。
+    // 1 つが読み、4 つが待つ（データソースを交互に）。
     let mut waiting = Vec::new();
     for n in 0..5 {
         let app = app.clone();
@@ -678,7 +683,7 @@ async fn 外の源を読むのは_源みなで_1_度に_1_つ_待ちが_4_つを
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     tokio::time::sleep(Duration::from_millis(50)).await;
-    // 6 つ目は、ほかの源への問いでも、並ばせずに断る。
+    // 6 つ目は、ほかのデータソースへの問いでも、並ばせずに断る。
     for name in ["deploys", NAME] {
         let started = Instant::now();
         let (status, headers, body) = send(&app, get(&frame(name))).await;
@@ -687,11 +692,11 @@ async fn 外の源を読むのは_源みなで_1_度に_1_つ_待ちが_4_つを
         assert_eq!(code, "errors.source.busy");
         assert_eq!(
             message,
-            "源を読む問いが並びすぎている。少し待ってから送り直す"
+            "データソースを読む問いが並びすぎている。少し待ってから送り直す"
         );
         assert!(started.elapsed() < Duration::from_millis(150));
     }
-    // その間も、castlist の翻訳の道は、外の源の並びに関わらず受ける（ここの castlist は届かないので 502）。
+    // その間も、castlist の翻訳の道は、外のデータソースの並びに関わらず受ける（ここの castlist は届かないので 502）。
     let (status, _, _) = send(
         &app,
         get(&format!("/api/frame?from={}&to={}", DAY.0, DAY.1)),
@@ -708,7 +713,7 @@ async fn 外の源を読むのは_源みなで_1_度に_1_つ_待ちが_4_つを
     assert_eq!(
         gauge.most.load(Ordering::SeqCst),
         1,
-        "外の源を同時に読むのは、源みなで 1 つ"
+        "外のデータソースを同時に読むのは、データソースみなで 1 つ"
     );
 }
 
@@ -765,7 +770,7 @@ async fn 大きすぎる答えは_読みながら数えて切り_502() {
         let started = Instant::now();
         let (status, headers, body) = send(&app(&ci(&fake), config()), get(&frame(NAME))).await;
         let message = bad_gateway(status, &headers, &body, "errors.source.tooLarge");
-        assert_eq!(message, "源の答えが 1 MiB を超えた", "{what}");
+        assert_eq!(message, "データソースの答えが 1 MiB を超えた", "{what}");
         assert!(started.elapsed() < Duration::from_secs(2), "{what}");
     }
 

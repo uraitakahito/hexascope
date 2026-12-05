@@ -1,10 +1,10 @@
-// 源の切り替え（docs/src/ui.md の「源」）。相手は、外の源（e2e/frame-stub.mjs。名は e2e）を設定した hexascope
-// （playwright.config.ts の 7 つ目）と、外の源の無い hexascope（baseURL）。切り替えの button は canvas の中なので、画面が
+// データソースの切り替え（docs/src/ui.md の「データソース」）。相手は、外のデータソース（e2e/frame-stub.mjs。名は e2e）を設定した hexascope
+// （playwright.config.ts の 7 つ目）と、外のデータソースの無い hexascope（baseURL）。切り替えの button は canvas の中なので、画面が
 // data-sources-at に書く中心を押す。
 import { expect, test, type Page } from '@playwright/test';
 import { HEXASCOPE, SAMPLE, STUB, WITH_SOURCES, body, collectProblems, expectCounts, expectSlots, openReady } from './helpers';
 
-/** 源の切り替えの `k` 番目の button の中心（`data-sources-at`）。 */
+/** データソースの切り替えの `k` 番目の button の中心（`data-sources-at`）。 */
 async function sourceAt(page: Page, k: number): Promise<{ x: number; y: number }> {
   const text = (await body(page).getAttribute('data-sources-at')) ?? '';
   expect(text, 'data-sources-at').toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?(;\d+(\.\d+)?,\d+(\.\d+)?)+$/);
@@ -12,7 +12,7 @@ async function sourceAt(page: Page, k: number): Promise<{ x: number; y: number }
   return { x, y };
 }
 
-test('源が castlist だけなら、切り替えを出さず、data-source は castlist', async ({ page, request }) => {
+test('データソースが castlist だけなら、切り替えを出さず、data-source は castlist', async ({ page, request }) => {
   const problems = collectProblems(page);
   // castlist の項は、表の一覧（使用量と出来事。初めが既定の表）も持つ。
   expect((await (await request.get(`${HEXASCOPE}/api/sources`)).json()).sources).toEqual([
@@ -32,7 +32,7 @@ test('源が castlist だけなら、切り替えを出さず、data-source は 
   expect(problems).toEqual([]);
 });
 
-test('源が 2 つなら左の盤に切り替えを出し、押すと外の源の frame で読み直し、欄と点の数が替わる', async ({ page }) => {
+test('データソースが 2 つなら左の盤に切り替えを出し、押すと外のデータソースの frame で読み直し、欄と点の数が替わる', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${WITH_SOURCES}/`);
   await expect(body(page)).toHaveAttribute('data-sources', 'castlist,e2e');
@@ -40,7 +40,7 @@ test('源が 2 つなら左の盤に切り替えを出し、押すと外の源�
   await expectCounts(page, SAMPLE.month);
   await expectSlots(page, 'time', 'cost', 'model', 'outputTokens');
 
-  // 外の源へ: /api/frame に source=e2e を付けて読み、その frame の手がかりの割り当てで出す。
+  // 外のデータソースへ: /api/frame に source=e2e を付けて読み、その frame の手がかりの割り当てで出す。
   const frame = page.waitForResponse((r) => {
     const url = new URL(r.url());
     return url.pathname === '/api/frame' && url.searchParams.get('source') === STUB.name;
@@ -70,7 +70,7 @@ test('源が 2 つなら左の盤に切り替えを出し、押すと外の源�
   expect(problems).toEqual([]);
 });
 
-test('#source=e2e で開くと、外の源で開く', async ({ page }) => {
+test('#source=e2e で開くと、外のデータソースで開く', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${WITH_SOURCES}/#source=e2e`);
   await expect(body(page)).toHaveAttribute('data-source', STUB.name);
@@ -80,7 +80,7 @@ test('#source=e2e で開くと、外の源で開く', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test('#source= の名が無い源なら、castlist で開く', async ({ page }) => {
+test('#source= の名が無いデータソースなら、castlist で開く', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${WITH_SOURCES}/#source=nope`);
   await expect(body(page)).toHaveAttribute('data-source', 'castlist');

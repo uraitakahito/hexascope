@@ -2,6 +2,10 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 次の版
+
+- **呼び名「データ源」「源」を「データソース」に替えた**（t-tbj5）: 画面の字（左の盤の見出し「データソース」・点の種類「データソースのまま」・知らせの帯）・本（題「データソースを作る」・「外のデータソース」など）・誤りと記録の行の字（`データソースに聞けない` など）。英語の画面の見出しは `Data source`・`Data source rows`。設定の名（`HEXASCOPE_SOURCES`）・口（`/api/sources`・`?source=`）・URL の `#source=`・受け渡しの欄（`source`）・`data-source` の欄・誤りの印（`errors.source.*`）は替えない。字の見張り（`ci/check-wording.sh`）が、前の呼び方「源」を止める（CHANGELOG.md は見ない。出した版の記録に前の呼び方が残るため）。
+
 ## 0.20.0
 
 castlist の使用量の欄の名替え（t-m4kv。castlist 2.5.0 で足した新しい名）に合わせ、欄の id を替え、用語集の link を欄「agent type」にも出し（t-4c67）、画面の右下の licenses の link を時の帯の棒に重ならない所へ移した（t-xkc3）版。呼ぶ先の castlist の要る版（2.3.0 から）・設定・口（8080）は 0.19.0 と同じ。

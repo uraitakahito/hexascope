@@ -457,7 +457,7 @@ impl SpaceSlots {
     }
 }
 
-/// 組み込みの源（castlist の翻訳）の名（`/api/sources` の `builtin`）。`/api/frame` に `source` を付けずに読む源。
+/// 組み込みのデータソース（castlist の翻訳）の名（`/api/sources` の `builtin`）。`/api/frame` に `source` を付けずに読むデータソース。
 pub const CASTLIST: &str = "castlist";
 
 /// 入口の URL が決めた置き場（frame の手がかりの初めの割り当てより強い。[`Slots::hint`]）。
@@ -486,9 +486,9 @@ pub struct Start {
     pub filter: String,
     /// 入口の URL が決めた置き場（欄の引数の在った置き場）。
     pub pinned: Pinned,
-    /// 入口の源（`source=<名>`）。無いか `castlist` なら無い（castlist）。
+    /// 入口のデータソース（`source=<名>`）。無いか `castlist` なら無い（castlist）。
     pub source: Option<String>,
-    /// 入口の点の種類（`points=<結びの id>`）。無ければ源のまま。
+    /// 入口の点の種類（`points=<結びの id>`）。無ければデータソースのまま。
     pub points: Option<String>,
 }
 
@@ -502,10 +502,10 @@ impl Start {
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
-    /// `source` は入口の源の名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在る源かは、ここでは見ない（画面が
+    /// `source` は入口のデータソースの名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在るデータソースかは、ここでは見ない（画面が
     /// `/api/sources` の一覧で見て、無い名なら castlist に落とす。[`crate::App::sources_loaded`]）。
     /// `points` は入口の点の種類の結びの id（英小文字で始まり、英小文字・数字・`-`）。在る結びかは、ここでは見ない（画面が
-    /// 源の既定の表の手がかりで探し、在れば `source` を読み飛ばす。[`crate::App::starting`]）。
+    /// データソースの既定の表の手がかりで探し、在れば `source` を読み飛ばす。[`crate::App::starting`]）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
     /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、行の無い使用量の列 [`usage`] で読み、初めの答えが
@@ -553,7 +553,7 @@ impl Start {
                     continue;
                 }
                 "source" => {
-                    // 源の名の形でない字は読み飛ばす。castlist（組み込みの源）は無い（`source` を付けずに読む）。
+                    // データソースの名の形でない字は読み飛ばす。castlist（組み込みのデータソース）は無い（`source` を付けずに読む）。
                     if value == CASTLIST {
                         start.source = None;
                     } else if frame::slug(value) {
@@ -562,7 +562,7 @@ impl Start {
                     continue;
                 }
                 "points" => {
-                    // 結びの id の形でない字は読み飛ばす。在る結びかは、ここでは見ない（画面が源の frame の手がかりで探す）。
+                    // 結びの id の形でない字は読み飛ばす。在る結びかは、ここでは見ない（画面がデータソースの frame の手がかりで探す）。
                     if joined_id(value) {
                         start.points = Some(value.to_owned());
                     }
@@ -755,9 +755,9 @@ fn start_ms(view: &View, i: usize) -> Option<i64> {
 pub struct Request {
     pub from: String,
     pub to: String,
-    /// 読む源（外の源の名）。castlist なら無い（`source` を付けない）。
+    /// 読むデータソース（外のデータソースの名）。castlist なら無い（`source` を付けない）。
     pub source: Option<String>,
-    /// 読む表の名（結びの表）。源の既定の表なら無い（`table` を付けない）。
+    /// 読む表の名（結びの表）。データソースの既定の表なら無い（`table` を付けない）。
     pub table: Option<String>,
 }
 
@@ -773,8 +773,8 @@ impl Request {
         }
     }
 
-    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外の源なら `&source=<名>` を、既定でない表なら `&table=<名>` を
-    /// 足す）。時刻は UTC の `Z` の字、源の名と表の名は英小文字・数字・`-` なので、そのまま書ける。
+    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外のデータソースなら `&source=<名>` を、既定でない表なら `&table=<名>` を
+    /// 足す）。時刻は UTC の `Z` の字、データソースの名と表の名は英小文字・数字・`-` なので、そのまま書ける。
     pub fn path(&self) -> String {
         let mut path = format!("/api/frame?from={}&to={}", self.from, self.to);
         if let Some(source) = &self.source {
@@ -800,9 +800,9 @@ fn utc(seconds: i64) -> String {
 pub enum Failure {
     /// hexascope のサーバーにつながらない。
     Connect,
-    /// サーバーが源（castlist か外の源）に聞けなかった（`/api/frame` の 502）。
+    /// サーバーがデータソース（castlist か外のデータソース）に聞けなかった（`/api/frame` の 502）。
     Source,
-    /// 外の源に届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
+    /// 外のデータソースに届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
     /// `errors.source.invalid`・`errors.source.mismatch`・`errors.source.tooLarge`。型・形・問いとの照らし・大きさ）。
     SourceUnreadable,
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
@@ -819,10 +819,10 @@ impl Failure {
         self.title_for(CASTLIST)
     }
 
-    /// 源 `source`（castlist か外の源の名）を読んだ時の、帯と初めて届かない時の画面の題（訳ごと）。
+    /// データソース `source`（castlist か外のデータソースの名）を読んだ時の、帯と初めて届かない時の画面の題（訳ごと）。
     pub fn title_for(self, source: &str) -> String {
         match self {
-            // 源の名を出すのは、源に聞けなかった時だけ（ほかの訳で出すと、見る人を源に向けてしまう）。
+            // データソースの名を出すのは、データソースに聞けなかった時だけ（ほかの訳で出すと、見る人をデータソースに向けてしまう）。
             Failure::Source => t_args("failure-source-title", &[("source", source.into())]),
             Failure::Connect => t("failure-connect-title"),
             Failure::Busy => t("failure-busy-title"),
@@ -839,7 +839,7 @@ impl Failure {
         self.text_for(CASTLIST)
     }
 
-    /// 源 `source` を読んだ時の、画面に出す訳の字。
+    /// データソース `source` を読んだ時の、画面に出す訳の字。
     pub fn text_for(self, source: &str) -> String {
         match self {
             Failure::Connect => t("failure-connect"),
@@ -857,7 +857,7 @@ impl Failure {
     }
 }
 
-/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。502 は、本文の `code` で、源に届かない
+/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。502 は、本文の `code` で、データソースに届かない
 /// （[`Failure::Source`]。castlist の翻訳の `errors.upstream`・`errors.source.upstream`・知らない code・読めない本文）と、
 /// 届いたが答えを断った（[`Failure::SourceUnreadable`]）に分ける。200 と 502 のほかは、本文を読まない。
 pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
@@ -947,7 +947,7 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
     AgentDocs::from_raw(source, raw)
 }
 
-/// 源の一覧（`/api/sources`）の源 1 つ: 名と、表の一覧（`tables` の名の並び。並びの初めが既定の表。書かれていなければ無い）。
+/// データソースの一覧（`/api/sources`）のデータソース 1 つ: 名と、表の一覧（`tables` の名の並び。並びの初めが既定の表。書かれていなければ無い）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub name: String,
@@ -955,7 +955,7 @@ pub struct Listed {
 }
 
 impl From<String> for Listed {
-    /// 表の一覧を知らない源。
+    /// 表の一覧を知らないデータソース。
     fn from(name: String) -> Self {
         Self { name, tables: None }
     }
@@ -967,8 +967,8 @@ impl From<&str> for Listed {
     }
 }
 
-/// `/api/sources` の答えを、源の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
-/// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。源ごとの
+/// `/api/sources` の答えを、データソースの並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
+/// castlist だけとみなす）。データソースの名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。データソースごとの
 /// `tables` は、表の名の並びにする（見せる名 `label` は読まない）。
 pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
     if status != 200 {
@@ -987,7 +987,7 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
         if !frame::slug(name) {
             continue;
         }
-        // 表の一覧: 各項の名（表の名の形の字だけ。2 度目は捨てる）。`tables` が並びでなければ、一覧を知らない源。
+        // 表の一覧: 各項の名（表の名の形の字だけ。2 度目は捨てる）。`tables` が並びでなければ、一覧を知らないデータソース。
         let tables = source
             .get("tables")
             .and_then(|t| t.as_array())
@@ -1093,26 +1093,26 @@ pub struct Status {
     pub lang: &'static str,
     /// agent type の解説の読みの状態（[`Docs::id`]）。
     pub docs: &'static str,
-    /// 今の源の名（`data-source`。castlist か、外の源の名）。
+    /// 今のデータソースの名（`data-source`。castlist か、外のデータソースの名）。
     pub source: String,
-    /// 左の盤の源の切り替えに出している源の名（`data-sources`。`,` でつなぐ）。切り替えを出していなければ空。
+    /// 左の盤のデータソースの切り替えに出しているデータソースの名（`data-sources`。`,` でつなぐ）。切り替えを出していなければ空。
     pub sources: String,
-    /// 源の切り替えの button の中心（`data-sources-at`。画面の点の単位の `x,y` を、`sources` の順に `;` でつなぐ）。
+    /// データソースの切り替えの button の中心（`data-sources-at`。画面の点の単位の `x,y` を、`sources` の順に `;` でつなぐ）。
     /// 切り替えを描いていなければ空。
     pub sources_at: String,
-    /// 今の点の種類（`data-kind`。`source`（源のまま）・`joined`（名を付けた結び））。
+    /// 今の点の種類（`data-kind`。`source`（データソースのまま）・`joined`（名を付けた結び））。
     pub kind: &'static str,
-    /// 今の結びの id（`data-joined`）。源のままなら空。
+    /// 今の結びの id（`data-joined`）。データソースのままなら空。
     pub joined: String,
     /// 左の盤の点の種類の段に出している結びの id（`data-kinds`。`,` でつなぐ）。段を出していなければ空。
     pub kinds: String,
-    /// 点の種類の段の button の中心（`data-kinds-at`。`sources_at` と同じ形で、頭が「源のまま」、後が `kinds` の順）。
+    /// 点の種類の段の button の中心（`data-kinds-at`。`sources_at` と同じ形で、頭が「データソースのまま」、後が `kinds` の順）。
     /// 段を描いていなければ空。
     pub kinds_at: String,
     /// 結べなかった物の数（`data-unmatched`。表ごとに `<鍵の無い行>/<相手の無い鍵>` を、結びの表の順に `,` でつなぐ）。
     /// 結んだ点を出していなければ空。
     pub unmatched: String,
-    /// 選んだ結んだ点の、表ごとの素の行の数（`data-raw-rows`。結びの表の順に `,` でつなぐ）。選んでいない時・源のままの時は空。
+    /// 選んだ結んだ点の、表ごとの素の行の数（`data-raw-rows`。結びの表の順に `,` でつなぐ）。選んでいない時・データソースのままの時は空。
     pub raw_rows: String,
     /// 結びを描けない訳の id（`data-join-failure`。`read`・`table`・`entity`・`within`・`missing`）。無ければ空。
     pub join_failure: &'static str,
@@ -1150,14 +1150,14 @@ mod tests {
     use crate::i18n::Lang;
 
     #[test]
-    fn 入口の_source_は源の名の形だけを読み_castlist_と空は無い() {
+    fn 入口の_source_はデータソースの名の形だけを読み_castlist_と空は無い() {
         let source = |hash: &str| Start::parse(hash, usage()).source;
         assert_eq!(source("#source=e2e"), Some("e2e".to_owned()));
         assert_eq!(
             source("#source=ci-runs2&days=7"),
             Some("ci-runs2".to_owned())
         );
-        // castlist（組み込みの源）・空・源の名の形でない字は無い（castlist）。
+        // castlist（組み込みのデータソース）・空・データソースの名の形でない字は無い（castlist）。
         for hash in [
             "",
             "#source=castlist",
@@ -1180,7 +1180,7 @@ mod tests {
     }
 
     #[test]
-    fn 外の源の問いには_source_を付け_castlist_には付けない() {
+    fn 外のデータソースの問いには_source_を付け_castlist_には付けない() {
         let mut request = Request::back(NOW, 7);
         assert_eq!(request.source, None);
         assert_eq!(
@@ -1211,13 +1211,13 @@ mod tests {
     }
 
     #[test]
-    fn 源の一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
+    fn データソースの一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
         let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
         assert_eq!(
             read_sources(200, body),
             Ok(vec!["castlist".into(), "e2e".into(), "ci-runs".into()])
         );
-        // castlist が無ければ頭に足し、源の名の形でない名・2 度目の名・名の無い物は捨てる。
+        // castlist が無ければ頭に足し、データソースの名の形でない名・2 度目の名・名の無い物は捨てる。
         let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
         assert_eq!(
             read_sources(200, body),
@@ -1229,7 +1229,8 @@ mod tests {
     }
 
     #[test]
-    fn 源の一覧の_tables_は表の名の並びで読み_形の悪い名は捨て_無いか並びでなければ無い() {
+    fn データソースの一覧の_tables_は表の名の並びで読み_形の悪い名は捨て_無いか並びでなければ無い()
+    {
         let body = br#"{"sources":[
             {"name":"castlist","kind":"builtin","tables":[{"name":"usage","label":{"ja":"Usage"}},{"name":"events"}]},
             {"name":"e2e","kind":"external"},
@@ -1478,7 +1479,7 @@ mod tests {
             assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
         // 0.17.0 までの点の種類の名（issues・usage）も、結びの id の形なので、結びの id として読む（無い結びなら、画面が
-        // 源のままに落として帯に出す）。
+        // データソースのままに落として帯に出す）。
         assert_eq!(
             Start::parse("#points=issues&days=7", usage()),
             Start {

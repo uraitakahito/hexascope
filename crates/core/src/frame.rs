@@ -1,10 +1,10 @@
 //! 受け渡しの frame（`hexascope/1`。`docs/src/protocol.md`）を読み、確かめて、型のある値にする純な計算と、その値を書く物。
 //!
-//! 源（データの持ち主）が返す JSON の frame 1 つを、[`Frame::parse`] で読む。書くのは [`Frame`] の `Serialize`（server の `/api/frame`）。
+//! データソース（データの持ち主）が返す JSON の frame 1 つを、[`Frame::parse`] で読む。書くのは [`Frame`] の `Serialize`（server の `/api/frame`）。
 //! 外に触らず、async でもない。
-//! server（源に聞く側）と、画面（WebAssembly）の両方が使う。
+//! server（データソースに聞く側）と、画面（WebAssembly）の両方が使う。
 //!
-//! 誤り（[`FrameError`]。その源だけを「読めない」にする）と、捨てる物を分ける:
+//! 誤り（[`FrameError`]。そのデータソースだけを「読めない」にする）と、捨てる物を分ける:
 //! - 誤り: JSON の object でない・版が `hexascope/1` でない・要る欄の欠け・名の字の誤り・同じ列の名・
 //!   時刻の役の列が 2 つ以上・時刻の役の列が `datetime` でない・`unit` と `currency` の両方・正でない `floor`・
 //!   0 から 12 の桁でない `decimals`・時刻の列でない `bucket`・読めない `bucket`・`dimension` でない `key`・役に合わない `agg`・
@@ -30,15 +30,15 @@ pub const PROTOCOL: &str = "hexascope/1";
 /// 読んで確かめた frame。列の記述（[`Frame::fields`]）と値（[`Frame::columns`]）は同じ並び。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
-    /// 答えた源。
+    /// 答えたデータソース。
     pub source: Source,
-    /// 表の名（英小文字・数字・`-`）。無ければ源の既定の表。
+    /// 表の名（英小文字・数字・`-`）。無ければデータソースの既定の表。
     pub table: Option<String>,
-    /// 問いの窓の始め（RFC 3339。源がそろえた字のまま）。
+    /// 問いの窓の始め（RFC 3339。データソースがそろえた字のまま）。
     pub from: String,
-    /// 問いの窓の終わり（RFC 3339。源がそろえた字のまま）。
+    /// 問いの窓の終わり（RFC 3339。データソースがそろえた字のまま）。
     pub to: String,
-    /// 源が答えた時刻（RFC 3339）。
+    /// データソースが答えた時刻（RFC 3339）。
     pub as_of: Option<String>,
     /// 列の記述。
     pub fields: Vec<Field>,
@@ -46,7 +46,7 @@ pub struct Frame {
     pub columns: Vec<Column>,
     /// 次の頁の印。無ければ、これが終わりの頁。
     pub next: Option<String>,
-    /// 源が自分の上限で切ったか。
+    /// データソースが自分の上限で切ったか。
     pub truncated: bool,
     /// 切った訳の手がかり。
     pub truncated_by: Option<String>,
@@ -54,10 +54,10 @@ pub struct Frame {
     pub hints: Hints,
 }
 
-/// 答えた源の名と、見せる名。
+/// 答えたデータソースの名と、見せる名。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
-    /// 源の名（英小文字・数字・`-`。設定の源の名と同じ）。
+    /// データソースの名（英小文字・数字・`-`。設定のデータソースの名と同じ）。
     pub name: String,
     /// 見せる名。
     pub title: Text,
@@ -247,7 +247,7 @@ pub struct Slots {
 pub struct Explain {
     /// 名の欄の列の番号。
     pub field: usize,
-    /// 解説の JSON の URL（源が書いたまま）。
+    /// 解説の JSON の URL（データソースが書いたまま）。
     pub docs: String,
 }
 
@@ -276,9 +276,9 @@ pub struct Joined {
 /// 結ぶ表の 1 つ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinTable {
-    /// 源の名。
+    /// データソースの名。
     pub source: String,
-    /// 表の名。無ければ、その源の既定の表。
+    /// 表の名。無ければ、そのデータソースの既定の表。
     pub table: Option<String>,
     /// 期間の絞りの列の名（その表の `datetime` の列。在るかは結ぶ時に見る）。
     pub within: Option<String>,
@@ -297,8 +297,8 @@ pub enum Require {
 }
 
 impl JoinTable {
-    /// この項が、源 `source` の表 `table`（frame の `table`）を指すか。表の名は字で照らす。どちらも無ければ既定の表どうしで
-    /// 等しい。片方だけ無ければ、源の表の一覧 `tables` の初めの名で埋めて照らし、一覧が無ければ違う表とする。
+    /// この項が、データソース `source` の表 `table`（frame の `table`）を指すか。表の名は字で照らす。どちらも無ければ既定の表どうしで
+    /// 等しい。片方だけ無ければ、データソースの表の一覧 `tables` の初めの名で埋めて照らし、一覧が無ければ違う表とする。
     pub fn names(&self, source: &str, table: Option<&str>, tables: Option<&[String]>) -> bool {
         if self.source != source {
             return false;
@@ -313,7 +313,7 @@ impl JoinTable {
 }
 
 impl Joined {
-    /// 表の名を書かない項を、源の表の一覧の初めの名で埋めると、同じ表が 2 度並ぶか（一覧を持たない源の、表の名を書かない
+    /// 表の名を書かない項を、データソースの表の一覧の初めの名で埋めると、同じ表が 2 度並ぶか（一覧を持たないデータソースの、表の名を書かない
     /// 項は、ほかの項と違う表とみなす）。`tables_of` は [`Joined::known`] と同じ。
     pub fn repeated<'a>(&self, tables_of: impl Fn(&str) -> Option<Option<&'a [String]>>) -> bool {
         let names: Vec<(&str, Option<&str>)> = self
@@ -335,8 +335,8 @@ impl Joined {
             .any(|(i, a)| names[..i].contains(a))
     }
 
-    /// 結びの表がみな、hexascope の知っている表か。`tables_of(源の名)` は、源の一覧に無い源なら `None`、在れば
-    /// その源の表の一覧（`/api/sources` の `tables`。一覧を持たない源なら `None`）。一覧を持つ源の既定の表（`table` を
+    /// 結びの表がみな、hexascope の知っている表か。`tables_of(データソースの名)` は、データソースの一覧に無いデータソースなら `None`、在れば
+    /// そのデータソースの表の一覧（`/api/sources` の `tables`。一覧を持たないデータソースなら `None`）。一覧を持つデータソースの既定の表（`table` を
     /// 書かない項）は、一覧の初めの表なので、知っている表とする。
     pub fn known<'a>(&self, tables_of: impl Fn(&str) -> Option<Option<&'a [String]>>) -> bool {
         self.tables.iter().all(|t| match tables_of(&t.source) {
@@ -359,7 +359,7 @@ pub enum ViewName {
     Space,
 }
 
-/// frame を読めない訳。どれも、その源だけを「読めない」にする。`at` は欄の在り処（`fields[2].log` など）、`field` は列の名。
+/// frame を読めない訳。どれも、そのデータソースだけを「読めない」にする。`at` は欄の在り処（`fields[2].log` など）、`field` は列の名。
 #[derive(Debug, Clone, PartialEq)]
 pub enum FrameError {
     /// JSON として読めない。
@@ -384,7 +384,7 @@ pub enum FrameError {
         /// 見えた字。
         value: String,
     },
-    /// 源・表の名が、英小文字・数字・`-` でない。
+    /// データソース・表の名が、英小文字・数字・`-` でない。
     Slug {
         /// 欄の在り処。
         at: String,
@@ -690,7 +690,7 @@ impl Serialize for Frame {
     }
 }
 
-/// 書く源。
+/// 書くデータソース。
 struct SourceOut<'a>(&'a Source);
 
 impl Serialize for SourceOut<'_> {
@@ -1461,7 +1461,7 @@ fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
 }
 
 /// 手がかりを読む。形の違う物・知らない語・無い列・役の合わない列は捨てる。
-/// `joined` は、形の悪い結びと、自分の表（源 `source` の表 `table`）を含まない結びを捨てる（同じ `id` の結びは片づけない）。
+/// `joined` は、形の悪い結びと、自分の表（データソース `source` の表 `table`）を含まない結びを捨てる（同じ `id` の結びは片づけない）。
 fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&str>) -> Hints {
     let Some(Value::Object(obj)) = value else {
         return Hints::default();
@@ -1531,7 +1531,7 @@ fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&s
             Some(Value::Array(list)) => list
                 .iter()
                 .filter_map(joined)
-                // 項か frame の片方だけが表の名を書かない時は、自分の表かもしれないので残す（源の表の一覧で照らすのは、
+                // 項か frame の片方だけが表の名を書かない時は、自分の表かもしれないので残す（データソースの表の一覧で照らすのは、
                 // 集める時の [`crate::join::gather`]）。
                 .filter(|j| {
                     j.tables.iter().any(|t| {
@@ -1709,7 +1709,7 @@ fn text(obj: &Object, key: &str, at: &str) -> Result<Text, FrameError> {
 /// 受けるのは、scheme が小文字の `http://` か `https://` で、host の在る絶対 URL。画面は host を開く前に字で見せるので、
 /// 見せる host と開く host がずれる物は受けない:
 /// - host（と port）は ASCII の字だけ: 名は `A-Z a-z 0-9 . -`、IPv6 は `[` `]` の内の 16 進の字・`:`・`.`、port は `:` と数字。
-///   国際化した domain は、源が punycode（`xn--`）で書く（`https://gооgle.com/` の `о` のような、似た別の字を見せないため）。
+///   国際化した domain は、データソースが punycode（`xn--`）で書く（`https://gооgle.com/` の `о` のような、似た別の字を見せないため）。
 ///   利用者の名（`@`。`https://127.0.0.1:8808@evil.example/`）・`%`（host で戻される）も、この字の組の外なので受けない。
 /// - URL のどこにも、空白・制御の字（Cc）・見えない書式の字（Cf の主な物: U+200B〜U+200F・U+202A〜U+202E・U+2060〜U+2064・
 ///   U+2066〜U+2069・U+FEFF）・`\`（ブラウザは http・https の `\` を `/` と読む）を含まない。path の ASCII でない字（日本語の
@@ -1780,7 +1780,7 @@ pub(crate) fn timestamp(text: &str) -> Option<i64> {
     i64::try_from(t.unix_timestamp_nanos().div_euclid(1_000_000)).ok()
 }
 
-/// 源と表の名（英小文字・数字で始まり、英小文字・数字・`-`）。server が、設定の源の名と、問いの `table` を確かめるのにも使う。
+/// データソースと表の名（英小文字・数字で始まり、英小文字・数字・`-`）。server が、設定のデータソースの名と、問いの `table` を確かめるのにも使う。
 pub fn slug(name: &str) -> bool {
     let lower = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     name.starts_with(lower) && name.chars().all(|c| lower(c) || c == '-')
@@ -1811,7 +1811,7 @@ mod tests {
 
     const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
 
-    /// 源を作る手引き（docs/src/sources.md）の、いちばん小さい frame。
+    /// データソースを作る手引き（docs/src/sources.md）の、いちばん小さい frame。
     fn minimal() -> Value {
         serde_json::from_str(MINIMAL).unwrap()
     }
@@ -2440,7 +2440,7 @@ mod tests {
             let ids: Vec<&str> = frame.hints.joined.iter().map(|j| j.id.as_str()).collect();
             assert_eq!(ids, ["issue-events"], "{what}: {j}");
         }
-        // 自分の源の、表の名を書かない項は、自分の表（既定の表）かもしれないので、読む時は捨てない（照らすのは集める時）。
+        // 自分のデータソースの、表の名を書かない項は、自分の表（既定の表）かもしれないので、読む時は捨てない（照らすのは集める時）。
         let mut j = issue_events();
         j["id"] = json!("maybe");
         j["tables"][0].as_object_mut().unwrap().remove("table");
@@ -2470,10 +2470,10 @@ mod tests {
         let joined = all.remove(0);
         let both = ["issues".to_owned(), "events".to_owned()];
         let issues_only = ["issues".to_owned()];
-        // 表の一覧を持たない源は、どの表も聞く。
+        // 表の一覧を持たないデータソースは、どの表も聞く。
         assert!(joined.known(|name| (name == "tracker").then_some(None)));
         assert!(joined.known(|name| (name == "tracker").then_some(Some(&both[..]))));
-        // 一覧に無い表・一覧に無い源。
+        // 一覧に無い表・一覧に無いデータソース。
         assert!(!joined.known(|name| (name == "tracker").then_some(Some(&issues_only[..]))));
         assert!(!joined.known(|_| None));
         // 表を書かない項は、一覧の初めの表（既定の表）。
@@ -2851,7 +2851,7 @@ mod tests {
     }
 
     #[test]
-    fn 源と表の名の字の誤り() {
+    fn データソースと表の名の字の誤り() {
         for name in ["CI", "ci_runs", "", "-ci", "ci runs"] {
             let mut v = minimal();
             v["source"]["name"] = json!(name);

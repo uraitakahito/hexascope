@@ -20,13 +20,13 @@ period-year = 1 年
 ## 知らせの帯と、読めない時の画面
 
 notice-failure = { $title }（{ $text }）。出しているのは、{ $time } に読めた行です。
-notice-source-unlisted = 源の一覧を読めないので、#source の { $source } の代わりに castlist を出しています。読み直すと、一覧も読み直します。
-notice-source-dropped = #source の { $source } は源の一覧に無いので、castlist を出しています。
+notice-source-unlisted = データソースの一覧を読めないので、#source の { $source } の代わりに castlist を出しています。読み直すと、一覧も読み直します。
+notice-source-dropped = #source の { $source } はデータソースの一覧に無いので、castlist を出しています。
 notice-cut-pages = 途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。
 notice-cut-time = 途中まで: { $source } を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
-notice-cut-joined = 途中まで: 表 { $table } は源が途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。
+notice-cut-joined = 途中まで: 表 { $table } はデータソースが途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。
 notice-joined-failure = { $title }: { $text }
-notice-points-missing = #points の結び「{ $join }」を述べた表が見つからないので、源のままで出しています。
+notice-points-missing = #points の結び「{ $join }」を述べた表が見つからないので、データソースのままで出しています。
 joined-failure-title = 結び「{ $join }」を描けません
 joined-failure-read = 表 { $table } を読めません（{ $why }）
 joined-failure-entity = 表 { $table } に、鍵 { $on } の列がありません
@@ -56,9 +56,9 @@ center-empty-joined = この期間に、結び「{ $join }」の点は有りま�
 
 ## 左の盤
 
-side-source = 源
+side-source = データソース
 side-kind = 点の種類
-side-kind-source = 源のまま
+side-kind-source = データソースのまま
 side-unmatched = 結べなかった物
 side-unmatched-line = { $table }: 鍵の無い行 { $keyless }・相手の無い鍵 { $partnerless }（{ $by }）
 side-unmatched-sum = { $field } の和
