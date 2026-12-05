@@ -12,9 +12,9 @@ use crate::rows::{Answer, Cut};
 
 /// castlist の列の id と、それを説明する用語集の項（`<用語集>.<項の name>`。用語集の道具 OpenMetadata の項の FQN）。
 /// 1 リクエストあたりの total input tokens（比の列）も、指す量は同じ total input tokens なので同じ項に結ぶ（比の列は値を
-/// 送らないが、`term` は持てる）。表に無い列（金額・名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
+/// 送らないが、`term` は持てる）。手伝いの種類の欄（`agent`。名の欄）も、用語集の項 agent type に結ぶ。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
 /// この表ごと castlist へ移す（翻訳が castlist の列の名・説明を仮に持つのと同じ扱い）。
-pub const CASTLIST_TERMS: [(&str, &str); 8] = [
+pub const CASTLIST_TERMS: [(&str, &str); 9] = [
     ("peakTotalInputTokens", "castlist.total-input-tokens"),
     ("totalInputTokens", "castlist.total-input-tokens"),
     ("totalInputTokensPerRequest", "castlist.total-input-tokens"),
@@ -23,6 +23,7 @@ pub const CASTLIST_TERMS: [(&str, &str); 8] = [
     ("cacheReadTokens", "castlist.cache-read"),
     ("cacheWriteTokens", "castlist.cache-write"),
     ("outputTokens", "castlist.output-tokens"),
+    ("agent", "castlist.agent-type"),
 ];
 
 /// castlist の使用量の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
