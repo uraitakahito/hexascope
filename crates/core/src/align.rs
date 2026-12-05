@@ -229,8 +229,8 @@ mod tests {
             a.rows.cache_write_cost_micro_usd.push(0);
             a.rows.output_cost_micro_usd.push(0);
             a.rows.input_cost_micro_usd.push(0);
-            a.rows.turns.push(turns);
-            a.rows.max_context.push(context);
+            a.rows.api_request_count.push(turns);
+            a.rows.peak_total_input_tokens.push(context);
         }
         View::of_answer(&a)
     }
@@ -284,7 +284,7 @@ mod tests {
                 &u(),
                 &[
                     ax("cacheWriteTokens", LIN),
-                    ax("maxContext", LIN),
+                    ax("peakTotalInputTokens", LIN),
                     ax("outputTokens", LIN)
                 ]
             ),
@@ -378,7 +378,7 @@ mod tests {
         // そろえるのは 1 桁の長さなので、桁の数の比（1/3）で比べ、潰れない。最大の total input tokens が 10k〜11k なら、桁の数は
         // 0.04 桁 ÷ 3 桁 ≒ 1/72 で潰れる。
         let v = sample();
-        let axes = [ax("cacheReadTokens", LOG), ax("maxContext", LOG)];
+        let axes = [ax("cacheReadTokens", LOG), ax("peakTotalInputTokens", LOG)];
         assert_eq!(defaults(&v, &axes), [true, true], "3 桁と 1 桁は潰れない");
         let narrow = view(&[(1, 1, 1_000, 10_000, 1, 1), (1, 1, 1_000_000, 11_000, 1, 1)]);
         assert_eq!(defaults(&narrow, &axes), [false, false]);

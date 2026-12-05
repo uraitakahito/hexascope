@@ -10,27 +10,27 @@ pub struct PutUsageOutput {
     pub actor_id: ::std::string::String,
     /// 出し手・付随する id の種類・ラベルの鍵・model・effort の名: 英小文字・数字・`-`・`.` で 64 字まで。
     pub model: ::std::string::String,
-    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    /// subagent の agent type。main の API リクエストなら無い。
     pub agent: ::std::option::Option<::std::string::String>,
     /// 値: 空でなく、制御文字（Unicode の Cc）の無い、256 字までの字。
     pub speed: ::std::string::String,
     /// 値: 空でなく、制御文字（Unicode の Cc）の無い、256 字までの字。
     pub service_tier: ::std::string::String,
-    /// 区間の始めの回の時刻（ミリ秒まで）。
+    /// 区間の初めの API リクエストの時刻（ミリ秒まで）。
     pub from_at: ::aws_smithy_types::DateTime,
-    /// 区間の終わりの回の時刻（ミリ秒まで）。
+    /// 区間の終わりの API リクエストの時刻（ミリ秒まで）。
     pub to_at: ::aws_smithy_types::DateTime,
-    /// 回の数（1 以上）。
+    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
     pub turns: i64,
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub input_tokens: i64,
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub output_tokens: i64,
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub cache_read_tokens: i64,
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub cache_write5m_tokens: i64,
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub cache_write1h_tokens: i64,
     /// web の検索の回数。
     pub web_search_requests: i64,
@@ -48,9 +48,9 @@ pub struct PutUsageOutput {
     pub cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
     /// `cacheWrite1hTokens` の額。
     pub cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
-    /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
+    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
     pub max_context: i64,
-    /// 文脈の長さの段ごとの数（`bucket` の順）。
+    /// total input tokens の段ごとの数（`bucket` の順）。
     pub buckets: ::std::vec::Vec<crate::types::UsageBucket>,
     /// 時刻（RFC 3339）。
     pub sent_at: ::aws_smithy_types::DateTime,
@@ -62,6 +62,10 @@ pub struct PutUsageOutput {
     pub status: i32,
     /// 区間の total input tokens の和（2.4.0 から）。total input tokens は、1 つの API リクエストで送った量（入力 ＋ cache 読み ＋ cache 書き。出力は入らない。用語集の「total input tokens」）。castlist が `inputTokens`・`cacheReadTokens`・`cacheWrite5mTokens`・ `cacheWrite1hTokens` の和を出す（送り手は送らない。前に足した行にも在る）。同じ時の行をまとめる時は、足す。 2.4.0 からの server はいつも付けるが、定義は任意の欄にする（required を足すと、前の版の答えを読む client を壊すため）。 欄の並びを替えないよう、mixin の UsageFields でなく、Usage と PutUsage の答えの終わりに置く（2 つで同じ記述）。
     pub total_input_tokens: ::std::option::Option<i64>,
+    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
+    pub api_request_count: ::std::option::Option<i64>,
+    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
+    pub peak_total_input_tokens: ::std::option::Option<i64>,
 }
 impl PutUsageOutput {
     /// 送り手の id。
@@ -79,7 +83,7 @@ impl PutUsageOutput {
         use std::ops::Deref;
         self.model.deref()
     }
-    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    /// subagent の agent type。main の API リクエストなら無い。
     pub fn agent(&self) -> ::std::option::Option<&str> {
         self.agent.as_deref()
     }
@@ -93,35 +97,35 @@ impl PutUsageOutput {
         use std::ops::Deref;
         self.service_tier.deref()
     }
-    /// 区間の始めの回の時刻（ミリ秒まで）。
+    /// 区間の初めの API リクエストの時刻（ミリ秒まで）。
     pub fn from_at(&self) -> &::aws_smithy_types::DateTime {
         &self.from_at
     }
-    /// 区間の終わりの回の時刻（ミリ秒まで）。
+    /// 区間の終わりの API リクエストの時刻（ミリ秒まで）。
     pub fn to_at(&self) -> &::aws_smithy_types::DateTime {
         &self.to_at
     }
-    /// 回の数（1 以上）。
+    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
     pub fn turns(&self) -> i64 {
         self.turns
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn input_tokens(&self) -> i64 {
         self.input_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn output_tokens(&self) -> i64 {
         self.output_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn cache_read_tokens(&self) -> i64 {
         self.cache_read_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn cache_write5m_tokens(&self) -> i64 {
         self.cache_write5m_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn cache_write1h_tokens(&self) -> i64 {
         self.cache_write1h_tokens
     }
@@ -157,11 +161,11 @@ impl PutUsageOutput {
     pub fn cache_write1h_cost_micro_usd(&self) -> ::std::option::Option<i64> {
         self.cache_write1h_cost_micro_usd
     }
-    /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
+    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
     pub fn max_context(&self) -> i64 {
         self.max_context
     }
-    /// 文脈の長さの段ごとの数（`bucket` の順）。
+    /// total input tokens の段ごとの数（`bucket` の順）。
     pub fn buckets(&self) -> &[crate::types::UsageBucket] {
         use std::ops::Deref;
         self.buckets.deref()
@@ -185,6 +189,14 @@ impl PutUsageOutput {
     /// 区間の total input tokens の和（2.4.0 から）。total input tokens は、1 つの API リクエストで送った量（入力 ＋ cache 読み ＋ cache 書き。出力は入らない。用語集の「total input tokens」）。castlist が `inputTokens`・`cacheReadTokens`・`cacheWrite5mTokens`・ `cacheWrite1hTokens` の和を出す（送り手は送らない。前に足した行にも在る）。同じ時の行をまとめる時は、足す。 2.4.0 からの server はいつも付けるが、定義は任意の欄にする（required を足すと、前の版の答えを読む client を壊すため）。 欄の並びを替えないよう、mixin の UsageFields でなく、Usage と PutUsage の答えの終わりに置く（2 つで同じ記述）。
     pub fn total_input_tokens(&self) -> ::std::option::Option<i64> {
         self.total_input_tokens
+    }
+    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
+    pub fn api_request_count(&self) -> ::std::option::Option<i64> {
+        self.api_request_count
+    }
+    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
+    pub fn peak_total_input_tokens(&self) -> ::std::option::Option<i64> {
+        self.peak_total_input_tokens
     }
 }
 impl PutUsageOutput {
@@ -229,6 +241,8 @@ pub struct PutUsageOutputBuilder {
     pub(crate) clock_skew: ::std::option::Option<bool>,
     pub(crate) status: ::std::option::Option<i32>,
     pub(crate) total_input_tokens: ::std::option::Option<i64>,
+    pub(crate) api_request_count: ::std::option::Option<i64>,
+    pub(crate) peak_total_input_tokens: ::std::option::Option<i64>,
 }
 impl PutUsageOutputBuilder {
     /// 送り手の id。
@@ -276,17 +290,17 @@ impl PutUsageOutputBuilder {
     pub fn get_model(&self) -> &::std::option::Option<::std::string::String> {
         &self.model
     }
-    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    /// subagent の agent type。main の API リクエストなら無い。
     pub fn agent(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
         self.agent = ::std::option::Option::Some(input.into());
         self
     }
-    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    /// subagent の agent type。main の API リクエストなら無い。
     pub fn set_agent(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
         self.agent = input;
         self
     }
-    /// 手伝い（subagent）の種類の名。本体の回なら無い。
+    /// subagent の agent type。main の API リクエストなら無い。
     pub fn get_agent(&self) -> &::std::option::Option<::std::string::String> {
         &self.agent
     }
@@ -320,13 +334,13 @@ impl PutUsageOutputBuilder {
     pub fn get_service_tier(&self) -> &::std::option::Option<::std::string::String> {
         &self.service_tier
     }
-    /// 区間の始めの回の時刻（ミリ秒まで）。
+    /// 区間の初めの API リクエストの時刻（ミリ秒まで）。
     /// This field is required.
     pub fn from_at(mut self, input: ::aws_smithy_types::DateTime) -> Self {
         self.from_at = ::std::option::Option::Some(input);
         self
     }
-    /// 区間の始めの回の時刻（ミリ秒まで）。
+    /// 区間の初めの API リクエストの時刻（ミリ秒まで）。
     pub fn set_from_at(
         mut self,
         input: ::std::option::Option<::aws_smithy_types::DateTime>,
@@ -334,112 +348,112 @@ impl PutUsageOutputBuilder {
         self.from_at = input;
         self
     }
-    /// 区間の始めの回の時刻（ミリ秒まで）。
+    /// 区間の初めの API リクエストの時刻（ミリ秒まで）。
     pub fn get_from_at(&self) -> &::std::option::Option<::aws_smithy_types::DateTime> {
         &self.from_at
     }
-    /// 区間の終わりの回の時刻（ミリ秒まで）。
+    /// 区間の終わりの API リクエストの時刻（ミリ秒まで）。
     /// This field is required.
     pub fn to_at(mut self, input: ::aws_smithy_types::DateTime) -> Self {
         self.to_at = ::std::option::Option::Some(input);
         self
     }
-    /// 区間の終わりの回の時刻（ミリ秒まで）。
+    /// 区間の終わりの API リクエストの時刻（ミリ秒まで）。
     pub fn set_to_at(mut self, input: ::std::option::Option<::aws_smithy_types::DateTime>) -> Self {
         self.to_at = input;
         self
     }
-    /// 区間の終わりの回の時刻（ミリ秒まで）。
+    /// 区間の終わりの API リクエストの時刻（ミリ秒まで）。
     pub fn get_to_at(&self) -> &::std::option::Option<::aws_smithy_types::DateTime> {
         &self.to_at
     }
-    /// 回の数（1 以上）。
+    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
     /// This field is required.
     pub fn turns(mut self, input: i64) -> Self {
         self.turns = ::std::option::Option::Some(input);
         self
     }
-    /// 回の数（1 以上）。
+    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
     pub fn set_turns(mut self, input: ::std::option::Option<i64>) -> Self {
         self.turns = input;
         self
     }
-    /// 回の数（1 以上）。
+    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
     pub fn get_turns(&self) -> &::std::option::Option<i64> {
         &self.turns
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
     pub fn input_tokens(mut self, input: i64) -> Self {
         self.input_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn set_input_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
         self.input_tokens = input;
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn get_input_tokens(&self) -> &::std::option::Option<i64> {
         &self.input_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
     pub fn output_tokens(mut self, input: i64) -> Self {
         self.output_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn set_output_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
         self.output_tokens = input;
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn get_output_tokens(&self) -> &::std::option::Option<i64> {
         &self.output_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
     pub fn cache_read_tokens(mut self, input: i64) -> Self {
         self.cache_read_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn set_cache_read_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
         self.cache_read_tokens = input;
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn get_cache_read_tokens(&self) -> &::std::option::Option<i64> {
         &self.cache_read_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
     pub fn cache_write5m_tokens(mut self, input: i64) -> Self {
         self.cache_write5m_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn set_cache_write5m_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
         self.cache_write5m_tokens = input;
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn get_cache_write5m_tokens(&self) -> &::std::option::Option<i64> {
         &self.cache_write5m_tokens
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
     pub fn cache_write1h_tokens(mut self, input: i64) -> Self {
         self.cache_write1h_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn set_cache_write1h_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
         self.cache_write1h_tokens = input;
         self
     }
-    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・文脈の長さ）。
+    /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn get_cache_write1h_tokens(&self) -> &::std::option::Option<i64> {
         &self.cache_write1h_tokens
     }
@@ -558,18 +572,18 @@ impl PutUsageOutputBuilder {
     pub fn get_cache_write1h_cost_micro_usd(&self) -> &::std::option::Option<i64> {
         &self.cache_write1h_cost_micro_usd
     }
-    /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
+    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
     /// This field is required.
     pub fn max_context(mut self, input: i64) -> Self {
         self.max_context = ::std::option::Option::Some(input);
         self
     }
-    /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
+    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
     pub fn set_max_context(mut self, input: ::std::option::Option<i64>) -> Self {
         self.max_context = input;
         self
     }
-    /// 区間の内でいちばん長い文脈（トークン）。同じ時の行をまとめる時は、大きい方を取る。
+    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
     pub fn get_max_context(&self) -> &::std::option::Option<i64> {
         &self.max_context
     }
@@ -577,14 +591,14 @@ impl PutUsageOutputBuilder {
     ///
     /// To override the contents of this collection use [`set_buckets`](Self::set_buckets).
     ///
-    /// 文脈の長さの段ごとの数（`bucket` の順）。
+    /// total input tokens の段ごとの数（`bucket` の順）。
     pub fn buckets(mut self, input: crate::types::UsageBucket) -> Self {
         let mut v = self.buckets.unwrap_or_default();
         v.push(input);
         self.buckets = ::std::option::Option::Some(v);
         self
     }
-    /// 文脈の長さの段ごとの数（`bucket` の順）。
+    /// total input tokens の段ごとの数（`bucket` の順）。
     pub fn set_buckets(
         mut self,
         input: ::std::option::Option<::std::vec::Vec<crate::types::UsageBucket>>,
@@ -592,7 +606,7 @@ impl PutUsageOutputBuilder {
         self.buckets = input;
         self
     }
-    /// 文脈の長さの段ごとの数（`bucket` の順）。
+    /// total input tokens の段ごとの数（`bucket` の順）。
     pub fn get_buckets(
         &self,
     ) -> &::std::option::Option<::std::vec::Vec<crate::types::UsageBucket>> {
@@ -677,6 +691,34 @@ impl PutUsageOutputBuilder {
     /// 区間の total input tokens の和（2.4.0 から）。total input tokens は、1 つの API リクエストで送った量（入力 ＋ cache 読み ＋ cache 書き。出力は入らない。用語集の「total input tokens」）。castlist が `inputTokens`・`cacheReadTokens`・`cacheWrite5mTokens`・ `cacheWrite1hTokens` の和を出す（送り手は送らない。前に足した行にも在る）。同じ時の行をまとめる時は、足す。 2.4.0 からの server はいつも付けるが、定義は任意の欄にする（required を足すと、前の版の答えを読む client を壊すため）。 欄の並びを替えないよう、mixin の UsageFields でなく、Usage と PutUsage の答えの終わりに置く（2 つで同じ記述）。
     pub fn get_total_input_tokens(&self) -> &::std::option::Option<i64> {
         &self.total_input_tokens
+    }
+    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
+    pub fn api_request_count(mut self, input: i64) -> Self {
+        self.api_request_count = ::std::option::Option::Some(input);
+        self
+    }
+    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
+    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.api_request_count = input;
+        self
+    }
+    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
+    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
+        &self.api_request_count
+    }
+    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
+    pub fn peak_total_input_tokens(mut self, input: i64) -> Self {
+        self.peak_total_input_tokens = ::std::option::Option::Some(input);
+        self
+    }
+    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
+    pub fn set_peak_total_input_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.peak_total_input_tokens = input;
+        self
+    }
+    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
+    pub fn get_peak_total_input_tokens(&self) -> &::std::option::Option<i64> {
+        &self.peak_total_input_tokens
     }
     /// Consumes the builder and constructs a [`PutUsageOutput`](crate::operation::put_usage::PutUsageOutput).
     /// This method will fail if any of the following fields are not set:
@@ -833,6 +875,10 @@ impl PutUsageOutputBuilder {
                     )?
                 ,
                 total_input_tokens: self.total_input_tokens
+                ,
+                api_request_count: self.api_request_count
+                ,
+                peak_total_input_tokens: self.peak_total_input_tokens
                 ,
             }
         )

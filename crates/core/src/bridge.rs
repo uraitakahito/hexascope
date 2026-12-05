@@ -15,10 +15,10 @@ use crate::rows::{Answer, Cut};
 /// 送らないが、`term` は持てる）。表に無い列（金額・名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
 /// この表ごと castlist へ移す（翻訳が castlist の列の名・説明を仮に持つのと同じ扱い）。
 pub const CASTLIST_TERMS: [(&str, &str); 8] = [
-    ("maxContext", "castlist.total-input-tokens"),
+    ("peakTotalInputTokens", "castlist.total-input-tokens"),
     ("totalInputTokens", "castlist.total-input-tokens"),
     ("totalInputTokensPerRequest", "castlist.total-input-tokens"),
-    ("turns", "castlist.api-request"),
+    ("apiRequestCount", "castlist.api-request"),
     ("inputTokens", "castlist.input-tokens"),
     ("cacheReadTokens", "castlist.cache-read"),
     ("cacheWriteTokens", "castlist.cache-write"),
@@ -68,8 +68,8 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
         r.cache_write_cost_micro_usd.len(),
         r.output_cost_micro_usd.len(),
         r.input_cost_micro_usd.len(),
-        r.turns.len(),
-        r.max_context.len(),
+        r.api_request_count.len(),
+        r.peak_total_input_tokens.len(),
     ]
     .into_iter()
     .min()
@@ -109,8 +109,8 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
         count(&r.output_tokens),
         count(&r.cache_read_tokens),
         count(&r.cache_write_tokens),
-        count(&r.turns),
-        count(&r.max_context),
+        count(&r.api_request_count),
+        count(&r.peak_total_input_tokens),
         // castlist 2.4.0 より前の答え（と、この列の無い JSON）は、足りない所を値の無い所にする。
         Column::Number(
             (0..n)
@@ -139,7 +139,7 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
             y: at("role"),
             z: at("outputTokens"),
             color: at("cost"),
-            size: at("turns"),
+            size: at("apiRequestCount"),
         },
         primary: at("cost"),
         explain: agent_docs.and_then(|docs| {
@@ -444,11 +444,11 @@ fn fields() -> Vec<Field> {
         count("outputTokens", "{token}"),
         count("cacheReadTokens", "{token}"),
         count("cacheWriteTokens", "{token}"),
-        count("turns", "{turn}"),
+        count("apiRequestCount", "{request}"),
         Field {
             agg: Agg::Max,
             log: false,
-            ..count("maxContext", "{token}")
+            ..count("peakTotalInputTokens", "{token}")
         },
         count("totalInputTokens", "{token}"),
         Field {
@@ -475,13 +475,13 @@ fn fields() -> Vec<Field> {
     );
     describe(
         &mut fields,
-        "turns",
+        "apiRequestCount",
         "API リクエストの数（model に送った頼みの数。人のプロンプトの数ではない）",
         "Number of API requests sent to the model (not the number of prompts)",
     );
     describe(
         &mut fields,
-        "maxContext",
+        "peakTotalInputTokens",
         "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではなく、金額に沿うとは限らない（金額はリクエスト数にも依る）",
         "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum, and not necessarily in line with the cost (the cost also depends on the number of requests)",
     );
@@ -505,7 +505,7 @@ fn fields() -> Vec<Field> {
     ] {
         let at = |name: &str| fields.iter().position(|field| field.name == name);
         if let (Some(per), Some(numerator), Some(denominator)) =
-            (at(per), at(numerator), at("turns"))
+            (at(per), at(numerator), at("apiRequestCount"))
         {
             fields[per].agg = Agg::Ratio {
                 numerator,
@@ -531,7 +531,7 @@ mod tests {
         castlist_terms(&mut frame, "http://127.0.0.1:8808");
         let term = |name: &str| frame.fields[frame.index(name).unwrap()].term.clone();
         assert_eq!(
-            term("turns"),
+            term("apiRequestCount"),
             Some(crate::frame::Term {
                 url: "http://127.0.0.1:8808/glossary/castlist.api-request".into(),
                 host: "127.0.0.1:8808".into(),
@@ -571,7 +571,7 @@ mod tests {
         cache_write: i64,
         /// 金額の内訳（cache 読み・cache 書き・出力・入力。µ$）。
         parts: [i64; 4],
-        turns: i64,
+        api_request_count: i64,
         context: i64,
     }
 
@@ -588,7 +588,7 @@ mod tests {
         cache_read: 0,
         cache_write: 0,
         parts: [0; 4],
-        turns: 1,
+        api_request_count: 1,
         context: 0,
     };
 
@@ -620,8 +620,8 @@ mod tests {
             a.rows.cache_write_cost_micro_usd.push(write);
             a.rows.output_cost_micro_usd.push(output);
             a.rows.input_cost_micro_usd.push(input);
-            a.rows.turns.push(r.turns);
-            a.rows.max_context.push(r.context);
+            a.rows.api_request_count.push(r.api_request_count);
+            a.rows.peak_total_input_tokens.push(r.context);
         }
         a
     }
@@ -678,7 +678,7 @@ mod tests {
                 cache_read: 180_000,
                 cache_write: 20_000,
                 parts: [900_000, 200_000, 100_000, 50_000],
-                turns: 5,
+                api_request_count: 5,
                 context: 182_000,
                 ..BASE
             },
@@ -753,9 +753,12 @@ mod tests {
             col("cacheReadTokens"),
             &Column::Number(vec![Some(180_000.0), Some(0.0)])
         );
-        assert_eq!(col("turns"), &Column::Number(vec![Some(5.0), Some(1.0)]));
         assert_eq!(
-            col("maxContext"),
+            col("apiRequestCount"),
+            &Column::Number(vec![Some(5.0), Some(1.0)])
+        );
+        assert_eq!(
+            col("peakTotalInputTokens"),
             &Column::Number(vec![Some(182_000.0), Some(0.0)])
         );
         // 比の列は値を持たない。
@@ -772,7 +775,7 @@ mod tests {
             },
         ]);
         // 2 行目だけ、数の列が 1 つ足りない（今のまとめ方は、その行を捨てる）。
-        a.rows.turns.pop();
+        a.rows.api_request_count.pop();
         assert_eq!(usage_frame(&a, None).rows(), 1);
         assert_eq!(merge(&usage_frame(&a, None)).len(), 1);
         // 名の表に無い番号は、名の無い行（束ねた点では「（無し）」）。
@@ -798,7 +801,7 @@ mod tests {
             cache_read: 3,
             cache_write: 4,
             parts: [40, 30, 20, 10],
-            turns: 1,
+            api_request_count: 1,
             context: 500,
             ..BASE
         };
@@ -813,7 +816,7 @@ mod tests {
                 key: "t-2",
                 cost: 20,
                 context: 900,
-                turns: 2,
+                api_request_count: 2,
                 ..full
             },
             R {
@@ -873,7 +876,7 @@ mod tests {
                             cache_read: 3 * n,
                             cache_write: 4 * n,
                             parts: [n, 2 * n, 3 * n, 4 * n],
-                            turns: n % 4,
+                            api_request_count: n % 4,
                             context: (n * 7919) % 1000,
                         });
                     }
@@ -892,7 +895,7 @@ mod tests {
                 t: "2026-11-22T10:01:00Z",
                 role: "se",
                 key: "t-1",
-                turns: 0,
+                api_request_count: 0,
                 cost: 300,
                 ..BASE
             },
@@ -900,7 +903,7 @@ mod tests {
                 t: "2026-11-22T10:05:00Z",
                 role: "tpm",
                 key: "t-2",
-                turns: 0,
+                api_request_count: 0,
                 cost: 100,
                 ..BASE
             },
@@ -908,7 +911,7 @@ mod tests {
                 t: "2026-11-22T10:05:00Z",
                 role: "pm",
                 key: "t-3",
-                turns: 0,
+                api_request_count: 0,
                 cost: 200,
                 ..BASE
             },
@@ -916,13 +919,13 @@ mod tests {
                 t: "2026-11-22T10:02:00Z",
                 role: "sre",
                 key: "t-4",
-                turns: 0,
+                api_request_count: 0,
                 ..BASE
             },
             // 別の点: リクエスト数が 0 の 1 行。
             R {
                 t: "2026-11-22T10:15:00Z",
-                turns: 0,
+                api_request_count: 0,
                 cost: 50,
                 ..BASE
             },
@@ -940,16 +943,19 @@ mod tests {
     fn total_input_tokens_の和は足し_1_リクエストあたりは束ねた和をリクエスト数で割り_無い行は値の無い所()
      {
         let mut a = answer(&[
-            R { turns: 1, ..BASE },
+            R {
+                api_request_count: 1,
+                ..BASE
+            },
             R {
                 t: "2026-11-22T10:06:00Z",
-                turns: 3,
+                api_request_count: 3,
                 ..BASE
             },
             // 別の点: castlist 2.4.0 より前の形（和が無い）。
             R {
                 t: "2026-11-22T10:15:00Z",
-                turns: 2,
+                api_request_count: 2,
                 ..BASE
             },
         ]);
@@ -1069,7 +1075,7 @@ mod tests {
                 cost: 1_250_000,
                 input: 1200,
                 parts: [900_000, 200_000, 100_000, 50_000],
-                turns: 5,
+                api_request_count: 5,
                 context: 182_000,
                 ..BASE
             },

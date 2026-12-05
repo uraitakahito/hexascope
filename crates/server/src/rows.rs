@@ -462,8 +462,10 @@ async fn read(
                     cache_read_tokens: row.cache_read_tokens,
                     cache_write_5m_tokens: row.cache_write5m_tokens,
                     cache_write_1h_tokens: row.cache_write1h_tokens,
-                    turns: row.turns,
-                    max_context: row.max_context,
+                    // 新しい名（castlist 2.5.0 から）を読み、無い答え（2.5.0 より前の castlist）は前の名で読む。
+                    // 前の名を読む道は、castlist 3.0.0 で前の名を外す時に外す（t-m4kv の段 5）。
+                    api_request_count: row.api_request_count.unwrap_or(row.turns),
+                    peak_total_input_tokens: row.peak_total_input_tokens.unwrap_or(row.max_context),
                     total_input_tokens: row.total_input_tokens,
                     costs: costs(row),
                 });

@@ -54,8 +54,8 @@ fn sample() -> Value {
             "cacheWriteCostMicroUsd": [100_000, 50_000, 30_000, 200_000, 600_000],
             "outputCostMicroUsd": [99_900, 49_900, 4900, 299_900, 99_900],
             "inputCostMicroUsd": [100, 100, 100, 100, 100],
-            "turns": [3, 1, 2, 6, 2],
-            "maxContext": [61_000, 62_000, 9000, 120_000, 80_000],
+            "apiRequestCount": [3, 1, 2, 6, 2],
+            "peakTotalInputTokens": [61_000, 62_000, 9000, 120_000, 80_000],
         },
     })
 }
@@ -259,7 +259,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
 
 #[test]
 fn 初めの状態を渡すと_その期間で読み_その割り当てで出す() {
-    let mut app = App::starting("#days=7&x=model&y=cost&color=role&size=turns");
+    let mut app = App::starting("#days=7&x=model&y=cost&color=role&size=apiRequestCount");
     assert_eq!(app.period(), Period::Week);
     assert_eq!(
         app.slots(),
@@ -267,7 +267,7 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
             x: "model".into(),
             y: "cost".into(),
             color: "role".into(),
-            size: "turns".into(),
+            size: "apiRequestCount".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
@@ -292,7 +292,7 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
             status.color.as_str(),
             status.size.as_str()
         ),
-        ("model", "cost", "role", "turns")
+        ("model", "cost", "role", "apiRequestCount")
     );
     // 読めたら、渡した割り当ての図（軸の名と凡例の題）を出す。
     app.loaded(&answer(sample()));
@@ -405,8 +405,8 @@ fn 欄を選び替えると_軸の名と凡例の題が替わる() {
     assert_eq!(
         harness.state().slots(),
         Slots {
-            x: "turns".into(),
-            y: "maxContext".into(),
+            x: "apiRequestCount".into(),
+            y: "peakTotalInputTokens".into(),
             color: "role".into(),
             size: "cacheReadTokens".into(),
             spacing: Spacings::default(),
@@ -421,7 +421,12 @@ fn 欄を選び替えると_軸の名と凡例の題が替わる() {
             status.color.as_str(),
             status.size.as_str()
         ),
-        ("turns", "maxContext", "role", "cacheReadTokens")
+        (
+            "apiRequestCount",
+            "peakTotalInputTokens",
+            "role",
+            "cacheReadTokens"
+        )
     );
     // 数の欄を色にすると、凡例は両端の字（連なる色）。
     choose(&mut harness, "色", "金額 (USD)");
@@ -849,8 +854,8 @@ fn with_new_row_first() -> Frame {
         ("cacheWriteCostMicroUsd", json!(0)),
         ("outputCostMicroUsd", json!(0)),
         ("inputCostMicroUsd", json!(0)),
-        ("turns", json!(1)),
-        ("maxContext", json!(7000)),
+        ("apiRequestCount", json!(1)),
+        ("peakTotalInputTokens", json!(7000)),
     ];
     for (column, value) in row {
         json["rows"][column]
@@ -922,7 +927,7 @@ fn 空間には_z_軸の選びが在り_既定の割り当ては_モデルと役
             y: "role".into(),
             z: "outputTokens".into(),
             color: "cost".into(),
-            size: "turns".into(),
+            size: "apiRequestCount".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
@@ -950,14 +955,14 @@ fn 行き来しても_割り当ては画面ごとに残る() {
     assert_eq!(
         harness.state().slots(),
         Slots {
-            x: "turns".into(),
+            x: "apiRequestCount".into(),
             ..Slots::default()
         }
     );
     let status = harness.state().status();
     assert_eq!(
         (status.view, status.x.as_str(), status.z.as_str()),
-        ("scatter", "turns", "")
+        ("scatter", "apiRequestCount", "")
     );
     press(&mut harness, "空間");
     assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 最大の total input tokens"));
@@ -965,7 +970,7 @@ fn 行き来しても_割り当ては画面ごとに残る() {
         harness.state().space_slots(),
         SpaceSlots {
             x: "actor".into(),
-            z: "maxContext".into(),
+            z: "peakTotalInputTokens".into(),
             ..SpaceSlots::default()
         }
     );
@@ -977,7 +982,7 @@ fn 行き来しても_割り当ては画面ごとに残る() {
             status.y.as_str(),
             status.z.as_str()
         ),
-        ("space", "actor", "role", "maxContext")
+        ("space", "actor", "role", "peakTotalInputTokens")
     );
 }
 
@@ -994,7 +999,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             x: "model".to_owned(),
             y: "role".to_owned(),
             color: "cost".to_owned(),
-            size: "turns".to_owned(),
+            size: "apiRequestCount".to_owned(),
             z: "outputTokens".to_owned(),
             x_scale: "",
             y_scale: "",
@@ -1039,7 +1044,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
         "空間では原点の印を書く"
     );
     // 初めの状態で空間を開く（まだ読んでいない）。x などは空間の割り当てに効く。
-    let mut app = App::starting("#view=space&x=role&z=turns");
+    let mut app = App::starting("#view=space&x=role&z=apiRequestCount");
     assert_eq!(app.screen(), Screen::Space);
     assert_eq!(app.slots(), Slots::default());
     assert!(app.poll(NOW).is_some());
@@ -1056,7 +1061,14 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             status.renderer
         ),
         (
-            "loading", "space", "role", "role", "turns", "cost", "turns", "painter"
+            "loading",
+            "space",
+            "role",
+            "role",
+            "apiRequestCount",
+            "cost",
+            "apiRequestCount",
+            "painter"
         )
     );
     app.loaded(&answer(sample()));
@@ -2967,7 +2979,7 @@ fn チェックを外すと伸ばし_刻み方を片方だけ替えると灰に�
 
 #[test]
 fn そろえた等間隔の軸どうしは_横と縦の_1_マスの字が同じ() {
-    let mut harness = started("#x=maxContext&y=cacheReadTokens&yscale=linear");
+    let mut harness = started("#x=peakTotalInputTokens&y=cacheReadTokens&yscale=linear");
     harness.run();
     assert_align(&harness, "xy", "aligned", "X : Y = 1 : 1");
     assert_square(&harness);
@@ -3021,8 +3033,9 @@ fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押�
 fn 潰れたのが値段の付かない最大の_total_input_tokens_なら_値段の注は出さない() {
     // 最大の total input tokens の幅 2・出力の幅 3700: 1/1850 → 1/2000。最大の total input tokens もトークンを数えるが、値段は付かない。
     let mut json = sample();
-    json["rows"]["maxContext"] = json!([61_000, 61_001, 61_002, 61_000, 61_001]);
-    let mut app = App::starting("#x=maxContext&y=outputTokens&xscale=linear&yscale=linear");
+    json["rows"]["peakTotalInputTokens"] = json!([61_000, 61_001, 61_002, 61_000, 61_001]);
+    let mut app =
+        App::starting("#x=peakTotalInputTokens&y=outputTokens&xscale=linear&yscale=linear");
     assert!(app.poll(NOW).is_some());
     app.loaded(&answer(json));
     let mut harness = harness(app);
@@ -3060,7 +3073,7 @@ fn 表をしまう_出すでも_そろえた比を保ち_点は切れない() {
 
 #[test]
 fn 空間で_x_と_y_をそろえると辺の比が幅の比になり_そろえを替えても目は保つ() {
-    let mut harness = started("#view=space&x=maxContext&y=cacheReadTokens&yscale=linear");
+    let mut harness = started("#view=space&x=peakTotalInputTokens&y=cacheReadTokens&yscale=linear");
     harness.run();
     // Z（出力トークン・log）は刻み方が違うので灰。X・Y はそろい、Z は伸ばす。
     assert!(enabled(&harness, "X") && enabled(&harness, "Y") && !enabled(&harness, "Z"));

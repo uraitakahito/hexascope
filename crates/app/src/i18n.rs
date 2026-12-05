@@ -241,8 +241,8 @@ fn known(id: &str) -> Option<String> {
         "outputTokens" => t("dim-output-tokens"),
         "cacheReadTokens" => t("dim-cache-read-tokens"),
         "cacheWriteTokens" => t("dim-cache-write-tokens"),
-        "turns" => t("dim-turns"),
-        "maxContext" => t("dim-max-context"),
+        "apiRequestCount" => t("dim-api-request-count"),
+        "peakTotalInputTokens" => t("dim-peak-total-input-tokens"),
         "totalInputTokens" => t("dim-total-input-tokens"),
         "totalInputTokensPerRequest" => t("dim-total-input-tokens-per-request"),
         _ => return None,
@@ -336,7 +336,7 @@ mod tests {
                 {"name": "host", "type": "string", "role": "dimension",
                  "label": {"ja": "ホスト", "en": "Host"}},
                 {"name": "only", "type": "string", "role": "dimension", "label": {"ja": "だけ"}},
-                {"name": "turns", "type": "number", "role": "measure", "label": {"ja": "回"}}
+                {"name": "apiRequestCount", "type": "number", "role": "measure", "label": {"ja": "回"}}
             ],
             "values": [[1.0], [2.0], ["a"], ["b"], [3.0]]
         });
@@ -376,13 +376,21 @@ mod tests {
     #[test]
     fn 欄の説明は源の_description_を今の言語_ほかの言語の順に引き_無ければ無い() {
         let usage = crate::state::usage();
-        assert!(description(usage, "maxContext").is_some_and(|text| {
-            text.contains("total input tokens") && text.contains("足した値ではなく")
-        }));
+        assert!(
+            description(usage, "peakTotalInputTokens").is_some_and(|text| {
+                text.contains("total input tokens") && text.contains("足した値ではなく")
+            })
+        );
         assert_eq!(description(usage, "cost"), None);
         set(Lang::En);
-        assert!(description(usage, "maxContext").is_some_and(|text| text.contains("Not a sum")));
-        assert_eq!(label(usage, "maxContext"), "Max total input tokens");
+        assert!(
+            description(usage, "peakTotalInputTokens")
+                .is_some_and(|text| text.contains("Not a sum"))
+        );
+        assert_eq!(
+            label(usage, "peakTotalInputTokens"),
+            "Max total input tokens"
+        );
         set(Lang::Ja);
     }
 

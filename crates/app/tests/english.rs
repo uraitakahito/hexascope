@@ -48,8 +48,8 @@ fn sample() -> Value {
             "outputTokens": [1200, 300, 800, 4000, 900],
             "cacheReadTokens": [90_000, 10_000, 2000, 150_000, 30_000],
             "cacheWriteTokens": [4000, 0, 100, 9000, 0], "cacheReadCostMicroUsd": [0, 0, 0, 0, 0], "cacheWriteCostMicroUsd": [0, 0, 0, 0, 0], "outputCostMicroUsd": [0, 0, 0, 0, 0], "inputCostMicroUsd": [0, 0, 0, 0, 0],
-            "turns": [3, 1, 2, 6, 2],
-            "maxContext": [61_000, 62_000, 9000, 120_000, 80_000],
+            "apiRequestCount": [3, 1, 2, 6, 2],
+            "peakTotalInputTokens": [61_000, 62_000, 9000, 120_000, 80_000],
         },
     })
 }
@@ -249,7 +249,7 @@ fn 英語の字は_左の盤と上の帯からはみ出さない() {
         fits(&harness, width, true, &format!("空間・{width}"));
         // 名の長い欄（左の盤の選びの字と、凡例の題）。
         let harness = english(
-            "#color=cacheWriteTokens&size=costPerResponse&x=maxContext&y=cacheReadTokens",
+            "#color=cacheWriteTokens&size=costPerResponse&x=peakTotalInputTokens&y=cacheReadTokens",
             sample(),
             width,
         );
@@ -341,7 +341,7 @@ fn 狭い窓では_言語の切り替えを今の言語でない名だけにし_
 fn 空間の上の行の軸の名は_既定の窓で枚に収まる() {
     // 既定の窓（1280）で、名の長い欄を 3 本選んでも、軸の名（部品）は中央の枚に収まる（操作の字は入らなければ出さない）。
     let harness = english(
-        "#view=space&x=costPerResponse&y=cacheWriteTokens&z=maxContext",
+        "#view=space&x=costPerResponse&y=cacheWriteTokens&z=peakTotalInputTokens",
         sample(),
         1280.0,
     );

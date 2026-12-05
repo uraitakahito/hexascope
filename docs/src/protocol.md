@@ -68,7 +68,7 @@ GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の�
 
 ```json
 {"name": "costPerResponse", "type": "number", "role": "measure", "currency": "USD",
- "agg": {"ratio": ["cost", "turns"]},
+ "agg": {"ratio": ["cost", "apiRequestCount"]},
  "label": {"ja": "1 リクエストあたりの金額 (USD)", "en": "Cost per request (USD)"}, "log": true}
 ```
 
@@ -80,7 +80,7 @@ GET <源の道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][&table=<表の�
 | `label` | 任意 | 見せる名（`ja`・`en`）。画面の言語の字が無ければ、ほかの言語の字、どちらも無ければ画面の訳の file の名、それも無ければ `name` |
 | `description` | 任意 | 1 行の説明（`ja`・`en`）。左の盤の欄の選びと大きさの凡例の名に、指を乗せた時に出す（[画面](ui.md) の「凡例の注と欄の説明」） |
 | `term` | 任意 | 列の意味を説明する用語の項の画面の絶対 URL（例 `http://127.0.0.1:8808/glossary/castlist.api-request`）。scheme は小文字の `http` か `https`。画面は host を開く前に字で見せるので、見せる host と開く host がずれる物は受けず、`term` だけを捨てる（列は読む）: host（と port）は ASCII の字だけ（名は `A-Z a-z 0-9 . -`、IPv6 は `[…]`、port は数字。国際化した domain は punycode の `xn--` で書く。利用者の名の `@` と `%` も受けない）・URL のどこにも空白・制御の字・見えない書式の字（U+200B〜U+200F・U+202A〜U+202E・U+2060〜U+2064・U+2066〜U+2069・U+FEFF）・`\` を含まない。path の ASCII でない字（日本語の目印など）は受ける。画面は link を新しい tab で開くだけで、先を読まない（CSP は変わらない。結びは源が持つ。[源を作る](sources.md) の「用語集と結ぶ」） |
-| `unit` | 任意 | 単位（[UCUM](https://ucum.org/) の字。例 `h`・`min`・`{token}`・`{turn}`）。同じ単位の数の軸どうしは、1 単位の長さをそろえられる |
+| `unit` | 任意 | 単位（[UCUM](https://ucum.org/) の字。例 `h`・`min`・`{token}`・`{request}`）。同じ単位の数の軸どうしは、1 単位の長さをそろえられる |
 | `currency` | 任意 | 金額の通貨（ISO 4217。例 `USD`）。UCUM に通貨は無いので、`unit` とは別に書く（両方は書かない）。目盛りと点の字に通貨の印を付ける。同じ通貨の数の軸どうしも、1 単位の長さをそろえられる（`unit` の列と `currency` の列どうしは、そろえない） |
 | `log` | 任意 | 既定で log の軸にするか（数の欄だけ。無ければ偽） |
 | `floor` | 任意 | log の軸の下の端（正の数）。これより小さい値（0 と負も）は、log の軸ではここに寄せる。無ければ 1 |
@@ -114,7 +114,7 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 "hints": {
   "defaults": {
     "scatter": {"x": "time", "y": "cost", "color": "model", "size": "outputTokens"},
-    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "turns"}
+    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "apiRequestCount"}
   },
   "primary": "cost",
   "explain": {"field": "agent", "docs": "https://uraitakahito.github.io/roster/agents.json"},

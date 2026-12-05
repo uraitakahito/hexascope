@@ -60,7 +60,7 @@ const LISTED: [&str; 20] = [
     "role",
     "key",
     "cost",
-    "turns",
+    "apiRequestCount",
     "costPerResponse",
     "inputTokens",
     "outputTokens",
@@ -70,7 +70,7 @@ const LISTED: [&str; 20] = [
     "cacheWriteCost",
     "outputCost",
     "inputCost",
-    "maxContext",
+    "peakTotalInputTokens",
     "totalInputTokens",
     "totalInputTokensPerRequest",
 ];
@@ -3140,7 +3140,7 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
             ("role", field("role")),
             ("key", field("key")),
             ("cost", field("cost")),
-            ("turns", field("turns")),
+            ("api-request-count", field("apiRequestCount")),
             ("cost-per-response", field("costPerResponse")),
             ("input", field("inputTokens")),
             ("output", field("outputTokens")),
@@ -3150,7 +3150,7 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
             ("cost-cache-write", field("cacheWriteCost")),
             ("cost-output", field("outputCost")),
             ("cost-input", field("inputCost")),
-            ("context", field("maxContext")),
+            ("context", field("peakTotalInputTokens")),
             ("total-input", field("totalInputTokens")),
             ("per-request", field("totalInputTokensPerRequest")),
         ],
@@ -3231,7 +3231,7 @@ mod tests {
             "rows": {
                 "t": ["2026-11-01T00:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                 "costMicroUsd": [1000], "inputTokens": [0], "outputTokens": [10], "cacheReadTokens": [0],
-                "cacheWriteTokens": [0], "cacheReadCostMicroUsd": [0], "cacheWriteCostMicroUsd": [0], "outputCostMicroUsd": [0], "inputCostMicroUsd": [0], "turns": [1], "maxContext": [100]
+                "cacheWriteTokens": [0], "cacheReadCostMicroUsd": [0], "cacheWriteCostMicroUsd": [0], "outputCostMicroUsd": [0], "inputCostMicroUsd": [0], "apiRequestCount": [1], "peakTotalInputTokens": [100]
             }
         });
         View::from_frame(&hexascope_core::usage_frame(
@@ -3297,13 +3297,13 @@ mod tests {
                 .collect()
         };
         // 2 倍から 2.5 倍の幅（字の出る所が 1 つ）は、log の欄でも図に任せる。
-        assert_eq!(ours("turns", 0.30, 0.40), theirs(0.30, 0.40));
+        assert_eq!(ours("apiRequestCount", 0.30, 0.40), theirs(0.30, 0.40));
         let range = 0.30..=0.40;
-        assert!(!label(&view, view.axis("turns"), mark(0.35), &range).is_empty());
+        assert!(!label(&view, view.axis("apiRequestCount"), mark(0.35), &range).is_empty());
         assert_eq!(
             label(
                 &view,
-                view.axis("maxContext"),
+                view.axis("peakTotalInputTokens"),
                 mark(25_000.0),
                 &(0.0..=200_000.0)
             ),
@@ -3327,7 +3327,7 @@ mod tests {
             base_step_size: 200.0 * f64::from(GRID_MIN),
         };
         for (min, step) in [(LABEL_SPACING[0], 20_000.0), (LABEL_SPACING[1], 10_000.0)] {
-            let marks = grid(&view, view.axis("maxContext"), input(), min);
+            let marks = grid(&view, view.axis("peakTotalInputTokens"), input(), min);
             let values: Vec<f64> = marks.iter().map(|m| m.value).collect();
             let want: Vec<f64> = (0..=(200_000.0 / step) as i32)
                 .map(|n| f64::from(n) * step)
@@ -3342,11 +3342,11 @@ mod tests {
             assert_eq!(even_tick(200.0, min), step);
         }
         // 「1 マス」の字は、その刻み（金額は $ の形）。
-        let range = view.range("maxContext");
+        let range = view.range("peakTotalInputTokens");
         assert_eq!(
             unit(
                 &view,
-                view.axis("maxContext"),
+                view.axis("peakTotalInputTokens"),
                 range.0,
                 range.1,
                 Some(20_000.0)

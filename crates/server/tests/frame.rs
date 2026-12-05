@@ -81,8 +81,8 @@ fn ledger() -> Ledger {
             None,
             "2026-11-22T22:18:20.906Z",
             json!({
-                "turns": 3, "inputTokens": 30, "outputTokens": 1200, "cacheReadTokens": 90000,
-                "cacheWrite5mTokens": 700, "cacheWrite1hTokens": 4000, "costMicroUsd": 250000, "maxContext": 61000,
+                "apiRequestCount": 3, "inputTokens": 30, "outputTokens": 1200, "cacheReadTokens": 90000,
+                "cacheWrite5mTokens": 700, "cacheWrite1hTokens": 4000, "costMicroUsd": 250000, "peakTotalInputTokens": 61000,
                 // castlist 2.4.0 から castlist が出す和（30 ＋ 90,000 ＋ 700 ＋ 4,000）。ほかの行は前の castlist の形（無い）。
                 "totalInputTokens": 94730,
                 "inputCostMicroUsd": 150, "outputCostMicroUsd": 30000, "cacheReadCostMicroUsd": 45000,
@@ -237,8 +237,8 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
             "cacheWriteCostMicroUsd": [174850, 4, 0, 0, 0],
             "outputCostMicroUsd": [30000, 2, 0, 0, 0],
             "inputCostMicroUsd": [150, 1, 0, 0, 0],
-            "turns": [3, 1, 1, 1, 1],
-            "maxContext": [61000, 0, 0, 0, 0],
+            "apiRequestCount": [3, 1, 1, 1, 1],
+            "peakTotalInputTokens": [61000, 0, 0, 0, 0],
             // castlist の行の写し。無い行（castlist 2.4.0 より前の形）は値の無い所。
             "totalInputTokens": [94730, null, null, null, null],
         },
@@ -999,9 +999,9 @@ fn typical(n: usize) -> Ledger {
                 agents[k * 7 % agents.len()],
                 &t,
                 json!({
-                    "model": models[k % models.len()], "turns": 1 + v % 9,
+                    "model": models[k % models.len()], "apiRequestCount": 1 + v % 9,
                     "inputTokens": 10 + v * 3, "outputTokens": 200 + v * 41, "cacheReadTokens": 40_000 + v * 997,
-                    "cacheWrite5mTokens": 0, "cacheWrite1hTokens": 1_000 + v * 37, "maxContext": 60_000 + v * 151,
+                    "cacheWrite5mTokens": 0, "cacheWrite1hTokens": 1_000 + v * 37, "peakTotalInputTokens": 60_000 + v * 151,
                     "costMicroUsd": 100_000 + v * 2_713,
                     "inputCostMicroUsd": 50 + v, "outputCostMicroUsd": 20_000 + v * 1_000,
                     "cacheReadCostMicroUsd": 30_000 + v * 700, "cacheWrite5mCostMicroUsd": 0,
@@ -1065,11 +1065,11 @@ async fn 用語集の_url_を設定すると_castlist_の列に用語の項の_u
             .map(|t| t.url)
     };
     assert_eq!(
-        term("turns").as_deref(),
+        term("apiRequestCount").as_deref(),
         Some("http://127.0.0.1:8808/glossary/castlist.api-request")
     );
     assert_eq!(
-        term("maxContext").as_deref(),
+        term("peakTotalInputTokens").as_deref(),
         Some("http://127.0.0.1:8808/glossary/castlist.total-input-tokens")
     );
     assert_eq!(term("cost"), None);
@@ -1077,7 +1077,7 @@ async fn 用語集の_url_を設定すると_castlist_の列に用語の項の_u
         .as_array()
         .unwrap()
         .iter()
-        .find(|f| f["name"] == "turns")
+        .find(|f| f["name"] == "apiRequestCount")
         .unwrap();
     assert_eq!(
         turns["term"],
