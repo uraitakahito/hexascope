@@ -21,6 +21,11 @@ canvas {
   width: 100%;
 }
 
+/* 画面を起こせなかった時、boot.js が canvas を隠す（hidden）。上の display: block は UA の [hidden] より強いので、ここで隠す。 */
+canvas[hidden] {
+  display: none;
+}
+
 /* 画面を起こせなかった時の訳（boot.js が書く）。 */
 #message {
   position: absolute;
