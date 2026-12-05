@@ -4,12 +4,13 @@
 
 ## 次の版
 
-castlist の使用量の欄の名替え（t-m4kv。castlist 2.5.0 で足した新しい名）に合わせ、欄の id を替える版。
+castlist の使用量の欄の名替え（t-m4kv。castlist 2.5.0 で足した新しい名）に合わせ、欄の id を替え、用語集の link を欄「agent type」にも出し（t-4c67）、画面の右下の licenses の link を時の帯の棒に重ならない所へ移した（t-xkc3）版。
 
 - **欄の id**: `turns` → `apiRequestCount`（リクエスト数）、`maxContext` → `peakTotalInputTokens`（最大の total input tokens）。画面の字（「リクエスト数」「最大の total input tokens」）は替えない。`/api/frame` の frame の列の名・`data-` の欄の値・訳の鍵（`dim-api-request-count`・`dim-peak-total-input-tokens`）も新しい id。単位は `{request}`。
 - **前の URL**: `#x=turns`・`#z=maxContext` など、前の id を書いた URL は、今の id で読む（ずっと残す）。
 - **呼ぶ先の castlist**: castlist 2.5.0 の定義で client を作り直した。答えの新しい名（`apiRequestCount`・`peakTotalInputTokens`）を読み、無い答え（2.5.0 より前の castlist）は前の名で読む（前の名を読む道は、castlist 3.0.0 で前の名を外す時に外す）。要る版は今までどおり 2.3.0 から。
 - **用語集の link が手伝いの種類の欄にも出る**（t-4c67）: `HEXASCOPE_CASTLIST_GLOSSARY_URL` を書いた時、castlist の翻訳が欄「agent type」（列 `agent`）にも用語集の項（`castlist.agent-type`）の `term` を書く。左の盤の ℹ と右の盤に「用語集で読む ↗」が出る（設定は替わらない）。
+- **画面: licenses の link を canvas の下の行に移した**（t-xkc3）: 右下の許しの文への link（`licenses`）は、canvas の右下の隅に重ねていたので、時の帯の棒（散布図）や右の盤（空間）に重なっていた（0.17.0 から）。canvas の下に細い行（高さ 18）を設け、その右の端に置く。canvas（画面）はその分だけ低くなる。link の先は替わらない。
 
 ## 0.19.0
 
