@@ -2100,7 +2100,7 @@ mod tests {
         assert_eq!(painted(Floor, both), Some(0));
         assert_eq!(painted(WallX, both), Some(0));
         assert_eq!(painted(WallY, both), Some(1));
-        // x が数: 床は y、x の壁は z（カテゴリなら）。
+        // x に描かない（数の欄か、細すぎるカテゴリ）: 床は y、x の壁は z（描くなら）。
         assert_eq!(painted(Floor, [false, true, false]), Some(1));
         assert_eq!(painted(WallX, [false, true, true]), Some(2));
         assert_eq!(painted(WallX, [false, true, false]), None);
@@ -2123,6 +2123,11 @@ mod tests {
         assert_eq!(
             banded(&actors(40), axes, EXTENT, WIDE),
             [false, true, false]
+        );
+        // 床で塗る軸は、カテゴリかでなく帯を描くかで選ぶ: 席の x は細いので、床はモデルの y で塗る。
+        assert_eq!(
+            painted(Plane::Floor, banded(&actors(40), axes, EXTENT, WIDE)),
+            Some(1)
         );
         // 名が 2 なら席も描く。
         assert_eq!(banded(&actors(2), axes, EXTENT, WIDE), [true, true, false]);
