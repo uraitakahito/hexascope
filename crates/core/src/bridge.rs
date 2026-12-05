@@ -121,6 +121,7 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
             })
         }),
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
+        joined: Vec::new(),
     };
     Frame {
         source: Source {
@@ -168,6 +169,7 @@ fn fields() -> Vec<Field> {
         decimals: None,
         bucket_ms: None,
         key: false,
+        entity: None,
         hidden: false,
         agg: if role == Role::Measure {
             Agg::Sum

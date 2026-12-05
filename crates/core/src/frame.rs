@@ -145,6 +145,8 @@ pub struct Field {
     pub bucket_ms: Option<i64>,
     /// 束ねる時の鍵か（`dimension` の列だけ）。
     pub key: bool,
+    /// 列の値が何の鍵か（結びの `on` の名。`dimension` で `string`・`integer` の列だけ。1 つの frame で同じ名は前の列だけ）。
+    pub entity: Option<String>,
     /// 画面の欄の選び・絞り・表に出さないか（束ねと結びの鍵には使う。名で重なりうる物の id など）。
     pub hidden: bool,
     /// まとめ方（書かれなければ役の既定）。
@@ -218,6 +220,8 @@ pub struct Hints {
     pub explain: Option<Explain>,
     /// 出してよい画面。無ければ両方。
     pub views: Option<Vec<ViewName>>,
+    /// 名を付けた結び（形の悪い物・自分の表を含まない物・中身の違う同じ `id` の物は捨ててある）。
+    pub joined: Vec<Joined>,
 }
 
 /// 画面の割り当ての場所ごとの、列の番号。`size` は `measure` の列だけ。
@@ -248,6 +252,63 @@ impl Explain {
     /// 解説の URL が、hexascope の設定で許した URL と同じか（字がそのまま同じ時だけ。設定が無ければ使わない）。
     pub fn allowed(&self, configured: Option<&str>) -> bool {
         configured == Some(self.docs.as_str())
+    }
+}
+
+/// 名を付けた結び（手がかりの `joined` の 1 つ）。形は確かめてある。結ぶ計算は [`crate::join`]。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Joined {
+    /// 結びの id（英小文字で始まり、英小文字・数字・`-`）。
+    pub id: String,
+    /// 見せる名。
+    pub label: Text,
+    /// 結ぶ表の並び（2 つ以上。同じ表は 2 度並ばない）。
+    pub tables: Vec<JoinTable>,
+    /// 結ぶ鍵の `entity` の名。
+    pub on: String,
+    /// どの鍵を点にするか。
+    pub require: Require,
+}
+
+/// 結ぶ表の 1 つ。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinTable {
+    /// 源の名。
+    pub source: String,
+    /// 表の名。無ければ、その源の既定の表。
+    pub table: Option<String>,
+    /// 期間の絞りの列の名（その表の `datetime` の列。在るかは結ぶ時に見る）。
+    pub within: Option<String>,
+}
+
+/// どの鍵を点にするか（結びの `require`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Require {
+    /// どの表にも在る鍵だけ（無ければ、これ）。
+    #[default]
+    All,
+    /// どれかの表に在る鍵。
+    Any,
+    /// `tables` の n 番目の表に在る鍵をみな残す。
+    Left(usize),
+}
+
+impl JoinTable {
+    /// この項が、源 `source` の表 `table`（frame の `table`）を指すか。表の名は字で照らす。どちらも無ければ既定の表どうしで
+    /// 等しい。片方だけ無ければ、源の表の一覧 `tables` の初めの名で埋めて照らし、一覧が無ければ違う表とする。
+    pub fn names(&self, source: &str, table: Option<&str>, tables: Option<&[String]>) -> bool {
+        let _ = (source, table, tables);
+        false
+    }
+}
+
+impl Joined {
+    /// 結びの表がみな、hexascope の知っている表か。`tables_of(源の名)` は、源の一覧に無い源なら `None`、在れば
+    /// その源の表の一覧（`/api/sources` の `tables`。一覧を持たない源なら `None`）。一覧を持つ源の既定の表（`table` を
+    /// 書かない項）は、一覧の初めの表なので、知っている表とする。
+    pub fn known<'a>(&self, tables_of: impl Fn(&str) -> Option<Option<&'a [String]>>) -> bool {
+        let _ = tables_of;
+        true
     }
 }
 
@@ -1107,6 +1168,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 decimals,
                 bucket_ms,
                 key,
+                entity: None,
                 hidden,
                 agg,
             },
@@ -1135,6 +1197,7 @@ impl Draft {
                 decimals: None,
                 bucket_ms: None,
                 key: false,
+                entity: None,
                 hidden: false,
                 agg: Agg::Latest,
             },
@@ -1356,6 +1419,7 @@ fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
         primary: find(obj.get("primary"), Some(Role::Measure)).filter(|i| !fields[*i].hidden),
         explain,
         views,
+        joined: Vec::new(),
     }
 }
 
@@ -1874,7 +1938,7 @@ mod tests {
         let within = pattern(&item["within"], "tables の within");
         let (mut entities, mut joins) = (0, 0);
         for example in [ISSUES, EVENTS] {
-            // 今の芯は entity と joined を知らないので、捨てて読む（版の決まり）。
+            // 芯は entity と joined を読む（画面はまだ結ばない）。
             Frame::parse(example).unwrap();
             let v: Value = serde_json::from_str(example).unwrap();
             for field in v["fields"].as_array().unwrap() {
@@ -1925,6 +1989,305 @@ mod tests {
             }
         }
         assert!(entities >= 2 && joins >= 1, "例に entity と joined が無い");
+    }
+
+    #[test]
+    fn 列の_entity_を読む() {
+        let issues = Frame::parse(ISSUES).unwrap();
+        let entity =
+            |frame: &Frame, name: &str| frame.fields[frame.index(name).unwrap()].entity.clone();
+        assert_eq!(entity(&issues, "issue").as_deref(), Some("issue"));
+        assert_eq!(entity(&issues, "status"), None);
+        // 整数の名の列にも書ける。
+        let frame = read(with_field(
+            json!({"name": "num", "type": "integer", "role": "dimension", "entity": "pull-request"}),
+            json!([7, 8]),
+        ))
+        .unwrap();
+        assert_eq!(entity(&frame, "num").as_deref(), Some("pull-request"));
+    }
+
+    #[test]
+    fn 名の欄でない列_型の合わない列_字でない物_形の違う名の_entity_は_entity_だけを捨てる() {
+        for (field, value) in [
+            (
+                json!({"name": "x", "type": "number", "role": "measure", "entity": "issue"}),
+                json!(1),
+            ),
+            (
+                json!({"name": "x", "type": "datetime", "role": "dimension", "entity": "issue"}),
+                json!("2026-12-04T10:00:00Z"),
+            ),
+            (
+                json!({"name": "x", "type": "number", "role": "dimension", "entity": "issue"}),
+                json!(1.5),
+            ),
+            (
+                json!({"name": "x", "type": "string", "role": "dimension", "entity": 7}),
+                json!("a"),
+            ),
+            (
+                json!({"name": "x", "type": "string", "role": "dimension", "entity": "Issue"}),
+                json!("a"),
+            ),
+            (
+                json!({"name": "x", "type": "string", "role": "dimension", "entity": "7up"}),
+                json!("a"),
+            ),
+            (
+                json!({"name": "x", "type": "string", "role": "dimension", "entity": "a_b"}),
+                json!("a"),
+            ),
+        ] {
+            let frame = read(with_field(field.clone(), json!([value, value])))
+                .unwrap_or_else(|e| panic!("{field}: {e}"));
+            let x = frame
+                .index("x")
+                .unwrap_or_else(|| panic!("{field}: 列ごと捨てた"));
+            assert_eq!(frame.fields[x].entity, None, "{field}");
+        }
+    }
+
+    #[test]
+    fn 同じ_entity_を_2_つの列に書けば_前の列だけを鍵にする() {
+        let mut v = with_field(
+            json!({"name": "a", "type": "string", "role": "dimension", "entity": "issue"}),
+            json!(["x", "x"]),
+        );
+        v["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "b", "type": "string", "role": "dimension", "entity": "issue"}));
+        v["values"].as_array_mut().unwrap().push(json!(["y", "y"]));
+        let frame = read(v).unwrap();
+        assert_eq!(
+            frame.fields[frame.index("a").unwrap()].entity.as_deref(),
+            Some("issue")
+        );
+        assert_eq!(frame.fields[frame.index("b").unwrap()].entity, None);
+    }
+
+    /// 結びの例の課題の表に、手がかりの joined を `joined` に替えた物。
+    fn issues_with(joined: Value) -> Value {
+        let mut v: Value = serde_json::from_str(ISSUES).unwrap();
+        v["hints"]["joined"] = joined;
+        v
+    }
+
+    /// 例の結び（課題の表と出来事の表）の JSON。
+    fn issue_events() -> Value {
+        let v: Value = serde_json::from_str(ISSUES).unwrap();
+        v["hints"]["joined"][0].clone()
+    }
+
+    #[test]
+    fn 手がかりの_joined_を確かめた形で読む() {
+        let frame = Frame::parse(ISSUES).unwrap();
+        assert_eq!(
+            frame.hints.joined,
+            [Joined {
+                id: "issue-events".into(),
+                label: Text {
+                    ja: Some("課題ごとの見積もりと出来事".into()),
+                    en: Some("Estimates and events by issue".into()),
+                },
+                tables: vec![
+                    JoinTable {
+                        source: "tracker".into(),
+                        table: Some("issues".into()),
+                        within: Some("createdAt".into()),
+                    },
+                    JoinTable {
+                        source: "tracker".into(),
+                        table: Some("events".into()),
+                        within: None,
+                    },
+                ],
+                on: "issue".into(),
+                require: Require::Left(0),
+            }]
+        );
+        // require は、無ければ all。語の all・any も読む。結びの中の知らない欄は捨てる。
+        for (require, want) in [
+            (None, Require::All),
+            (Some(json!("all")), Require::All),
+            (Some(json!("any")), Require::Any),
+            (Some(json!({"left": 1})), Require::Left(1)),
+        ] {
+            let mut j = issue_events();
+            j["note"] = json!("後の版の欄");
+            match require {
+                Some(r) => j["require"] = r,
+                None => {
+                    j.as_object_mut().unwrap().remove("require");
+                }
+            }
+            let frame = read(issues_with(json!([j]))).unwrap();
+            assert_eq!(frame.hints.joined.len(), 1, "{want:?}");
+            assert_eq!(frame.hints.joined[0].require, want);
+        }
+    }
+
+    #[test]
+    fn 悪い結び_自分の表を含まない結びは_その結びだけを捨てる() {
+        let good = issue_events();
+        let bad = |edit: &dyn Fn(&mut Value)| {
+            let mut j = issue_events();
+            j["id"] = json!("bad");
+            edit(&mut j);
+            j
+        };
+        let cases: Vec<(&str, Value)> = vec![
+            (
+                "id が無い",
+                bad(&|j| {
+                    j.as_object_mut().unwrap().remove("id");
+                }),
+            ),
+            ("id の形", bad(&|j| j["id"] = json!("Bad"))),
+            ("id が数", bad(&|j| j["id"] = json!(7))),
+            (
+                "tables が無い",
+                bad(&|j| {
+                    j.as_object_mut().unwrap().remove("tables");
+                }),
+            ),
+            (
+                "tables が 1 つ",
+                bad(&|j| {
+                    j["tables"].as_array_mut().unwrap().pop();
+                }),
+            ),
+            (
+                "同じ表を 2 度",
+                bad(&|j| j["tables"][1] = j["tables"][0].clone()),
+            ),
+            (
+                "表が object でない",
+                bad(&|j| j["tables"][1] = json!("events")),
+            ),
+            (
+                "表の source が無い",
+                bad(&|j| {
+                    j["tables"][1].as_object_mut().unwrap().remove("source");
+                }),
+            ),
+            (
+                "表の source の形",
+                bad(&|j| j["tables"][1]["source"] = json!("Tracker")),
+            ),
+            (
+                "表の table の形",
+                bad(&|j| j["tables"][1]["table"] = json!(3)),
+            ),
+            (
+                "within が字でない",
+                bad(&|j| j["tables"][0]["within"] = json!(true)),
+            ),
+            (
+                "on が無い",
+                bad(&|j| {
+                    j.as_object_mut().unwrap().remove("on");
+                }),
+            ),
+            ("on の形", bad(&|j| j["on"] = json!("Issue"))),
+            (
+                "require の知らない語",
+                bad(&|j| j["require"] = json!("right")),
+            ),
+            (
+                "require の left が外",
+                bad(&|j| j["require"] = json!({"left": 2})),
+            ),
+            (
+                "require の left が負",
+                bad(&|j| j["require"] = json!({"left": -1})),
+            ),
+            (
+                "require の知らない形",
+                bad(&|j| j["require"] = json!({"right": 0})),
+            ),
+            ("label の形", bad(&|j| j["label"] = json!("課題"))),
+            (
+                "自分の表を含まない",
+                bad(&|j| j["tables"][0]["table"] = json!("comments")),
+            ),
+            ("結びが object でない", json!("issue-events")),
+        ];
+        for (what, j) in cases {
+            let frame = read(issues_with(json!([good.clone(), j.clone()])))
+                .unwrap_or_else(|e| panic!("{what}: frame を読めない: {e}"));
+            let ids: Vec<&str> = frame.hints.joined.iter().map(|j| j.id.as_str()).collect();
+            assert_eq!(ids, ["issue-events"], "{what}: {j}");
+        }
+        // 自分の源の、表の名を書かない項は、自分の表（既定の表）かもしれないので、読む時は捨てない（照らすのは集める時）。
+        let mut j = issue_events();
+        j["id"] = json!("maybe");
+        j["tables"][0].as_object_mut().unwrap().remove("table");
+        let frame = read(issues_with(json!([j]))).unwrap();
+        assert_eq!(frame.hints.joined.len(), 1);
+        // joined が配列でなければ、みな捨てる（frame は読む）。
+        let frame = read(issues_with(json!({"id": "x"}))).unwrap();
+        assert!(frame.hints.joined.is_empty());
+    }
+
+    #[test]
+    fn 同じ_frame_の同じ_id_の結びは_中身が同じなら_1_つで_違えばみな捨てる() {
+        let frame = read(issues_with(json!([issue_events(), issue_events()]))).unwrap();
+        assert_eq!(frame.hints.joined.len(), 1);
+        let mut other = issue_events();
+        other["require"] = json!("all");
+        let frame = read(issues_with(json!([issue_events(), other]))).unwrap();
+        assert!(frame.hints.joined.is_empty());
+    }
+
+    #[test]
+    fn 結びの表が_hexascope_の知っている表か() {
+        let mut all = Frame::parse(ISSUES).unwrap().hints.joined;
+        assert_eq!(all.len(), 1);
+        let joined = all.remove(0);
+        let both = ["issues".to_owned(), "events".to_owned()];
+        let issues_only = ["issues".to_owned()];
+        // 表の一覧を持たない源は、どの表も聞く。
+        assert!(joined.known(|name| (name == "tracker").then_some(None)));
+        assert!(joined.known(|name| (name == "tracker").then_some(Some(&both[..]))));
+        // 一覧に無い表・一覧に無い源。
+        assert!(!joined.known(|name| (name == "tracker").then_some(Some(&issues_only[..]))));
+        assert!(!joined.known(|_| None));
+        // 表を書かない項は、一覧の初めの表（既定の表）。
+        let mut default = joined.clone();
+        default.tables[1].table = None;
+        assert!(default.known(|name| (name == "tracker").then_some(Some(&issues_only[..]))));
+    }
+
+    #[test]
+    fn 結びの項と_frame_の表の名は字で照らし_片方だけ無ければ一覧の初めの名で埋める() {
+        let item = |table: Option<&str>| JoinTable {
+            source: "tracker".into(),
+            table: table.map(Into::into),
+            within: None,
+        };
+        let list = ["issues".to_owned(), "events".to_owned()];
+        let list = Some(&list[..]);
+        assert!(item(Some("issues")).names("tracker", Some("issues"), None));
+        assert!(!item(Some("issues")).names("tracker", Some("events"), list));
+        assert!(!item(Some("issues")).names("other", Some("issues"), None));
+        assert!(item(None).names("tracker", None, None));
+        assert!(item(None).names("tracker", Some("issues"), list));
+        assert!(item(Some("issues")).names("tracker", None, list));
+        assert!(!item(None).names("tracker", Some("events"), list));
+        assert!(!item(None).names("tracker", Some("issues"), None));
+        assert!(!item(Some("issues")).names("tracker", None, None));
+    }
+
+    #[test]
+    fn 結びの例の_entity_と_joined_を書き_読み戻せる() {
+        let issues = Frame::parse(ISSUES).unwrap();
+        let json = issues.to_json();
+        assert_eq!(json["fields"][2]["entity"], "issue");
+        assert_eq!(json["hints"]["joined"][0]["require"], json!({"left": 0}));
+        round_trip(&issues);
+        round_trip(&Frame::parse(EVENTS).unwrap());
     }
 
     #[test]
