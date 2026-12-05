@@ -415,7 +415,11 @@ impl Room {
                                     }
                                     // 用語の項の在る欄だけ、値の下に用語集への link（無い欄は何も出さない）。
                                     if view.field(column).is_some_and(|f| f.term.is_some()) {
-                                        crate::app::term_link(ui, view.field(column));
+                                        crate::app::term_link(
+                                            ui,
+                                            view.field(column),
+                                            i18n::label(view, column),
+                                        );
                                     }
                                 });
                             });

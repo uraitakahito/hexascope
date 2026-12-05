@@ -54,6 +54,7 @@ slot-color = 色
 slot-size = 大きさ
 term-info = { $slot } の説明
 term-open = 用語集で読む ↗
+term-open-for = { $dim } を用語集で読む
 term-none = 用語なし
 slot-spacing-hover = { $slot }の刻み方: { $spacing }
 spacing-log = log

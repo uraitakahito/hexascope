@@ -65,6 +65,7 @@ slot-color = Color
 slot-size = Size
 term-info = About { $slot }
 term-open = Read in the glossary ↗
+term-open-for = Read { $dim } in the glossary
 term-none = No glossary entry
 slot-spacing-hover = { $slot } scale: { $spacing }
 spacing-log = log

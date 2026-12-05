@@ -4016,7 +4016,8 @@ fn with_term(mut frame: Frame, field: &str, url: &str, host: &str) -> Frame {
 }
 
 const TERM_URL: &str = "http://127.0.0.1:8808/glossary/castlist.output-tokens";
-const TERM_OPEN: &str = "用語集で読む ↗";
+/// 用語集の link の読み上げの名（見える字は「用語集で読む ↗」。名には欄の名が入る）。出力トークンの欄の物。
+const TERM_OPEN: &str = "出力トークン を用語集で読む";
 const TERM_NONE: &str = "用語なし";
 
 #[test]
@@ -4078,6 +4079,11 @@ fn 右の盤は_用語の在る欄の値の下に_用語集の_link_を出す() 
     assert_eq!(harness.query_all_by_label(TERM_OPEN).count(), 1);
     press(&mut harness, TERM_OPEN);
     assert_eq!(harness.state_mut().take_opens(), vec![TERM_URL.to_owned()]);
+}
+
+#[test]
+fn 用語の項は_opener_も_referrer_も渡さずに開く() {
+    assert_eq!(hexascope_app::app::OPEN_FEATURES, "noopener,noreferrer");
 }
 
 #[test]
