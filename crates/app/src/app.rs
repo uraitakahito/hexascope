@@ -30,7 +30,7 @@ use crate::theme::{
     self, ACCENT, BAND, BG, CARD, DIVIDER, DIVIDER_WIDTH, FG, MUTE, NOTICE_BG, NOTICE_FG, OUTSIDE,
     OUTSIDE_FADE,
 };
-use hexascope_core::space::{BAND_MIN, Plane, bands, painted, spread};
+use hexascope_core::space::{Plane, bands, painted, spread};
 
 /// 色の凡例に出すカテゴリの数（越えた分は「ほか」にまとめる）。
 const LEGEND_NAMES: usize = 12;
@@ -1602,6 +1602,11 @@ fn label(
 /// 80・30 点までは薄く描く（濃くなりきるのは 80・30 点から）ので、刻みは、間がこれ以上になる物から選ぶ。
 const LABEL_SPACING: [f32; 2] = [80.0, 30.0];
 
+/// 散布図の目盛りの字が出る、目盛りの間の下の限り（画面の点の単位。横・縦）。egui_plot は、間がこれ以下の目盛りに
+/// 字を描かない（[`LABEL_SPACING`] の注）。カテゴリの区画の帯と境の線は、名の字が出る軸（区画 1 つがこれより長い軸）にだけ
+/// 描く（字の出ない軸の帯は、どの名の区画かを読めず、細かい縞になるだけ）。
+const NAME_SHOWN: [f32; 2] = [60.0, 20.0];
+
 /// 散布図の格子の線の間の限り（egui_plot の既定と同じ値。目盛りを置く所が受ける刻みの元は、1 点あたりの値のこの倍）。
 const GRID_MIN: f32 = 8.0;
 
@@ -1892,11 +1897,11 @@ fn scatter(
     let mut shapes = Vec::with_capacity(dots.order.len());
     // 窓の外の点（先に描くので、窓の内の点の下になる）。
     let mut faint = Vec::new();
-    // カテゴリの区画の帯と境の線（点の下）。区画 1 つが画面の上で [`BAND_MIN`] より短い軸は描かない（寄せると出てくる）。
+    // カテゴリの区画の帯と境の線（点の下）。名の字が出ない軸（区画 1 つが [`NAME_SHOWN`] 以下）は描かない（寄せると出てくる）。
     // 塗るのは 1 本の軸だけ（2 本を塗ると市松になる。X、X に描かなければ Y）。境の線は、描く軸にはみな引く。
     let found = [ax, ay].map(|axis| bands(view, axis));
     let banded: [bool; 2] =
-        [0, 1].map(|k| found[k].is_some() && (1.0 / per_point[k].abs()) as f32 >= BAND_MIN);
+        [0, 1].map(|k| found[k].is_some() && (1.0 / per_point[k].abs()) as f32 > NAME_SHOWN[k]);
     let fill = painted(Plane::Floor, [banded[0], banded[1], false]);
     // 軸 `k` の座標 `v` の、画面の上の位置（X は横、Y は縦）。
     let screen = |k: usize, v: f64| {

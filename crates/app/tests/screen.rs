@@ -1114,19 +1114,33 @@ fn 散布図のカテゴリの軸は名の周りに散らし_帯を描き_軸の
 }
 
 #[test]
-fn 散布図の名の多い軸は_既定の範囲では帯を描かない() {
-    // 散布図は空間より図が広いので、席 40 人でも区画は 6 点より広く、帯を描く。
+fn 散布図の名の字が出ない軸には帯を描かず_寄せて字が出ると描く() {
+    // 席 3 人は、区画が広く名の字が出るので描く。
+    let mut app = App::starting("#x=actor&y=cost");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&cast(3));
+    assert_eq!(harness(app).state().status().scatter_bands, "x");
+    // 席 40 人は、区画が横 60 点に満たず名の字が出ないので描かない（注は出す）。
     let mut app = App::starting("#x=actor&y=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(40));
-    assert_eq!(harness(app).state().status().scatter_bands, "x");
-    // 席 200 人は区画が細いので描かない（注は出す）。
-    let mut app = App::starting("#x=actor&y=cost");
-    assert!(app.poll(NOW).is_some());
-    app.loaded(&cast(200));
-    let many = harness(app);
+    let mut many = harness(app);
     assert_eq!(many.state().status().scatter_bands, "");
     assert!(shown(&many, "横: 席（名の周りに散らす）"));
+    // 寄せると、区画が広がって字が出るので、帯も出る（今の範囲で量る。空間と違う）。
+    let frame = many.state().scatter_frame().expect("散布図の枠");
+    let before = many.state().bounds().expect("図の範囲");
+    many.hover_at(frame.center());
+    for _ in 0..6 {
+        many.event(Event::Zoom(2.0));
+        many.run();
+    }
+    let after = many.state().bounds().expect("図の範囲");
+    assert!(
+        after[1] - after[0] < (before[1] - before[0]) / 4.0,
+        "寄った: {before:?} → {after:?}"
+    );
+    assert_eq!(many.state().status().scatter_bands, "x");
     // 空間の時は、散布図の印は空。
     let few = space(answer(sample()));
     assert_eq!(few.state().status().scatter_bands, "");
