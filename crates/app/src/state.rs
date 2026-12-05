@@ -2,7 +2,7 @@
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
-use hexascope_core::frame::Role;
+use hexascope_core::frame::{self, Role};
 use hexascope_core::{AgentDocs, Answer, Axes, Axis, ColumnRef, Kind, Spacing, View, Window};
 use time::OffsetDateTime;
 
@@ -311,6 +311,11 @@ impl Slots {
         ];
         axes.contains(&true) || others.contains(&true)
     }
+
+    /// 手がかりの初めの割り当て（未実装）。
+    pub fn hint(&mut self, _view: &View, _hint: &frame::Slots, _pinned: [bool; 4]) -> bool {
+        false
+    }
 }
 
 /// 空間の欄の割り当て（X 軸・Y 軸・Z 軸・色・大きさの列の id）。
@@ -382,6 +387,20 @@ impl SpaceSlots {
         ];
         axes.contains(&true) || others.contains(&true)
     }
+
+    /// 手がかりの初めの割り当て（未実装）。
+    pub fn hint(&mut self, _view: &View, _hint: &frame::Slots, _pinned: [bool; 5]) -> bool {
+        false
+    }
+}
+
+/// 入口の URL が決めた置き場（手がかりの初めの割り当てより強い）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pinned {
+    /// 散布図の X・Y・色・大きさ。
+    pub scatter: [bool; 4],
+    /// 空間の X・Y・Z・色・大きさ。
+    pub space: [bool; 5],
 }
 
 /// 初めの状態（期間・画面・欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
@@ -399,6 +418,8 @@ pub struct Start {
     pub play: bool,
     /// 絞りの字（`filter=<字>`。`%` の形の字は戻す）。
     pub filter: String,
+    /// 入口の URL が決めた置き場。
+    pub pinned: Pinned,
 }
 
 impl Start {
@@ -955,6 +976,10 @@ mod tests {
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             },
+            pinned: Pinned {
+                scatter: [true; 4],
+                ..Pinned::default()
+            },
             ..Start::default()
         };
         assert_eq!(
@@ -980,6 +1005,10 @@ mod tests {
                 slots: Slots {
                     color: "actor".into(),
                     ..Slots::default()
+                },
+                pinned: Pinned {
+                    scatter: [false, false, true, false],
+                    ..Pinned::default()
                 },
                 ..Start::default()
             }
@@ -1051,6 +1080,10 @@ mod tests {
                     x: "model".into(),
                     size: "turns".into(),
                     ..Slots::default()
+                },
+                pinned: Pinned {
+                    scatter: [true, false, false, true],
+                    ..Pinned::default()
                 },
                 ..Start::default()
             }
@@ -1137,15 +1170,21 @@ mod tests {
             "散布図は既定の画面"
         );
         // 空間で開くなら、x などは空間の割り当てに効き、散布図の割り当ては既定のまま。並びは問わない。
-        let want = space(SpaceSlots {
-            x: "role".into(),
-            y: "actor".into(),
-            z: "turns".into(),
-            color: "model".into(),
-            size: "cost".into(),
-            spacing: Spacings::default(),
-            align: Aligns::default(),
-        });
+        let want = Start {
+            pinned: Pinned {
+                space: [true; 5],
+                ..Pinned::default()
+            },
+            ..space(SpaceSlots {
+                x: "role".into(),
+                y: "actor".into(),
+                z: "turns".into(),
+                color: "model".into(),
+                size: "cost".into(),
+                spacing: Spacings::default(),
+                align: Aligns::default(),
+            })
+        };
         for hash in [
             "#view=space&x=role&y=actor&z=turns&color=model&size=cost",
             "#x=role&y=actor&z=turns&color=model&size=cost&view=space",
@@ -1166,6 +1205,10 @@ mod tests {
                 space: SpaceSlots {
                     z: "turns".into(),
                     ..SpaceSlots::default()
+                },
+                pinned: Pinned {
+                    scatter: [true, false, false, false],
+                    space: [false, false, true, false, false],
                 },
                 ..Start::default()
             }
@@ -1678,5 +1721,38 @@ mod tests {
         assert_eq!(Docs::Ready(docs).id(), "ready");
         assert_eq!(Docs::default().id(), "off");
         assert!(Docs::Failed.table().is_none());
+    }
+
+    #[test]
+    fn 使用量の_frame_の手がかりの初めの割り当ては_今の既定の割り当てと同じ() {
+        // 使用量の答えでは、手がかりを当てても割り当ては替わらない（散布図も空間も）。
+        let hints = hexascope_core::frame_of(&Answer::default()).hints;
+        let mut slots = Slots::default();
+        assert!(!slots.hint(usage(), &hints.scatter, [false; 4]));
+        assert_eq!(slots, Slots::default());
+        let mut space = SpaceSlots::default();
+        assert!(!space.hint(usage(), &hints.space, [false; 5]));
+        assert_eq!(space, SpaceSlots::default());
+        // 当てる時は、決めていない置き場だけ（散布図の手がかりで、空間の既定を替えてみる）。
+        let mut slots = Slots::default();
+        assert!(slots.hint(usage(), &hints.space, [false, true, false, false]));
+        assert_eq!(
+            [slots.x, slots.y, slots.color, slots.size],
+            ["model", "cost", "cost", "turns"].map(str::to_owned)
+        );
+    }
+
+    #[test]
+    fn 軸の欄を手がかりで替えると_その軸の刻み方の選びとそろえを外す() {
+        let start = Start::parse("#yscale=linear&align=xy", usage());
+        let mut slots = start.slots;
+        assert_ne!(slots.spacing, Spacings::default());
+        assert!(slots.align.touched());
+        let hints = hexascope_core::frame_of(&Answer::default()).hints;
+        // 金額（y）を役割（role）に替える: y の刻み方の選びと、そろえのチェックを外す。
+        assert!(slots.hint(usage(), &hints.space, [true, false, true, true]));
+        assert_eq!(slots.y, "role");
+        assert_eq!(slots.spacing, Spacings::default());
+        assert!(!slots.align.touched());
     }
 }

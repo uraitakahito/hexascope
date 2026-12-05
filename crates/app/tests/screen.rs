@@ -3186,3 +3186,229 @@ fn 時刻の無い点は散布図に置いて選べ_時の窓が在れば窓の�
         (false, 3, 0)
     );
 }
+
+// ---- 手がかり（hints。初めの割り当て・主の量・解説の列・出す画面） ----
+
+/// 手がかりの見本の解説の URL（[`docs`] の表を読んだ URL と同じ）。
+const DOCS_URL: &str = "https://docs.example/roster/agents.json";
+
+/// CI の仕事の frame（使用量の列の id を持たない。時刻・名 2 つ・数 3 つ）。手がかり `hints` は、`null` でなければ足す。
+/// 点は行の順に 3 つ（鍵も枠も無い）。`lane` の名は、解説の見本（[`docs`]）の `main` と、docs に無い `Explore`。
+fn jobs(hints: Value) -> String {
+    let mut frame = json!({
+        "protocol": "hexascope/1",
+        "source": {"name": "jobs"},
+        "from": "2026-11-21T12:34:56Z",
+        "to": "2026-11-28T12:34:56Z",
+        "fields": [
+            {"name": "time", "type": "datetime", "role": "time"},
+            {"name": "lane", "type": "string", "role": "dimension"},
+            {"name": "runner", "type": "string", "role": "dimension"},
+            {"name": "minutes", "type": "number", "role": "measure", "unit": "min"},
+            {"name": "spend", "type": "number", "role": "measure", "currency": "USD"},
+            {"name": "retries", "type": "integer", "role": "measure"}
+        ],
+        "values": [
+            ["2026-11-27T09:00:00Z", "2026-11-27T10:00:00Z", "2026-11-28T09:00:00Z"],
+            ["main", "Explore", "main"],
+            ["a", "b", "c"],
+            [5.0, 40.0, 12.0],
+            [0.3, 0.1, 2.0],
+            [0, 2, 1]
+        ]
+    });
+    if !hints.is_null() {
+        frame["hints"] = hints;
+    }
+    frame.to_string()
+}
+
+/// 手がかりの見本（どの欄も在る。`views` は渡した物。`null` なら書かないのと同じ）。
+fn hints(views: Value) -> Value {
+    json!({
+        "defaults": {
+            "scatter": {"x": "minutes", "y": "spend", "color": "runner", "size": "retries"},
+            "space": {"x": "runner", "y": "lane", "z": "spend", "color": "retries", "size": "spend"}
+        },
+        "primary": "spend",
+        "explain": {"field": "lane", "docs": DOCS_URL},
+        "views": views
+    })
+}
+
+/// [`jobs`] の点の鍵（行の順。鍵の名の列が無いので、時刻だけ）。
+const JOBS: [&str; 3] = [
+    "|2026-11-27T09:00:00Z||",
+    "|2026-11-27T10:00:00Z||",
+    "|2026-11-28T09:00:00Z||",
+];
+
+/// 表の行の鍵（[`JOBS`] のうち表に在る物）を、上から順に。
+fn job_rows(harness: &Harness<'_, App>) -> Vec<&'static str> {
+    let mut rows: Vec<(f32, &'static str)> = JOBS
+        .into_iter()
+        .filter_map(|key| {
+            harness
+                .query_by_label(key)
+                .map(|node| (node.rect().top(), key))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, key)| key).collect()
+}
+
+/// 今の画面の割り当ての欄の id（X・Y・色・大きさ）。
+fn slots4(harness: &Harness<'_, App>) -> [String; 4] {
+    let [x, y, color, size, _, _] = assigned(harness);
+    [x, y, color, size]
+}
+
+#[test]
+fn 手がかりの_defaults_で初めの割り当てを決め_無い列と役の合わない列は既定の決め方で埋める() {
+    let harness = framed("", &jobs(hints(Value::Null)), Lang::Ja);
+    assert_eq!(
+        slots4(&harness),
+        ["minutes", "spend", "runner", "retries"].map(str::to_owned)
+    );
+    // 空間は空間の手がかり（Z も）。
+    let harness = framed("#view=space", &jobs(hints(Value::Null)), Lang::Ja);
+    let status = harness.state().status();
+    assert_eq!(
+        [status.x, status.y, status.z, status.color, status.size],
+        ["runner", "lane", "spend", "retries", "spend"].map(str::to_owned)
+    );
+    // 無い列（x）・大きさに名の列（size）は捨て、書かれない置き場（y・color）と同じく既定の決め方（時刻の列・初めの数・初めの名）。
+    let partial =
+        json!({"defaults": {"scatter": {"x": "nope", "size": "lane", "color": "runner"}}});
+    let harness = framed("", &jobs(partial), Lang::Ja);
+    assert_eq!(
+        slots4(&harness),
+        ["time", "minutes", "runner", "minutes"].map(str::to_owned)
+    );
+    // 手がかりの無い frame は、今までの決め方のまま。
+    let harness = framed("", &jobs(Value::Null), Lang::Ja);
+    assert_eq!(
+        slots4(&harness),
+        ["time", "minutes", "lane", "minutes"].map(str::to_owned)
+    );
+}
+
+#[test]
+fn 入口の_url_の欄は手がかりの_defaults_より強い() {
+    let frame = jobs(hints(Value::Null));
+    let harness = framed("#x=lane&size=minutes", &frame, Lang::Ja);
+    assert_eq!(
+        slots4(&harness),
+        ["lane", "spend", "runner", "minutes"].map(str::to_owned)
+    );
+    // 空間でも（z も URL が勝つ）。
+    let harness = framed("#view=space&z=minutes&color=lane", &frame, Lang::Ja);
+    let status = harness.state().status();
+    assert_eq!(
+        [status.x, status.y, status.z, status.color, status.size],
+        ["runner", "lane", "minutes", "lane", "spend"].map(str::to_owned)
+    );
+}
+
+#[test]
+fn 手がかりは初めの答えにだけ効き_読み直しでは人の選びを保つ() {
+    let frame = jobs(hints(Value::Null));
+    let mut harness = framed("", &frame, Lang::Ja);
+    assert_eq!(harness.state().status().x, "minutes");
+    choose(&mut harness, "X 軸", "時刻");
+    assert_eq!(harness.state().status().x, "time");
+    // 10 分たって読み直した答え（同じ手がかり）でも、人の選びのまま。
+    assert!(harness.state_mut().poll(NOW + REFRESH_MS).is_some());
+    harness
+        .state_mut()
+        .loaded_frame(&Frame::parse(&frame).unwrap());
+    harness.run();
+    assert_eq!(
+        slots4(&harness),
+        ["time", "spend", "runner", "retries"].map(str::to_owned)
+    );
+}
+
+#[test]
+fn 表の初めの並びは_primary_の大きい順_primary_が無ければ点の並び() {
+    // primary は spend: 点 2（$2.00）・点 0（$0.30）・点 1（$0.10）。
+    let mut harness = framed("", &jobs(hints(Value::Null)), Lang::Ja);
+    open_sheet(&mut harness);
+    assert_eq!(job_rows(&harness), vec![JOBS[2], JOBS[0], JOBS[1]]);
+    // primary が無ければ、並べ替えず点の並び（行の順）。初めの数の列（minutes）の順（点 1・2・0）ではない。
+    let mut harness = framed("", &jobs(Value::Null), Lang::Ja);
+    open_sheet(&mut harness);
+    assert_eq!(job_rows(&harness), JOBS.to_vec());
+    // 欄の名を押せば、その欄で並べる。
+    press(&mut harness, "並べる: minutes");
+    assert_eq!(job_rows(&harness), vec![JOBS[1], JOBS[2], JOBS[0]]);
+}
+
+/// frame `frame` で始め、解説の見本を読めた画面で、点 0（`lane` は `main`）を散布図で押す。
+fn explained(frame: &str) -> Harness<'static, App> {
+    let mut harness = framed("", frame, Lang::Ja);
+    harness.state_mut().docs_loaded(Docs::Ready(docs()));
+    harness.run();
+    let at = scatter_spot(&harness, 0);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, JOBS[0]);
+    harness
+}
+
+const MAIN_SUMMARY: &str = "席の本体の会話。手伝いでない回。";
+
+#[test]
+fn 解説は_explain_の列に結び_explain_の_url_が設定と違うか_explain_が無ければ出さない() {
+    // explain の列（lane）の値の下に、docs の要約と link。
+    let harness = explained(&jobs(hints(Value::Null)));
+    assert!(shown(&harness, MAIN_SUMMARY));
+    assert!(shown(&harness, DOCS_LINK));
+    // explain の URL が、読めた解説の URL（設定の URL）と違えば、捨てる。
+    let mut other = hints(Value::Null);
+    other["explain"]["docs"] = json!("https://other.example/agents.json");
+    let harness = explained(&jobs(other));
+    assert!(!shown(&harness, MAIN_SUMMARY));
+    assert!(!shown(&harness, DOCS_LINK));
+    assert!(!shown(&harness, DOCS_NONE));
+    // explain の無い frame には、解説を出さない。
+    let harness = explained(&jobs(json!({"primary": "spend"})));
+    assert!(!shown(&harness, MAIN_SUMMARY));
+    assert!(!shown(&harness, DOCS_LINK));
+    assert!(!shown(&harness, DOCS_NONE));
+}
+
+#[test]
+fn views_が散布図だけなら_空間は選べず_url_の空間は散布図に落とす() {
+    let frame = Frame::parse(&jobs(hints(json!(["scatter"])))).unwrap();
+    let mut app = App::starting(Start::parse("#view=space", &View::from_frame(&frame)));
+    assert!(app.poll(NOW).is_some());
+    // 答えの前は、上の帯でどちらの画面も選べる。
+    let mut harness = harness(app);
+    assert!(shown(&harness, "散布図") && shown(&harness, "空間"));
+    harness.state_mut().loaded_frame(&frame);
+    harness.run();
+    let status = harness.state().status();
+    assert_eq!(
+        (status.view, status.panes.as_str(), status.x.as_str()),
+        ("scatter", "scatter", "minutes")
+    );
+    assert!(shown(&harness, "散布図") && shown(&harness, SCATTER_TAB));
+    assert!(!shown(&harness, "空間"), "上の帯に空間は無い");
+    assert!(!shown(&harness, SPACE_TAB), "空間の tab は無い");
+}
+
+#[test]
+fn views_が空間だけなら空間で始め_views_の項がみな落ちたら両方() {
+    let harness = framed("", &jobs(hints(json!(["space"]))), Lang::Ja);
+    let status = harness.state().status();
+    assert_eq!((status.view, status.panes.as_str()), ("space", "space"));
+    assert!(shown(&harness, "空間") && shown(&harness, SPACE_TAB));
+    assert!(!shown(&harness, "散布図"), "上の帯に散布図は無い");
+    assert!(!shown(&harness, SCATTER_TAB), "散布図の tab は無い");
+    // 知らない語だけの views は、書かれなかったのと同じ（両方）。
+    let harness = framed("", &jobs(hints(json!(["table", "nope"]))), Lang::Ja);
+    assert_eq!(harness.state().status().view, "scatter");
+    for label in ["散布図", "空間", SCATTER_TAB, SPACE_TAB] {
+        assert!(shown(&harness, label), "{label}");
+    }
+}
