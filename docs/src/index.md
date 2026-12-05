@@ -19,7 +19,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - agent type の解説（点の吹き出しと右の盤。[画面](ui.md) の「agent type の解説」）。解説の文は roster の docs の頁「[agent type](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
-要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳。下の「額の内訳」）。欄「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`。2.3.x の castlist では、2 つの欄は値が無いだけで、ほかは同じ）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
+要る castlist の版は 2.5.0 から（`ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の新しい名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv））。欄「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
 
 ## `/api/frame`
 

@@ -59,7 +59,7 @@ function usage(session: string, model: string, agent: string | undefined, ago: n
     serviceTier: 'standard',
     fromAt: at,
     toAt: at,
-    turns: 1,
+    apiRequestCount: 1,
     inputTokens: 10,
     outputTokens: 200 + minute * 100,
     cacheReadTokens: 3000,
@@ -74,8 +74,8 @@ function usage(session: string, model: string, agent: string | undefined, ago: n
     cacheReadCostMicroUsd: cacheRead,
     cacheWrite5mCostMicroUsd: 0,
     cacheWrite1hCostMicroUsd: cacheWrite,
-    maxContext: 30_000,
-    buckets: [{ bucket: 1, turns: 1, costMicroUsd }],
+    peakTotalInputTokens: 30_000,
+    buckets: [{ bucket: 1, apiRequestCount: 1, costMicroUsd }],
     sentAt: now(),
   };
 }

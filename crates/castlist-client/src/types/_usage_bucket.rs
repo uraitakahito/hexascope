@@ -6,29 +6,23 @@
 pub struct UsageBucket {
     /// total input tokens の段の番号: n 段は n×25,000 以上 (n+1)×25,000 未満のトークン。40 は 1,000,000 以上。
     pub bucket: i32,
-    /// その段の API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub turns: i64,
+    /// その段の API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub api_request_count: i64,
     /// その段の額（100 万分の 1 ドル）。
     pub cost_micro_usd: i64,
-    /// その段の API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。答えには server がいつも付ける。
-    pub api_request_count: ::std::option::Option<i64>,
 }
 impl UsageBucket {
     /// total input tokens の段の番号: n 段は n×25,000 以上 (n+1)×25,000 未満のトークン。40 は 1,000,000 以上。
     pub fn bucket(&self) -> i32 {
         self.bucket
     }
-    /// その段の API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub fn turns(&self) -> i64 {
-        self.turns
+    /// その段の API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn api_request_count(&self) -> i64 {
+        self.api_request_count
     }
     /// その段の額（100 万分の 1 ドル）。
     pub fn cost_micro_usd(&self) -> i64 {
         self.cost_micro_usd
-    }
-    /// その段の API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。答えには server がいつも付ける。
-    pub fn api_request_count(&self) -> ::std::option::Option<i64> {
-        self.api_request_count
     }
 }
 impl UsageBucket {
@@ -45,9 +39,8 @@ impl UsageBucket {
 #[non_exhaustive]
 pub struct UsageBucketBuilder {
     pub(crate) bucket: ::std::option::Option<i32>,
-    pub(crate) turns: ::std::option::Option<i64>,
-    pub(crate) cost_micro_usd: ::std::option::Option<i64>,
     pub(crate) api_request_count: ::std::option::Option<i64>,
+    pub(crate) cost_micro_usd: ::std::option::Option<i64>,
 }
 impl UsageBucketBuilder {
     /// total input tokens の段の番号: n 段は n×25,000 以上 (n+1)×25,000 未満のトークン。40 は 1,000,000 以上。
@@ -65,20 +58,20 @@ impl UsageBucketBuilder {
     pub fn get_bucket(&self) -> &::std::option::Option<i32> {
         &self.bucket
     }
-    /// その段の API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
+    /// その段の API リクエストの数（3.0.0 から。前の名は `turns`）。
     /// This field is required.
-    pub fn turns(mut self, input: i64) -> Self {
-        self.turns = ::std::option::Option::Some(input);
+    pub fn api_request_count(mut self, input: i64) -> Self {
+        self.api_request_count = ::std::option::Option::Some(input);
         self
     }
-    /// その段の API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub fn set_turns(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.turns = input;
+    /// その段の API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.api_request_count = input;
         self
     }
-    /// その段の API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub fn get_turns(&self) -> &::std::option::Option<i64> {
-        &self.turns
+    /// その段の API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
+        &self.api_request_count
     }
     /// その段の額（100 万分の 1 ドル）。
     /// This field is required.
@@ -95,24 +88,10 @@ impl UsageBucketBuilder {
     pub fn get_cost_micro_usd(&self) -> &::std::option::Option<i64> {
         &self.cost_micro_usd
     }
-    /// その段の API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。答えには server がいつも付ける。
-    pub fn api_request_count(mut self, input: i64) -> Self {
-        self.api_request_count = ::std::option::Option::Some(input);
-        self
-    }
-    /// その段の API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。答えには server がいつも付ける。
-    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.api_request_count = input;
-        self
-    }
-    /// その段の API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。答えには server がいつも付ける。
-    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
-        &self.api_request_count
-    }
     /// Consumes the builder and constructs a [`UsageBucket`](crate::types::UsageBucket).
     /// This method will fail if any of the following fields are not set:
     /// - [`bucket`](crate::types::builders::UsageBucketBuilder::bucket)
-    /// - [`turns`](crate::types::builders::UsageBucketBuilder::turns)
+    /// - [`api_request_count`](crate::types::builders::UsageBucketBuilder::api_request_count)
     /// - [`cost_micro_usd`](crate::types::builders::UsageBucketBuilder::cost_micro_usd)
     pub fn build(
         self,
@@ -120,26 +99,24 @@ impl UsageBucketBuilder {
         crate::types::UsageBucket,
         ::aws_smithy_types::error::operation::BuildError,
     > {
-        ::std::result::Result::Ok(crate::types::UsageBucket {
-            bucket: self.bucket.ok_or_else(|| {
-                ::aws_smithy_types::error::operation::BuildError::missing_field(
-                    "bucket",
-                    "bucket was not specified but it is required when building UsageBucket",
-                )
-            })?,
-            turns: self.turns.ok_or_else(|| {
-                ::aws_smithy_types::error::operation::BuildError::missing_field(
-                    "turns",
-                    "turns was not specified but it is required when building UsageBucket",
-                )
-            })?,
-            cost_micro_usd: self.cost_micro_usd.ok_or_else(|| {
-                ::aws_smithy_types::error::operation::BuildError::missing_field(
-                    "cost_micro_usd",
-                    "cost_micro_usd was not specified but it is required when building UsageBucket",
-                )
-            })?,
-            api_request_count: self.api_request_count,
-        })
+        ::std::result::Result::Ok(
+            crate::types::UsageBucket {
+                bucket: self.bucket
+                    .ok_or_else(||
+                        ::aws_smithy_types::error::operation::BuildError::missing_field("bucket", "bucket was not specified but it is required when building UsageBucket")
+                    )?
+                ,
+                api_request_count: self.api_request_count
+                    .ok_or_else(||
+                        ::aws_smithy_types::error::operation::BuildError::missing_field("api_request_count", "api_request_count was not specified but it is required when building UsageBucket")
+                    )?
+                ,
+                cost_micro_usd: self.cost_micro_usd
+                    .ok_or_else(||
+                        ::aws_smithy_types::error::operation::BuildError::missing_field("cost_micro_usd", "cost_micro_usd was not specified but it is required when building UsageBucket")
+                    )?
+                ,
+            }
+        )
     }
 }

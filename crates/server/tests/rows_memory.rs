@@ -59,17 +59,17 @@ fn row(n: usize) -> Value {
         "actorId": seat(n),
         "model": model,
         "speed": "standard", "serviceTier": "standard",
-        "fromAt": t, "toAt": t, "turns": 12 + n % 7,
+        "fromAt": t, "toAt": t, "apiRequestCount": 12 + n % 7,
         "inputTokens": 1234 + n, "outputTokens": 45678 + n, "cacheReadTokens": 9_876_543 + n,
         "cacheWrite5mTokens": 123_456 + n, "cacheWrite1hTokens": 654_321 + n,
-        "webSearchRequests": 2, "webFetchRequests": 5, "costMicroUsd": 12_345_678 + n, "maxContext": 187_654 + n,
+        "webSearchRequests": 2, "webFetchRequests": 5, "costMicroUsd": 12_345_678 + n, "peakTotalInputTokens": 187_654 + n,
         // 額の内訳（castlist 2.3.0 から。和は costMicroUsd。無い行は答えに入らない）。
         "inputCostMicroUsd": 1_000, "outputCostMicroUsd": 2_000_000, "cacheReadCostMicroUsd": 3_000_000,
         "cacheWrite5mCostMicroUsd": 1_344_678 + n, "cacheWrite1hCostMicroUsd": 6_000_000,
         "buckets": [
-            {"bucket": 1, "turns": 4, "costMicroUsd": 2_345_678},
-            {"bucket": 4, "turns": 5, "costMicroUsd": 4_000_000},
-            {"bucket": 7, "turns": 3 + n % 7, "costMicroUsd": 6_000_000 + n},
+            {"bucket": 1, "apiRequestCount": 4, "costMicroUsd": 2_345_678},
+            {"bucket": 4, "apiRequestCount": 5, "costMicroUsd": 4_000_000},
+            {"bucket": 7, "apiRequestCount": 3 + n % 7, "costMicroUsd": 6_000_000 + n},
         ],
         "sentAt": t, "receivedAt": t, "clockSkew": false,
     });

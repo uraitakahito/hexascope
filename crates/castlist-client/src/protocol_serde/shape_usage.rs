@@ -96,8 +96,8 @@ where
                                     ::aws_smithy_json::deserialize::token::expect_timestamp_or_null(tokens.next(), ::aws_smithy_types::date_time::Format::DateTimeWithOffset)?
                                 );
                             }
-                            "turns" => {
-                                builder = builder.set_turns(
+                            "apiRequestCount" => {
+                                builder = builder.set_api_request_count(
                                     ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                         tokens.next(),
                                     )?
@@ -222,8 +222,8 @@ where
                                     .transpose()?,
                                 );
                             }
-                            "maxContext" => {
-                                builder = builder.set_max_context(
+                            "peakTotalInputTokens" => {
+                                builder = builder.set_peak_total_input_tokens(
                                     ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                         tokens.next(),
                                     )?
@@ -259,24 +259,6 @@ where
                             }
                             "totalInputTokens" => {
                                 builder = builder.set_total_input_tokens(
-                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
-                                        tokens.next(),
-                                    )?
-                                    .map(i64::try_from)
-                                    .transpose()?,
-                                );
-                            }
-                            "apiRequestCount" => {
-                                builder = builder.set_api_request_count(
-                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
-                                        tokens.next(),
-                                    )?
-                                    .map(i64::try_from)
-                                    .transpose()?,
-                                );
-                            }
-                            "peakTotalInputTokens" => {
-                                builder = builder.set_peak_total_input_tokens(
                                     ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                         tokens.next(),
                                     )?
