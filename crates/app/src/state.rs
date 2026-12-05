@@ -762,7 +762,9 @@ pub enum Failure {
     /// hexascope のサーバーにつながらない。
     Connect,
     /// サーバーが源（castlist か外の源）に聞けなかった（`/api/frame` の 502）。
-    Castlist,
+    Source,
+    /// 外の源に届いたが、サーバーが答えを断った（未だ作っていない）。
+    SourceUnreadable,
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
     Busy,
     /// ほかの状態の答え。
@@ -781,10 +783,12 @@ impl Failure {
     pub fn title_for(self, source: &str) -> String {
         match self {
             // 源の名を出すのは、源に聞けなかった時だけ（ほかの訳で出すと、見る人を源に向けてしまう）。
-            Failure::Castlist => t_args("failure-source-title", &[("source", source.into())]),
+            Failure::Source => t_args("failure-source-title", &[("source", source.into())]),
             Failure::Connect => t("failure-connect-title"),
             Failure::Busy => t("failure-busy-title"),
-            Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
+            Failure::Status(_) | Failure::Unreadable | Failure::SourceUnreadable => {
+                t("failure-unreadable-title")
+            }
         }
     }
 
@@ -797,13 +801,13 @@ impl Failure {
     pub fn text_for(self, source: &str) -> String {
         match self {
             Failure::Connect => t("failure-connect"),
-            Failure::Castlist => t_args("failure-source", &[("source", source.into())]),
+            Failure::Source => t_args("failure-source", &[("source", source.into())]),
             Failure::Busy => t("failure-busy"),
             // 状態の番号は数え上げでないので、字で渡す（`1,000` のような形にしない）。
             Failure::Status(status) => {
                 t_args("failure-status", &[("status", status.to_string().into())])
             }
-            Failure::Unreadable => t("failure-unreadable"),
+            Failure::Unreadable | Failure::SourceUnreadable => t("failure-unreadable"),
         }
     }
 }
@@ -815,7 +819,7 @@ pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
             .ok()
             .and_then(|text| Frame::parse(text).ok())
             .ok_or(Failure::Unreadable),
-        502 => Err(Failure::Castlist),
+        502 => Err(Failure::Source),
         503 => Err(Failure::Busy),
         other => Err(Failure::Status(other)),
     }
@@ -1850,7 +1854,7 @@ mod tests {
     fn 読めなかった訳の字() {
         for (why, text) in [
             (Failure::Connect, "hexascope のサーバーにつながりません"),
-            (Failure::Castlist, "サーバーが castlist に聞けません"),
+            (Failure::Source, "サーバーが castlist に聞けません"),
             (
                 Failure::Busy,
                 "サーバーが混んでいるか、時間がかかりすぎました",
@@ -1890,7 +1894,7 @@ mod tests {
         );
         // 状態で分ける（本文は読まない）。
         for (status, why) in [
-            (502, Failure::Castlist),
+            (502, Failure::Source),
             (503, Failure::Busy),
             (400, Failure::Status(400)),
         ] {
@@ -1898,6 +1902,36 @@ mod tests {
         }
         assert_eq!(read(404, b"").map(|f| f.rows()), Err(Failure::Status(404)));
         assert_eq!(read(204, b"").map(|f| f.rows()), Err(Failure::Status(204)));
+    }
+
+    #[test]
+    fn 答えの_502_は本文の_code_で_届かないと_届いたが読めないに分ける() {
+        let error =
+            |code: &str| format!(r#"{{"message":"m","code":"{code}","values":{{}}}}"#).into_bytes();
+        for (code, why) in [
+            // castlist の翻訳の 502（今までどおり、届かない）。
+            ("errors.upstream", Failure::Source),
+            ("errors.source.upstream", Failure::Source),
+            ("errors.source.type", Failure::SourceUnreadable),
+            ("errors.source.invalid", Failure::SourceUnreadable),
+            ("errors.source.mismatch", Failure::SourceUnreadable),
+            ("errors.source.tooLarge", Failure::SourceUnreadable),
+            // 知らない code は、届かない。
+            ("errors.source.other", Failure::Source),
+        ] {
+            assert_eq!(
+                read(502, &error(code)).map(|f| f.rows()),
+                Err(why),
+                "{code}"
+            );
+        }
+        // 読めない本文も、届かない。
+        assert_eq!(read(502, b"").map(|f| f.rows()), Err(Failure::Source));
+        assert_eq!(read(502, b"<html>").map(|f| f.rows()), Err(Failure::Source));
+        assert_eq!(
+            Failure::SourceUnreadable.title_for("e2e"),
+            "e2e の答えを読めません"
+        );
     }
 
     #[test]

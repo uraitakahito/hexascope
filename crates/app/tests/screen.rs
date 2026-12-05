@@ -422,7 +422,7 @@ fn 行が_0_の時は_その旨の字を出し_図は出さない() {
 fn 届かない時は_前に読めた行を出したまま_帯に訳と最後に読めた時刻を出す() {
     let mut harness = loaded(answer(sample()));
     assert!(harness.state_mut().poll(NOW + REFRESH_MS).is_some());
-    harness.state_mut().failed(Failure::Castlist);
+    harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(shown(
         &harness,
@@ -481,7 +481,7 @@ fn 初めて開いて届かない時は_訳と_もう_1_度_の_button_を出す
 fn 帯と題は_読めなかった訳ごと_castlist_の名は_castlist_に聞けない時だけ() {
     for (why, title, line) in [
         (
-            Failure::Castlist,
+            Failure::Source,
             "castlist に届きません",
             "castlist に届きません（サーバーが castlist に聞けません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
         ),
@@ -591,7 +591,7 @@ fn 読んでいる間に期間を替えたら_前の期間の答えと訳は出�
     assert!(harness.state_mut().poll(NOW + REFRESH_MS + 1000).is_some());
     harness.get_by_label("90 日").click();
     harness.run();
-    harness.state_mut().failed(Failure::Castlist);
+    harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(harness.query_by_label_contains(UNREACHABLE).is_none());
     let request = harness
@@ -1412,7 +1412,7 @@ fn 空間でも_行が_0_の時はその旨の字_知らせの帯も出す() {
     ));
     assert!(shown(&harness, "X: モデル"));
     assert!(harness.state_mut().poll(NOW + REFRESH_MS).is_some());
-    harness.state_mut().failed(Failure::Castlist);
+    harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(shown(
         &harness,
@@ -3779,7 +3779,7 @@ fn 読んでいる間に源を替えたら_前の源の答えと訳は出さず_
     assert_eq!(request.source.as_deref(), Some(STUB));
     // 訳も同じ: 外の源を読んでいる間に castlist に戻したら、外の源の訳は出さない。
     press(&mut harness, "castlist");
-    harness.state_mut().failed(Failure::Castlist);
+    harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(harness.query_by_label_contains("届きません").is_none());
     let request = harness
@@ -3815,10 +3815,18 @@ fn 入口の_source_は源の一覧が届くまで読まず_在る名ならそ�
     assert_eq!(request.source, None);
     assert_eq!(app.status().source, "castlist");
 
-    // 一覧が読めない（castlist だけとみなす）時も、castlist に落とす。
+    // 一覧に castlist だけの時も、castlist に落とす。
     let mut app = App::starting("#source=e2e");
     app.sources_loaded(vec!["castlist".to_owned()]);
     assert_eq!(app.poll(NOW).expect("castlist で読む").source, None);
+    assert_eq!(app.status().source, "castlist");
+
+    // 一覧が読めない時は、castlist で読む（一覧は、読み直しの時に読み直す）。
+    let mut app = App::starting("#source=e2e");
+    assert!(app.sources_request());
+    assert_eq!(app.poll(NOW), None);
+    app.sources_failed();
+    assert_eq!(app.poll(NOW + 1000).expect("castlist で読む").source, None);
     assert_eq!(app.status().source, "castlist");
 
     // castlist の名・名の無い source は、一覧を待たずに castlist で読む。
@@ -3837,7 +3845,7 @@ fn 外の源の読み込み中と届かない時と行が無い時と途中ま�
     assert!(shown(&harness, "e2e の行を読んでいます…"));
     assert!(!shown(&harness, READING));
     // 初めて開いて届かない: 題と訳に源の名。切り替えは出したまま（castlist に戻せる）。
-    harness.state_mut().failed(Failure::Castlist);
+    harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(shown(&harness, "e2e に届きません"));
     assert!(shown(&harness, "サーバーが e2e に聞けません"));
@@ -3848,7 +3856,7 @@ fn 外の源の読み込み中と届かない時と行が無い時と途中ま�
     harness.state_mut().loaded(&stub_frame(runs()));
     harness.run();
     assert!(harness.state_mut().poll(NOW + 2 * REFRESH_MS).is_some());
-    harness.state_mut().failed(Failure::Castlist);
+    harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(shown(
         &harness,
@@ -3873,4 +3881,123 @@ fn 外の源の読み込み中と届かない時と行が無い時と途中ま�
     harness.run();
     assert!(shown(&harness, "この期間に、e2e の行は有りません。"));
     assert!(!shown(&harness, NO_ROWS));
+}
+
+/// 一覧が読めなかった時の帯の字（`#source` の名を castlist に替えて読んでいる時）。
+fn unlisted(name: &str) -> String {
+    format!(
+        "源の一覧を読めないので、#source の {name} の代わりに castlist を出しています。読み直すと、一覧も読み直します。"
+    )
+}
+
+/// 一覧に無い名で落とした時の帯の字。
+fn dropped(name: &str) -> String {
+    format!("#source の {name} は源の一覧に無いので、castlist を出しています。")
+}
+
+#[test]
+fn 一覧が読めなければ_castlist_で読んで帯に出し_読み直しで一覧も読み直し_読めれば_source_の源で読む()
+ {
+    let mut app = App::starting("#source=e2e");
+    // 開いた時に 1 度読む。読んでいる間は、2 度目を求めない。
+    assert!(app.sources_request());
+    assert!(!app.sources_request());
+    assert_eq!(app.poll(NOW), None);
+    app.sources_failed();
+    // 一覧は無いまま。castlist で読み、帯に出す。読めなかったからといって、すぐには読み直さない。
+    assert_eq!(app.poll(NOW + 1000).expect("castlist で読む").source, None);
+    assert!(!app.sources_request());
+    app.loaded(&answer(sample()));
+    let mut harness = harness(app);
+    assert!(shown(&harness, &unlisted("e2e")));
+    assert_eq!(harness.state().status().source, "castlist");
+    assert_eq!(harness.state().status().sources, "");
+    // 「読み直す」: frame と一緒に、一覧も読み直す。
+    press(&mut harness, RELOAD);
+    assert_eq!(
+        harness
+            .state_mut()
+            .poll(NOW + 2000)
+            .expect("読み直す")
+            .source,
+        None
+    );
+    assert!(harness.state_mut().sources_request());
+    harness.state_mut().sources_loaded(two());
+    harness.run();
+    // 一覧に在るので、#source の源に替えて読む（読んでいた castlist の答えは捨てる）。
+    assert_eq!(harness.state().status().source, STUB);
+    harness.state_mut().loaded(&answer(sample()));
+    harness.run();
+    assert_eq!(harness.state().status().state, "loading");
+    let request = harness.state_mut().poll(NOW + 3000).expect("外の源で読む");
+    assert_eq!(request.source.as_deref(), Some(STUB));
+    harness.state_mut().loaded(&stub_frame(runs()));
+    harness.run();
+    assert_eq!(harness.state().status().points, 3);
+    assert!(!shown(&harness, &unlisted("e2e")));
+    assert!(harness.query_by_label_contains("#source").is_none());
+}
+
+#[test]
+fn 一覧が読めず_castlist_も届かない時は_もう_1_度と_10_分の読み直しで一覧も読み直す() {
+    let mut app = App::starting("#source=e2e");
+    assert!(app.sources_request());
+    app.sources_failed();
+    assert!(app.poll(NOW).is_some());
+    app.failed(Failure::Connect);
+    let mut harness = harness(app);
+    harness.get_by_label(RETRY).click();
+    harness.run();
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    assert!(harness.state_mut().sources_request());
+    // また読めない: 次は 10 分の読み直しで読む。
+    harness.state_mut().sources_failed();
+    harness.state_mut().failed(Failure::Connect);
+    assert!(!harness.state_mut().sources_request());
+    assert!(harness.state_mut().poll(NOW + 1000 + REFRESH_MS).is_some());
+    assert!(harness.state_mut().sources_request());
+}
+
+#[test]
+fn source_の名が一覧に無ければ_castlist_で読み_帯に出し_源を替えると消える() {
+    let mut app = App::starting("#source=nope");
+    app.sources_loaded(two());
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    let mut harness = harness(app);
+    assert!(shown(&harness, &dropped("nope")));
+    press(&mut harness, STUB);
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(runs()));
+    harness.run();
+    assert!(!shown(&harness, &dropped("nope")));
+}
+
+#[test]
+fn 外の源に届いたが答えを読めない時は_届かない時と別の題と訳() {
+    let mut app = App::starting("#source=e2e");
+    app.sources_loaded(two());
+    assert!(app.poll(NOW).is_some());
+    app.failed(Failure::SourceUnreadable);
+    let mut harness = harness(app);
+    assert!(shown(&harness, "e2e の答えを読めません"));
+    assert!(shown(
+        &harness,
+        "サーバーが e2e の答えを断りました（形・型・大きさ・問いとの照らしのどれか）"
+    ));
+    assert!(!shown(&harness, "e2e に届きません"));
+    // 帯でも同じ。
+    harness.get_by_label(RETRY).click();
+    harness.run();
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(runs()));
+    harness.run();
+    assert!(harness.state_mut().poll(NOW + 1000 + REFRESH_MS).is_some());
+    harness.state_mut().failed(Failure::SourceUnreadable);
+    harness.run();
+    assert!(shown(
+        &harness,
+        "e2e の答えを読めません（サーバーが e2e の答えを断りました（形・型・大きさ・問いとの照らしのどれか））。出しているのは、2026-11-28 12:30 UTC に読めた行です。"
+    ));
 }

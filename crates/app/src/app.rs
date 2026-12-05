@@ -423,6 +423,14 @@ impl App {
         self.sources = Some(names);
     }
 
+    /// 源の一覧を読めなかった（未だ作っていない）。
+    pub fn sources_failed(&mut self) {}
+
+    /// 源の一覧を今読み始めるべきなら真（未だ作っていない）。
+    pub fn sources_request(&mut self) -> bool {
+        false
+    }
+
     /// 今の源の名（castlist か、外の源の名）。
     pub fn source(&self) -> &str {
         self.source.as_deref().unwrap_or(CASTLIST)
