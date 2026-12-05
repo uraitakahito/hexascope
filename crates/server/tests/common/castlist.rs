@@ -26,12 +26,12 @@ pub const BARE: &str = "019a0000-0000-7000-8000-000000000009";
 pub fn usage_row(id: &str, actor: &str, agent: Option<&str>, to_at: &str, counts: Value) -> Value {
     let mut row = json!({
         "id": id, "actorId": actor, "model": "claude-opus-5-5", "speed": "standard", "serviceTier": "standard",
-        "fromAt": to_at, "toAt": to_at, "turns": 1,
+        "fromAt": to_at, "toAt": to_at, "apiRequestCount": 1,
         "inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 30, "cacheWrite5mTokens": 0, "cacheWrite1hTokens": 40,
-        "webSearchRequests": 0, "webFetchRequests": 0, "costMicroUsd": 0, "maxContext": 0,
+        "webSearchRequests": 0, "webFetchRequests": 0, "costMicroUsd": 0, "peakTotalInputTokens": 0,
         "inputCostMicroUsd": 0, "outputCostMicroUsd": 0, "cacheReadCostMicroUsd": 0,
         "cacheWrite5mCostMicroUsd": 0, "cacheWrite1hCostMicroUsd": 0,
-        "buckets": [{"bucket": 0, "turns": 1, "costMicroUsd": 0}],
+        "buckets": [{"bucket": 0, "apiRequestCount": 1, "costMicroUsd": 0}],
         "sentAt": to_at, "receivedAt": to_at, "clockSkew": false,
     });
     if let Some(agent) = agent {

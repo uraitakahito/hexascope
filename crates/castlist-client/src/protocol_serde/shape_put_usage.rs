@@ -325,15 +325,6 @@ pub(crate) fn de_put_usage(
                             .transpose()?,
                         );
                     }
-                    "maxContext" => {
-                        builder = builder.set_max_context(
-                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
-                                tokens.next(),
-                            )?
-                            .map(i64::try_from)
-                            .transpose()?,
-                        );
-                    }
                     "model" => {
                         builder = builder.set_model(
                             ::aws_smithy_json::deserialize::token::expect_string_or_null(
@@ -414,15 +405,6 @@ pub(crate) fn de_put_usage(
                     }
                     "totalInputTokens" => {
                         builder = builder.set_total_input_tokens(
-                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
-                                tokens.next(),
-                            )?
-                            .map(i64::try_from)
-                            .transpose()?,
-                        );
-                    }
-                    "turns" => {
-                        builder = builder.set_turns(
                             ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                 tokens.next(),
                             )?

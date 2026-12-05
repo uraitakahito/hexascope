@@ -20,8 +20,8 @@ pub struct PutUsageOutput {
     pub from_at: ::aws_smithy_types::DateTime,
     /// 区間の終わりの API リクエストの時刻（ミリ秒まで）。
     pub to_at: ::aws_smithy_types::DateTime,
-    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
-    pub turns: i64,
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub api_request_count: i64,
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub input_tokens: i64,
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
@@ -48,8 +48,8 @@ pub struct PutUsageOutput {
     pub cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
     /// `cacheWrite1hTokens` の額。
     pub cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
-    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
-    pub max_context: i64,
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。同じ時の行をまとめる時は、大きい方を取る。
+    pub peak_total_input_tokens: i64,
     /// total input tokens の段ごとの数（`bucket` の順）。
     pub buckets: ::std::vec::Vec<crate::types::UsageBucket>,
     /// 時刻（RFC 3339）。
@@ -62,10 +62,6 @@ pub struct PutUsageOutput {
     pub status: i32,
     /// 区間の total input tokens の和（2.4.0 から）。total input tokens は、1 つの API リクエストで送った量（入力 ＋ cache 読み ＋ cache 書き。出力は入らない。用語集の「total input tokens」）。castlist が `inputTokens`・`cacheReadTokens`・`cacheWrite5mTokens`・ `cacheWrite1hTokens` の和を出す（送り手は送らない。前に足した行にも在る）。同じ時の行をまとめる時は、足す。 2.4.0 からの server はいつも付けるが、定義は任意の欄にする（required を足すと、前の版の答えを読む client を壊すため）。 欄の並びを替えないよう、mixin の UsageFields でなく、Usage と PutUsage の答えの終わりに置く（2 つで同じ記述）。
     pub total_input_tokens: ::std::option::Option<i64>,
-    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
-    pub api_request_count: ::std::option::Option<i64>,
-    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
-    pub peak_total_input_tokens: ::std::option::Option<i64>,
 }
 impl PutUsageOutput {
     /// 送り手の id。
@@ -105,9 +101,9 @@ impl PutUsageOutput {
     pub fn to_at(&self) -> &::aws_smithy_types::DateTime {
         &self.to_at
     }
-    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
-    pub fn turns(&self) -> i64 {
-        self.turns
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn api_request_count(&self) -> i64 {
+        self.api_request_count
     }
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn input_tokens(&self) -> i64 {
@@ -161,9 +157,9 @@ impl PutUsageOutput {
     pub fn cache_write1h_cost_micro_usd(&self) -> ::std::option::Option<i64> {
         self.cache_write1h_cost_micro_usd
     }
-    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
-    pub fn max_context(&self) -> i64 {
-        self.max_context
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。同じ時の行をまとめる時は、大きい方を取る。
+    pub fn peak_total_input_tokens(&self) -> i64 {
+        self.peak_total_input_tokens
     }
     /// total input tokens の段ごとの数（`bucket` の順）。
     pub fn buckets(&self) -> &[crate::types::UsageBucket] {
@@ -190,14 +186,6 @@ impl PutUsageOutput {
     pub fn total_input_tokens(&self) -> ::std::option::Option<i64> {
         self.total_input_tokens
     }
-    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
-    pub fn api_request_count(&self) -> ::std::option::Option<i64> {
-        self.api_request_count
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
-    pub fn peak_total_input_tokens(&self) -> ::std::option::Option<i64> {
-        self.peak_total_input_tokens
-    }
 }
 impl PutUsageOutput {
     /// Creates a new builder-style object to manufacture [`PutUsageOutput`](crate::operation::put_usage::PutUsageOutput).
@@ -220,7 +208,7 @@ pub struct PutUsageOutputBuilder {
     pub(crate) service_tier: ::std::option::Option<::std::string::String>,
     pub(crate) from_at: ::std::option::Option<::aws_smithy_types::DateTime>,
     pub(crate) to_at: ::std::option::Option<::aws_smithy_types::DateTime>,
-    pub(crate) turns: ::std::option::Option<i64>,
+    pub(crate) api_request_count: ::std::option::Option<i64>,
     pub(crate) input_tokens: ::std::option::Option<i64>,
     pub(crate) output_tokens: ::std::option::Option<i64>,
     pub(crate) cache_read_tokens: ::std::option::Option<i64>,
@@ -234,15 +222,13 @@ pub struct PutUsageOutputBuilder {
     pub(crate) cache_read_cost_micro_usd: ::std::option::Option<i64>,
     pub(crate) cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
     pub(crate) cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
-    pub(crate) max_context: ::std::option::Option<i64>,
+    pub(crate) peak_total_input_tokens: ::std::option::Option<i64>,
     pub(crate) buckets: ::std::option::Option<::std::vec::Vec<crate::types::UsageBucket>>,
     pub(crate) sent_at: ::std::option::Option<::aws_smithy_types::DateTime>,
     pub(crate) received_at: ::std::option::Option<::aws_smithy_types::DateTime>,
     pub(crate) clock_skew: ::std::option::Option<bool>,
     pub(crate) status: ::std::option::Option<i32>,
     pub(crate) total_input_tokens: ::std::option::Option<i64>,
-    pub(crate) api_request_count: ::std::option::Option<i64>,
-    pub(crate) peak_total_input_tokens: ::std::option::Option<i64>,
 }
 impl PutUsageOutputBuilder {
     /// 送り手の id。
@@ -367,20 +353,20 @@ impl PutUsageOutputBuilder {
     pub fn get_to_at(&self) -> &::std::option::Option<::aws_smithy_types::DateTime> {
         &self.to_at
     }
-    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
     /// This field is required.
-    pub fn turns(mut self, input: i64) -> Self {
-        self.turns = ::std::option::Option::Some(input);
+    pub fn api_request_count(mut self, input: i64) -> Self {
+        self.api_request_count = ::std::option::Option::Some(input);
         self
     }
-    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
-    pub fn set_turns(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.turns = input;
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.api_request_count = input;
         self
     }
-    /// API リクエストの数（`apiRequestCount` と同じ値。3.0.0 で外す前の名）。
-    pub fn get_turns(&self) -> &::std::option::Option<i64> {
-        &self.turns
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
+        &self.api_request_count
     }
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
@@ -572,20 +558,20 @@ impl PutUsageOutputBuilder {
     pub fn get_cache_write1h_cost_micro_usd(&self) -> &::std::option::Option<i64> {
         &self.cache_write1h_cost_micro_usd
     }
-    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。同じ時の行をまとめる時は、大きい方を取る。
     /// This field is required.
-    pub fn max_context(mut self, input: i64) -> Self {
-        self.max_context = ::std::option::Option::Some(input);
+    pub fn peak_total_input_tokens(mut self, input: i64) -> Self {
+        self.peak_total_input_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
-    pub fn set_max_context(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.max_context = input;
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。同じ時の行をまとめる時は、大きい方を取る。
+    pub fn set_peak_total_input_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.peak_total_input_tokens = input;
         self
     }
-    /// 区間で最大の total input tokens（`peakTotalInputTokens` と同じ値。3.0.0 で外す前の名）。同じ時の行をまとめる時は、 大きい方を取る。
-    pub fn get_max_context(&self) -> &::std::option::Option<i64> {
-        &self.max_context
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。同じ時の行をまとめる時は、大きい方を取る。
+    pub fn get_peak_total_input_tokens(&self) -> &::std::option::Option<i64> {
+        &self.peak_total_input_tokens
     }
     /// Appends an item to `buckets`.
     ///
@@ -692,34 +678,6 @@ impl PutUsageOutputBuilder {
     pub fn get_total_input_tokens(&self) -> &::std::option::Option<i64> {
         &self.total_input_tokens
     }
-    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
-    pub fn api_request_count(mut self, input: i64) -> Self {
-        self.api_request_count = ::std::option::Option::Some(input);
-        self
-    }
-    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
-    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.api_request_count = input;
-        self
-    }
-    /// API リクエストの数（2.5.0 から。`turns` と同じ値）。2.5.0 からの server はいつも付けるが、定義は任意の欄にする （`totalInputTokens` と同じ訳と置き方。2 つで同じ記述）。
-    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
-        &self.api_request_count
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
-    pub fn peak_total_input_tokens(mut self, input: i64) -> Self {
-        self.peak_total_input_tokens = ::std::option::Option::Some(input);
-        self
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
-    pub fn set_peak_total_input_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.peak_total_input_tokens = input;
-        self
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。`maxContext` と同じ値）。同じ時の行をまとめる時は、大きい方を取る。 置き方は `apiRequestCount` と同じ。
-    pub fn get_peak_total_input_tokens(&self) -> &::std::option::Option<i64> {
-        &self.peak_total_input_tokens
-    }
     /// Consumes the builder and constructs a [`PutUsageOutput`](crate::operation::put_usage::PutUsageOutput).
     /// This method will fail if any of the following fields are not set:
     /// - [`id`](crate::operation::put_usage::builders::PutUsageOutputBuilder::id)
@@ -729,7 +687,7 @@ impl PutUsageOutputBuilder {
     /// - [`service_tier`](crate::operation::put_usage::builders::PutUsageOutputBuilder::service_tier)
     /// - [`from_at`](crate::operation::put_usage::builders::PutUsageOutputBuilder::from_at)
     /// - [`to_at`](crate::operation::put_usage::builders::PutUsageOutputBuilder::to_at)
-    /// - [`turns`](crate::operation::put_usage::builders::PutUsageOutputBuilder::turns)
+    /// - [`api_request_count`](crate::operation::put_usage::builders::PutUsageOutputBuilder::api_request_count)
     /// - [`input_tokens`](crate::operation::put_usage::builders::PutUsageOutputBuilder::input_tokens)
     /// - [`output_tokens`](crate::operation::put_usage::builders::PutUsageOutputBuilder::output_tokens)
     /// - [`cache_read_tokens`](crate::operation::put_usage::builders::PutUsageOutputBuilder::cache_read_tokens)
@@ -738,7 +696,7 @@ impl PutUsageOutputBuilder {
     /// - [`web_search_requests`](crate::operation::put_usage::builders::PutUsageOutputBuilder::web_search_requests)
     /// - [`web_fetch_requests`](crate::operation::put_usage::builders::PutUsageOutputBuilder::web_fetch_requests)
     /// - [`cost_micro_usd`](crate::operation::put_usage::builders::PutUsageOutputBuilder::cost_micro_usd)
-    /// - [`max_context`](crate::operation::put_usage::builders::PutUsageOutputBuilder::max_context)
+    /// - [`peak_total_input_tokens`](crate::operation::put_usage::builders::PutUsageOutputBuilder::peak_total_input_tokens)
     /// - [`buckets`](crate::operation::put_usage::builders::PutUsageOutputBuilder::buckets)
     /// - [`sent_at`](crate::operation::put_usage::builders::PutUsageOutputBuilder::sent_at)
     /// - [`received_at`](crate::operation::put_usage::builders::PutUsageOutputBuilder::received_at)
@@ -789,9 +747,9 @@ impl PutUsageOutputBuilder {
                         ::aws_smithy_types::error::operation::BuildError::missing_field("to_at", "to_at was not specified but it is required when building PutUsageOutput")
                     )?
                 ,
-                turns: self.turns
+                api_request_count: self.api_request_count
                     .ok_or_else(||
-                        ::aws_smithy_types::error::operation::BuildError::missing_field("turns", "turns was not specified but it is required when building PutUsageOutput")
+                        ::aws_smithy_types::error::operation::BuildError::missing_field("api_request_count", "api_request_count was not specified but it is required when building PutUsageOutput")
                     )?
                 ,
                 input_tokens: self.input_tokens
@@ -844,9 +802,9 @@ impl PutUsageOutputBuilder {
                 ,
                 cache_write1h_cost_micro_usd: self.cache_write1h_cost_micro_usd
                 ,
-                max_context: self.max_context
+                peak_total_input_tokens: self.peak_total_input_tokens
                     .ok_or_else(||
-                        ::aws_smithy_types::error::operation::BuildError::missing_field("max_context", "max_context was not specified but it is required when building PutUsageOutput")
+                        ::aws_smithy_types::error::operation::BuildError::missing_field("peak_total_input_tokens", "peak_total_input_tokens was not specified but it is required when building PutUsageOutput")
                     )?
                 ,
                 buckets: self.buckets
@@ -875,10 +833,6 @@ impl PutUsageOutputBuilder {
                     )?
                 ,
                 total_input_tokens: self.total_input_tokens
-                ,
-                api_request_count: self.api_request_count
-                ,
-                peak_total_input_tokens: self.peak_total_input_tokens
                 ,
             }
         )

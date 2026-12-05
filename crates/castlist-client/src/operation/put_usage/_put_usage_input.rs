@@ -21,8 +21,8 @@ pub struct PutUsageInput {
     pub from_at: ::std::option::Option<::aws_smithy_types::DateTime>,
     /// 区間の終わりの API リクエストの時刻。`fromAt` と同じ UTC の時の内。
     pub to_at: ::std::option::Option<::aws_smithy_types::DateTime>,
-    /// API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub turns: ::std::option::Option<i64>,
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub api_request_count: ::std::option::Option<i64>,
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub input_tokens: ::std::option::Option<i64>,
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
@@ -49,16 +49,12 @@ pub struct PutUsageInput {
     pub cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
     /// `cacheWrite1hTokens` の額。
     pub cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
-    /// 区間で最大の total input tokens。2.5.0 から `peakTotalInputTokens` と同じ値（3.0.0 で外す前の名）。
-    pub max_context: ::std::option::Option<i64>,
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。
+    pub peak_total_input_tokens: ::std::option::Option<i64>,
     /// total input tokens の段ごとの数。
     pub buckets: ::std::option::Option<::std::vec::Vec<crate::types::UsageBucket>>,
     /// 送り手の時刻。
     pub sent_at: ::std::option::Option<::aws_smithy_types::DateTime>,
-    /// API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。
-    pub api_request_count: ::std::option::Option<i64>,
-    /// 区間で最大の total input tokens（2.5.0 から。3.0.0 で `maxContext` に替わって要る欄になる）。送るなら `maxContext` と 同じ値（違えば 400）。
-    pub peak_total_input_tokens: ::std::option::Option<i64>,
 }
 impl PutUsageInput {
     /// 送り手の決める id。
@@ -97,9 +93,9 @@ impl PutUsageInput {
     pub fn to_at(&self) -> ::std::option::Option<&::aws_smithy_types::DateTime> {
         self.to_at.as_ref()
     }
-    /// API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub fn turns(&self) -> ::std::option::Option<i64> {
-        self.turns
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn api_request_count(&self) -> ::std::option::Option<i64> {
+        self.api_request_count
     }
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     pub fn input_tokens(&self) -> ::std::option::Option<i64> {
@@ -153,9 +149,9 @@ impl PutUsageInput {
     pub fn cache_write1h_cost_micro_usd(&self) -> ::std::option::Option<i64> {
         self.cache_write1h_cost_micro_usd
     }
-    /// 区間で最大の total input tokens。2.5.0 から `peakTotalInputTokens` と同じ値（3.0.0 で外す前の名）。
-    pub fn max_context(&self) -> ::std::option::Option<i64> {
-        self.max_context
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。
+    pub fn peak_total_input_tokens(&self) -> ::std::option::Option<i64> {
+        self.peak_total_input_tokens
     }
     /// total input tokens の段ごとの数。
     ///
@@ -166,14 +162,6 @@ impl PutUsageInput {
     /// 送り手の時刻。
     pub fn sent_at(&self) -> ::std::option::Option<&::aws_smithy_types::DateTime> {
         self.sent_at.as_ref()
-    }
-    /// API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。
-    pub fn api_request_count(&self) -> ::std::option::Option<i64> {
-        self.api_request_count
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。3.0.0 で `maxContext` に替わって要る欄になる）。送るなら `maxContext` と 同じ値（違えば 400）。
-    pub fn peak_total_input_tokens(&self) -> ::std::option::Option<i64> {
-        self.peak_total_input_tokens
     }
 }
 impl PutUsageInput {
@@ -198,7 +186,7 @@ pub struct PutUsageInputBuilder {
     pub(crate) service_tier: ::std::option::Option<::std::string::String>,
     pub(crate) from_at: ::std::option::Option<::aws_smithy_types::DateTime>,
     pub(crate) to_at: ::std::option::Option<::aws_smithy_types::DateTime>,
-    pub(crate) turns: ::std::option::Option<i64>,
+    pub(crate) api_request_count: ::std::option::Option<i64>,
     pub(crate) input_tokens: ::std::option::Option<i64>,
     pub(crate) output_tokens: ::std::option::Option<i64>,
     pub(crate) cache_read_tokens: ::std::option::Option<i64>,
@@ -212,11 +200,9 @@ pub struct PutUsageInputBuilder {
     pub(crate) cache_read_cost_micro_usd: ::std::option::Option<i64>,
     pub(crate) cache_write5m_cost_micro_usd: ::std::option::Option<i64>,
     pub(crate) cache_write1h_cost_micro_usd: ::std::option::Option<i64>,
-    pub(crate) max_context: ::std::option::Option<i64>,
+    pub(crate) peak_total_input_tokens: ::std::option::Option<i64>,
     pub(crate) buckets: ::std::option::Option<::std::vec::Vec<crate::types::UsageBucket>>,
     pub(crate) sent_at: ::std::option::Option<::aws_smithy_types::DateTime>,
-    pub(crate) api_request_count: ::std::option::Option<i64>,
-    pub(crate) peak_total_input_tokens: ::std::option::Option<i64>,
 }
 impl PutUsageInputBuilder {
     /// 送り手の決める id。
@@ -356,20 +342,20 @@ impl PutUsageInputBuilder {
     pub fn get_to_at(&self) -> &::std::option::Option<::aws_smithy_types::DateTime> {
         &self.to_at
     }
-    /// API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
     /// This field is required.
-    pub fn turns(mut self, input: i64) -> Self {
-        self.turns = ::std::option::Option::Some(input);
+    pub fn api_request_count(mut self, input: i64) -> Self {
+        self.api_request_count = ::std::option::Option::Some(input);
         self
     }
-    /// API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub fn set_turns(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.turns = input;
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.api_request_count = input;
         self
     }
-    /// API リクエストの数。2.5.0 から `apiRequestCount` と同じ値（3.0.0 で外す前の名）。
-    pub fn get_turns(&self) -> &::std::option::Option<i64> {
-        &self.turns
+    /// API リクエストの数（3.0.0 から。前の名は `turns`）。
+    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
+        &self.api_request_count
     }
     /// 0 以上の数（トークンの数・web の検索と取得の回数・額・total input tokens）。
     /// This field is required.
@@ -561,20 +547,20 @@ impl PutUsageInputBuilder {
     pub fn get_cache_write1h_cost_micro_usd(&self) -> &::std::option::Option<i64> {
         &self.cache_write1h_cost_micro_usd
     }
-    /// 区間で最大の total input tokens。2.5.0 から `peakTotalInputTokens` と同じ値（3.0.0 で外す前の名）。
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。
     /// This field is required.
-    pub fn max_context(mut self, input: i64) -> Self {
-        self.max_context = ::std::option::Option::Some(input);
+    pub fn peak_total_input_tokens(mut self, input: i64) -> Self {
+        self.peak_total_input_tokens = ::std::option::Option::Some(input);
         self
     }
-    /// 区間で最大の total input tokens。2.5.0 から `peakTotalInputTokens` と同じ値（3.0.0 で外す前の名）。
-    pub fn set_max_context(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.max_context = input;
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。
+    pub fn set_peak_total_input_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
+        self.peak_total_input_tokens = input;
         self
     }
-    /// 区間で最大の total input tokens。2.5.0 から `peakTotalInputTokens` と同じ値（3.0.0 で外す前の名）。
-    pub fn get_max_context(&self) -> &::std::option::Option<i64> {
-        &self.max_context
+    /// 区間で最大の total input tokens（3.0.0 から。前の名は `maxContext`）。
+    pub fn get_peak_total_input_tokens(&self) -> &::std::option::Option<i64> {
+        &self.peak_total_input_tokens
     }
     /// Appends an item to `buckets`.
     ///
@@ -619,34 +605,6 @@ impl PutUsageInputBuilder {
     pub fn get_sent_at(&self) -> &::std::option::Option<::aws_smithy_types::DateTime> {
         &self.sent_at
     }
-    /// API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。
-    pub fn api_request_count(mut self, input: i64) -> Self {
-        self.api_request_count = ::std::option::Option::Some(input);
-        self
-    }
-    /// API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。
-    pub fn set_api_request_count(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.api_request_count = input;
-        self
-    }
-    /// API リクエストの数（2.5.0 から。3.0.0 で `turns` に替わって要る欄になる）。送るなら `turns` と同じ値（違えば 400）。
-    pub fn get_api_request_count(&self) -> &::std::option::Option<i64> {
-        &self.api_request_count
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。3.0.0 で `maxContext` に替わって要る欄になる）。送るなら `maxContext` と 同じ値（違えば 400）。
-    pub fn peak_total_input_tokens(mut self, input: i64) -> Self {
-        self.peak_total_input_tokens = ::std::option::Option::Some(input);
-        self
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。3.0.0 で `maxContext` に替わって要る欄になる）。送るなら `maxContext` と 同じ値（違えば 400）。
-    pub fn set_peak_total_input_tokens(mut self, input: ::std::option::Option<i64>) -> Self {
-        self.peak_total_input_tokens = input;
-        self
-    }
-    /// 区間で最大の total input tokens（2.5.0 から。3.0.0 で `maxContext` に替わって要る欄になる）。送るなら `maxContext` と 同じ値（違えば 400）。
-    pub fn get_peak_total_input_tokens(&self) -> &::std::option::Option<i64> {
-        &self.peak_total_input_tokens
-    }
     /// Consumes the builder and constructs a [`PutUsageInput`](crate::operation::put_usage::PutUsageInput).
     pub fn build(
         self,
@@ -664,7 +622,7 @@ impl PutUsageInputBuilder {
             service_tier: self.service_tier,
             from_at: self.from_at,
             to_at: self.to_at,
-            turns: self.turns,
+            api_request_count: self.api_request_count,
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
             cache_read_tokens: self.cache_read_tokens,
@@ -678,11 +636,9 @@ impl PutUsageInputBuilder {
             cache_read_cost_micro_usd: self.cache_read_cost_micro_usd,
             cache_write5m_cost_micro_usd: self.cache_write5m_cost_micro_usd,
             cache_write1h_cost_micro_usd: self.cache_write1h_cost_micro_usd,
-            max_context: self.max_context,
+            peak_total_input_tokens: self.peak_total_input_tokens,
             buckets: self.buckets,
             sent_at: self.sent_at,
-            api_request_count: self.api_request_count,
-            peak_total_input_tokens: self.peak_total_input_tokens,
         })
     }
 }

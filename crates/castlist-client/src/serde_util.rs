@@ -385,8 +385,8 @@ pub(crate) fn put_usage_output_output_correct_errors(
     if builder.to_at.is_none() {
         builder.to_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
     }
-    if builder.turns.is_none() {
-        builder.turns = Some(Default::default())
+    if builder.api_request_count.is_none() {
+        builder.api_request_count = Some(Default::default())
     }
     if builder.input_tokens.is_none() {
         builder.input_tokens = Some(Default::default())
@@ -412,8 +412,8 @@ pub(crate) fn put_usage_output_output_correct_errors(
     if builder.cost_micro_usd.is_none() {
         builder.cost_micro_usd = Some(Default::default())
     }
-    if builder.max_context.is_none() {
-        builder.max_context = Some(Default::default())
+    if builder.peak_total_input_tokens.is_none() {
+        builder.peak_total_input_tokens = Some(Default::default())
     }
     if builder.buckets.is_none() {
         builder.buckets = Some(Default::default())
@@ -782,8 +782,8 @@ pub(crate) fn usage_correct_errors(
     if builder.to_at.is_none() {
         builder.to_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
     }
-    if builder.turns.is_none() {
-        builder.turns = Some(Default::default())
+    if builder.api_request_count.is_none() {
+        builder.api_request_count = Some(Default::default())
     }
     if builder.input_tokens.is_none() {
         builder.input_tokens = Some(Default::default())
@@ -809,8 +809,8 @@ pub(crate) fn usage_correct_errors(
     if builder.cost_micro_usd.is_none() {
         builder.cost_micro_usd = Some(Default::default())
     }
-    if builder.max_context.is_none() {
-        builder.max_context = Some(Default::default())
+    if builder.peak_total_input_tokens.is_none() {
+        builder.peak_total_input_tokens = Some(Default::default())
     }
     if builder.buckets.is_none() {
         builder.buckets = Some(Default::default())
@@ -848,8 +848,8 @@ pub(crate) fn usage_bucket_correct_errors(
     if builder.bucket.is_none() {
         builder.bucket = Some(Default::default())
     }
-    if builder.turns.is_none() {
-        builder.turns = Some(Default::default())
+    if builder.api_request_count.is_none() {
+        builder.api_request_count = Some(Default::default())
     }
     if builder.cost_micro_usd.is_none() {
         builder.cost_micro_usd = Some(Default::default())

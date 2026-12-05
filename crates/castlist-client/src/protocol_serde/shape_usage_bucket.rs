@@ -10,21 +10,15 @@ pub fn ser_usage_bucket(
         );
     }
     {
-        object.key("turns").number(
+        object.key("apiRequestCount").number(
             #[allow(clippy::useless_conversion)]
-            ::aws_smithy_types::Number::NegInt((input.turns).into()),
+            ::aws_smithy_types::Number::NegInt((input.api_request_count).into()),
         );
     }
     {
         object.key("costMicroUsd").number(
             #[allow(clippy::useless_conversion)]
             ::aws_smithy_types::Number::NegInt((input.cost_micro_usd).into()),
-        );
-    }
-    if let Some(var_1) = &input.api_request_count {
-        object.key("apiRequestCount").number(
-            #[allow(clippy::useless_conversion)]
-            ::aws_smithy_types::Number::NegInt((*var_1).into()),
         );
     }
     Ok(())
@@ -72,8 +66,8 @@ where
                                     .transpose()?,
                                 );
                             }
-                            "turns" => {
-                                builder = builder.set_turns(
+                            "apiRequestCount" => {
+                                builder = builder.set_api_request_count(
                                     ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                         tokens.next(),
                                     )?
@@ -83,15 +77,6 @@ where
                             }
                             "costMicroUsd" => {
                                 builder = builder.set_cost_micro_usd(
-                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
-                                        tokens.next(),
-                                    )?
-                                    .map(i64::try_from)
-                                    .transpose()?,
-                                );
-                            }
-                            "apiRequestCount" => {
-                                builder = builder.set_api_request_count(
                                     ::aws_smithy_json::deserialize::token::expect_number_or_null(
                                         tokens.next(),
                                     )?
