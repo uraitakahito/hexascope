@@ -208,6 +208,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             y_scale: "log",
             z_scale: "",
             bands: String::new(),
+            scatter_bands: String::new(),
             align: String::new(),
             align_note: "none",
             selected: String::new(),
@@ -331,6 +332,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             y_scale: "log",
             z_scale: "",
             bands: String::new(),
+            scatter_bands: String::new(),
             align: String::new(),
             align_note: "none",
             selected: String::new(),
@@ -965,6 +967,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             y_scale: "",
             z_scale: "log",
             bands: "xy".to_owned(),
+            scatter_bands: String::new(),
             align: String::new(),
             align_note: "none",
             selected: String::new(),
@@ -1022,7 +1025,14 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
 fn cast(n: usize) -> Frame {
     let mut json = sample();
     let ts: Vec<String> = (0..n)
-        .map(|k| format!("2026-11-27T{:02}:{:02}:00Z", k / 6, k % 6 * 10))
+        .map(|k| {
+            format!(
+                "2026-11-{:02}T{:02}:{:02}:00Z",
+                20 + k / 144,
+                k / 6 % 24,
+                k % 6 * 10
+            )
+        })
         .collect();
     json["actors"] = json!((0..n).map(|k| format!("a.{k}")).collect::<Vec<_>>());
     let rows = json["rows"].as_object_mut().unwrap();
@@ -1069,6 +1079,51 @@ fn 空間の名の多い軸には帯を描かないが_注は出す() {
     app.loaded(&cast(3));
     let few = harness(app);
     assert_eq!(few.state().status().bands, "xy");
+}
+
+#[test]
+fn 散布図のカテゴリの軸は名の周りに散らし_帯を描き_軸の名に注() {
+    let mut app = App::starting("#x=model&y=cost");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    let harness = harness(app);
+    // 横のモデル（名 2 つ）は帯を描く。縦の金額は数なので描かない。
+    assert_eq!(harness.state().status().scatter_bands, "x");
+    assert!(shown(&harness, "横: モデル（名の周りに散らす）"));
+    let y = axis_label(&harness, "縦: 金額 (USD)").expect("縦の名");
+    assert!(!y.contains("散らす"), "{y}");
+    // 点は名の周りに散る: 見本の 4 点（opus が 3 点・haiku が 1 点）の横の位置はみな違い（散らす前は、同じ名の点は
+    // 同じ横の位置だった）、いちばん広い間が、opus の 3 点と haiku の 1 点を分ける（散らしは区画の内）。
+    let mut xs: Vec<f32> = (0..4)
+        .map(|i| harness.state().scatter_spot(i).expect("点の位置").x)
+        .collect();
+    xs.sort_by(f32::total_cmp);
+    assert!(xs.windows(2).all(|w| w[1] - w[0] > 0.5), "{xs:?}");
+    let gaps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+    let widest = gaps.iter().copied().fold(0.0, f32::max);
+    assert!(
+        widest == gaps[0] || widest == gaps[2],
+        "いちばん広い間が 3 点と 1 点を分ける: {xs:?}"
+    );
+}
+
+#[test]
+fn 散布図の名の多い軸は_既定の範囲では帯を描かない() {
+    // 散布図は空間より図が広いので、席 40 人でも区画は 6 点より広く、帯を描く。
+    let mut app = App::starting("#x=actor&y=cost");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&cast(40));
+    assert_eq!(harness(app).state().status().scatter_bands, "x");
+    // 席 200 人は区画が細いので描かない（注は出す）。
+    let mut app = App::starting("#x=actor&y=cost");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&cast(200));
+    let many = harness(app);
+    assert_eq!(many.state().status().scatter_bands, "");
+    assert!(shown(&many, "横: 席（名の周りに散らす）"));
+    // 空間の時は、散布図の印は空。
+    let few = space(answer(sample()));
+    assert_eq!(few.state().status().scatter_bands, "");
 }
 
 #[test]

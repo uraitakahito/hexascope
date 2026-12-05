@@ -594,6 +594,7 @@ impl App {
             } else {
                 ""
             },
+            scatter_bands: String::new(),
             bands: if seen {
                 letters(&self.room.bands)
             } else {
