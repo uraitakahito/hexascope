@@ -26,12 +26,12 @@ const NOW: i64 = 1_795_869_296_789;
 fn sample() -> Value {
     json!({
         "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
-        "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+        "truncated": false, "truncatedBy": null,
         "actors": ["se.1", "tpm.1"],
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "tpm"],
         "keys": ["t-1", "t-2"],
-        "agents": ["main", "Explore"], "withoutCosts": 0,
+        "agents": ["main", "Explore"],
         "rows": {
             "t": [
                 "2026-11-27T10:01:00Z", "2026-11-27T10:07:00Z", "2026-11-27T11:00:00Z",
@@ -2367,10 +2367,8 @@ fn 金額の内訳どうしは_url_で選んでそろえられ_軸の名は組_1
 
 #[test]
 fn 額の内訳の無い前の行は_図にも表にも出さず_帯でも知らせない() {
-    let mut json = sample();
-    json["withoutCosts"] = json!(3);
-    let harness = loaded(answer(json));
-    // 点と行の数は、前の行が無い時と同じ（前の行は数えるだけで、図にも表にも入らない）。帯の枚も出ない。
+    // 前の行は server が frame に入れず、数も渡さない。点と行の数は frame の行のまま。帯の枚も出ない。
+    let harness = loaded(answer(sample()));
     let status = harness.state().status();
     assert_eq!((status.rows, status.points), (5, 4));
     assert!(harness.query_by_label_contains("castlist 2.3.0").is_none());

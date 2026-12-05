@@ -1,4 +1,4 @@
-# hexascope の芯: `/api/rows` の答えの形と、それを組む純な計算（期間を窓に分ける・行を列に移す・ラベルを引く）と、
+# hexascope の芯: 受け渡しの frame（hexascope/1）と、castlist の行から組む答えと、それを組む純な計算（期間を窓に分ける・行を列に移す・ラベルを引く・答えを frame にする）と、
 # 画面の計算（行をまとめる・点を座標と目盛りの字と色と大きさに写す・3D の空間の目と写しと点の位置）。
 # 画面を持たず、async でもない。server（crates/server）と、画面（crates/app。WebAssembly）の両方が使う。
 [package]

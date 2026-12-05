@@ -1512,9 +1512,9 @@ mod tests {
     fn one(actor: &str, t: &str, model: &str, agent: &str) -> Answer {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
-            "truncated": false, "truncatedBy": null, "windows": 1, "castlistCalls": 1,
+            "truncated": false, "truncatedBy": null,
             "actors": ["other.1", actor], "models": ["other", model], "roles": ["se"], "keys": ["t-1"],
-            "agents": ["other", agent], "withoutCosts": 0,
+            "agents": ["other", agent],
             "rows": {
                 "t": ["2026-11-01T00:00:00Z", t], "actor": [0, 1], "model": [0, 1], "role": [0, 0],
                 "key": [0, 0], "agent": [0, 1], "costMicroUsd": [1, 2], "inputTokens": [0, 0],

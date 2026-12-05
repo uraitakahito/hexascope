@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # image が、空の image の中で起き、/healthz に答え（埋め込んだ画面が build した物で）、外の Host と browser からの書き込みを断り、
-# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、castlist に名で届いて /api/rows が castlist の API を通して動き、
+# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、castlist に名で届いて /api/frame が castlist の API を通して動き、
 # castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
 # 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
 # 使い方: ci/smoke-image.sh <image>
@@ -124,24 +124,24 @@ tr -d '\r' <"$tmp/config-head.txt" | grep -qix 'content-type: application/json' 
 jq -e '. == {"agentDocs": null}' "$tmp/config.json" >/dev/null || ng "/api/config が agentDocs（null）だけの形でない: $(cat "$tmp/config.json")"
 grep -qF 'href="licenses/hexascope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
-# 中継の道: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。
+# castlist を読む道（/api/frame）: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。
 # 直近 1 日の窓。空の台帳なので、行は 0 でよい。時刻の作り方は、GNU の date と BSD の date の両方で通る形にする。
 to=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 from=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-1d +%Y-%m-%dT%H:%M:%SZ)
-rows="$url/api/rows?from=$from&to=$to"
+frame="$url/api/frame?from=$from&to=$to"
 # castlist が起きるまで、少し待つ（それまでは 502）。
 status=000
 for _ in $(seq 1 40); do
-  status=$(curl -s -D "$tmp/rows-head.txt" -o "$tmp/rows.json" -w '%{http_code}' "$rows")
+  status=$(curl -s -D "$tmp/frame-head.txt" -o "$tmp/frame.json" -w '%{http_code}' "$frame")
   if [ "$status" = 200 ]; then break; fi
   sleep 0.5
 done
-test "$status" = 200 || ng "/api/rows が $status を返した（castlist に届いていない）: $(cat "$tmp/rows.json")"
-tr -d '\r' <"$tmp/rows-head.txt" | grep -qix 'content-type: application/json'
-tr -d '\r' <"$tmp/rows-head.txt" | grep -qix 'cache-control: no-store'
-jq -e '.truncated == false and .castlistCalls >= 1 and (.asOf | length > 0) and (.rows.t | type == "array") and (.actors | type == "array")' "$tmp/rows.json" >/dev/null
+test "$status" = 200 || ng "/api/frame が $status を返した（castlist に届いていない）: $(cat "$tmp/frame.json")"
+tr -d '\r' <"$tmp/frame-head.txt" | grep -qix 'content-type: application/json'
+tr -d '\r' <"$tmp/frame-head.txt" | grep -qix 'cache-control: no-store'
+jq -e '.protocol == "hexascope/1" and .truncated == false and (.asOf | length > 0) and (.values | type == "array") and (.fields | type == "array")' "$tmp/frame.json" >/dev/null
 # 引数の誤りは 400（castlist には聞かない）。
-test "$(code "$url/api/rows")" = 400
+test "$(code "$url/api/frame")" = 400
 
 # 止める合図（SIGTERM）で、自分から終わるか（PID 1 は受け口が無いと合図を無視し、docker が 10 秒後に SIGKILL で落とす:
 # 終わりの code が 137 になる）。起こし直しても答える。
@@ -157,11 +157,11 @@ grep -q "hexascope .* listen=0.0.0.0:8080 castlist=http://$name-castlist:8080" "
 grep -q 'signal SIGTERM' "$logs"
 rm -f "$logs"
 
-# castlist を止めても、hexascope は生きていると答え、入口は出る。中継の道は 502（restJson1 の形の BadGateway）。
+# castlist を止めても、hexascope は生きていると答え、入口は出る。castlist を読む道は 502（restJson1 の形の BadGateway）。
 docker stop "$name-castlist" >/dev/null
 curl -fsS "$url/healthz" >/dev/null
 curl -fsS -o /dev/null "$url/"
-test "$(curl -s -D "$tmp/rows-head.txt" -o "$tmp/rows.json" -w '%{http_code}' --max-time 25 "$rows")" = 502
-tr -d '\r' <"$tmp/rows-head.txt" | grep -qix 'x-amzn-errortype: badgateway'
-jq -e '.message | length > 0' "$tmp/rows.json" >/dev/null
+test "$(curl -s -D "$tmp/frame-head.txt" -o "$tmp/frame.json" -w '%{http_code}' --max-time 25 "$frame")" = 502
+tr -d '\r' <"$tmp/frame-head.txt" | grep -qix 'x-amzn-errortype: badgateway'
+jq -e '.message | length > 0' "$tmp/frame.json" >/dev/null
 echo "image は動く: ${image}"
