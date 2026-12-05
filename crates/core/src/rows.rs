@@ -98,6 +98,10 @@ pub struct Columns {
     pub turns: Vec<i64>,
     /// 区間の内でいちばん長い文脈（トークン）。
     pub max_context: Vec<i64>,
+    /// 区間の total input tokens の和（castlist の行の `totalInputTokens`。castlist 2.4.0 から。無い行は `None`）。
+    /// JSON に無ければ空（[`crate::bridge::usage_frame`] は、足りない所を値の無い所として読む）。
+    #[serde(default)]
+    pub total_input_tokens: Vec<Option<i64>>,
 }
 
 impl Columns {
@@ -128,6 +132,8 @@ pub struct Row<'a> {
     pub cache_write_1h_tokens: i64,
     pub turns: i64,
     pub max_context: i64,
+    /// 区間の total input tokens の和。castlist 2.4.0 より前の castlist の答えには無い。
+    pub total_input_tokens: Option<i64>,
     /// 額の内訳。castlist 2.3.0 より前に送った行には無い（無い行は [`Builder::page`] が足さない）。
     pub costs: Option<Costs>,
 }
@@ -284,6 +290,7 @@ impl Builder {
             columns.input_cost_micro_usd.push(costs.input);
             columns.turns.push(row.turns);
             columns.max_context.push(row.max_context);
+            columns.total_input_tokens.push(row.total_input_tokens);
         }
     }
 
@@ -331,6 +338,7 @@ mod tests {
             cache_write_1h_tokens: 6,
             turns: 7,
             max_context: 8,
+            total_input_tokens: Some(17),
             costs: Some(Costs::default()),
         }
     }

@@ -45,7 +45,7 @@ pub(crate) struct Explainer<'a> {
 }
 
 /// 吹き出しと右の盤の欄の並び（使用量の frame の列の id。吹き出しの訳 `point-hover` の並び）。
-const LISTED: [&str; 18] = [
+const LISTED: [&str; 20] = [
     "time",
     "model",
     "agent",
@@ -64,6 +64,8 @@ const LISTED: [&str; 18] = [
     "outputCost",
     "inputCost",
     "maxContext",
+    "totalInputTokens",
+    "totalInputTokensPerRequest",
 ];
 
 /// 吹き出しと右の盤に出す列: 隠していない列を、[`LISTED`] の並びで（ほかの列は、その後に frame の並びで）。
@@ -1471,8 +1473,8 @@ fn clock(as_of: Option<&str>) -> String {
 /// 欄の選び 1 つ（置き場の id と名の字（`slot`）と、選んだ列の id `chosen`）。選びは `view` の隠していない列
 /// （[`View::choices`]）。開いた所は、画面ごとに覚える（覚える鍵は置き場の id。言語に依らない）。
 ///
-/// 一覧は、欄を 3 つの列に分けて並べる（時刻と名・金額・量。[`GROUPS`]。どの列も frame の並び）。1 列に 18 の欄を並べると、
-/// ブラウザでは 1 行が 31 点ほどあり、一覧の高さ（窓の下の端まで）に収まらずに巻いた。列に分けると 6 行ほどで、どの窓でも
+/// 一覧は、欄を 3 つの列に分けて並べる（時刻と名・金額・量。[`GROUPS`]。どの列も frame の並び）。1 列に 20 の欄を並べると（18 の時から）、
+/// ブラウザでは 1 行が 31 点ほどあり、一覧の高さ（窓の下の端まで）に収まらずに巻いた。列に分けると 8 行ほど（いちばん長い量の列）で、どの窓でも
 /// 巻かない。
 fn slot(
     ui: &mut egui::Ui,
@@ -2337,6 +2339,8 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
             ("cost-output", field("outputCost")),
             ("cost-input", field("inputCost")),
             ("context", field("maxContext")),
+            ("total-input", field("totalInputTokens")),
+            ("per-request", field("totalInputTokensPerRequest")),
         ],
     );
     let agent = view.index("agent");

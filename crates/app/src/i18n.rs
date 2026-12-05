@@ -199,6 +199,8 @@ fn known(id: &str) -> Option<String> {
         "cacheWriteTokens" => t("dim-cache-write-tokens"),
         "turns" => t("dim-turns"),
         "maxContext" => t("dim-max-context"),
+        "totalInputTokens" => t("dim-total-input-tokens"),
+        "totalInputTokensPerRequest" => t("dim-total-input-tokens-per-request"),
         _ => return None,
     })
 }
@@ -268,6 +270,8 @@ mod tests {
                 "cache 書きトークン",
                 "リクエスト数",
                 "最大の total input tokens",
+                "total input tokens の和",
+                "1 リクエストあたりの total input tokens",
             ]
             .map(str::to_owned)
         );

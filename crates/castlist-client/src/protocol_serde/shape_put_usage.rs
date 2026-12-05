@@ -394,6 +394,15 @@ pub(crate) fn de_put_usage(
                             )?,
                         );
                     }
+                    "totalInputTokens" => {
+                        builder = builder.set_total_input_tokens(
+                            ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                tokens.next(),
+                            )?
+                            .map(i64::try_from)
+                            .transpose()?,
+                        );
+                    }
                     "turns" => {
                         builder = builder.set_turns(
                             ::aws_smithy_json::deserialize::token::expect_number_or_null(

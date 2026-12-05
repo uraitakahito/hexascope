@@ -1585,9 +1585,11 @@ mod tests {
                 "cacheWriteTokens",
                 "turns",
                 "maxContext",
+                "totalInputTokens",
+                "totalInputTokensPerRequest",
             ]
         );
-        assert_eq!(frame.columns.len(), 19);
+        assert_eq!(frame.columns.len(), 21);
         assert_eq!(frame.rows(), 2);
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
 

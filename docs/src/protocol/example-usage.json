@@ -196,6 +196,34 @@
         "ja": "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではなく、金額に沿うとは限らない（金額はリクエスト数にも依る）",
         "en": "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum, and not necessarily in line with the cost (the cost also depends on the number of requests)"
       }
+    },
+    {
+      "name": "totalInputTokens",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": "sum",
+      "log": true,
+      "description": {
+        "ja": "点の中の API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き）の和。値は castlist が出す（castlist 2.4.0 から。前の castlist では空）",
+        "en": "Sum of total input tokens (input + cache read + cache write) over the API requests in the point. Computed by castlist (castlist 2.4.0 and later; empty before)"
+      }
+    },
+    {
+      "name": "totalInputTokensPerRequest",
+      "type": "integer",
+      "role": "measure",
+      "unit": "{token}",
+      "agg": {
+        "ratio": [
+          "totalInputTokens",
+          "turns"
+        ]
+      },
+      "description": {
+        "ja": "total input tokens の和 ÷ リクエスト数（1 つの API リクエストで送った量の平均）",
+        "en": "Sum of total input tokens ÷ requests (the average a single API request sent)"
+      }
     }
   ],
   "values": [
@@ -274,6 +302,14 @@
     [
       182000,
       11000
+    ],
+    [
+      201200,
+      11300
+    ],
+    [
+      null,
+      null
     ]
   ],
   "next": null,

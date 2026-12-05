@@ -83,6 +83,8 @@ fn ledger() -> Ledger {
             json!({
                 "turns": 3, "inputTokens": 30, "outputTokens": 1200, "cacheReadTokens": 90000,
                 "cacheWrite5mTokens": 700, "cacheWrite1hTokens": 4000, "costMicroUsd": 250000, "maxContext": 61000,
+                // castlist 2.4.0 から castlist が出す和（30 ＋ 90,000 ＋ 700 ＋ 4,000）。ほかの行は前の castlist の形（無い）。
+                "totalInputTokens": 94730,
                 "inputCostMicroUsd": 150, "outputCostMicroUsd": 30000, "cacheReadCostMicroUsd": 45000,
                 "cacheWrite5mCostMicroUsd": 2100, "cacheWrite1hCostMicroUsd": 172750,
             }),
@@ -237,6 +239,8 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
             "inputCostMicroUsd": [150, 1, 0, 0, 0],
             "turns": [3, 1, 1, 1, 1],
             "maxContext": [61000, 0, 0, 0, 0],
+            // castlist の行の写し。無い行（castlist 2.4.0 より前の形）は値の無い所。
+            "totalInputTokens": [94730, null, null, null, null],
         },
     }))
     .unwrap();
@@ -368,7 +372,7 @@ async fn 行の無い窓は飛ばさずに聞き_空のまま次へ進む() {
     // どの窓にも行が無い: 行の無い frame（castlist には聞いている）。
     let (_, _, got) = ok(&app, &frame("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")).await;
     assert_eq!(got.rows(), 0);
-    assert_eq!(got.fields.len(), 19);
+    assert_eq!(got.fields.len(), 21);
     assert!(!got.truncated);
     assert!(got.as_of.is_some());
     assert!(texts(&got, "model").is_empty());
@@ -382,8 +386,8 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
     for (from, to) in [(DAY.0, DAY.0), (DAY.1, DAY.0)] {
         let (headers, json, got) = ok(&app, &frame(from, to)).await;
         assert_eq!(got.rows(), 0);
-        assert_eq!(got.fields.len(), 19);
-        assert_eq!(json["values"], json!(vec![json!([]); 19]));
+        assert_eq!(got.fields.len(), 21);
+        assert_eq!(json["values"], json!(vec![json!([]); 21]));
         assert_eq!((got.from.as_str(), got.to.as_str()), (from, to));
         assert_eq!(json.get("asOf"), None, "{json}");
         assert_eq!(json["truncated"], false);

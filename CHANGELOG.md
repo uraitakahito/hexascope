@@ -4,7 +4,7 @@
 
 ## 次の版
 
-外の源を足せるようにし（server の側。t-uh32 の段 2-1）、画面で源を選べるようにする（t-uh32 の段 2-2）版。源が castlist だけなら、画面の見え方・欄・呼ぶ先の castlist の要る版（2.3.0 から）・口（8080）は 0.18.0 と同じ。
+外の源を足せるようにし（server の側。t-uh32 の段 2-1）、画面で源を選べるようにする（t-uh32 の段 2-2）版と、欄の名・凡例の注・欄を 2 つ足す直し（t-g663。下の行）。源が castlist だけなら、画面の見え方（t-g663 の欄の名と欄のほか）・呼ぶ先の castlist の要る版（2.3.0 から。足した 2 欄は 2.4.0 から）・口（8080）は 0.18.0 と同じ。
 
 - **設定が 1 つ増えた**: `HEXASCOPE_SOURCES`（任意）。受け渡しの frame（`hexascope/1`）をそのまま返す外の源を、`名=http://<host>:<port>/<path>` の形で `,` で並べる。書かなければ、源は今までどおり castlist だけ。名の字・名の重なり（`castlist` と同じ名も）・聞く先の形が違えば、訳を出して起きない（本の「動かす」の「設定」）。
 - **口が 1 つ増えた**: `GET /api/sources`。源の名と種類（`builtin`・`external`）を返す。聞く先の URL は出さない。
@@ -16,6 +16,10 @@
 - **`data-` の欄が増えた**: `data-source`（今の源の名）・`data-sources`（切り替えに出す名。castlist だけなら空）・`data-sources-at`（切り替えの button の中心）。
 - **源の名を出す字**: 読んでいる間・届かない時の題と訳・途中まで（時間の上限）の字は、読んだ源の名を出す（castlist の時は今までと同じ字）。外の源に届いたが server が答えを断った 502（`errors.source.type`・`invalid`・`mismatch`・`tooLarge`）は、「（源の名）の答えを読めません」の題と、「サーバーが（源の名）の答えを断りました（形・型・大きさ・問いとの照らしのどれか）」の訳。外の源の行が 0 なら「この期間に、（源の名）の行は有りません。」。
 - **動かし方**: image の版を替えて起こし直す（本の「動かす」の「版を上げる」）。外の源を使わないなら、設定は替えなくてよい。使う時は `-e HEXASCOPE_SOURCES=…` を足す。data が無いので、写しも移行も要らない。
+- **欄の名を揃えた（t-g663・t-mhus の決め）**: 文脈の長さ → 最大の total input tokens（英語 Max total input tokens）、回の数 → リクエスト数（Requests）、1 回あたりの金額 → 1 リクエストあたりの金額（Cost/request）。点の吹き出しの字も同じ。URL の鍵（`maxContext`・`turns`・`costPerResponse`）は替えていないので、前の link もそのまま開ける。
+- **大きさの凡例の注**: 大きさの欄が束ねた点で足さない欄（最大の total input tokens など）なら「点の中の最大（足した値ではない）」、空間では「遠い点ほど小さく描く」を、凡例の下に薄字で出す。
+- **欄の説明**: 源が frame の列に書いた説明（`description`）を、左の盤の欄の選びと大きさの凡例の名に指を乗せた時に出す。castlist の翻訳は、リクエスト数・1 リクエストあたりの金額・最大の total input tokens などに説明を書く。
+- **欄を 2 つ足した（castlist 2.4.0 から）**: total input tokens の和（`totalInputTokens`。castlist が行ごとに出した和を足す）と、1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`。和 ÷ リクエスト数の比。hexascope は値を持たない）。2.3.x の castlist では、2 つの欄は空になるだけ。呼ぶ側の crate（`crates/castlist-client`）と e2e・image の試験の相手を castlist 2.4.0 に留め直した。
 
 ## 0.18.0
 

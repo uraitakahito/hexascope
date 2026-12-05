@@ -2459,7 +2459,7 @@ mod tests {
             ]
         );
         assert_eq!(view.kind(5), None, "無い列");
-        // 使用量の frame の欄の選びは、今までの 18 の欄（段 1-4 までの欄の並び）。
+        // 使用量の frame の欄の選びは、20 の欄（段 1-4 までの 18 の欄の並びに、t-g663 の 2 つを足した物）。
         let usage = View::of_answer(&Answer::default());
         let ids: Vec<&str> = usage
             .choices()
@@ -2487,6 +2487,8 @@ mod tests {
                 "cacheWriteTokens",
                 "turns",
                 "maxContext",
+                "totalInputTokens",
+                "totalInputTokensPerRequest",
             ]
         );
         assert_eq!(usage.kind(0), Some(Kind::Time));
@@ -2550,6 +2552,9 @@ mod tests {
             ("turns", Kind::Number, true, Some(Unit::Ucum("{turn}"))),
             // 最大の total input tokens は、裾が長くないので log にしない。
             ("maxContext", Kind::Number, false, tokens),
+            // total input tokens の和は、ほかのトークンの和と同じく log。1 リクエストあたりは、最大と比べるので等間隔。
+            ("totalInputTokens", Kind::Number, true, tokens),
+            ("totalInputTokensPerRequest", Kind::Number, false, tokens),
         ];
         let ids: Vec<&str> = view
             .choices()

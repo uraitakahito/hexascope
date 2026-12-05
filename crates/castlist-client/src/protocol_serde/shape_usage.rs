@@ -257,6 +257,15 @@ where
                                     )?,
                                 );
                             }
+                            "totalInputTokens" => {
+                                builder = builder.set_total_input_tokens(
+                                    ::aws_smithy_json::deserialize::token::expect_number_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(i64::try_from)
+                                    .transpose()?,
+                                );
+                            }
                             _ => ::aws_smithy_json::deserialize::token::skip_value(tokens)?,
                         }
                     }

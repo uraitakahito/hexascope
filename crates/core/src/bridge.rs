@@ -83,6 +83,19 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
         count(&r.cache_write_tokens),
         count(&r.turns),
         count(&r.max_context),
+        // castlist 2.4.0 より前の答え（と、この列の無い JSON）は、足りない所を値の無い所にする。
+        Column::Number(
+            (0..n)
+                .map(|i| {
+                    r.total_input_tokens
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map(|v| v as f64)
+                })
+                .collect(),
+        ),
+        Column::Number(vec![None; n]),
     ];
     let at = |name: &str| fields.iter().position(|field| field.name == name);
     let hints = Hints {
@@ -208,6 +221,13 @@ fn fields() -> Vec<Field> {
             log: false,
             ..count("maxContext", "{token}")
         },
+        count("totalInputTokens", "{token}"),
+        Field {
+            // 型は整数: 比の値（トークンの平均）は小数を持つが、字は整数に丸めて位取りする（最大の total input tokens と
+            // 同じ形・細かさで見比べる）。値は送らない列なので、型は字の形だけに効く。
+            log: false,
+            ..count("totalInputTokensPerRequest", "{token}")
+        },
     ];
     // 名だけでは読み違えやすい列の 1 行の説明（castlist の用語集の字に合わせる）。
     let describe = |fields: &mut [Field], name: &str, ja: &str, en: &str| {
@@ -236,15 +256,33 @@ fn fields() -> Vec<Field> {
         "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではなく、金額に沿うとは限らない（金額はリクエスト数にも依る）",
         "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum, and not necessarily in line with the cost (the cost also depends on the number of requests)",
     );
-    // 1 リクエストあたりの金額は、金額 ÷ リクエスト数（比の列は、分子と分母の列を名で引く）。
-    let at = |name: &str| fields.iter().position(|field| field.name == name);
-    if let (Some(per), Some(numerator), Some(denominator)) =
-        (at("costPerResponse"), at("cost"), at("turns"))
-    {
-        fields[per].agg = Agg::Ratio {
-            numerator,
-            denominator,
-        };
+    describe(
+        &mut fields,
+        "totalInputTokens",
+        "点の中の API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き）の和。値は castlist が出す（castlist 2.4.0 から。前の castlist では空）",
+        "Sum of total input tokens (input + cache read + cache write) over the API requests in the point. Computed by castlist (castlist 2.4.0 and later; empty before)",
+    );
+    describe(
+        &mut fields,
+        "totalInputTokensPerRequest",
+        "total input tokens の和 ÷ リクエスト数（1 つの API リクエストで送った量の平均）",
+        "Sum of total input tokens ÷ requests (the average a single API request sent)",
+    );
+    // 1 リクエストあたりの金額は、金額 ÷ リクエスト数。1 リクエストあたりの total input tokens は、total input tokens の
+    // 和 ÷ リクエスト数（比の列は、分子と分母の列を名で引く。比の列は値を持たない）。
+    for (per, numerator) in [
+        ("costPerResponse", "cost"),
+        ("totalInputTokensPerRequest", "totalInputTokens"),
+    ] {
+        let at = |name: &str| fields.iter().position(|field| field.name == name);
+        if let (Some(per), Some(numerator), Some(denominator)) =
+            (at(per), at(numerator), at("turns"))
+        {
+            fields[per].agg = Agg::Ratio {
+                numerator,
+                denominator,
+            };
+        }
     }
     fields
 }
@@ -637,6 +675,39 @@ mod tests {
         let (keys, index) = category(&m, "key");
         assert_eq!(keys[index[0] as usize], "t-2");
         assert_eq!(numbers(&m, "costPerResponse"), [None, None]);
+    }
+
+    #[test]
+    fn total_input_tokens_の和は足し_1_リクエストあたりは束ねた和をリクエスト数で割り_無い行は値の無い所()
+     {
+        let mut a = answer(&[
+            R { turns: 1, ..BASE },
+            R {
+                t: "2026-11-22T10:06:00Z",
+                turns: 3,
+                ..BASE
+            },
+            // 別の点: castlist 2.4.0 より前の形（和が無い）。
+            R {
+                t: "2026-11-22T10:15:00Z",
+                turns: 2,
+                ..BASE
+            },
+        ]);
+        a.rows.total_input_tokens = vec![Some(100), Some(300), None];
+        let m = merge(&usage_frame(&a, None));
+        assert_eq!(m.len(), 2);
+        assert_eq!(numbers(&m, "totalInputTokens"), [Some(400.0), None]);
+        // 束ねた後に割る: (100 ＋ 300) ÷ (1 ＋ 3) = 100（行ごとの比 100 と 100 の平均ではない形でも同じ値になる例）。
+        assert_eq!(
+            numbers(&m, "totalInputTokensPerRequest"),
+            [Some(100.0), None]
+        );
+        // 和の列が無い答え（列が短い）も、足りない所を値の無い所として読む（行は捨てない）。
+        a.rows.total_input_tokens.clear();
+        let m = merge(&usage_frame(&a, None));
+        assert_eq!(m.len(), 2);
+        assert_eq!(numbers(&m, "totalInputTokens"), [None, None]);
     }
 
     #[test]
