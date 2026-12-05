@@ -27,7 +27,12 @@ pub const CASTLIST_TERMS: [(&str, &str); 7] = [
 /// `glossary` は server の設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`（確かめた `http(s)://<host>[:<port>]`）。画面と芯の一般の所は、
 /// この表も設定も知らない（列の `term` を読むだけ）。
 pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
-    let _ = (frame, glossary);
+    for (column, item) in CASTLIST_TERMS {
+        if let Some(i) = frame.index(column) {
+            // 受ける形でない URL（設定の字を確かめているので、起きない見込み）は、芯の決まりどおり term を書かない。
+            frame.fields[i].term = crate::frame::term(&format!("{glossary}/glossary/{item}"));
+        }
+    }
 }
 
 /// 時の枠の長さ（10 分。ミリ秒）。

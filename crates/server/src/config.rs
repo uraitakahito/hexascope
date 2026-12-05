@@ -94,7 +94,29 @@ impl Settings {
 /// 用語集の道具の URL を確かめる（`http(s)://<host>[:<port>]`。path・`/` の終わり・利用者の名・大文字の scheme は受けない）。
 /// 確かめた字をそのまま返す（翻訳が `<URL>/glossary/<項>` を作る）。
 pub fn parse_glossary_url(url: &str) -> Result<String, String> {
-    Ok(url.to_owned())
+    let rule = || {
+        format!(
+            "http(s)://<host>[:<port>] の形で、host は小文字・path と / の終わりと利用者の名が無い（{url}）"
+        )
+    };
+    let authority = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or_else(rule)?;
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
+    let port_ok = port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    if host_ok && port_ok {
+        Ok(url.to_owned())
+    } else {
+        Err(rule())
+    }
 }
 
 /// 解説の JSON の URL を確かめる（字の決まりは、この file の頭）。確かめた字をそのまま返す（CSP に書く字と、画面に渡す字）。
