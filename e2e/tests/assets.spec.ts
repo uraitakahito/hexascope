@@ -56,16 +56,3 @@ test('画面の file と /api/frame は、gzip を受ける問いに gzip で返
   expect(names('key')).toEqual(['t-e2e1', 't-key', '（無し）']);
   expect(names('agent')).toEqual(['Explore', 'main']);
 });
-  expect(rows.status).toBe(200);
-  expect(rows.headers['content-encoding']).toBe('gzip');
-  expect(rows.headers['content-type']).toBe('application/json');
-  const answer = JSON.parse(gunzipSync(rows.body).toString());
-  expect(answer.truncated).toBe(false);
-  expect(answer.rows.t).toHaveLength(SAMPLE.month.rows);
-  // 名の表: 席は 3 つ・モデルは 2 つ。役割は tpm.role、課題は tpm.subject（無ければ tpm.key）、どちらも無ければ「（無し）」。
-  expect([...answer.actors].sort()).toEqual(['other.1', 'se.1', 'tpm.1']);
-  expect([...answer.models].sort()).toEqual(['claude-haiku-5', 'claude-opus-5-5']);
-  expect([...answer.roles].sort()).toEqual(['software-engineer', 'tpm', '（無し）']);
-  expect([...answer.keys].sort()).toEqual(['t-e2e1', 't-key', '（無し）']);
-  expect([...answer.agents].sort()).toEqual(['Explore', 'main']);
-});
