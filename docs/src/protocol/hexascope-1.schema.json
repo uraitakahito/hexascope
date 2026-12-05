@@ -110,6 +110,10 @@
             },
             "additionalProperties": true
           },
+          "term": {
+            "type": "string",
+            "pattern": "^https?://(?:[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]+)?(?:[/?#][^\\s\\u0000-\\u001F\\u007F-\\u009F\\\\\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF]*)?$"
+          },
           "unit": {
             "type": "string",
             "minLength": 1

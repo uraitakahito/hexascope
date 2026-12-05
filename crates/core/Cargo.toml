@@ -16,3 +16,7 @@ serde = { version = "1", features = ["derive"] }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 # 受け渡しの frame（hexascope/1）を、知らない欄を捨てながら、欄ごとに確かめて読む（server と画面と同じ版）。
 serde_json = "1"
+
+[dev-dependencies]
+# 試験だけ: JSON Schema の term の型（正規表現）を、芯の受ける・捨てる例の表で確かめる（frame.rs の試験）。
+regex = "1"
