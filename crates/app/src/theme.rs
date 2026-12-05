@@ -19,6 +19,14 @@ pub const ACCENT: Color32 = Color32::from_rgb(86, 168, 255);
 pub const NOTICE_BG: Color32 = Color32::from_rgb(64, 48, 16);
 pub const NOTICE_FG: Color32 = Color32::from_rgb(255, 214, 128);
 
+/// カテゴリの軸の区画の帯（交互に塗る区画の地。散布図と空間）。字の色 [`FG`] を薄く（5%）重ねた、色相の無い灰で、
+/// 格子の線より目立たず、点の色（連なる色・カテゴリの色）と競わない。明るい画面を足す時は、これと [`DIVIDER`] を替える。
+pub const BAND: Color32 = Color32::from_rgba_unmultiplied_const(226, 232, 242, 13);
+/// カテゴリの軸の区画の境の線（散布図と空間）。控えめな字の色 [`MUTE`] の 55% で、目盛りの線 [`LINE`] より濃い。
+pub const DIVIDER: Color32 = Color32::from_rgba_unmultiplied_const(138, 148, 166, 140);
+/// 区画の境の線の太さ（目盛りの線は 1）。
+pub const DIVIDER_WIDTH: f32 = 1.5;
+
 /// 時の窓の外の点の色（散布図と空間）。どのカテゴリの色（芯の `PALETTE`）・連なる色（芯の `ramp`）とも、地とも
 /// 見分けられる灰（成分の差のいちばん大きい物が 40 より大きい。地の上に [`OUTSIDE_FADE`] で描いた後も）。
 pub const OUTSIDE: Color32 = Color32::from_rgb(110, 116, 128);

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, FontId, Galley, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
-use hexascope_core::space::LABEL_GAP;
+use hexascope_core::space::{LABEL_GAP, Plane, banded, bands, painted};
 use hexascope_core::{
     AgentDocs, Axes, Eye, Kind, Label, Matrix, PALETTE, Rect, View, Window, align, edges,
     even_step, labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
@@ -18,7 +18,9 @@ use hexascope_core::{
 use crate::app::{Explainer, fits_within, listed, mute, text_width, tooltip, unit};
 use crate::i18n::{self, t, t_args};
 use crate::state::{Chosen, SpaceSlots};
-use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
+use crate::theme::{
+    self, ACCENT, BAND, DIVIDER, DIVIDER_WIDTH, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE,
+};
 
 /// 目盛りの字と、軸の字の大きさ。
 const TICK_FONT: f32 = 11.0;
@@ -280,6 +282,8 @@ pub(crate) struct Room {
     resend: bool,
     /// 最後に描いた箱の半分の幅（そろえた軸は 1 単位が同じ長さ）。まだ描いていなければ無い。
     pub(crate) edges: Option<[f32; 3]>,
+    /// 最後に描いた枚で、軸ごとに区画の帯と境の線を描いたか（芯の [`banded`]。既定の目で量るので、回しても替わらない）。
+    pub(crate) bands: [bool; 3],
 }
 
 impl Room {
@@ -433,7 +437,16 @@ impl Room {
             for (k, name) in ["X", "Y", "Z"].into_iter().enumerate() {
                 let axis = axes.axes()[k];
                 let (lo, hi) = view.range(axis);
+                // カテゴリの軸は、点を名の周りに散らすことを注に書く（帯を描かない細い軸でも。散らしは帯に依らない）。
+                let spread = view.kind(axis.column) == Some(Kind::Category);
                 let text = match unit(view, axis, lo, hi, steps[k]) {
+                    _ if spread => t_args(
+                        "space-axis-spread",
+                        &[
+                            ("axis", name.into()),
+                            ("dim", i18n::label(view, axis.column).into()),
+                        ],
+                    ),
                     Some(u) => t_args(
                         "space-axis-cell",
                         &[
@@ -488,7 +501,9 @@ impl Room {
         let painter = ui.painter_at(frame);
         // 原点の印と軸の名は、点の後に描く（原点の近くの点に隠れない）。軸の矢の線は、ほかの辺と同じく点の先に描く
         // （点を隠さない）。
-        let marks = scaffold(&painter, view, axes, edges, steps, &m, area);
+        // 帯を描く軸は、今の目でなく既定の目で量る（回しても寄っても、帯が点いたり消えたりしない）。
+        self.bands = banded(view, axes, edges, area);
+        let marks = scaffold(&painter, view, axes, edges, steps, self.bands, &m, area);
         // 寄って原点が枠の外へ写る時は、印に書かない（丸は枠で切られて見えない）。
         self.origin = marks.origin.filter(|at| frame.contains(*at));
 
@@ -779,6 +794,15 @@ fn axis_end(edges: [f32; 3], k: usize) -> [f32; 3] {
     p
 }
 
+/// 面が張る 2 本の軸と、面を置く軸（その軸の値は、目から見て奥の側）。
+fn spans(plane: Plane) -> ([usize; 2], usize) {
+    match plane {
+        Plane::Floor => ([0, 1], 2),
+        Plane::WallX => ([0, 2], 1),
+        Plane::WallY => ([1, 2], 0),
+    }
+}
+
 /// 箱の 12 の辺・奥の 2 つの壁と床の格子・軸の色の矢・3 本の軸の目盛りの字（重なる字は間引く）。原点の丸と字・軸の名は
 /// 置き所を決めて返し、点の後に描く（[`Marks`]）。
 ///
@@ -790,12 +814,17 @@ fn axis_end(edges: [f32; 3], k: usize) -> [f32; 3] {
 /// 字の間引きは軸 1 本ずつ（芯の [`labels`]。優先の尺度が軸ごとに違う）で、その後に、先に置いた原点の字・軸の名と目盛りの字に
 /// 重なる字を落とす（2 本の軸の字が出会う、箱の角の所）。
 /// 箱の半分の幅は `edges`（芯の [`edges`]）、等間隔の軸の目盛りの刻みは `steps`（[`steps`]）。
+///
+/// カテゴリの軸で `banded` が真の物は、名ごとの区画（芯の [`bands`]）を、床と奥の 2 つの壁に交互の薄い帯と境の線で描く
+/// （格子と箱の辺の下）。面ごとに塗る軸は 1 本（芯の [`painted`]）で、境の線は、その軸が張る面にはみな引く。
+#[allow(clippy::too_many_arguments)]
 fn scaffold(
     painter: &egui::Painter,
     view: &View,
     axes: Axes,
     edges: [f32; 3],
     steps: [Option<f64>; 3],
+    banded: [bool; 3],
     m: &Matrix,
     area: Rect,
 ) -> Marks {
@@ -816,6 +845,64 @@ fn scaffold(
     // log の軸の 10 倍でない所の細い線（点の前に線が増えすぎないように、格子より薄く）。
     let minor = Stroke::new(1.0, LINE.gamma_multiply(MINOR_FADE));
     let edge = Stroke::new(1.0, MUTE.gamma_multiply(0.45));
+    let scale = scales_in(view, axes, edges);
+    let wall = [fx, fy, floor];
+
+    // カテゴリの区画の帯と境の線（箱の辺と格子の下）。面の点 `p` は、面を張る 2 本の軸の値を入れ、残りの軸を奥の面に置く。
+    let on_plane = |plane: Plane, p: [f32; 3]| {
+        let (_, fixed) = spans(plane);
+        let mut p = p;
+        p[fixed] = wall[fixed];
+        p
+    };
+    for plane in [Plane::Floor, Plane::WallX, Plane::WallY] {
+        let Some(k) = painted(plane, banded) else {
+            continue;
+        };
+        let Some(b) = bands(view, axes.axes()[k]) else {
+            continue;
+        };
+        let ([u, v], _) = spans(plane);
+        let other = if u == k { v } else { u };
+        for cell in b.cells.iter().filter(|c| c.fill) {
+            let corners = [
+                (cell.lo, -1.0),
+                (cell.hi, -1.0),
+                (cell.hi, 1.0),
+                (cell.lo, 1.0),
+            ]
+            .map(|(at, side)| {
+                let mut p = [0.0; 3];
+                p[k] = scale[k].at(at);
+                p[other] = side * edges[other];
+                to(on_plane(plane, p))
+            });
+            if let [Some(a), Some(b), Some(c), Some(d)] = corners {
+                painter.add(Shape::convex_polygon(vec![a, b, c, d], BAND, Stroke::NONE));
+            }
+        }
+    }
+    let divider = Stroke::new(DIVIDER_WIDTH, DIVIDER);
+    for k in (0..3).filter(|&k| banded[k]) {
+        let Some(b) = bands(view, axes.axes()[k]) else {
+            continue;
+        };
+        for plane in [Plane::Floor, Plane::WallX, Plane::WallY] {
+            let ([u, v], _) = spans(plane);
+            if k != u && k != v {
+                continue;
+            }
+            let other = if u == k { v } else { u };
+            for &d in &b.dividers {
+                let mut p = [0.0; 3];
+                p[k] = scale[k].at(d);
+                let mut q = p;
+                p[other] = -edges[other];
+                q[other] = edges[other];
+                line(on_plane(plane, p), on_plane(plane, q), divider);
+            }
+        }
+    }
 
     // 箱の辺: 軸ごとに、それに沿う 4 本。原点から出る 1 本は、下の軸の矢で描く。
     for k in 0..3 {
@@ -836,7 +923,6 @@ fn scaffold(
         }
     }
 
-    let scale = scales_in(view, axes, edges);
     let axes = axes.axes();
     let center = to([0.0, 0.0, 0.0]).unwrap_or(pos2(
         (area.min[0] + area.max[0]) / 2.0,
