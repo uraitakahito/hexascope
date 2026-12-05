@@ -31,14 +31,18 @@ period-year = 1y
 ## 知らせの帯と、読めない時の画面
 
 notice-failure = { $title } ({ $text }). Showing rows read at { $time }.
+notice-source-unlisted = Cannot read the source list, so showing castlist instead of { $source } from #source. Reload to read the list again.
+notice-source-dropped = { $source } from #source is not in the source list, so showing castlist.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the { $source } time limit. Shorten the period or reload later.
 failure-source-title = Cannot reach { $source }
+failure-source-unreadable-title = Cannot read the { $source } answer
 failure-connect-title = Cannot connect to the server
 failure-busy-title = Cannot read now
 failure-unreadable-title = Cannot read
 failure-connect = Cannot connect to the hexascope server
 failure-source = The server cannot ask { $source }
+failure-source-unreadable = The server rejected the { $source } answer (shape, type, size, or mismatch)
 failure-busy = The server is busy or took too long
 failure-status = The server answered { $status }
 failure-unreadable = Cannot read the server's answer

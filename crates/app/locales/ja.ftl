@@ -20,14 +20,18 @@ period-year = 1 年
 ## 知らせの帯と、読めない時の画面
 
 notice-failure = { $title }（{ $text }）。出しているのは、{ $time } に読めた行です。
+notice-source-unlisted = 源の一覧を読めないので、#source の { $source } の代わりに castlist を出しています。読み直すと、一覧も読み直します。
+notice-source-dropped = #source の { $source } は源の一覧に無いので、castlist を出しています。
 notice-cut-pages = 途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。
 notice-cut-time = 途中まで: { $source } を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
 failure-source-title = { $source } に届きません
+failure-source-unreadable-title = { $source } の答えを読めません
 failure-connect-title = サーバーにつながりません
 failure-busy-title = いまは読めません
 failure-unreadable-title = 読めません
 failure-connect = hexascope のサーバーにつながりません
 failure-source = サーバーが { $source } に聞けません
+failure-source-unreadable = サーバーが { $source } の答えを断りました（形・型・大きさ・問いとの照らしのどれか）
 failure-busy = サーバーが混んでいるか、時間がかかりすぎました
 failure-status = サーバーの答えが { $status } でした
 failure-unreadable = サーバーの答えを読めません

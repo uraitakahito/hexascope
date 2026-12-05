@@ -763,7 +763,8 @@ pub enum Failure {
     Connect,
     /// サーバーが源（castlist か外の源）に聞けなかった（`/api/frame` の 502）。
     Source,
-    /// 外の源に届いたが、サーバーが答えを断った（未だ作っていない）。
+    /// 外の源に届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
+    /// `errors.source.invalid`・`errors.source.mismatch`・`errors.source.tooLarge`。型・形・問いとの照らし・大きさ）。
     SourceUnreadable,
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
     Busy,
@@ -786,9 +787,11 @@ impl Failure {
             Failure::Source => t_args("failure-source-title", &[("source", source.into())]),
             Failure::Connect => t("failure-connect-title"),
             Failure::Busy => t("failure-busy-title"),
-            Failure::Status(_) | Failure::Unreadable | Failure::SourceUnreadable => {
-                t("failure-unreadable-title")
-            }
+            Failure::SourceUnreadable => t_args(
+                "failure-source-unreadable-title",
+                &[("source", source.into())],
+            ),
+            Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
         }
     }
 
@@ -807,19 +810,35 @@ impl Failure {
             Failure::Status(status) => {
                 t_args("failure-status", &[("status", status.to_string().into())])
             }
-            Failure::Unreadable | Failure::SourceUnreadable => t("failure-unreadable"),
+            Failure::SourceUnreadable => {
+                t_args("failure-source-unreadable", &[("source", source.into())])
+            }
+            Failure::Unreadable => t("failure-unreadable"),
         }
     }
 }
 
-/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。200 のほかは、本文を読まない。
+/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。502 は、本文の `code` で、源に届かない
+/// （[`Failure::Source`]。castlist の翻訳の `errors.upstream`・`errors.source.upstream`・知らない code・読めない本文）と、
+/// 届いたが答えを断った（[`Failure::SourceUnreadable`]）に分ける。200 と 502 のほかは、本文を読まない。
 pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
     match status {
         200 => std::str::from_utf8(body)
             .ok()
             .and_then(|text| Frame::parse(text).ok())
             .ok_or(Failure::Unreadable),
-        502 => Err(Failure::Source),
+        502 => {
+            let answer = serde_json::from_slice::<serde_json::Value>(body).ok();
+            match answer.as_ref().and_then(|a| a.get("code")?.as_str()) {
+                Some(
+                    "errors.source.type"
+                    | "errors.source.invalid"
+                    | "errors.source.mismatch"
+                    | "errors.source.tooLarge",
+                ) => Err(Failure::SourceUnreadable),
+                _ => Err(Failure::Source),
+            }
+        }
         503 => Err(Failure::Busy),
         other => Err(Failure::Status(other)),
     }

@@ -156,6 +156,15 @@ impl Dots {
     }
 }
 
+/// 入口の URL の源（`#source=<名>`）の代わりに castlist を読んでいる訳。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Fallback {
+    /// 源の一覧を読めない（読めたら、その名の源に替える）。
+    Unlisted(String),
+    /// 源の一覧に、その名が無い。
+    Dropped(String),
+}
+
 /// 画面。
 #[derive(Debug, Default)]
 pub struct App {
@@ -190,6 +199,14 @@ pub struct App {
     sources: Option<Vec<String>>,
     /// 今の源（外の源の名）。castlist なら無い。
     source: Option<String>,
+    /// 源の一覧を読み始めたか（開いて初めの 1 度）。
+    sources_asked: bool,
+    /// 源の一覧の読み直しを求められた（一覧が読めないまま、読み直した時）。
+    sources_wanted: bool,
+    /// 源の一覧を読んでいる間（[`App::sources_request`] が真を返してから、結果を渡されるまで）。
+    sources_loading: bool,
+    /// 入口の URL の源（`#source=`）の代わりに castlist を読んでいる訳（帯に出す）。
+    fallback: Option<Fallback>,
     /// 最後に描いた源の切り替えの button の中心（切り替えの名の順。描いていなければ空。`data-sources-at`）。
     source_spots: Vec<Pos2>,
     /// 読めた答えの数。図の範囲（寄せた所・動かした所）は、答えごとに初めに戻す。
@@ -413,22 +430,52 @@ impl App {
         true
     }
 
-    /// 源の一覧（`/api/sources` の名の並び。castlist が頭）を渡す（wasm の入口が開いた時に 1 度読む。読めなければ
-    /// castlist だけ）。入口の URL の源（`#source=`）が一覧に無ければ、castlist に落とす。2 つ以上なら、左の盤に源の切り替えを
-    /// 出す。
+    /// 源の一覧（`/api/sources` を今読み始めるべきなら真: 開いて初めの 1 度と、一覧が読めないまま読み直した時（「読み直す」・
+    /// 「もう 1 度」・期間の選び替え・10 分おきの読み直し）。真を返した時から、[`App::sources_loaded`] か
+    /// [`App::sources_failed`] を渡されるまでが読んでいる間で、その間と、一覧を読めた後は偽。
+    pub fn sources_request(&mut self) -> bool {
+        if self.sources.is_some()
+            || self.sources_loading
+            || (self.sources_asked && !self.sources_wanted)
+        {
+            return false;
+        }
+        self.sources_asked = true;
+        self.sources_wanted = false;
+        self.sources_loading = true;
+        true
+    }
+
+    /// 源の一覧（`/api/sources` の名の並び。castlist が頭）を渡す。2 つ以上なら、左の盤に源の切り替えを出す。入口の URL の源
+    /// （`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んでいた入口の源が一覧に
+    /// 在れば、その源に替えて読む（[`App::reselect`]）。
     pub fn sources_loaded(&mut self, names: Vec<String>) {
-        if self.source.as_ref().is_some_and(|s| !names.contains(s)) {
-            self.source = None;
+        self.sources_loading = false;
+        // 一覧が読めない間に castlist で読んでいた入口の源: 在れば、その源に替えて読む。
+        if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {
+            self.fallback = None;
+            if names.contains(&name) {
+                self.sources = Some(names);
+                self.reselect(Some(name));
+                return;
+            }
+            self.fallback = Some(Fallback::Dropped(name));
+        } else if let Some(name) = self.source.take_if(|s| !names.contains(s)) {
+            // 入口の源が一覧に無い（まだ何も読んでいないので、castlist で読み始めるだけ）。
+            self.fallback = Some(Fallback::Dropped(name));
         }
         self.sources = Some(names);
     }
 
-    /// 源の一覧を読めなかった（未だ作っていない）。
-    pub fn sources_failed(&mut self) {}
-
-    /// 源の一覧を今読み始めるべきなら真（未だ作っていない）。
-    pub fn sources_request(&mut self) -> bool {
-        false
+    /// 源の一覧を読めなかった: 一覧は無いまま（切り替えは出さない）。入口の URL の源を待っていたら、代わりに castlist で読み、
+    /// 帯に出す。一覧は、次の読み直しの時に読み直す（[`App::sources_request`]）。
+    pub fn sources_failed(&mut self) {
+        self.sources_loading = false;
+        if self.sources.is_none()
+            && let Some(name) = self.source.take()
+        {
+            self.fallback = Some(Fallback::Unlisted(name));
+        }
     }
 
     /// 今の源の名（castlist か、外の源の名）。
@@ -449,6 +496,7 @@ impl App {
             return;
         }
         self.source = source;
+        self.fallback = None;
         self.wanted = true;
         self.loaded = None;
         self.failure = None;
@@ -498,6 +546,10 @@ impl App {
             .is_none_or(|asked| now_ms.saturating_sub(asked) >= REFRESH_MS);
         if !self.wanted && !due {
             return None;
+        }
+        // 一覧が読めないまま読み直す（開いて初めの読みでない）なら、一覧も読み直す。
+        if self.asked_at.is_some() && self.sources.is_none() && !self.sources_loading {
+            self.sources_wanted = true;
         }
         self.wanted = false;
         self.loading = true;
@@ -950,6 +1002,17 @@ impl App {
         match loaded.cut {
             Some(Cut::Pages) => lines.push(t("notice-cut-pages")),
             Some(Cut::Time) => lines.push(t_args("notice-cut-time", &[("source", source.into())])),
+            None => {}
+        }
+        match &self.fallback {
+            Some(Fallback::Unlisted(name)) => lines.push(t_args(
+                "notice-source-unlisted",
+                &[("source", name.as_str().into())],
+            )),
+            Some(Fallback::Dropped(name)) => lines.push(t_args(
+                "notice-source-dropped",
+                &[("source", name.as_str().into())],
+            )),
             None => {}
         }
         if lines.is_empty() {

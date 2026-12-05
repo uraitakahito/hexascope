@@ -1,7 +1,7 @@
 //! ブラウザの入口（wasm の時だけ）。JavaScript（`boot.js`）が [`WebHandle`] を作り、canvas を渡して起こす。
 //!
-//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・源）を URL の `#` の引数から決め、開いた時に 1 度 `/api/sources`
-//! を読んで源の一覧を渡し（読めなければ castlist だけ）、空間の点の GPU の描き手を画面に渡し、
+//! ここは薄い層: 初めの状態（期間・画面・欄の割り当て・源）を URL の `#` の引数から決め、開いた時に `/api/sources`
+//! を読んで源の一覧を渡し（読めなければ、画面が求めた時（読み直し）に読み直す）、空間の点の GPU の描き手を画面に渡し、
 //! 今の時刻を画面に渡し（再生は、その時刻の差で進む）、求められたら `/api/frame`（外の源なら `?source=<名>` を付けて）を
 //! 読み、frame か訳を画面に渡す。
 //! 手伝いの種類の解説は、開いた時と読み直しの時に、`/api/config` の URL（roster の docs の `agents.json`）から直に読んで渡す
@@ -18,8 +18,7 @@ use wasm_bindgen::prelude::*;
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
 use crate::state::{
-    CASTLIST, Docs, Failure, Request, Status, hash_with_lang, read, read_config, read_docs,
-    read_sources,
+    Docs, Failure, Request, Status, hash_with_lang, read, read_config, read_docs, read_sources,
 };
 use crate::{App, theme};
 
@@ -32,8 +31,8 @@ type Inbox = Arc<Mutex<Option<Result<Frame, Failure>>>>;
 /// 解説の読みの結果の置き場。
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
 
-/// 源の一覧の置き場。
-type SourcesInbox = Arc<Mutex<Option<Vec<String>>>>;
+/// 源の一覧の読みの結果の置き場（読めなければ `None` を置く）。
+type SourcesInbox = Arc<Mutex<Option<Option<Vec<String>>>>>;
 
 /// JavaScript から起こす取っ手。
 #[wasm_bindgen]
@@ -130,8 +129,6 @@ struct Shell {
     inbox: Inbox,
     docs: DocsInbox,
     sources: SourcesInbox,
-    /// 源の一覧を読み始めたか（開いて初めの 1 度だけ読む）。
-    sources_asked: bool,
     /// `data-` の欄に書いてある状態。
     written: Option<Status>,
 }
@@ -144,12 +141,13 @@ impl eframe::App for Shell {
             Some(Err(why)) => self.app.failed(why),
             None => {}
         }
-        if !self.sources_asked {
-            self.sources_asked = true;
-            fetch_sources(self.sources.clone(), ui.ctx().clone());
+        match self.sources.lock().ok().and_then(|mut names| names.take()) {
+            Some(Some(names)) => self.app.sources_loaded(names),
+            Some(None) => self.app.sources_failed(),
+            None => {}
         }
-        if let Some(names) = self.sources.lock().ok().and_then(|mut names| names.take()) {
-            self.app.sources_loaded(names);
+        if self.app.sources_request() {
+            fetch_sources(self.sources.clone(), ui.ctx().clone());
         }
         if let Some(docs) = self.docs.lock().ok().and_then(|mut docs| docs.take()) {
             self.app.docs_loaded(docs);
@@ -201,17 +199,16 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
-/// `/api/sources` を読み、源の名の並びを `inbox` に置いて、描き直しを求める。読めなければ castlist だけ（訳は console の
-/// 警告に 1 行）。
+/// `/api/sources` を読み、源の名の並び（読めなければ無い。訳は console の警告に 1 行）を `inbox` に置いて、描き直しを求める。
 fn fetch_sources(inbox: SourcesInbox, ctx: egui::Context) {
     ehttp::fetch(ehttp::Request::get("/api/sources"), move |response| {
         let names = response
             .map_err(|e| e.to_string())
             .and_then(|r| read_sources(r.status, &r.bytes))
-            .unwrap_or_else(|error| {
-                log::warn!("源の一覧を読めない（castlist だけとみなす）: {error}");
-                vec![CASTLIST.to_owned()]
-            });
+            .inspect_err(|error| {
+                log::warn!("源の一覧を読めない（読み直しの時に読み直す）: {error}")
+            })
+            .ok();
         if let Ok(mut inbox) = inbox.lock() {
             *inbox = Some(names);
         }
