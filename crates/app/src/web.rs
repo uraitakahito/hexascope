@@ -221,7 +221,7 @@ fn fetch_docs(inbox: DocsInbox, ctx: egui::Context) {
 }
 
 /// 今の状態を、`document.body` の `data-` の欄に書く（`data-state`・`data-rows`・`data-points`・`data-view`・`data-x`・
-/// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
+/// `data-y`・`data-z`・`data-x-scale`・`data-y-scale`・`data-z-scale`・`data-align`・`data-align-note`・`data-bands`・`data-color`・`data-size`・`data-selected`・`data-renderer`・`data-drawn`・`data-probe`・
 /// `data-probe-outside`・`data-origin`・`data-window`・`data-playing`・`data-inside`・`data-listed`・`data-filter`・`data-panes`・`data-sheet`・`data-truncated`・`data-as-of`・`data-lang`・`data-docs`）。
 fn write(status: &Status) {
     let Some(body) = web_sys::window()
@@ -244,6 +244,7 @@ fn write(status: &Status) {
         ("yScale", status.y_scale.to_owned()),
         ("zScale", status.z_scale.to_owned()),
         ("align", status.align.clone()),
+        ("bands", status.bands.clone()),
         // `alignNote` は、属性の名では `data-align-note`。
         ("alignNote", status.align_note.to_owned()),
         ("color", status.color.clone()),

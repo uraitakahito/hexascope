@@ -120,6 +120,7 @@ point-hover-line = { $name }: { $value }
 
 space-axis = { $axis }: { $dim }
 space-axis-cell = { $axis }: { $dim }（1 マス { $unit }）
+space-axis-spread = { $axis }: { $dim }（名の周りに散らす）
 space-hint = 引いて回す ・ 輪で寄る ・ 2 度押すと戻す ・ 押すと選ぶ
 space-canvas = 空間の図
 space-arrow = { $axis } { $dim }

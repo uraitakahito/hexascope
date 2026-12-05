@@ -113,6 +113,8 @@ fn shown(harness: &Harness<'_, App>, label: &str) -> bool {
 /// 軸の名の部品の字（`横: リクエスト数　1 マス = 100`・`X: リクエスト数（1 マス 50）` の形）。`name` は「1 マス」の前の名。
 fn axis_label(harness: &Harness<'_, App>, name: &str) -> Option<String> {
     let heads = [format!("{name}　1 マス = "), format!("{name}（1 マス ")];
+    // カテゴリの軸の、散らしの注の付いた名。
+    let spread = format!("{name}（名の周りに散らす）");
     harness
         .query_all_by_label_contains(name)
         .filter_map(|node| {
@@ -120,7 +122,9 @@ fn axis_label(harness: &Harness<'_, App>, name: &str) -> Option<String> {
                 .value()
                 .or(node.accesskit_node().label())
         })
-        .find(|text| text == name || heads.iter().any(|h| text.starts_with(h.as_str())))
+        .find(|text| {
+            text == name || *text == spread || heads.iter().any(|h| text.starts_with(h.as_str()))
+        })
 }
 
 /// 軸の名の部品（後ろに「1 マス」の字が付いていてもよい）。
@@ -203,6 +207,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             x_scale: "",
             y_scale: "log",
             z_scale: "",
+            bands: String::new(),
             align: String::new(),
             align_note: "none",
             selected: String::new(),
@@ -325,6 +330,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             x_scale: "",
             y_scale: "log",
             z_scale: "",
+            bands: String::new(),
             align: String::new(),
             align_note: "none",
             selected: String::new(),
@@ -958,6 +964,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             x_scale: "",
             y_scale: "",
             z_scale: "log",
+            bands: "xy".to_owned(),
             align: String::new(),
             align_note: "none",
             selected: String::new(),
@@ -1009,6 +1016,59 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
     for label in ["X: 役割", "Y: 役割", "Z: リクエスト数"] {
         assert!(shown(&harness, label), "{label}");
     }
+}
+
+/// 席が `n` 人の答え（席ごとに 1 行。モデルは 2 つを回して当てる）。
+fn cast(n: usize) -> Frame {
+    let mut json = sample();
+    let ts: Vec<String> = (0..n)
+        .map(|k| format!("2026-11-27T{:02}:{:02}:00Z", k / 6, k % 6 * 10))
+        .collect();
+    json["actors"] = json!((0..n).map(|k| format!("a.{k}")).collect::<Vec<_>>());
+    let rows = json["rows"].as_object_mut().unwrap();
+    let names = ["actor", "model", "role", "key", "agent", "t"];
+    for (name, column) in rows.iter_mut() {
+        *column = match name.as_str() {
+            "t" => json!(ts),
+            "actor" => json!((0..n).collect::<Vec<_>>()),
+            "model" => json!((0..n).map(|k| k % 2).collect::<Vec<_>>()),
+            _ if names.contains(&name.as_str()) => json!(vec![0; n]),
+            _ => json!((0..n).map(|k| 1000 * (k + 1)).collect::<Vec<_>>()),
+        };
+    }
+    answer(json)
+}
+
+#[test]
+fn 空間のカテゴリの軸に帯を描き_軸の名に散らしの注_回しても替わらない() {
+    let mut harness = space(answer(sample()));
+    // 既定の割り当て: X モデル・Y 役割（名が 2 つずつ）・Z 出力トークン（数）。
+    assert_eq!(harness.state().status().bands, "xy");
+    let x = axis_label(&harness, "X: モデル").expect("X の名");
+    assert_eq!(x, "X: モデル（名の周りに散らす）");
+    let z = axis_label(&harness, "Z: 出力トークン").expect("Z の名");
+    assert!(!z.contains("散らす"), "{z}");
+    // 回しても寄っても、帯の軸は替わらない（既定の目で量る）。
+    turned(&mut harness);
+    wheel_at(&mut harness, MIDDLE, 400.0);
+    assert_eq!(harness.state().status().bands, "xy");
+}
+
+#[test]
+fn 空間の名の多い軸には帯を描かないが_注は出す() {
+    let mut app = App::starting("#view=space&x=actor&y=model&z=cost");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&cast(40));
+    let many = harness(app);
+    // 席 40 人の X は区画が細いので描かない。モデル 2 つの Y は描く。
+    assert_eq!(many.state().status().bands, "y");
+    assert!(shown(&many, "X: 席（名の周りに散らす）"));
+    // 席が 3 人なら描く。
+    let mut app = App::starting("#view=space&x=actor&y=model&z=cost");
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&cast(3));
+    let few = harness(app);
+    assert_eq!(few.state().status().bands, "xy");
 }
 
 #[test]
