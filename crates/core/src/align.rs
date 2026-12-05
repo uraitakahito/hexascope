@@ -196,7 +196,7 @@ mod tests {
 
     /// 使用量の frame の列（行は無い）。軸の単位を引く。
     fn u() -> View {
-        View::new(&Answer::default())
+        View::of_answer(&Answer::default())
     }
 
     /// 使用量の frame の、id の列の軸。
@@ -232,7 +232,7 @@ mod tests {
             a.rows.turns.push(turns);
             a.rows.max_context.push(context);
         }
-        View::new(&a)
+        View::of_answer(&a)
     }
 
     /// 入力 0〜640・出力 0〜340k（等間隔だと横が 1/500 に潰れる組）・cache 読み 1k〜1M・文脈の長さ 10k〜100k。

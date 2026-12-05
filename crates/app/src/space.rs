@@ -1035,7 +1035,7 @@ mod tests {
 
     #[test]
     fn 点を送り直すのは_答えか割り当てが替わった後の初めの枚だけ() {
-        let view = View::new(&answer());
+        let view = View::from_frame(&hexascope_core::usage_frame(&answer(), None));
         let mut room = Room::new(SpaceSlots::default());
         let fresh = |room: &mut Room| {
             dots(
@@ -1108,7 +1108,7 @@ mod tests {
         // （CPU の決め（時刻の無い点は窓の外）と同じ）。
         // 時刻の在る点は、期間の初めからの秒。
         let dots = Dots::new(
-            &View::new(&answer()),
+            &View::from_frame(&hexascope_core::usage_frame(&answer(), None)),
             &SpaceSlots::default(),
             lens,
             &[],

@@ -6,14 +6,13 @@
 //! 画面（egui）を持たない純な計算。描くのは `crates/app`。
 use time::OffsetDateTime;
 
-use crate::bridge::frame_of;
 use crate::dim::{Axis, Kind, Spacing, Unit};
-use crate::frame::{Decimals, Field, FieldType, Frame};
+use crate::frame::{Decimals, Field, FieldType, Frame, Role};
 use crate::points::{self, Merged, MergedColumn};
-use crate::rows::{Answer, NO_NAME};
+use crate::rows::NO_NAME;
 use crate::timeline::{self, Bars, Span};
 
-/// 使用量の frame の列の、log の軸の下の端（列の `floor`。値は [`frame_of`] の列の記述が持ち、ここは試験と説明のための写し）。
+/// 使用量の frame の列の、log の軸の下の端（列の `floor`。値は [`crate::usage_frame`] の列の記述が持ち、ここは試験と説明のための写し）。
 /// 金額（USD）。
 pub const COST_FLOOR: f64 = 0.001;
 
@@ -438,6 +437,15 @@ impl<C: ColumnRef> AxisRef for (C, Spacing) {
     }
 }
 
+/// 点のまとめの鍵（[`View::key`]）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    /// 時刻の列の枠の番号（`bucket` の無い・`key` の列の無い frame では点の時刻。どちらも無ければ無い）。
+    pub slot: Option<i64>,
+    /// `key` の印の列（frame の並び。隠した列も含む）の、点の値の字。
+    pub names: Vec<String>,
+}
+
 /// frame 1 つぶんの、図への写し。
 ///
 /// 列は、番号か id で引く（[`ColumnRef`]・[`AxisRef`]）。frame に無い列は、どの写しも無い列の値（座標 0・幅 0 から 1・
@@ -457,11 +465,6 @@ pub struct View {
 }
 
 impl View {
-    /// 答えから作る（仮の橋 [`frame_of`] で使用量の frame にして、[`View::from_frame`]）。
-    pub fn new(answer: &Answer) -> Self {
-        Self::from_frame(&frame_of(answer))
-    }
-
     /// frame から作る（行を列の印のとおりに束ね（[`points::merge`]）、カテゴリの並びを決め、列ごとの幅を量る）。
     pub fn from_frame(frame: &Frame) -> Self {
         let merged = points::merge(frame);
@@ -508,11 +511,34 @@ impl View {
         self.merged.t_ms.get(i).copied().flatten()
     }
 
+    /// 点 `i` の鍵（点のまとめの鍵: 時刻の列の枠と、`key` の印の列（隠した列も含む）の値の字）。読み直しで点の並びが
+    /// ずれても、同じ鍵の点は同じ点（選んだ点の引き直し・空間の散らしが使う）。無い点は無い。
+    ///
+    /// 枠は、時刻の列の `bucket` の枠の番号（UTC の 1970-01-01 から数える）。`bucket` も `key` の列も無い frame（行ごとに
+    /// 1 点）は、点の時刻を枠の代わりにする。`key` の列が在って `bucket` の無い frame は、時刻で束ねないので、枠を持たない。
+    pub fn key(&self, i: usize) -> Option<Key> {
+        if i >= self.len() {
+            return None;
+        }
+        let keys: Vec<usize> = (0..self.fields.len())
+            .filter(|c| self.fields[*c].key)
+            .collect();
+        let slot = match self.bucket_ms().filter(|ms| *ms > 0) {
+            Some(ms) => self.t_ms(i).map(|t| t.div_euclid(ms)),
+            None if keys.is_empty() => self.t_ms(i),
+            None => None,
+        };
+        Some(Key {
+            slot,
+            names: keys.into_iter().map(|c| self.text(c, i)).collect(),
+        })
+    }
+
     /// 時刻の列の、束ねる枠の長さ（ミリ秒）。時刻の列か枠が無ければ無い。
     pub fn bucket_ms(&self) -> Option<i64> {
         self.fields
             .iter()
-            .find(|field| field.role == crate::frame::Role::Time)
+            .find(|field| field.role == Role::Time)
             .and_then(|field| field.bucket_ms)
     }
 
@@ -976,11 +1002,50 @@ fn written(field: &Field, x: f64) -> String {
     }
 }
 
+/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。席の id の表が無い答えは、席の名を id にする
+/// （行を足しても id が替わらない。名の同じ別の席を見る試験は、id の表を自分で書く）。
+#[cfg(test)]
+impl View {
+    pub(crate) fn of_answer(answer: &crate::rows::Answer) -> Self {
+        let mut answer = answer.clone();
+        if answer.actor_ids.is_empty() {
+            answer.actor_ids = answer.actors.clone();
+        }
+        Self::from_frame(&crate::usage_frame(&answer, None))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::legacy::{FRAME_SECONDS, Point, merge};
-    use crate::rows::Columns;
+    use crate::rows::{Answer, Columns};
+
+    /// まとめた点の、決まった欄の形（名は答えの名の表への番号、額は µ$）。写しの点を、これにして比べる（[`merge`]）。
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    struct Point {
+        t_ms: i64,
+        actor: u32,
+        model: u32,
+        role: u32,
+        key: u32,
+        agent: u32,
+        cost_micro_usd: i64,
+        input_tokens: i64,
+        output_tokens: i64,
+        cache_read_tokens: i64,
+        cache_write_tokens: i64,
+        cache_read_cost_micro_usd: i64,
+        cache_write_cost_micro_usd: i64,
+        output_cost_micro_usd: i64,
+        input_cost_micro_usd: i64,
+        turns: i64,
+        max_context: i64,
+    }
+
+    /// 答えを使用量の frame にして束ねた点（[`points_of`] の形）。
+    fn merge(a: &Answer) -> Vec<Point> {
+        points_of(&View::of_answer(a), a)
+    }
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
     #[derive(Clone, Copy)]
@@ -1061,7 +1126,7 @@ mod tests {
         i64::try_from(t.unix_timestamp_nanos() / 1_000_000).unwrap()
     }
 
-    /// 写しの点を、今の画面のまとめ方の点の形（名は答えの名の表の番号、額は µ$）にする（[`merge`] と比べる。名は表に 1 度ずつ）。
+    /// 写しの点を、[`Point`] の形（名は答えの名の表の番号、額は µ$）にする（名は表に 1 度ずつ）。
     fn points_of(view: &View, a: &Answer) -> Vec<Point> {
         let name = |table: &[String], dim: &str, i: usize| {
             u32::try_from(table.iter().position(|n| *n == view.text(dim, i)).unwrap()).unwrap()
@@ -1193,10 +1258,9 @@ mod tests {
             points[1..].iter().map(|p| p.agent).collect::<Vec<_>>(),
             [0, 0, 0, 1]
         );
-        assert_eq!(FRAME_SECONDS, 600);
-        // 画面の写しも、まとめた点を持つ。
-        assert_eq!(points_of(&View::new(&a), &a), points);
-        assert_eq!(View::new(&a).len(), 5);
+        // 時の枠は 10 分。
+        assert_eq!(View::of_answer(&a).bucket_ms(), Some(600_000));
+        assert_eq!(View::of_answer(&a).len(), 5);
     }
 
     #[test]
@@ -1244,7 +1308,7 @@ mod tests {
         assert_eq!(points[0].actor, 0);
         // 行の無い答え。
         assert!(merge(&Answer::default()).is_empty());
-        assert!(View::new(&Answer::default()).is_empty());
+        assert!(View::of_answer(&Answer::default()).is_empty());
         assert_eq!(Columns::default().len(), 0);
     }
 
@@ -1285,7 +1349,7 @@ mod tests {
 
     #[test]
     fn カテゴリの並びは_金額の合計が大きい順_同じ額なら名の順_座標は並びの番号() {
-        let view = View::new(&four_models());
+        let view = View::of_answer(&four_models());
         assert_eq!(view.categories("model"), ["m-b", "m-c", "m-a", "m-d"]);
         // 点は行の順（m-a・m-c・m-b・m-b・m-d）。
         let at: Vec<f64> = (0..view.len()).map(|i| view.value("model", i)).collect();
@@ -1344,7 +1408,7 @@ mod tests {
                 ..BASE
             },
         ]);
-        let view = View::new(&a);
+        let view = View::of_answer(&a);
         assert_eq!(view.len(), 5);
         close(
             view.value("time", 0),
@@ -1396,7 +1460,7 @@ mod tests {
                 ..BASE
             },
         ]);
-        let view = View::new(&a);
+        let view = View::of_answer(&a);
         let (lo, hi) = view.range("cost");
         close(lo, 0.0);
         close(hi, 2.0);
@@ -1405,7 +1469,7 @@ mod tests {
         assert_eq!(view.range("turns"), (-0.5, 0.5));
         let t = ms(BASE.t) as f64 / 1000.0;
         assert_eq!(view.range("time"), (t - 0.5, t + 0.5));
-        let empty = View::new(&Answer::default());
+        let empty = View::of_answer(&Answer::default());
         for dim in ["time", "cost", "maxContext"] {
             assert_eq!(empty.range(dim), (0.0, 1.0), "{dim:?}");
         }
@@ -1445,7 +1509,7 @@ mod tests {
 
     #[test]
     fn 等間隔の金額の字は刻みまで書き_負は符号を先に書く() {
-        let view = View::new(&answer(&[BASE]));
+        let view = View::of_answer(&answer(&[BASE]));
         let linear = ("cost", Spacing::Linear);
         assert_eq!(view.tick_by(linear, 10.5, 0.5), "$10.5");
         assert_eq!(view.tick_by(linear, -0.5, 0.5), "-$0.5");
@@ -1490,7 +1554,7 @@ mod tests {
 
     #[test]
     fn 目盛りの字_カテゴリは名_時刻は月日と時分_金額は_ドルの短い字_数は短い字() {
-        let view = View::new(&four_models());
+        let view = View::of_answer(&four_models());
         // カテゴリ: 番号ちょうどの所だけ名を出す（間と外は空）。
         assert_eq!(view.tick("model", 0.0), "m-b");
         assert_eq!(view.tick("model", 3.0), "m-d");
@@ -1549,7 +1613,7 @@ mod tests {
                 ..BASE
             })
             .collect();
-        let view = View::new(&answer(&rows));
+        let view = View::of_answer(&answer(&rows));
         assert_eq!(view.categories("key"), names);
         for (i, color) in PALETTE.iter().enumerate() {
             assert_eq!(view.color("key", i), *color, "{i}");
@@ -1584,7 +1648,7 @@ mod tests {
                 ..BASE
             },
         ]);
-        let view = View::new(&a);
+        let view = View::of_answer(&a);
         assert_eq!(view.radius("outputTokens", 0), RADIUS_MIN);
         // log の座標の真ん中。
         assert_eq!(view.radius("outputTokens", 1), radius(0.5));
@@ -1627,7 +1691,7 @@ mod tests {
                 ..BASE
             },
         ]);
-        let view = View::new(&a);
+        let view = View::of_answer(&a);
         assert_eq!(PER_RESPONSE_FLOOR, 0.0001);
         assert!(
             view.log("costPerResponse")
@@ -1654,7 +1718,7 @@ mod tests {
 
     #[test]
     fn 金額の内訳の_log_の座標は_百万分の_1_ドルまで寄せずに置く() {
-        let view = View::new(&answer(&[
+        let view = View::of_answer(&answer(&[
             R {
                 parts: [500_000, 1, 0, 2],
                 ..BASE
@@ -1712,7 +1776,7 @@ mod tests {
                 ..BASE
             },
         ]);
-        let view = View::new(&a);
+        let view = View::of_answer(&a);
         assert_eq!(view.text("time", 0), "2026-11-22 10:05");
         assert_eq!(view.text("model", 0), "m-big");
         assert_eq!(view.text("role", 0), "software-engineer");
@@ -1754,7 +1818,7 @@ mod tests {
 
     #[test]
     fn カテゴリの軸の目盛りは_番号ちょうどの所だけ() {
-        let view = View::new(&answer(&[
+        let view = View::of_answer(&answer(&[
             R {
                 model: "m1",
                 cost: 3,
@@ -1784,7 +1848,7 @@ mod tests {
 
     #[test]
     fn 時刻の軸の目盛りは_utc_の切りのよい所_幅で刻みを替える() {
-        let view = View::new(&answer(&[BASE]));
+        let view = View::of_answer(&answer(&[BASE]));
         let at = |t: &str| ms(t) as f64 / 1000.0;
         let (hour, day) = (3600.0, 86_400.0);
         // 7 日の幅: 太い線は 1 日ごと（UTC の 0 時）、細い線は 6 時間ごと（0 時は太い線だけ）。
@@ -1872,7 +1936,7 @@ mod tests {
 
     #[test]
     fn 時刻の軸の目盛りの数には上限が在り_広すぎる幅と狭すぎる幅は図に任せる() {
-        let view = View::new(&answer(&[BASE]));
+        let view = View::of_answer(&answer(&[BASE]));
         let at = |t: &str| ms(t) as f64 / 1000.0;
         // どれだけ引いても（幅を広げても）、目盛りを作りすぎない・終わる。
         for width in [1e9, 1e12, 1e15, 1e20, 1e300] {
@@ -1905,7 +1969,7 @@ mod tests {
 
     #[test]
     fn 等間隔の数の欄と_幅の無い時刻は_目盛りを図に任せる() {
-        let view = View::new(&answer(&[BASE]));
+        let view = View::of_answer(&answer(&[BASE]));
         // log の欄は答える（下の log_marks の試験）。等間隔の数の欄（文脈の長さ）は、図の既定の刻みに任せる。
         assert!(view.marks("cost", -3.0, 2.0).is_some());
         assert!(view.marks("turns", 0.0, 2.0).is_some());
@@ -2014,7 +2078,7 @@ mod tests {
 
     #[test]
     fn log_の欄は_view_の_marks_が答え_字を書くかは_labelled_と同じ() {
-        let view = View::new(&answer(&[BASE]));
+        let view = View::of_answer(&answer(&[BASE]));
         let (lo, hi) = (-3.0, 2.0);
         let marks = view.marks("cost", lo, hi).expect("log の欄は答える");
         assert_eq!(triples(&marks), triples(&log_marks(lo, hi).unwrap()));
@@ -2032,7 +2096,7 @@ mod tests {
 
     #[test]
     fn 等間隔の刻み方は_値そのものを座標にし_0_も寄せず_幅も字も目盛りも刻み方ごと() {
-        let view = View::new(&answer(&[
+        let view = View::of_answer(&answer(&[
             R {
                 actor: "a",
                 cost: 20_000_000,
@@ -2094,7 +2158,7 @@ mod tests {
 
     #[test]
     fn 絞りの字は_カテゴリの名のどれかに含めば合い_大文字小文字を見ない() {
-        let view = View::new(&answer(&[
+        let view = View::of_answer(&answer(&[
             R {
                 actor: "t-sf5x-swe.1",
                 model: "claude-opus-5-5",
@@ -2134,7 +2198,7 @@ mod tests {
 
     #[test]
     fn 絞りは名を_1_度だけ引き_無しの印には合わず_日本語と前後の空白も見る() {
-        let view = View::new(&answer(&[
+        let view = View::of_answer(&answer(&[
             R {
                 actor: "swe.1",
                 model: "claude-opus-5-5",
@@ -2352,7 +2416,7 @@ mod tests {
         );
         assert_eq!(view.kind(5), None, "無い列");
         // 使用量の frame の欄の選びは、今までの 18 の欄（段 1-4 までの欄の並び）。
-        let usage = View::new(&Answer::default());
+        let usage = View::of_answer(&Answer::default());
         let ids: Vec<&str> = usage
             .choices()
             .into_iter()
@@ -2403,13 +2467,14 @@ mod tests {
 
     #[test]
     fn 名の同じ_2_つの席は_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
-        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えの席の表に同じ名が 2 つ。橋は表の番号を、隠した id の列
-        // `actorId` にする）。席は id で束ねるので 2 点。名の列 `actor` のカテゴリ（凡例・軸の並び・色）は名で引くので 1 つ
-        // （段 1-3a までの画面は、席の表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
+        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えの席の表に同じ名が 2 つ。翻訳は castlist のアクターの id を、
+        // 隠した id の列 `actorId` にする）。席は id で束ねるので 2 点。名の列 `actor` のカテゴリ（凡例・軸の並び・色）は
+        // 名で引くので 1 つ（段 1-3a までの画面は、席の表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
         let mut a = answer(&[BASE, BASE]);
         a.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
+        a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
         a.rows.actor = vec![0, 1];
-        let view = View::new(&a);
+        let view = View::of_answer(&a);
         assert_eq!(view.len(), 2);
         assert_eq!(view.categories("actor"), ["se.1"]);
         assert_eq!(view.text("actor", 0), view.text("actor", 1));
@@ -2418,7 +2483,7 @@ mod tests {
 
     #[test]
     fn 使用量の_frame_の欄の種類と既定の刻み方と単位() {
-        let view = View::new(&Answer::default());
+        let view = View::of_answer(&Answer::default());
         let tokens = Some(Unit::Ucum("{token}"));
         let usd = Some(Unit::Currency("USD"));
         let table = [

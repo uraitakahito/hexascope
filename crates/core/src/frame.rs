@@ -201,7 +201,7 @@ pub struct Hints {
     pub scatter: Slots,
     /// 空間の初めの割り当て。
     pub space: Slots,
-    /// 主の量（`measure` の列の番号）。
+    /// 主の量（隠していない `measure` の列の番号）。
     pub primary: Option<usize>,
     /// 名の欄に結ぶ解説。
     pub explain: Option<Explain>,
@@ -1335,7 +1335,8 @@ fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
     Hints {
         scatter: slots("scatter", false),
         space: slots("space", true),
-        primary: find(obj.get("primary"), Some(Role::Measure)),
+        // 主の量は、隠していない measure の列（時の帯・カテゴリの並び・表の並べ替えが同じ列を使う。表に出ない列で並べない）。
+        primary: find(obj.get("primary"), Some(Role::Measure)).filter(|i| !fields[*i].hidden),
         explain,
         views,
     }

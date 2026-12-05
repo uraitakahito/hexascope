@@ -408,42 +408,28 @@ fn mix(mut x: u64) -> u64 {
 
 /// 点 `i` の、軸 `axis`（0・1・2）でのカテゴリの散らし（番号の単位。±[`SPREAD`] / 2 の内）。無い点・無い軸は 0。
 ///
-/// 点のまとめの鍵の字（席の名・時刻の列の束ねの枠（使用量の frame は 10 分。枠の無い frame は点の時刻）・モデル名・
-/// 手伝いの種類の名。表への番号でなく名そのもの）と軸の印から決まる。名は id（`actor`・`model`・`agent`）の列で引き、無い
-/// 列は空の名。時刻の無い点（時刻の列の無い frame）は、枠を見ない。席は、隠した鍵の id（`actorId`）でなく名で引く（橋の
-/// id は答えの中の番号で、読み直しで替わりうるため。段 1-8 で server の翻訳が本当の id を送ってから、列の鍵で引くように
-/// 替える）。
+/// 点のまとめの鍵（[`View::key`]: 時刻の列の枠と、`key` の印の列（隠した列も含む）の値の字。表への番号でなく名そのもの）と
+/// 軸の印から決まる。だから、鍵の違う点は、同じカテゴリでも（時刻の列の無い frame でも）散らしが違う。
 /// 点の並びの位置や表の番号には因らないので、読み直しで行が増えても、散らし（番号の周りのずれ）は替わらない。
-/// ただし箱の中の位置そのものは、答えに依って動きうる（カテゴリの並びは金額の大きい順で、順が入れ替われば帯ごと動き、
+/// ただし箱の中の位置そのものは、答えに依って動きうる（カテゴリの並びは主の量の大きい順で、順が入れ替われば帯ごと動き、
 /// 名が増えれば軸の幅が替わる。数の欄は、新しい最大の値で幅が替わる）。
 pub fn spread(view: &View, i: usize, axis: usize) -> f64 {
-    if i >= view.len() {
-        return 0.0;
-    }
     let Ok(axis) = u8::try_from(axis) else {
         return 0.0;
     };
     if axis >= 3 {
         return 0.0;
     }
-    // 時刻の列の束ねの枠の番号（枠の無い frame では時刻そのもの。時刻の無い点は無い）。
-    let frame = view
-        .t_ms(i)
-        .map(|t_ms| view.bucket_ms().map_or(t_ms, |ms| t_ms.div_euclid(ms)));
-    let (actor, model, agent) = (
-        view.text("actor", i),
-        view.text("model", i),
-        view.text("agent", i),
-    );
-    // 名と名の間に 0xFF（UTF-8 の字に出ない byte）を挟み、名の切れ目を違えた鍵が同じ並びにならないようにする。
-    let bytes = [axis, 0xff]
-        .into_iter()
-        .chain(actor.bytes())
-        .chain([0xff])
-        .chain(frame.into_iter().flat_map(i64::to_le_bytes))
-        .chain(model.bytes())
-        .chain([0xff])
-        .chain(agent.bytes());
+    let Some(key) = view.key(i) else {
+        return 0.0;
+    };
+    // 枠の有無の印と、名と名の間に 0xFF（UTF-8 の字に出ない byte）を挟み、名の切れ目を違えた鍵が同じ並びにならないようにする。
+    let mut bytes = vec![axis, 0xff, u8::from(key.slot.is_some())];
+    bytes.extend(key.slot.into_iter().flat_map(i64::to_le_bytes));
+    for name in &key.names {
+        bytes.push(0xff);
+        bytes.extend(name.bytes());
+    }
     // 上の 53 bit を、0 から 1 の手前の値にする（f64 の仮数に収まる）。
     let u = (mix(fnv1a(bytes)) >> 11) as f64 / (1u64 << 53) as f64;
     (u - 0.5) * SPREAD
@@ -721,7 +707,7 @@ mod tests {
 
     /// 使用量の frame の軸（列は id で引く。列の並びは答えに依らない）。
     fn a(axis: impl AxisRef) -> Axis {
-        View::new(&Answer::default()).axis(axis)
+        View::of_answer(&Answer::default()).axis(axis)
     }
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
@@ -1136,7 +1122,7 @@ mod tests {
     #[test]
     fn 目盛りの字が同じなら_字は_1_つだけ() {
         // 点が 1 つ: 時刻の幅は 1 秒で、目盛りはどれも同じ時刻の字になる。
-        let view = View::new(&answer(&[BASE]));
+        let view = View::of_answer(&answer(&[BASE]));
         let scale = scales(
             &view,
             Axes {
@@ -1211,7 +1197,7 @@ mod tests {
 
     #[test]
     fn 点の_3d_の位置は箱の内に収まる() {
-        let view = View::new(&answer(&many(30)));
+        let view = View::of_answer(&answer(&many(30)));
         let all = [
             Axes {
                 x: a("model"),
@@ -1238,7 +1224,7 @@ mod tests {
 
     #[test]
     fn 数の欄は_幅の両端が箱の壁_幅の無い欄と空の答えでも_panic_しない() {
-        let view = View::new(&answer(&many(10)));
+        let view = View::of_answer(&answer(&many(10)));
         let axes = Axes {
             x: a("cost"),
             y: a("outputTokens"),
@@ -1253,10 +1239,10 @@ mod tests {
         // log の欄（出力トークン）は log の座標で並ぶ: 10・100・… の真ん中あたりは、真ん中より上。
         assert!(points[4][1] > 0.0, "{:?}", points[4]);
         // 点が 1 つ（どの数の欄も幅が無い）: 真ん中。
-        let one = View::new(&answer(&[BASE]));
+        let one = View::of_answer(&answer(&[BASE]));
         assert_eq!(positions(&one, axes), [[0.0, 0.0, 0.0]]);
         // 空の答え。
-        let empty = View::new(&Answer::default());
+        let empty = View::of_answer(&Answer::default());
         assert!(positions(&empty, axes).is_empty());
         let cats = Axes {
             x: a("model"),
@@ -1269,7 +1255,7 @@ mod tests {
 
     #[test]
     fn 原点は_どの欄と刻み方を割り当てても_3_本の軸の幅のいちばん小さい端が写る角() {
-        let view = View::new(&answer(&many(10)));
+        let view = View::of_answer(&answer(&many(10)));
         for dim in view.choices() {
             for spacing in Spacing::ALL {
                 let axis = Axis::new(dim, spacing);
@@ -1289,7 +1275,7 @@ mod tests {
 
     #[test]
     fn 軸の写し_幅の両端が箱の壁_数でない値と幅の無い写しでも箱の内() {
-        let view = View::new(&answer(&many(10)));
+        let view = View::of_answer(&answer(&many(10)));
         let axes = Axes {
             x: a("model"),
             y: a("cost"),
@@ -1338,7 +1324,7 @@ mod tests {
 
     #[test]
     fn カテゴリの欄は_番号の位置の周りに散らす_隣の番号とは混ざらない() {
-        let view = View::new(&answer(&many(30)));
+        let view = View::of_answer(&answer(&many(30)));
         let axes = Axes {
             x: a("model"),
             y: a("role"),
@@ -1380,18 +1366,13 @@ mod tests {
         assert_eq!(spread(&view, 0, 3), 0.0);
     }
 
-    /// 点 `i` のまとめの鍵の字（席・時刻・モデル・手伝いの種類）。
-    fn key_of(view: &View, i: usize) -> (String, i64, String, String) {
-        (
-            view.text("actor", i),
-            view.t_ms(i).unwrap(),
-            view.text("model", i),
-            view.text("agent", i),
-        )
+    /// 点 `i` のまとめの鍵。
+    fn key_of(view: &View, i: usize) -> crate::view::Key {
+        view.key(i).unwrap()
     }
 
     #[test]
-    fn 散らしは点のまとめの鍵の字で決まり_行を足しても前から在った点は動かない() {
+    fn 散らしは点のまとめの鍵で決まり_行を足しても前から在った点は動かない() {
         let rows = many(12);
         // 足す行: 前から在るモデル・役割・手伝いの種類で、新しい席。金額は 0（カテゴリの並びを変えない）。
         let extra = R {
@@ -1399,8 +1380,8 @@ mod tests {
             model: "m-b",
             ..BASE
         };
-        let base = View::new(&answer(&rows));
-        let again = View::new(&answer(&rows));
+        let base = View::of_answer(&answer(&rows));
+        let again = View::of_answer(&answer(&rows));
         let axes = Axes {
             x: a("model"),
             y: a("role"),
@@ -1411,8 +1392,8 @@ mod tests {
             positions(&again, axes),
             "2 度作って同じ"
         );
-        let front = View::new(&answer(&[&[extra][..], &rows].concat()));
-        let back = View::new(&answer(&[&rows[..], &[extra]].concat()));
+        let front = View::of_answer(&answer(&[&[extra][..], &rows].concat()));
+        let back = View::of_answer(&answer(&[&rows[..], &[extra]].concat()));
         for other in [&front, &back] {
             assert_eq!(other.len(), base.len() + 1);
             let points = positions(other, axes);
@@ -1486,7 +1467,7 @@ mod tests {
 
     #[test]
     fn カテゴリの目盛りは名ごとに_並びの前ほど優先() {
-        let view = View::new(&answer(&many(30)));
+        let view = View::of_answer(&answer(&many(30)));
         let axes = Axes {
             x: a("model"),
             y: a("cost"),
@@ -1508,7 +1489,7 @@ mod tests {
 
     #[test]
     fn 数の目盛り_log_の欄は_10_倍ごとと_2_から_9_倍の細い線_等間隔は切りのよい数() {
-        let view = View::new(&answer(&many(10)));
+        let view = View::of_answer(&answer(&many(10)));
         // 出力トークンは 10 から 100 まで（log の座標で 1 から 2）。
         let axes = Axes {
             x: a("outputTokens"),
@@ -1603,7 +1584,7 @@ mod tests {
 
     #[test]
     fn 等間隔の金額の小さな幅でも_目盛りの字は残り_値と合う() {
-        let view = View::new(&answer(&many(3)));
+        let view = View::of_answer(&answer(&many(3)));
         let linear = a(("cost", Spacing::Linear));
         for (lo, hi) in [
             (0.001, 0.2),
@@ -1631,7 +1612,7 @@ mod tests {
     #[test]
     fn log_の幅が狭く_目盛りを答えない時は_幅を_4_つに割り_字を書く() {
         // 回の数が 3.2 から 3.8 ほど（log の座標で 0.5〜0.58。1〜9 倍の所が無い）。
-        let view = View::new(&answer(&many(3)));
+        let view = View::of_answer(&answer(&many(3)));
         let scale = Scale {
             lo: 3.2f64.log10(),
             hi: 3.8f64.log10(),
@@ -1644,7 +1625,7 @@ mod tests {
 
     #[test]
     fn 時刻の目盛りは_太い線ほど優先() {
-        let view = View::new(&answer(&[
+        let view = View::of_answer(&answer(&[
             BASE,
             R {
                 t: "2026-11-29T10:05:00Z",
@@ -1675,7 +1656,7 @@ mod tests {
 
     #[test]
     fn 目盛りは空の答え_数でない写しでも_panic_しない() {
-        let empty = View::new(&Answer::default());
+        let empty = View::of_answer(&Answer::default());
         let s = Scale {
             lo: -0.5,
             hi: 0.5,
@@ -1800,7 +1781,7 @@ mod tests {
     #[test]
     fn そろえた辺は_1_単位を同じ長さにし_今の辺を越えない() {
         // 出力 10〜100（幅 90）・文脈の長さ 0〜900（幅 900）・金額 0.001〜0.012。
-        let view = View::new(&answer(&many(10)));
+        let view = View::of_answer(&answer(&many(10)));
         let axes = tokens(Spacing::Linear);
         let w = |k: usize| crate::align::width(&view, axes.axes()[k]);
         let e = edges(&view, axes, [true, true, false]);
@@ -1828,7 +1809,7 @@ mod tests {
 
     #[test]
     fn 辺は_どの割り当てでも今の箱の内_短い方は限りまで() {
-        let view = View::new(&answer(&many(12)));
+        let view = View::of_answer(&answer(&many(12)));
         for spacing in Spacing::ALL {
             for on in [
                 [true, true, true],
@@ -1851,13 +1832,13 @@ mod tests {
             EXTENT
         );
         // 点が無い時は、どの軸も幅 1（0〜1）なので、3 本とも Z の今の辺の長さ。
-        let empty = View::new(&answer(&[]));
+        let empty = View::of_answer(&answer(&[]));
         assert_eq!(
             edges(&empty, tokens(Spacing::Linear), [true, true, true]),
             [EXTENT[2]; 3]
         );
         // 幅が 1000 倍違えば、狭い軸は限りの長さ。
-        let squash = View::new(&answer(&[
+        let squash = View::of_answer(&answer(&[
             R {
                 output: 1,
                 context: 1,
@@ -1878,7 +1859,7 @@ mod tests {
 
     #[test]
     fn 今の辺を渡せば_今と同じ写しと位置() {
-        let view = View::new(&answer(&many(9)));
+        let view = View::of_answer(&answer(&many(9)));
         for spacing in Spacing::ALL {
             let axes = tokens(spacing);
             assert_eq!(scales_in(&view, axes, EXTENT), scales(&view, axes));
@@ -1895,7 +1876,7 @@ mod tests {
 
     #[test]
     fn 刻みを決めた目盛りと_決めない目盛り() {
-        let view = View::new(&answer(&many(10)));
+        let view = View::of_answer(&answer(&many(10)));
         let axis = a(("maxContext", Spacing::Linear));
         let scale = scales(&view, tokens(Spacing::Linear))[1];
         // 決めない時は今の目盛り（0〜900 は 100 ごと）。

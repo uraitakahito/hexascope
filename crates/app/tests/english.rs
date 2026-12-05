@@ -12,8 +12,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
-use hexascope_app::{App, Lang, Start, i18n, usage};
-use hexascope_core::Answer;
+use hexascope_app::{App, Lang, i18n, usage};
+use hexascope_core::{Answer, Frame, usage_frame};
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -64,14 +64,18 @@ fn single() -> Value {
     json
 }
 
-fn answer(json: Value) -> Answer {
-    serde_json::from_value(json).unwrap()
+/// 使用量の答えの JSON（`Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする（席の id は席の名、解説の
+/// 結びは解説の見本の URL）。
+fn answer(json: Value) -> Frame {
+    let mut answer: Answer = serde_json::from_value(json).unwrap();
+    answer.actor_ids = answer.actors.clone();
+    usage_frame(&answer, Some("https://docs.example/roster/agents.json"))
 }
 
 /// `app` に答えを渡して、`width` × 800 の枠に載せる。
 fn shown_with(mut app: App, json: Value, width: f32) -> Harness<'static, App> {
     assert!(app.poll(NOW).is_some());
-    app.loaded(answer(json));
+    app.loaded(&answer(json));
     let mut harness = Harness::builder()
         .with_size(egui::vec2(width, 800.0))
         .allow_missing_glyphs()
@@ -81,11 +85,7 @@ fn shown_with(mut app: App, json: Value, width: f32) -> Harness<'static, App> {
 }
 
 fn english(hash: &str, json: Value, width: f32) -> Harness<'static, App> {
-    shown_with(
-        App::starting(Start::parse(hash, usage())).with_lang(Lang::En),
-        json,
-        width,
-    )
+    shown_with(App::starting(hash).with_lang(Lang::En), json, width)
 }
 
 /// その字の部品が在るか（名か値）。
@@ -107,11 +107,7 @@ fn anywhere(harness: &Harness<'_, App>, text: &str) -> bool {
 
 #[test]
 fn 上の帯の切り替えで_英語と日本語を行き来し_割り当てと選びは保つ() {
-    let mut harness = shown_with(
-        App::starting(Start::parse("#color=role", usage())),
-        sample(),
-        1280.0,
-    );
+    let mut harness = shown_with(App::starting("#color=role"), sample(), 1280.0);
     assert_eq!(harness.state().lang(), Lang::Ja);
     assert!(has(&harness, "読み直す"));
     assert_eq!(harness.state().status().lang, "ja");

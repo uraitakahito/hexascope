@@ -3,17 +3,20 @@
 use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
 use hexascope_core::frame::{self, Role, ViewName};
-use hexascope_core::{AgentDocs, Answer, Axes, Axis, ColumnRef, Kind, Spacing, View, Window};
+use hexascope_core::{
+    AgentDocs, Answer, Axes, Axis, ColumnRef, Frame, Key, Kind, Spacing, View, Window, usage_frame,
+};
 use time::OffsetDateTime;
 
 use crate::i18n::{t, t_args};
 use time::format_description::well_known::Rfc3339;
 
-/// 読めた答えの無い間に使う列: 使用量の frame（[`hexascope_core::frame_of`]）の、行の無い時の列。段 1-8 まで、画面が
-/// 読むのは castlist の使用量だけなので、入口の URL の欄の id は、この列で読む（[`Start::parse`]）。
+/// 読めた答えの無い間に使う列: 使用量の frame（[`usage_frame`]）の、行の無い時の列。初めの答えが届くまでの欄の割り当てと
+/// 刻み方は、この列で決めて出す（入口の URL の欄の id も、まずこの列で読み、初めの答えが届いたら、その frame の列で読み直す。
+/// [`crate::App::starting`]）。
 pub fn usage() -> &'static View {
     static USAGE: std::sync::LazyLock<View> =
-        std::sync::LazyLock::new(|| View::new(&Answer::default()));
+        std::sync::LazyLock::new(|| View::from_frame(&usage_frame(&Answer::default(), None)));
     &USAGE
 }
 
@@ -478,9 +481,10 @@ impl Start {
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
-    /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、使用量の frame の列 [`usage`]）。既定の欄の
-    /// id が答えの frame に無い時は、答えが届いた時に埋める（[`Slots::fit`]）。欄の引数の在った置き場は [`Start::pinned`] に
-    /// 控え、初めの答えの手がかりの割り当て（[`Slots::hint`]）を当てない（URL が手がかりに勝つ）。
+    /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、行の無い使用量の列 [`usage`] で読み、初めの答えが
+    /// 届いたら、その frame の列で読み直す。[`crate::App::starting`]）。既定の欄の id が答えの frame に無い時は、答えが届いた
+    /// 時に埋める（[`Slots::fit`]）。`view` の選びに在る id の欄の引数の置き場は [`Start::pinned`] に控え、初めの答えの手がかりの
+    /// 割り当て（[`Slots::hint`]）を当てない（URL が手がかりに勝つ）。
     pub fn parse(hash: &str, view: &View) -> Self {
         let mut start = Self::default();
         // 欄の引数は、どちらの画面に効くかが終わりまで決まらないので、読めた値を控えておく（x・y・color・size・z の順）。
@@ -637,54 +641,53 @@ fn unescape(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// 点のまとめの鍵（席の名・時の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ
-/// （読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名そのものなので、表の並びにも因らない）。
+/// 選んだ点の鍵。選んだ点を、点の番号でなく、点のまとめの鍵（[`View::key`]: 時刻の列の枠と、frame の `key` の印の列
+/// （隠した列も含む）の値の字）で持つ（読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名
+/// そのものなので、表の並びにも因らない）。使用量の frame では、席は隠した id の列（`actorId`）で引くので、名の同じ 2 つの
+/// 席も別の点。
 ///
-/// 名は id（`actor`・`model`・`agent`）の列で引く（使用量の frame の鍵。無い列は空の名）。席は、隠した鍵の id
-/// （`actorId`）でなく名で引く（橋の id は答えの中の番号で、読み直しで替わりうるため。空間の散らし
-/// [`hexascope_core::spread`] と同じ。段 1-8 で server の翻訳が本当の id を送ってから、列の鍵で引くように替える）。
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、選んだ時の点の `席|枠の初めの時刻|モデル|手伝いの種類` の形
+/// （使用量の frame の id の列。無い列は空の名）。
+#[derive(Clone, Debug)]
 pub struct Chosen {
-    actor: String,
-    /// 時の枠の初めの時刻（UNIX の時刻。ミリ秒）。時刻の列の枠（`bucket`）で決め、枠が無ければ点の時刻。時刻の無い点は無い。
-    start_ms: Option<i64>,
-    model: String,
-    agent: String,
+    key: Key,
+    text: String,
 }
+
+/// 鍵が同じなら同じ点（字は、読み直しで席の名が替わっても、同じ点のまま）。
+impl PartialEq for Chosen {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Chosen {}
 
 impl Chosen {
     /// 点 `i` の鍵。無い点は無い。
     pub fn of(view: &View, i: usize) -> Option<Self> {
-        if i >= view.len() {
-            return None;
-        }
-        Some(Self {
-            actor: view.text("actor", i),
-            start_ms: start_ms(view, i),
-            model: view.text("model", i),
-            agent: view.text("agent", i),
-        })
+        let key = view.key(i)?;
+        let start = start_ms(view, i)
+            .map(|ms| utc(ms.div_euclid(1000)))
+            .unwrap_or_default();
+        let text = format!(
+            "{}|{start}|{}|{}",
+            view.text("actor", i),
+            view.text("model", i),
+            view.text("agent", i)
+        );
+        Some(Self { key, text })
     }
 
     /// この鍵の点の番号。無ければ無い（答えが替わって、その点が無くなった）。点を 1 つずつ見る（答えが届いた時だけ呼ぶ）。
     pub fn find(&self, view: &View) -> Option<usize> {
-        (0..view.len()).find(|i| {
-            // 枠を先に比べ、名の字を作るのは、枠が同じ点だけ。
-            start_ms(view, *i) == self.start_ms
-                && view.text("actor", *i) == self.actor
-                && view.text("model", *i) == self.model
-                && view.text("agent", *i) == self.agent
-        })
+        (0..view.len()).find(|i| view.key(*i).as_ref() == Some(&self.key))
     }
 
     /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|手伝いの種類`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
     /// 点は空）。`data-selected` に書く。
     pub fn text(&self) -> String {
-        let start = self
-            .start_ms
-            .map(|ms| utc(ms.div_euclid(1000)))
-            .unwrap_or_default();
-        format!("{}|{start}|{}|{}", self.actor, self.model, self.agent)
+        self.text.clone()
     }
 }
 
@@ -698,7 +701,7 @@ fn start_ms(view: &View, i: usize) -> Option<i64> {
     })
 }
 
-/// 次に読む問い（`/api/rows` の期間。RFC 3339 の UTC の字）。
+/// 次に読む問い（`/api/frame` の期間。RFC 3339 の UTC の字）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub from: String,
@@ -715,9 +718,9 @@ impl Request {
         }
     }
 
-    /// 読む先の path と引数（`/api/rows?from=…&to=…`）。時刻は UTC の `Z` の字なので、そのまま書ける。
+    /// 読む先の path と引数（`/api/frame?from=…&to=…`）。時刻は UTC の `Z` の字なので、そのまま書ける。
     pub fn path(&self) -> String {
-        format!("/api/rows?from={}&to={}", self.from, self.to)
+        format!("/api/frame?from={}&to={}", self.from, self.to)
     }
 }
 
@@ -734,13 +737,13 @@ fn utc(seconds: i64) -> String {
 pub enum Failure {
     /// hexascope のサーバーにつながらない。
     Connect,
-    /// サーバーが castlist に聞けなかった（`/api/rows` の 502）。
+    /// サーバーが castlist に聞けなかった（`/api/frame` の 502）。
     Castlist,
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
     Busy,
     /// ほかの状態の答え。
     Status(u16),
-    /// 答えを読めない（JSON の形が違う）。
+    /// 答えを読めない（frame の形でない。[`Frame::parse`] が断った）。
     Unreadable,
 }
 
@@ -771,10 +774,13 @@ impl Failure {
     }
 }
 
-/// `/api/rows` の答え（状態と本文）を、答えか、読めなかった訳にする。200 のほかは、本文を読まない。
-pub fn read(status: u16, body: &[u8]) -> Result<Answer, Failure> {
+/// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。200 のほかは、本文を読まない。
+pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
     match status {
-        200 => serde_json::from_slice(body).map_err(|_| Failure::Unreadable),
+        200 => std::str::from_utf8(body)
+            .ok()
+            .and_then(|text| Frame::parse(text).ok())
+            .ok_or(Failure::Unreadable),
         502 => Err(Failure::Castlist),
         503 => Err(Failure::Busy),
         other => Err(Failure::Status(other)),
@@ -936,6 +942,17 @@ pub fn hash_with_lang(hash: &str, lang: crate::i18n::Lang) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 試験の道具: 答えを使用量の frame（[`usage_frame`]）にして写す。席の id の表が無い答えは、席の名を id にする（行を
+    /// 足しても id が替わらない）。
+    fn usage_view(answer: &Answer) -> View {
+        let mut answer = answer.clone();
+        if answer.actor_ids.is_empty() {
+            answer.actor_ids = answer.actors.clone();
+        }
+        View::from_frame(&usage_frame(&answer, None))
+    }
+
     use crate::i18n::Lang;
 
     #[test]
@@ -1510,7 +1527,7 @@ mod tests {
 
     #[test]
     fn 選んだ点の鍵は_席と_10_分の枠と_モデルと手伝いの種類の名で決まり_1_つの字にできる() {
-        let view = View::new(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
+        let view = usage_view(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
         // 時刻は、10 分の枠の初め（UTC）。
         assert_eq!(
             Chosen::of(&view, 1).map(|chosen| chosen.text()).as_deref(),
@@ -1524,7 +1541,7 @@ mod tests {
         let mut other = one("se.1", "2026-11-27T10:01:00Z", "m", "Explore");
         other.actors.reverse();
         other.rows.actor = vec![1, 0];
-        assert_eq!(chosen.find(&View::new(&other)), Some(1));
+        assert_eq!(chosen.find(&usage_view(&other)), Some(1));
         // 鍵のどれかが違えば、別の点。
         for answer in [
             one("se.2", "2026-11-27T10:07:30Z", "m", "Explore"),
@@ -1532,7 +1549,7 @@ mod tests {
             one("se.1", "2026-11-27T10:07:30Z", "m2", "Explore"),
             one("se.1", "2026-11-27T10:07:30Z", "m", "main"),
         ] {
-            assert_eq!(chosen.find(&View::new(&answer)), None);
+            assert_eq!(chosen.find(&usage_view(&answer)), None);
         }
     }
 
@@ -1712,32 +1729,41 @@ mod tests {
     }
 
     #[test]
-    fn 答えの読み方_200_は_json_を読み_502_と_503_とほかの状態は訳にする() {
+    fn 答えの読み方_200_は_frame_を読み_502_と_503_とほかの状態は訳にする() {
         let body = br#"{
-            "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
-            "truncated": true, "truncatedBy": "pages", "windows": 1, "castlistCalls": 2,
-            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"], "withoutCosts": 0,
-            "rows": {
-                "t": ["2026-11-27T10:01:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
-                "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],
-                "cacheWriteTokens": [5], "cacheReadCostMicroUsd": [0], "cacheWriteCostMicroUsd": [0], "outputCostMicroUsd": [0], "inputCostMicroUsd": [0], "turns": [6], "maxContext": [7]
-            }
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z", "asOf": "2026-11-28T12:34:56.789Z",
+            "truncated": true, "truncatedBy": "pages",
+            "fields": [
+                {"name": "time", "type": "datetime", "role": "time"},
+                {"name": "n", "type": "number", "role": "measure"}
+            ],
+            "values": [["2026-11-27T10:01:00Z"], [7]]
         }"#;
-        let answer = read(200, body).unwrap();
-        assert_eq!(answer.as_of.as_deref(), Some("2026-11-28T12:34:56.789Z"));
-        assert_eq!(answer.truncated_by, Some(hexascope_core::Cut::Pages));
-        assert_eq!(answer.actors, ["se.1"]);
-        assert_eq!(answer.rows.len(), 1);
-        assert_eq!(answer.rows.max_context, [7]);
-        // 200 でも、読めない本文。
-        assert_eq!(read(200, b"<html>"), Err(Failure::Unreadable));
-        assert_eq!(read(200, b"{}"), Err(Failure::Unreadable));
+        let frame = read(200, body).unwrap();
+        assert_eq!(frame.as_of.as_deref(), Some("2026-11-28T12:34:56.789Z"));
+        assert_eq!(frame.truncated_by.as_deref(), Some("pages"));
+        assert_eq!(frame.rows(), 1);
+        // 200 でも、読めない本文（frame の形でない・UTF-8 でない）。
+        assert_eq!(
+            read(200, b"<html>").map(|f| f.rows()),
+            Err(Failure::Unreadable)
+        );
+        assert_eq!(read(200, b"{}").map(|f| f.rows()), Err(Failure::Unreadable));
+        assert_eq!(
+            read(200, b"\xff").map(|f| f.rows()),
+            Err(Failure::Unreadable)
+        );
         // 状態で分ける（本文は読まない）。
-        assert_eq!(read(502, body), Err(Failure::Castlist));
-        assert_eq!(read(503, body), Err(Failure::Busy));
-        assert_eq!(read(400, body), Err(Failure::Status(400)));
-        assert_eq!(read(404, b""), Err(Failure::Status(404)));
-        assert_eq!(read(204, b""), Err(Failure::Status(204)));
+        for (status, why) in [
+            (502, Failure::Castlist),
+            (503, Failure::Busy),
+            (400, Failure::Status(400)),
+        ] {
+            assert_eq!(read(status, body).map(|f| f.rows()), Err(why), "{status}");
+        }
+        assert_eq!(read(404, b"").map(|f| f.rows()), Err(Failure::Status(404)));
+        assert_eq!(read(204, b"").map(|f| f.rows()), Err(Failure::Status(204)));
     }
 
     #[test]
@@ -1860,7 +1886,7 @@ mod tests {
     #[test]
     fn 使用量の_frame_の手がかりの初めの割り当ては_今の既定の割り当てと同じ() {
         // 使用量の答えでは、手がかりを当てても割り当ては替わらない（散布図も空間も）。
-        let hints = hexascope_core::frame_of(&Answer::default()).hints;
+        let hints = usage_frame(&Answer::default(), None).hints;
         let mut slots = Slots::default();
         assert!(!slots.hint(usage(), &hints.scatter, [false; 4]));
         assert_eq!(slots, Slots::default());
@@ -1882,7 +1908,7 @@ mod tests {
         let mut slots = start.slots;
         assert_ne!(slots.spacing, Spacings::default());
         assert!(slots.align.touched());
-        let hints = hexascope_core::frame_of(&Answer::default()).hints;
+        let hints = usage_frame(&Answer::default(), None).hints;
         // 金額（y）を役割（role）に替える: y の刻み方の選びと、そろえのチェックを外す。
         assert!(slots.hint(usage(), &hints.space, [true, false, true, true]));
         assert_eq!(slots.y, "role");
