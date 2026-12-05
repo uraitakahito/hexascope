@@ -3,7 +3,7 @@
 hexascope に、新しいデータ源（以下「源」）を見せたい人向けの手引き。形の決まりは [受け渡し](protocol.md)。ここには、作り方と確かめ方を置く。
 
 > [!NOTE]
-> 源を足す設定（源の一覧）は、hexascope の次の版で足す（t-uh32 の段 2）。今の版が読む源は castlist だけ（hexascope の中の翻訳で読む）。
+> 画面で源を選ぶのは、次の版で足す（t-uh32 の段 2-2）。今の版では、server が外の源を読んで `/api/frame?source=<名>` で返すところまで（下の「hexascope に足す」）。
 
 ## いちばん小さい源
 
@@ -64,8 +64,8 @@ hexascope に、新しいデータ源（以下「源」）を見せたい人向�
 
 ## 頁と上限
 
-- 行が多ければ、答えに `next`（頁の印）を付け、hexascope が `&next=<印>` で次の頁を聞く。印の中身は源が決める。
-- hexascope は、時間・頁の数・行の数・答えの大きさに上限を持つ。超えた分は読まずに「途中まで」と出す。上限の数は [概要](index.md) の「上限」。
+- 行が多ければ、答えに `next`（頁の印）を付け、hexascope が `&next=<印>` で次の頁を聞く。印の中身は源が決める（今の版の hexascope は、`next` を辿らず、問いに `next` が書かれた時だけ、その字を源に渡す）。
+- hexascope は、源ごとに、読む全体の時間（15 秒）・答えの大きさ（8 MiB）・同時に読む数（1 つ。並ぶのは 4 つまで）に上限を持つ。超えれば、その源だけを「読めない」（502・503）にする。数は [概要](index.md) の「外の源」。大きい期間は、源の側で頁に分けるか、自分の上限で切る。
 - 源が自分の上限で切った時は、`"truncated": true` を付ける。
 
 ## 守り
@@ -74,8 +74,18 @@ hexascope に、新しいデータ源（以下「源」）を見せたい人向�
 - hexascope は、源の答えを覚えない（控えも cache も持たない）。開いている間だけ読む。
 - 答えに秘密（token・個人の情報）を入れない。画面に出る物は、見る人みなが見る。
 
+## hexascope に足す
+
+1. 源を、hexascope の container から届く所で動かす（同じ network の container なら、名 `<container の名>.box` で届く）。源は `http://` で `GET` を受ければよい（`https://` は受けない）。
+2. hexascope の設定 `HEXASCOPE_SOURCES` に `名=http://<host>:<port>/<path>` を書く（いくつもなら `,` で並べる）。名は frame の `source.name` と同じ字にする（英小文字・数字・`-`。`castlist` は使えない）。道は無くてよい。`?`（引数）は書けないので、源の道は引数無しで決める。
+3. hexascope を起こし直す（設定は起きる時に 1 度読む。形が違えば、訳を出して起きない）。起きた時の行の `sources=` に名が出る。
+4. `GET /api/sources` に名が出て、`GET /api/frame?source=<名>&from=…&to=…` が源の frame を返すかを見る（書き方の決まりと誤りの訳は [動かす](run.md) の「設定」と [概要](index.md) の「外の源」）。
+
+- hexascope は、源に `Host: <host>:<port>`（設定に書いた字のまま）と `Accept: application/json` だけを送る。源は、見る人の browser の header（`Cookie` など）を受けない。
+- 源が `200` でない答え・移した先（3xx）・frame として読めない答えを返すと、hexascope は 502 にする（源の誤りの字は画面に出さない）。
+
 ## 確かめ方
 
 1. frame が形に合うかを、JSON Schema（[`protocol/hexascope-1.schema.json`](protocol/hexascope-1.schema.json)）で確かめる。例: `check-jsonschema --schemafile hexascope-1.schema.json answer.json`。
 2. 列の数と `values` の数、各列の長さが同じかを見る（JSON Schema では書けないので、hexascope が確かめ、合わなければ「読めない」にする）。
-3. 手元の hexascope に向けて、画面で見る（源の一覧の設定は、次の版から）。
+3. 手元の hexascope に向けて（上の「hexascope に足す」）、`/api/frame?source=<名>` が 200 で frame を返すかを見る（画面で選んで見るのは、次の版から）。
