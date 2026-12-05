@@ -9,6 +9,7 @@ castlist の使用量の欄の名替え（t-m4kv。castlist 2.5.0 で足した�
 - **欄の id**: `turns` → `apiRequestCount`（リクエスト数）、`maxContext` → `peakTotalInputTokens`（最大の total input tokens）。画面の字（「リクエスト数」「最大の total input tokens」）は替えない。`/api/frame` の frame の列の名・`data-` の欄の値・訳の鍵（`dim-api-request-count`・`dim-peak-total-input-tokens`）も新しい id。単位は `{request}`。
 - **前の URL**: `#x=turns`・`#z=maxContext` など、前の id を書いた URL は、今の id で読む（ずっと残す）。
 - **呼ぶ先の castlist**: castlist 2.5.0 の定義で client を作り直した。答えの新しい名（`apiRequestCount`・`peakTotalInputTokens`）を読み、無い答え（2.5.0 より前の castlist）は前の名で読む（前の名を読む道は、castlist 3.0.0 で前の名を外す時に外す）。要る版は今までどおり 2.3.0 から。
+- **用語集の link が手伝いの種類の欄にも出る**（t-4c67）: `HEXASCOPE_CASTLIST_GLOSSARY_URL` を書いた時、castlist の翻訳が欄「agent type」（列 `agent`）にも用語集の項（`castlist.agent-type`）の `term` を書く。左の盤の ℹ と右の盤に「用語集で読む ↗」が出る（設定は替わらない）。
 
 ## 0.19.0
 
