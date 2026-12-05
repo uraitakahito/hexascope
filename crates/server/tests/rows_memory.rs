@@ -1,6 +1,8 @@
 //! memory の測り: 上限ちょうど（100 頁 × 1,000 行）を返す偽の castlist に向けて、本物の binary の `/api/frame` を
-//! 1 度呼び、その process の memory の山（peak RSS）を出す。もう 1 つは、その castlist の翻訳と、上限ちょうど（4 MiB に近い）の
-//! frame を返す外の源の中継を、同時に 1 度ずつ呼んだ時の山を出す。
+//! 1 度呼び、その process の memory の山（peak RSS）を出す。もう 1 つは、その castlist の翻訳を 1 度呼び、それが返るまで、
+//! 上限ちょうど（4 MiB に近い）の frame を返す外の源の中継を 1 度に 1 つずつ呼び続けた時の山を出す（中継は 20 ms ほどで終わるので、
+//! 1 度だけでは castlist の山と重ならない。review-34）。
+//! 外の源へ投げた度数も、`--nocapture` の出力に出す。
 //!
 //! 遅いので、ふだんの `cargo test` と CI では流さない（`#[ignore]`）。流し方（出す binary と同じ release の作りで測る）:
 //!
@@ -9,7 +11,7 @@
 //! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山
 //! ```
 //!
-//! 偽の castlist は、この試験の process の中に立てる（測る binary とは別の process なので、偽の castlist の memory は数に入らない）。
+//! 偽の castlist と偽の外の源は、この試験の process の中に立てる（測る binary とは別の process なので、偽の源の memory は数に入らない）。
 //! 行は、本物に近い大きさ（1 行およそ 950 byte の JSON。段（`buckets`）を 3 つと、額の内訳の 5 つを持つ）。
 // 試験の道具は同期で書く（塞ぐ所は、塞いでよい糸に出す）。
 #![allow(clippy::disallowed_methods)]
@@ -379,6 +381,9 @@ fn frame_at_limit() -> (usize, String) {
     (n, body)
 }
 
+/// castlist の翻訳（答えの列と frame を同時に持つ終わりの方が山）と、外の源の中継の山を重ねて測る。中継は 20 ms ほどで終わるので、
+/// castlist への問いが返るまで、外の源への問いを投げ続ける（外の源の並びは外の源みなで 1 つなので、1 度に 1 つずつ。前の答えを
+/// 読み終えてから次を投げる）。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "memory の測り。遅いので、手で流す（file の頭の命令）"]
 async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_memory_の山() {
@@ -398,30 +403,48 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
     let castlist = castlist.url();
     let sources = format!("{SOURCE}={}/frames/big", source.url());
 
-    let (pid, before, (castlist_took, castlist_body), (source_took, source_body), peak) =
+    let expected = big;
+    let (pid, before, (castlist_took, castlist_body), relays, slowest, source_body, peak) =
         tokio::task::spawn_blocking(move || {
             let served = start(&castlist, Some(DOCS), Some(&sources));
             let port = served.port;
-            // 2 つを同時に呼ぶ（castlist の翻訳と外の源の中継は、並びが別なので、同時に読む）。
+            // castlist の翻訳は別の糸で 1 度呼ぶ（castlist の翻訳と外の源の中継は、並びが別なので、同時に読む）。
             let castlist = std::thread::spawn(move || {
                 fetch(
                     port,
                     &format!("/api/frame?from={}&to={}", WINDOW.0, WINDOW.1),
                 )
             });
-            let source = std::thread::spawn(move || {
-                fetch(
+            // その糸が終わるまで、外の源を 1 度に 1 つずつ呼び続ける（少なくとも 1 度。糸が落ちても、終われば止まる）。
+            let mut relays = 0_usize;
+            let mut slowest = Duration::ZERO;
+            let source_body = loop {
+                let (took, body) = fetch(
                     port,
                     &format!(
                         "/api/frame?source={SOURCE}&from={}&to={}",
                         WINDOW.0, WINDOW.1
                     ),
-                )
-            });
+                );
+                relays += 1;
+                slowest = slowest.max(took);
+                // 外の源の本文は、どの度も、源が返した字のまま。
+                assert_eq!(body, expected.as_bytes(), "{relays} 度目の中継");
+                if castlist.is_finished() {
+                    break body;
+                }
+            };
             let castlist = castlist.join().unwrap();
-            let source = source.join().unwrap();
             let peak = stop(served.pid);
-            (served.pid, served.before, castlist, source, peak)
+            (
+                served.pid,
+                served.before,
+                castlist,
+                relays,
+                slowest,
+                source_body,
+                peak,
+            )
         })
         .await
         .unwrap();
@@ -429,8 +452,6 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
     let frame = Frame::parse(std::str::from_utf8(&castlist_body).unwrap()).unwrap();
     assert_eq!(frame.rows(), PAGES * PER_PAGE);
     assert!(!frame.truncated);
-    // 外の源の本文は、源が返した字のまま。
-    assert_eq!(source_body, big.as_bytes());
     assert_eq!(
         Frame::parse(std::str::from_utf8(&source_body).unwrap())
             .unwrap()
@@ -445,7 +466,7 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
         mib(castlist_body.len() as u64)
     );
     println!(
-        "  外の源の中継: {rows} 行・{:.2} MiB（{} byte。上限 {SOURCE_LIMIT} byte）・{source_took:.2?}",
+        "  外の源の中継: {rows} 行・{:.2} MiB（{} byte。上限 {SOURCE_LIMIT} byte）・{relays} 度（castlist の翻訳が返るまで。いちばん長い 1 度は {slowest:.2?}）",
         mib(source_body.len() as u64),
         source_body.len()
     );
