@@ -458,6 +458,69 @@ pub fn positions_in(view: &View, axes: Axes, edges: [f32; 3]) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// 区画の帯と境の線を描く、区画 1 つの画面の上の長さの下限（画面の点の単位）。これより短い区画の軸は、帯も境も描かない
+/// （名が数十〜数百ある軸では、帯が細かい縞になって読みの邪魔になる。目盛りの字を間引くのと同じ考え）。
+pub const BAND_MIN: f32 = 6.0;
+
+/// カテゴリの区画 1 つ（番号の座標）。番号 `i` の名の区画は `[i − 0.5, i + 0.5]` で、[`spread`] の散らしはこの内に収まる。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cell {
+    pub lo: f64,
+    pub hi: f64,
+    /// 塗る区画か（番号が偶数の区画を塗り、奇数は塗らない。交互の帯）。
+    pub fill: bool,
+}
+
+/// カテゴリの軸 1 本の、区画と境の線（どれも番号の座標）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bands {
+    /// 名ごとの区画（番号の順）。
+    pub cells: Vec<Cell>,
+    /// 区画の境の所（`i + 0.5`。軸の両端は除く）。
+    pub dividers: Vec<f64>,
+}
+
+/// 軸 1 本の区画と境の線。カテゴリでない欄と、名の無い欄は無し。
+pub fn bands(view: &View, axis: impl AxisRef) -> Option<Bands> {
+    let _ = (view, axis);
+    None
+}
+
+/// 帯を描く面（3D の、床と 2 枚の奥の壁）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plane {
+    /// 床（x と y が張る面）。
+    Floor,
+    /// x に沿う奥の壁（x と z が張る面）。
+    WallX,
+    /// y に沿う奥の壁（y と z が張る面）。
+    WallY,
+}
+
+/// 面 `plane` で帯を塗る軸（0・1・2）。`banded` は、軸ごとに帯を描くか（[`banded`] の答え）。
+/// 面ごとに塗るのは 1 本だけ（2 本を同じ面に塗ると市松になり、どちらの区画か読めない）: 床は x、x に描かなければ y。
+/// x に沿う壁は x、でなければ z。y に沿う壁は y、でなければ z。どれも描かなければ無し。
+/// 境の線は塗る軸に依らず、帯を描く軸で、その面を張る物にはみな引く（画面が決める）。
+pub fn painted(plane: Plane, banded: [bool; 3]) -> Option<usize> {
+    let _ = (plane, banded);
+    None
+}
+
+/// 3D の軸 `k`（0・1・2）の区画 1 つの、画面の上の長さ（画面の点の単位）。箱の中心を通る軸の向きの線分（長さは辺の 2 倍
+/// `2 × edges[k]`）を、既定の目（[`Eye::default`]）と描く枠 `rect` で写した長さを、名の数 `n` で割る。
+/// 今の目でなく既定の目で量るので、回しても寄っても替わらない（閾の近くで帯が点いたり消えたりしない）。
+/// 写らない・名の無い時は 0。
+pub fn cell_length(edges: [f32; 3], k: usize, n: usize, rect: Rect) -> f32 {
+    let _ = (edges, k, n, rect);
+    0.0
+}
+
+/// 3D の軸ごとに、帯と境の線を描くか: カテゴリの欄で、区画 1 つの長さ（[`cell_length`]）が [`BAND_MIN`] 以上の軸。
+pub fn banded(view: &View, axes: Axes, edges: [f32; 3], rect: Rect) -> [bool; 3] {
+    let _ = (view, axes, edges, rect);
+    [false; 3]
+}
+
 /// 軸の目盛り 1 つ。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tick {
@@ -1933,5 +1996,126 @@ mod tests {
             "{narrow:?}"
         );
         assert!(narrow.iter().all(|t| !t.text.is_empty()), "{narrow:?}");
+    }
+    /// 席の名が `n` 個の点（席ごとに 1 点。モデルは 2 つを回して当てる）。
+    fn actors(n: usize) -> View {
+        let rows: Vec<R> = (0..n)
+            .map(|k| R {
+                actor: Box::leak(format!("a.{k}").into_boxed_str()),
+                model: ["m-a", "m-b"][k % 2],
+                cost: 1000 * (i64::try_from(k).unwrap() + 1),
+                ..BASE
+            })
+            .collect();
+        View::of_answer(&answer(&rows))
+    }
+
+    #[test]
+    fn 帯は名ごとの区画を交互に塗り_境は区画の間だけ() {
+        let view = actors(2);
+        let b = bands(&view, a("model")).expect("カテゴリの欄の帯");
+        assert_eq!(
+            b.cells,
+            vec![
+                Cell {
+                    lo: -0.5,
+                    hi: 0.5,
+                    fill: true
+                },
+                Cell {
+                    lo: 0.5,
+                    hi: 1.5,
+                    fill: false
+                },
+            ]
+        );
+        assert_eq!(b.dividers, vec![0.5]);
+        // 区画は軸の幅をちょうど埋める。
+        let (lo, hi) = view.range(a("model"));
+        assert_eq!((b.cells[0].lo, b.cells[b.cells.len() - 1].hi), (lo, hi));
+
+        let many = actors(5);
+        let b = bands(&many, a("actor")).expect("カテゴリの欄の帯");
+        assert_eq!(
+            b.cells.iter().map(|c| c.fill).collect::<Vec<_>>(),
+            vec![true, false, true, false, true]
+        );
+        assert_eq!(b.dividers, vec![0.5, 1.5, 2.5, 3.5]);
+    }
+
+    #[test]
+    fn 名が_1_つなら境は無く_数と時刻の欄と空の答えは帯が無い() {
+        let one = View::of_answer(&answer(&[BASE]));
+        let b = bands(&one, a("model")).expect("カテゴリの欄の帯");
+        assert_eq!(b.cells.len(), 1);
+        assert!(b.dividers.is_empty());
+        assert_eq!(bands(&one, a("cost")), None);
+        assert_eq!(bands(&one, a("time")), None);
+        let empty = View::of_answer(&Answer::default());
+        assert_eq!(bands(&empty, a("model")), None);
+    }
+
+    #[test]
+    fn 面ごとに塗る軸は_1_本() {
+        use Plane::{Floor, WallX, WallY};
+        // x・y がともにカテゴリ: 床は x、x の壁は x、y の壁は y。
+        let both = [true, true, false];
+        assert_eq!(painted(Floor, both), Some(0));
+        assert_eq!(painted(WallX, both), Some(0));
+        assert_eq!(painted(WallY, both), Some(1));
+        // x が数: 床は y、x の壁は z（カテゴリなら）。
+        assert_eq!(painted(Floor, [false, true, false]), Some(1));
+        assert_eq!(painted(WallX, [false, true, true]), Some(2));
+        assert_eq!(painted(WallX, [false, true, false]), None);
+        assert_eq!(painted(WallY, [true, false, true]), Some(2));
+        // z だけ: 床には塗らない。
+        assert_eq!(painted(Floor, [false, false, true]), None);
+        assert_eq!(painted(Floor, [false; 3]), None);
+    }
+
+    #[test]
+    fn 名が多い軸は区画が細いので描かず_名が少ない軸は描く() {
+        let axes = Axes {
+            x: a("actor"),
+            y: a("model"),
+            z: a("cost"),
+        };
+        // 名 40 の席は、既定の目と横 800 の枠で、区画 1 つが 6 点を割る。名 2 のモデルは描く。数の金額は描かない。
+        assert!(cell_length(EXTENT, 0, 40, WIDE) < BAND_MIN);
+        assert!(cell_length(EXTENT, 1, 2, WIDE) >= BAND_MIN);
+        assert_eq!(
+            banded(&actors(40), axes, EXTENT, WIDE),
+            [false, true, false]
+        );
+        // 名が 2 なら席も描く。
+        assert_eq!(banded(&actors(2), axes, EXTENT, WIDE), [true, true, false]);
+        // 名が多いほど区画は短い（名の数で割る）。
+        let l2 = cell_length(EXTENT, 0, 2, WIDE);
+        assert!(
+            near(cell_length(EXTENT, 0, 40, WIDE) * 20.0, l2, 1e-3),
+            "{l2}"
+        );
+    }
+
+    #[test]
+    fn 区画の長さは既定の目で量り_枠と辺で替わる_写らない時は_0() {
+        // 既定の目で、箱の中心を通る軸の線分を写した長さを名の数で割った物。
+        let eye = Eye::default();
+        let from = spot(&eye, [-EXTENT[0], 0.0, 0.0], WIDE);
+        let to = spot(&eye, [EXTENT[0], 0.0, 0.0], WIDE);
+        let whole = (to.x - from.x).hypot(to.y - from.y);
+        assert!(near(cell_length(EXTENT, 0, 4, WIDE), whole / 4.0, 1e-3));
+        // 枠が大きいほど長い。辺が短いほど短い。
+        let big = Rect::new([0.0, 0.0], [1600.0, 1000.0]);
+        assert!(cell_length(EXTENT, 0, 4, big) > cell_length(EXTENT, 0, 4, WIDE));
+        let short = [0.5, 1.0, 0.7];
+        assert!(cell_length(short, 0, 4, WIDE) < cell_length(EXTENT, 0, 4, WIDE));
+        // 名が無い・軸の番号が外・幅の無い枠は 0。
+        assert_eq!(cell_length(EXTENT, 0, 0, WIDE), 0.0);
+        assert_eq!(cell_length(EXTENT, 3, 4, WIDE), 0.0);
+        assert_eq!(
+            cell_length(EXTENT, 0, 4, Rect::new([0.0, 0.0], [0.0, 0.0])),
+            0.0
+        );
     }
 }
