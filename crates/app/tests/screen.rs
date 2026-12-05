@@ -4003,6 +4003,8 @@ fn 外の源に届いたが答えを読めない時は_届かない時と別の�
         &harness,
         "e2e の答えを読めません（サーバーが e2e の答えを断りました（形・型・大きさ・問いとの照らしのどれか））。出しているのは、2026-11-28 12:30 UTC に読めた行です。"
     ));
+}
+
 /// 見本の答えの欄 `field` に、用語の項 `url`（host は `host`）を結んだ物（使用量の翻訳はまだ term を書かないので、試験が足す）。
 fn with_term(mut frame: Frame, field: &str, url: &str, host: &str) -> Frame {
     let i = frame
