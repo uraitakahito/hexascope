@@ -123,9 +123,7 @@ fn axis_label(harness: &Harness<'_, App>, name: &str) -> Option<String> {
                 .or(node.accesskit_node().label())
         })
         .find(|text| {
-            text == name
-                || *text == spread
-                || heads.iter().any(|h| text.starts_with(h.as_str()))
+            text == name || *text == spread || heads.iter().any(|h| text.starts_with(h.as_str()))
         })
 }
 
