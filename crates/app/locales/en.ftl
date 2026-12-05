@@ -63,6 +63,7 @@ spacing-linear = linear
 align-title = Same scale
 align-hover = Align the { $axis } axis
 align-why-not-number = Not a numeric field
+align-why-no-unit = Field without a unit
 align-why-spacing = Different scale
 align-why-unit = Different unit
 align-stretched = { " · " }{ $axis } stretched

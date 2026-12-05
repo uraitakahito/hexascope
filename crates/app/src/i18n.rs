@@ -204,6 +204,7 @@ pub fn spacing(spacing: Spacing) -> String {
 pub fn unaligned(why: Unaligned) -> String {
     match why {
         Unaligned::NotNumber => t("align-why-not-number"),
+        Unaligned::NoUnit => t("align-why-no-unit"),
         Unaligned::Spacing => t("align-why-spacing"),
         Unaligned::Unit => t("align-why-unit"),
     }
@@ -266,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn 欄の名は_今の言語の_label_訳の_file_の名_ほかの言語の_label_列の_id_の順に引く() {
+    fn 欄の名は_今の言語の_label_ほかの言語の_label_訳の_file_の名_列の_id_の順に引く() {
         let frame = serde_json::json!({
             "protocol": "hexascope/1", "source": {"name": "s"},
             "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
@@ -282,13 +283,14 @@ mod tests {
         });
         let view = View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap());
         let names = || (0..5).map(|c| label(&view, c)).collect::<Vec<_>>();
-        // 訳の file の名は、使用量の frame の id の列（今までの欄の名と同じ字）。
+        // 訳の file の名は、使用量の frame の id の列（今までの欄の名と同じ字）。源が書いた label は、どの言語でも、
+        // 訳の file の名より先（review-24）。
         assert_eq!(names(), ["金額 (USD)", "minutes", "ホスト", "だけ", "回"]);
         set(Lang::En);
         assert_eq!(
             names(),
-            ["Cost (USD)", "minutes", "Host", "だけ", "Turns"],
-            "英語の label が無ければ、訳の file の名、それも無ければ日本語の label"
+            ["Cost (USD)", "minutes", "Host", "だけ", "回"],
+            "英語の label が無ければ日本語の label、どちらも無ければ訳の file の名"
         );
         set(Lang::Ja);
     }

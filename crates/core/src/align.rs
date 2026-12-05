@@ -36,8 +36,10 @@ pub fn eligible(view: &View, axes: &[Axis]) -> Vec<bool> {
 /// そろえられない訳。画面に出す字は、画面（`hexascope-app` の `i18n`）が引く。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unaligned {
-    /// 数の欄でない（単位の無い数の欄も、ここ）。
+    /// 数の欄でない。
     NotNumber,
+    /// 数の欄だが、単位（`unit`・`currency`）が無い。
+    NoUnit,
     /// 同じ単位の軸は在るが、刻み方が違う。
     Spacing,
     /// 同じ単位の軸が無い。
@@ -323,12 +325,9 @@ mod tests {
         assert_eq!(eligible(&v, &[ax("c"), ax("d")]), [true, true]);
         assert_eq!(eligible(&v, &[ax("a"), ax("c")]), [false, false]);
         assert_eq!(eligible(&v, &[ax("a"), ax("f")]), [false, false]);
-        // 単位の無い数の列は、そろえない（数の欄でないのと同じ訳）。
+        // 単位の無い数の列は、そろえない。訳は「数の欄でない」でなく「単位の無い欄」（review-24）。
         assert_eq!(eligible(&v, &[ax("e"), ax("e")]), [false, false]);
-        assert_eq!(
-            why_not(&v, &[ax("e"), ax("a")], 0),
-            Some(Unaligned::NotNumber)
-        );
+        assert_eq!(why_not(&v, &[ax("e"), ax("a")], 0), Some(Unaligned::NoUnit));
         assert_eq!(why_not(&v, &[ax("a"), ax("c")], 0), Some(Unaligned::Unit));
     }
 

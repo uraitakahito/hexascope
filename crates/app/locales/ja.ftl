@@ -52,6 +52,7 @@ spacing-linear = 等間隔
 align-title = 同じ尺度にそろえる軸
 align-hover = { $axis } 軸をそろえる
 align-why-not-number = 数の欄でない
+align-why-no-unit = 単位の無い欄
 align-why-spacing = 刻み方が違う
 align-why-unit = 単位が違う
 align-stretched = ・{ $axis } は伸ばす
