@@ -371,7 +371,13 @@ impl Room {
 
     /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。解説を結べれば（`explainer`）、その列の値の下に、要約と
     /// docs の節への link（無い名は「docs に解説なし」と、頁の頭への link）。
-    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View, explainer: Option<Explainer>) {
+    pub(crate) fn detail(
+        &self,
+        ui: &mut egui::Ui,
+        view: &View,
+        explainer: Option<Explainer>,
+        opens: &mut Vec<String>,
+    ) {
         egui::Panel::right("chosen")
             .exact_size(236.0)
             .show(ui, |ui| {
@@ -412,6 +418,10 @@ impl Room {
                                     );
                                     if let Some(e) = explainer.filter(|e| e.column == column) {
                                         agent_detail(ui, e.docs, &view.text(column, i));
+                                    }
+                                    // 用語の項の在る欄だけ、値の下に用語集への link（無い欄は何も出さない）。
+                                    if view.field(column).is_some_and(|f| f.term.is_some()) {
+                                        crate::app::term_link(ui, view.field(column), opens);
                                     }
                                 });
                             });

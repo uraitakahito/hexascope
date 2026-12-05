@@ -161,6 +161,9 @@ impl eframe::App for Shell {
             fetch(&request, self.inbox.clone(), ui.ctx().clone());
         }
         self.app.ui(ui);
+        for url in self.app.take_opens() {
+            open(&url);
+        }
         let status = self.app.status();
         // 言語を替えた時だけ（初めの言語は boot.js が書いてある。開いた時に URL へ #lang を足さない）。
         if let Some(written) = &self.written
@@ -179,6 +182,16 @@ impl eframe::App for Shell {
         } else {
             ui.ctx().request_repaint_after(TICK);
         }
+    }
+}
+
+/// 用語の項の URL を新しい tab で開く。opener も referrer も渡さない（`noopener,noreferrer`。開いた頁が `window.opener` で
+/// この tab を動かせないように）。egui の link の開き方（`window.open(url, "_blank")`）は opener を渡すので使わない。
+/// URL はどの源も書ける字なので、芯（`frame.rs` の `term`）が受ける形に絞ってある。
+fn open(url: &str) {
+    if let Some(window) = web_sys::window() {
+        // noopener の時、ブラウザは null を返す（開けたかは分からない）。
+        let _ = window.open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer");
     }
 }
 
@@ -286,6 +299,7 @@ fn write(status: &Status) {
         ("color", status.color.clone()),
         ("size", status.size.clone()),
         ("selected", status.selected.clone()),
+        ("terms", status.terms.clone()),
         ("renderer", status.renderer.to_owned()),
         ("drawn", status.drawn.to_string()),
         ("probe", status.probe.clone()),

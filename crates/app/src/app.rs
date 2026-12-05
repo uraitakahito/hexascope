@@ -713,6 +713,16 @@ impl App {
         // 空間の印（Z 軸・選んだ点・描き手・描いた点）は、空間の枚が見えている時に書く（右の盤と同じ決まり）。
         let seen = self.layout.visible().contains(&Pane::Space);
         let aligned = self.aligned();
+        let terms = terms(
+            view,
+            [
+                ("x", slots.x.as_str()),
+                ("y", slots.y.as_str()),
+                ("z", if seen { self.room.slots.z.as_str() } else { "" }),
+                ("color", slots.color.as_str()),
+                ("size", slots.size.as_str()),
+            ],
+        );
         Status {
             state: match (loaded, self.failure) {
                 (Some(_), _) => "ready",
@@ -757,7 +767,7 @@ impl App {
             align: letters(&aligned.on),
             align_note: aligned.note.id(),
             selected: self.room.selected(),
-            terms: String::new(),
+            terms,
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
             probe: match (seen, self.room.probe) {
@@ -1074,6 +1084,7 @@ impl App {
                         &mut s.x,
                         &mut s.spacing,
                         0,
+                        &mut self.opens,
                     );
                     axis_slot(
                         ui,
@@ -1083,6 +1094,7 @@ impl App {
                         &mut s.y,
                         &mut s.spacing,
                         1,
+                        &mut self.opens,
                     );
                     // 軸の欄を選び替えたら、そろえる軸のチェックは既定に戻す。
                     if (&s.x, &s.y) != (&before.x, &before.y) {
@@ -1090,8 +1102,22 @@ impl App {
                     }
                     let axes = s.axes(view);
                     align_box(ui, &mut s.align, view, &axes);
-                    slot(ui, screen, view, ("color", &t("slot-color")), &mut s.color);
-                    slot(ui, screen, view, ("size", &t("slot-size")), &mut s.size);
+                    slot(
+                        ui,
+                        screen,
+                        view,
+                        ("color", &t("slot-color")),
+                        &mut s.color,
+                        &mut self.opens,
+                    );
+                    slot(
+                        ui,
+                        screen,
+                        view,
+                        ("size", &t("slot-size")),
+                        &mut s.size,
+                        &mut self.opens,
+                    );
                     // 点の値は、そろえには依らない。
                     if (Slots {
                         align: before.align,
@@ -1113,6 +1139,7 @@ impl App {
                         &mut s.x,
                         &mut s.spacing,
                         0,
+                        &mut self.opens,
                     );
                     axis_slot(
                         ui,
@@ -1122,6 +1149,7 @@ impl App {
                         &mut s.y,
                         &mut s.spacing,
                         1,
+                        &mut self.opens,
                     );
                     axis_slot(
                         ui,
@@ -1131,14 +1159,29 @@ impl App {
                         &mut s.z,
                         &mut s.spacing,
                         2,
+                        &mut self.opens,
                     );
                     if (&s.x, &s.y, &s.z) != (&before.x, &before.y, &before.z) {
                         s.align.clear();
                     }
                     let axes = s.axes(view).axes();
                     align_box(ui, &mut s.align, view, &axes);
-                    slot(ui, screen, view, ("color", &t("slot-color")), &mut s.color);
-                    slot(ui, screen, view, ("size", &t("slot-size")), &mut s.size);
+                    slot(
+                        ui,
+                        screen,
+                        view,
+                        ("color", &t("slot-color")),
+                        &mut s.color,
+                        &mut self.opens,
+                    );
+                    slot(
+                        ui,
+                        screen,
+                        view,
+                        ("size", &t("slot-size")),
+                        &mut s.size,
+                        &mut self.opens,
+                    );
                     let after = self.room.slots.clone();
                     // 刻み方とそろえを前のままにした割り当て（これが前と違えば、欄が替わった）。
                     let same_spacing = SpaceSlots {
@@ -1491,8 +1534,28 @@ fn slot(
     view: &View,
     (id, name): (&str, &str),
     chosen: &mut String,
+    opens: &mut Vec<String>,
 ) {
-    let label = ui.label(RichText::new(name).strong().size(12.5));
+    // 名の横の ⓘ: 押すと、選んだ欄の説明と、用語の項（列の `term`）への link と host（無ければ「用語なし」）を出す。
+    let (label, info) = ui
+        .horizontal(|ui| {
+            let label = ui.label(RichText::new(name).strong().size(12.5));
+            let info = ui.add(egui::Button::new(RichText::new("ⓘ").size(11.5)).frame(false));
+            let about = t_args("term-info", &[("slot", name.into())]);
+            info.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &about));
+            (label, info)
+        })
+        .inner;
+    egui::Popup::from_toggle_button_response(&info)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_max_width(220.0);
+            ui.label(RichText::new(i18n::label(view, chosen.as_str())).strong());
+            if let Some(text) = i18n::description(view, chosen.as_str()) {
+                ui.add(egui::Label::new(RichText::new(text).size(11.5)).wrap());
+            }
+            term_link(ui, view.field(chosen.as_str()), opens);
+        });
     let choices = view.choices();
     let response = egui::ComboBox::from_id_salt((screen.id(), id))
         .width(200.0)
@@ -1523,6 +1586,42 @@ fn slot(
     }
 }
 
+/// 割り当ての欄（置き場の id と列の id。空の列の id は無い欄）のうち、用語の項の在る物を `<置き場>=<URL>` で空白に並べる
+/// （`data-terms`）。
+fn terms(view: &View, slots: [(&str, &str); 5]) -> String {
+    slots
+        .iter()
+        .filter_map(|(slot, column)| {
+            let term = view.field(*column)?.term.as_ref()?;
+            Some(format!("{slot}={}", term.url))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// 欄の用語の項（列の `term`）への link と、開く前に見せる host。無ければ「用語なし」（薄字）。押すと `opens` に URL を
+/// 積む（ブラウザの入口が新しい tab で開く。画面は先を読まない）。
+pub(crate) fn term_link(
+    ui: &mut egui::Ui,
+    field: Option<&hexascope_core::frame::Field>,
+    opens: &mut Vec<String>,
+) {
+    match field.and_then(|f| f.term.as_ref()) {
+        Some(term) => {
+            if ui
+                .add(egui::Link::new(RichText::new(t("term-open")).size(11.5)))
+                .clicked()
+            {
+                opens.push(term.url.clone());
+            }
+            ui.label(mute(&term.host));
+        }
+        None => {
+            ui.label(mute(&t("term-none")));
+        }
+    }
+}
+
 /// 欄の一覧の列（列の種類と単位で分ける）: 時刻と名（数でない列）・金額（通貨の列）・量（ほかの数の列。使用量の frame
 /// ならトークンと回）。どの列も、どれか 1 つに入る。
 const GROUPS: [fn(&View, usize) -> bool; 3] = [
@@ -1542,9 +1641,10 @@ fn axis_slot(
     chosen: &mut String,
     spacing: &mut Spacings,
     k: usize,
+    opens: &mut Vec<String>,
 ) {
     let was = chosen.clone();
-    slot(ui, screen, view, (id, name), chosen);
+    slot(ui, screen, view, (id, name), chosen, opens);
     if *chosen != was {
         spacing.clear(k);
     }
