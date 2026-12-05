@@ -4,7 +4,7 @@
 //! - [`agent_docs`]: 手伝いの種類の解説（roster の docs の `agents.json`）を確かめて、名で引く表にする（[`AgentDocs`]）。解説の文は持たない。
 //! - [`frame`]: 受け渡しの frame（`hexascope/1`。どの源の行も同じ形で受ける）を読んで確かめ、型のある列にする（[`Frame`]）。
 //! - [`join`]: 名を付けた結び（手がかりの `joined`）で、いくつかの表の frame を、鍵ごとに束ねてから結ぶ（[`join::join`]）。
-//!   結んだ表は 1 つの [`Frame`] で、[`View::from_frame`] に渡せる。
+//!   結んだ表は 1 つの [`Frame`] で、画面の計算は [`View::from_join`] で作る。
 //! - [`points`]: frame の行を、列の印（`bucket`・`key`・`agg`）のとおりに束ねて点にする、一般のまとめ方（[`points::merge`]・[`Merged`]）。
 //! - [`bridge`]: 答え（[`Answer`]）を、castlist の使用量の frame にする翻訳（[`usage_frame`]。server の `/api/frame` が使う）。
 //!   frame は [`Frame`] の `Serialize` で受け渡しの JSON に書く。

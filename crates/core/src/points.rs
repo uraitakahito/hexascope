@@ -68,6 +68,16 @@ impl Merged {
 /// 比は、束ねた後の分子 ÷ 分母（分子か分母が無いか、分母が 0 なら無い）。名の列と、時刻の役でない時刻の列は、
 /// `latest` の行の値（鍵の列は、どの行も同じ値）。
 pub fn merge(frame: &Frame) -> Merged {
+    merge_rows(frame, false)
+}
+
+/// [`merge`] と同じだが、時刻の無い行も捨てない（結んだ表（[`crate::join`]）の、時刻の無い点のため。結んだ表は鍵ごとに
+/// 1 行で `bucket` を持たないので、時刻の無い行も、鍵だけで 1 点になる）。
+pub(crate) fn merge_timeless(frame: &Frame) -> Merged {
+    merge_rows(frame, true)
+}
+
+fn merge_rows(frame: &Frame, timeless: bool) -> Merged {
     let fields = &frame.fields;
     let time = fields.iter().position(|field| field.role == Role::Time);
     let times = time.and_then(|i| match frame.columns.get(i) {
@@ -92,7 +102,7 @@ pub fn merge(frame: &Frame) -> Merged {
     let mut seen: HashMap<(Option<i64>, Vec<Cell>), usize> = HashMap::new();
     for row in 0..frame.rows() {
         let t = times.map(|times| times[row]);
-        if t == Some(None) {
+        if t == Some(None) && !timeless {
             continue;
         }
         if bucket.is_none() && keys.is_empty() {

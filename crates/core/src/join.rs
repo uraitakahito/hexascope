@@ -6,18 +6,21 @@
 //!    2 行以上で無い。表の `key` の列と `bucket` は使わない。鍵の無い行は束ねない）。
 //! 3. 鍵の等しさで結ぶ（字は字のまま、型の違う値は等しくない）。`require` で残した鍵ごとに 1 点。鍵の無い表の列は無い。
 //! 4. 結べなかった物を表ごとに数える（鍵の無い行・相手の無い鍵。表の主の量が足す列なら、その和。ほかは行の数）。
-//! 5. 比は、結んだ表の上で、[`crate::points::merge`]（[`crate::View::from_frame`]）が、点の分子と分母から出す。
+//! 5. 比は、結んだ表の上で、画面の計算（[`crate::View::from_join`]）が、点の分子と分母から出す。
 //!
-//! 結んだ表（[`Join::frame`]）は 1 つの [`Frame`] で、行が点（並びは、表の並びの順に、鍵が初めて出た順）:
+//! 結んだ表（[`Join::frame`]）は 1 つの [`Frame`] で、行が点（並びは、表の並びの順に、鍵が初めて出た順）。画面の計算は
+//! [`crate::View::from_join`] で作る:
 //! - 鍵の列: id は `on` の名。束ねの鍵（`key`）で、`entity` を持つ。型は表の鍵の列の型（表で型が違えば字の列にし、
 //!   同じ字の別の鍵が 1 点にまとまらないように、束ねの鍵にしない）。見せる名・説明・用語・隠すかは、初めの表の鍵の列の物。
 //! - ほかの列: 表ごとに、鍵の列でない列を `<番号>.<名>`（番号は結びの `tables` の番号）で。見せる名・単位・通貨・桁・
 //!   log・隠すかは列の物。`key`・`bucket`・`entity` は持たない。どの表の列かは [`Join::table_of`]。
 //! - 時刻: 点の時刻（`time` の役の列）は、`require` が `left` でその表に時刻の列が在ればその表の、ほかは `tables` の並びで
 //!   初めに時刻の列を持つ表の、鍵ごとの遅い時刻。ほかの表の時刻の列は、`datetime` の名の欄にする。どの表にも無ければ、
-//!   時刻の無い点。点の時刻の表に鍵の無い点は時刻が無く、[`crate::points::merge`] は時刻の無い点を捨てる。
+//!   時刻の無い点。点の時刻の表で時刻の無い点（`any` で鍵の無い点など）は、`tables` の並びで次に、その鍵と時刻の列を
+//!   持つ表の遅い時刻で埋め、どれにも無ければ時刻の無い点（[`crate::View::from_join`] は、時刻の無い点も捨てない）。
 //! - 主の量: 時刻を決めた表（無ければ `left` の表か初めの表）の主の量。
-//! - 源の名は結びの `id`、見せる名は結びの `label`。窓は初めの表の窓。どれかの表が途中まで（`truncated`）なら、
+//! - 源の名は結びの `id`、見せる名は結びの `label`。窓は初めの表の窓。答えた時刻（`asOf`）は、結ぶ表のいちばん古い時刻
+//!   （どれかの表に無ければ無い）。どれかの表が途中まで（`truncated`）なら、
 //!   結んだ表も途中までで、訳は初めの途中までの表の `<番号>.<訳>`（訳が無ければ番号）。
 //!
 //! 列の id の `.` は、受け渡しの JSON の列の名の字の外。結んだ表は画面の中だけで使い、JSON には書かない。
@@ -37,7 +40,7 @@ pub fn column_name(table: usize, name: &str) -> String {
 /// 結んだ物。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Join {
-    /// 結んだ表（行が点）。[`crate::View::from_frame`] に渡せる。
+    /// 結んだ表（行が点）。画面の計算は [`crate::View::from_join`] で作る。
     pub frame: Frame,
     /// 点（結んだ表の行）ごと・表ごとの、素の行の番号。
     rows: Vec<Vec<Vec<usize>>>,
@@ -350,7 +353,36 @@ pub fn join<'a>(
         }
     }
 
+    // 点の時刻の表に時刻の無い点（any で鍵の無い点など）は、tables の並びで次に、その鍵と時刻の列を持つ表の、鍵ごとの遅い
+    // 時刻で埋める。どの表にも無ければ、時刻の無い点（View::from_join は、時刻の無い点も捨てない）。
+    if let Some(timed) = timed
+        && let Some(c) = fields.iter().position(|f| f.role == Role::Time)
+        && let Column::Time(values) = &mut columns[c]
+    {
+        for (value, key) in values.iter_mut().zip(&keys) {
+            if value.is_some() {
+                continue;
+            }
+            *value = grouped[timed + 1..].iter().find_map(|g| {
+                let Column::Time(times) = &g.frame.columns[g.time()?] else {
+                    return None;
+                };
+                g.rows(key)?.iter().filter_map(|r| times[*r]).max()
+            });
+        }
+    }
+
     let truncated = frames.iter().position(|f| f.truncated);
+    // 結んだ表の答えた時刻は、結ぶ表のいちばん古い時刻（どれかの表に無ければ無い）。字は、その表の字のまま。
+    let as_of = frames
+        .iter()
+        .map(|f| {
+            let text = f.as_of.as_ref()?;
+            Some((timestamp(text)?, text))
+        })
+        .collect::<Option<Vec<_>>>()
+        .and_then(|list| list.into_iter().min_by_key(|(t, _)| *t))
+        .map(|(_, text)| text.clone());
     let frame = Frame {
         source: Source {
             name: joined.id.clone(),
@@ -359,7 +391,7 @@ pub fn join<'a>(
         table: None,
         from: frames[0].from.clone(),
         to: frames[0].to.clone(),
-        as_of: None,
+        as_of,
         fields,
         columns,
         next: None,
