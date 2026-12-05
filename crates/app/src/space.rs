@@ -319,7 +319,9 @@ impl Room {
         self.chosen = self
             .chosen
             .take()
-            .and_then(|(key, _)| key.find(view).map(|i| (key, i)));
+            .and_then(|(key, _)| key.find(view))
+            // data-selected の字は、今の答えの点から作り直す（同じ id の席の名が替わっていれば、今の名）。
+            .and_then(|i| Chosen::of(view, i).map(|chosen| (chosen, i)));
     }
 
     /// 最後に描いた、点 `i` の画面の上の位置。

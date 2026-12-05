@@ -646,8 +646,8 @@ fn unescape(text: &str) -> Option<String> {
 /// そのものなので、表の並びにも因らない）。使用量の frame では、席は隠した id の列（`actorId`）で引くので、名の同じ 2 つの
 /// 席も別の点。
 ///
-/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、選んだ時の点の `席|枠の初めの時刻|モデル|手伝いの種類` の形
-/// （使用量の frame の id の列。無い列は空の名）。
+/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `席|枠の初めの時刻|モデル|手伝いの種類` の形
+/// （使用量の frame の id の列。無い列は空の名。読み直しで引き直す時に作り直す）。
 #[derive(Clone, Debug)]
 pub struct Chosen {
     key: Key,

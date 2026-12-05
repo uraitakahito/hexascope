@@ -442,7 +442,7 @@ impl<C: ColumnRef> AxisRef for (C, Spacing) {
 pub struct Key {
     /// 時刻の列の枠の番号（`bucket` の無い・`key` の列の無い frame では点の時刻。どちらも無ければ無い）。
     pub slot: Option<i64>,
-    /// `key` の印の列（frame の並び。隠した列も含む）の、点の値の字。
+    /// `key` の印の列（frame の並び。隠した列も含む）の、点の値そのものの字（見せる字ではない）。
     pub names: Vec<String>,
 }
 
@@ -511,7 +511,7 @@ impl View {
         self.merged.t_ms.get(i).copied().flatten()
     }
 
-    /// 点 `i` の鍵（点のまとめの鍵: 時刻の列の枠と、`key` の印の列（隠した列も含む）の値の字）。読み直しで点の並びが
+    /// 点 `i` の鍵（点のまとめの鍵: 時刻の列の枠と、`key` の印の列（隠した列も含む）の値そのもの）。読み直しで点の並びが
     /// ずれても、同じ鍵の点は同じ点（選んだ点の引き直し・空間の散らしが使う）。無い点は無い。
     ///
     /// 枠は、時刻の列の `bucket` の枠の番号（UTC の 1970-01-01 から数える）。`bucket` も `key` の列も無い frame（行ごとに
@@ -530,8 +530,25 @@ impl View {
         };
         Some(Key {
             slot,
-            names: keys.into_iter().map(|c| self.text(c, i)).collect(),
+            names: keys.into_iter().map(|c| self.raw(c, i)).collect(),
         })
+    }
+
+    /// 鍵の列 `column` の、点 `i` の値そのものの字（[`View::key`] の名）。見せる字（[`View::text`]）は数を丸め・時刻を分で
+    /// 切るので使わない。束ね（`points::merge`）と同じく、名は名の字、数は bit（-0 は 0）、時刻はミリ秒で見分ける。
+    fn raw(&self, column: usize, i: usize) -> String {
+        match self.merged.columns.get(column) {
+            Some(MergedColumn::Category { names, index }) => {
+                names.get(index[i] as usize).cloned().unwrap_or_default()
+            }
+            Some(MergedColumn::Number(values)) => {
+                values[i].map_or_else(String::new, |n| format!("n{}", (n + 0.0).to_bits()))
+            }
+            Some(MergedColumn::Time(values)) => {
+                values[i].map_or_else(String::new, |t| format!("t{t}"))
+            }
+            None => String::new(),
+        }
     }
 
     /// 時刻の列の、束ねる枠の長さ（ミリ秒）。時刻の列か枠が無ければ無い。
