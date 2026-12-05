@@ -1922,17 +1922,10 @@ pub(crate) fn tooltip(
         .layout_no_wrap(text.clone(), FontId::proportional(12.0), FG)
         .size()
         .x;
-    // 解説は、結ぶ列の行の下に足す。使用量の吹き出し（`point-hover`）は、結ぶ列が手伝いの種類（2 行目）の時だけ。
-    let doc = explainer.and_then(|e| {
-        let line = if usage_hover(view) {
-            (view.fields()[e.column].name == "agent").then_some(1)?
-        } else {
-            listed(view).iter().position(|c| *c == e.column)?
-        };
-        Some((line, e.docs.get(&view.text(e.column, i))))
-    });
-    let galley = painter.layout_job(hover_job(
-        &text,
+    let doc = explainer.map(|e| (e.column, e.docs.get(&view.text(e.column, i))));
+    let galley = painter.layout_job(point_job(
+        view,
+        i,
         doc,
         hover_wrap(plain, frame.width() - margin.x * 2.0 - 8.0),
     ));
@@ -1955,6 +1948,25 @@ pub(crate) fn tooltip(
         egui::StrokeKind::Outside,
     );
     painter.galley(rect.min + margin, galley, FG);
+}
+
+/// 点 `i` の吹き出しの字の組み。解説（`doc`: 結ぶ列の番号と、その値の解説）は、結ぶ列の行の下に足す。使用量の吹き出し
+/// （`point-hover`）は、結ぶ列が手伝いの種類（2 行目）の時だけ。
+fn point_job(
+    view: &View,
+    i: usize,
+    doc: Option<(usize, Option<&hexascope_core::AgentDoc>)>,
+    wrap: f32,
+) -> egui::text::LayoutJob {
+    let doc = doc.and_then(|(column, doc)| {
+        let line = if usage_hover(view) {
+            (view.fields()[column].name == "agent").then_some(1)?
+        } else {
+            listed(view).iter().position(|c| *c == column)?
+        };
+        Some((line, doc))
+    });
+    hover_job(&hover_text(view, i), doc, wrap)
 }
 
 /// 吹き出しの折り返しの幅の下限（要約が、短い行に合わせて細く折れすぎない）。
@@ -2331,6 +2343,35 @@ mod tests {
             usage_hover(&self::view()),
             "使用量の frame は point-hover の形"
         );
+    }
+
+    #[test]
+    fn 値に改行のある列が在っても_解説の行は_explain_の列の行の後に付く() {
+        crate::i18n::set(Lang::Ja);
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "note", "type": "string", "role": "dimension"},
+                {"name": "lane", "type": "string", "role": "dimension"},
+                {"name": "minutes", "type": "number", "role": "measure"}
+            ],
+            "values": [["a\nb"], ["main"], [5.0]]
+        });
+        let view = View::from_frame(&Frame::parse(&frame.to_string()).unwrap());
+        let doc = hexascope_core::AgentDoc {
+            url: "https://docs.example/a/#main".to_owned(),
+            summary: "席の本体の会話。".to_owned(),
+        };
+        let lane = view.index("lane").unwrap();
+        let job = point_job(&view, 0, Some((lane, Some(&doc))), 1000.0);
+        let lines: Vec<&str> = job.text.split('\n').collect();
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("└ "))
+            .expect("解説の行");
+        assert_eq!(lines[at - 1], "lane: main", "{lines:?}");
+        assert_eq!(lines[at + 1], "minutes: 5", "{lines:?}");
     }
 
     #[test]

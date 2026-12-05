@@ -1,4 +1,4 @@
-// 配る物（画面の file と /api/rows）の答えを、ブラウザの外から見る: 型・CSP・gzip。
+// 配る物（画面の file と /api/frame）の答えを、ブラウザの外から見る: 型・CSP・gzip。
 import { expect, test } from '@playwright/test';
 import { gunzipSync } from 'node:zlib';
 import { SAMPLE, HEXASCOPE, raw } from './helpers';
@@ -23,7 +23,7 @@ test('wasm は application/wasm で配り、入口の答えの CSP は wasm だ�
   expect(words).not.toContain("'unsafe-inline'");
 });
 
-test('画面の file と /api/rows は、gzip を受ける問いに gzip で返す', async () => {
+test('画面の file と /api/frame は、gzip を受ける問いに gzip で返す', async () => {
   for (const path of ['/', '/app.css', '/boot.js', '/hexascope.js', '/hexascope_bg.wasm']) {
     const plain = await raw(`${HEXASCOPE}${path}`);
     expect(plain.headers['content-encoding'], path).toBeUndefined();
@@ -37,7 +37,25 @@ test('画面の file と /api/rows は、gzip を受ける問いに gzip で返�
 
   const to = new Date();
   const from = new Date(to.getTime() - 31 * 24 * 3_600_000);
-  const rows = await raw(`${HEXASCOPE}/api/rows?from=${from.toISOString()}&to=${to.toISOString()}`, { 'accept-encoding': 'gzip' });
+  const got = await raw(`${HEXASCOPE}/api/frame?from=${from.toISOString()}&to=${to.toISOString()}`, { 'accept-encoding': 'gzip' });
+  expect(got.status).toBe(200);
+  expect(got.headers['content-encoding']).toBe('gzip');
+  expect(got.headers['content-type']).toBe('application/json');
+  const frame = JSON.parse(gunzipSync(got.body).toString());
+  expect(frame.protocol).toBe('hexascope/1');
+  expect(frame.table).toBe('usage');
+  expect(frame.truncated).toBe(false);
+  // 列ごとの値（列の名で引く）。
+  const column = (name: string): unknown[] => frame.values[frame.fields.findIndex((f: { name: string }) => f.name === name)];
+  const names = (name: string) => [...new Set(column(name))].sort();
+  expect(column('time')).toHaveLength(SAMPLE.month.rows);
+  // 名: 席は 3 つ・モデルは 2 つ。役割は tpm.role、課題は tpm.subject（無ければ tpm.key）、どちらも無ければ「（無し）」。
+  expect(names('actor')).toEqual(['other.1', 'se.1', 'tpm.1']);
+  expect(names('model')).toEqual(['claude-haiku-5', 'claude-opus-5-5']);
+  expect(names('role')).toEqual(['software-engineer', 'tpm', '（無し）']);
+  expect(names('key')).toEqual(['t-e2e1', 't-key', '（無し）']);
+  expect(names('agent')).toEqual(['Explore', 'main']);
+});
   expect(rows.status).toBe(200);
   expect(rows.headers['content-encoding']).toBe('gzip');
   expect(rows.headers['content-type']).toBe('application/json');

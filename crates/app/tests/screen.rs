@@ -3052,7 +3052,8 @@ fn hosts() -> String {
 /// 入口の URL の `#` の引数 `hash`（frame `frame` の列で読む）で始めた画面に、その frame を渡して、枠に載せる。
 fn framed(hash: &str, frame: &str, lang: Lang) -> Harness<'static, App> {
     let frame = Frame::parse(frame).unwrap();
-    let mut app = App::starting(Start::parse(hash, &View::from_frame(&frame))).with_lang(lang);
+    // 入口では、まだ frame が無い（wasm の入口と同じく、行の無い使用量の列で読む）。
+    let mut app = App::starting(Start::parse(hash, usage())).with_lang(lang);
     assert!(app.poll(NOW).is_some());
     app.loaded_frame(&frame);
     harness(app)
@@ -3308,6 +3309,19 @@ fn 入口の_url_の欄は手がかりの_defaults_より強い() {
         [status.x, status.y, status.z, status.color, status.size],
         ["runner", "lane", "minutes", "lane", "spend"].map(str::to_owned)
     );
+}
+
+#[test]
+fn 入口の_url_の欄は_読んだ_frame_の選びに在る_id_だけを決めた置き場にする() {
+    // cost は使用量の列で、jobs の frame には無い: 決めた置き場にせず、手がかりの y（spend）を当てる。
+    let harness = framed("#x=lane&y=cost", &jobs(hints(Value::Null)), Lang::Ja);
+    assert_eq!(
+        slots4(&harness),
+        ["lane", "spend", "runner", "retries"].map(str::to_owned)
+    );
+    // 刻み方も、読んだ frame の列で当てる（minutes は jobs の数の列）。
+    let harness = framed("#x=minutes&xscale=log", &jobs(Value::Null), Lang::Ja);
+    assert_eq!(harness.state().status().x_scale, "log");
 }
 
 #[test]

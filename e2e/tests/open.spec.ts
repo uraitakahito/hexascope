@@ -5,7 +5,7 @@ import { SAMPLE, body, collectProblems, expectCounts, expectSlots, openReady, pn
 
 test('入口を開くと、見本の行を読んで、既定の割り当てで出す（console の誤りと CSP の違反は 0）', async ({ page }) => {
   const problems = collectProblems(page);
-  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/rows');
+  const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/frame');
   await openReady(page);
   await expect(page).toHaveTitle('hexascope');
 
@@ -16,7 +16,7 @@ test('入口を開くと、見本の行を読んで、既定の割り当てで�
   // 最後に読めた時刻は、castlist の答えの時刻（RFC 3339 の UTC）。
   await expect(body(page)).toHaveAttribute('data-as-of', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
 
-  // 画面が読むのは /api/rows だけ。期間は 31 日（from と to は、秒までの UTC）。
+  // 画面が読むのは /api/frame だけ。期間は 31 日（from と to は、秒までの UTC）。
   const asked = new URL((await rows).url()).searchParams;
   const [from, to] = [asked.get('from') ?? '', asked.get('to') ?? ''];
   expect(to).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);

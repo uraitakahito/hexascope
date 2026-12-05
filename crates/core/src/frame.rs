@@ -1814,6 +1814,19 @@ mod tests {
     }
 
     #[test]
+    fn 手がかりの_primary_が隠した_measure_の列なら捨てる() {
+        let mut v = with_field(
+            json!({"name": "secret", "type": "number", "role": "measure", "hidden": true}),
+            json!([1.0, 2.0]),
+        );
+        v["hints"] = json!({"primary": "secret"});
+        assert_eq!(read(v.clone()).unwrap().hints.primary, None);
+        // 隠していなければ使う。
+        v["fields"][3]["hidden"] = json!(false);
+        assert_eq!(read(v).unwrap().hints.primary, Some(3));
+    }
+
+    #[test]
     fn 手がかりの形が違っても捨てて読む() {
         for hints in [
             json!("scatter"),

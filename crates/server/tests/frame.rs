@@ -214,6 +214,20 @@ async fn 引数が無い_読めない_期間が_366_日を超える問いは_400
 }
 
 #[tokio::test]
+async fn 前の行の中継の道_api_rows_は無い_404_で_castlist_を呼ばない() {
+    let fake = start(ledger()).await;
+    let app = fake.app();
+    for path in [
+        format!("/api/rows?from={}&to={}", DAY.0, DAY.1),
+        "/api/rows".to_owned(),
+    ] {
+        let (status, _, body) = send(&app, get(&path)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+    }
+    assert_eq!(fake.seen().len(), 0, "{:#?}", fake.seen());
+}
+
+#[tokio::test]
 async fn castlist_に聞けない時は_502() {
     let fake = Fake::start(Router::new().route(
         "/api/usage",

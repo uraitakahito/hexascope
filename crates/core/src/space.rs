@@ -1431,6 +1431,59 @@ mod tests {
         assert_ne!(key_of(&front, 0), key_of(&base, 0));
     }
 
+    /// 時刻の列の無い、使用量でない frame（鍵は `host`。`region` は鍵でない名の列）。行は `(host, region, load)`。
+    fn hosts(rows: &[(&str, &str, f64)]) -> View {
+        let column = |k: usize| -> Vec<serde_json::Value> {
+            rows.iter()
+                .map(|r| match k {
+                    0 => serde_json::json!(r.0),
+                    1 => serde_json::json!(r.1),
+                    _ => serde_json::json!(r.2),
+                })
+                .collect()
+        };
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "hosts"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "host", "type": "string", "role": "dimension", "key": true, "hidden": true},
+                {"name": "region", "type": "string", "role": "dimension"},
+                {"name": "load", "type": "number", "role": "measure"}
+            ],
+            "values": [column(0), column(1), column(2)],
+        });
+        View::from_frame(&crate::frame::Frame::parse(&frame.to_string()).unwrap())
+    }
+
+    #[test]
+    fn 散らしは_frame_の鍵の列で決まり_時刻の列の無い_frame_でも同じカテゴリの点が重ならない() {
+        let view = hosts(&[
+            ("h-1", "east", 1.0),
+            ("h-2", "east", 2.0),
+            ("h-3", "west", 3.0),
+        ]);
+        assert_eq!(view.len(), 3);
+        let axes = Axes {
+            x: view.axis("region"),
+            y: view.axis("region"),
+            z: view.axis("load"),
+        };
+        let points = positions(&view, axes);
+        // 同じカテゴリ（east）の 2 点は、鍵（隠した host の列）が違うので、散らしが違い、重ならない。
+        assert_ne!(spread(&view, 0, 0), spread(&view, 1, 0));
+        assert_ne!(points[0], points[1]);
+        // 散らしは鍵で決まる: 行の並びを替えても、同じ host の点は同じ散らし。
+        let swapped = hosts(&[
+            ("h-2", "east", 2.0),
+            ("h-1", "east", 1.0),
+            ("h-3", "west", 3.0),
+        ]);
+        for k in 0..3 {
+            assert_eq!(spread(&swapped, 1, k), spread(&view, 0, k), "h-1 の軸 {k}");
+            assert_eq!(spread(&swapped, 0, k), spread(&view, 1, k), "h-2 の軸 {k}");
+        }
+    }
+
     #[test]
     fn カテゴリの目盛りは名ごとに_並びの前ほど優先() {
         let view = View::new(&answer(&many(30)));

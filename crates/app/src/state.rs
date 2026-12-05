@@ -1595,6 +1595,91 @@ mod tests {
         assert_eq!(Chosen::of(&timeless, 1).unwrap().find(&timeless), Some(1));
     }
 
+    /// 時刻の列の無い、使用量でない frame（鍵は隠した `host`。`region` は鍵でない名の列）。行は `(host, region, load)`。
+    fn hosts(rows: &[(&str, &str, f64)]) -> View {
+        let column = |k: usize| -> Vec<serde_json::Value> {
+            rows.iter()
+                .map(|r| match k {
+                    0 => serde_json::json!(r.0),
+                    1 => serde_json::json!(r.1),
+                    _ => serde_json::json!(r.2),
+                })
+                .collect()
+        };
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "hosts"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "host", "type": "string", "role": "dimension", "key": true, "hidden": true},
+                {"name": "region", "type": "string", "role": "dimension"},
+                {"name": "load", "type": "number", "role": "measure"}
+            ],
+            "values": [column(0), column(1), column(2)],
+        });
+        View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap())
+    }
+
+    #[test]
+    fn 選んだ点の鍵は_frame_の鍵の列で_時刻の列の無い_frame_でも読み直して同じ点を選んだまま() {
+        let view = hosts(&[("h-1", "east", 1.0), ("h-2", "east", 2.0)]);
+        let chosen = Chosen::of(&view, 1).unwrap();
+        assert_eq!(chosen.find(&view), Some(1));
+        assert_ne!(Chosen::of(&view, 0), Some(chosen.clone()), "鍵の違う点");
+        // 読み直して並びが替わっても、同じ host の点。
+        let again = hosts(&[
+            ("h-3", "west", 3.0),
+            ("h-2", "east", 2.5),
+            ("h-1", "east", 1.0),
+        ]);
+        assert_eq!(chosen.find(&again), Some(1));
+        // その host が無くなれば無い。
+        assert_eq!(chosen.find(&hosts(&[("h-1", "east", 1.0)])), None);
+    }
+
+    #[test]
+    fn 名の同じ_2_つの席は_鍵の_id_の列で別の点として選ぶ() {
+        // 2 行とも名は se.1 で、時刻・モデル・手伝いの種類も同じ。castlist のアクターの id だけが違う。
+        let mut answer = one("se.1", "2026-11-27T10:01:00Z", "m", "main");
+        answer.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
+        answer.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        let r = &mut answer.rows;
+        r.t[0] = r.t[1].clone();
+        r.model[0] = r.model[1];
+        r.agent[0] = r.agent[1];
+        let view = View::from_frame(&hexascope_core::usage_frame(&answer, None));
+        assert_eq!(view.len(), 2, "席の id で分かれる");
+        let chosen = Chosen::of(&view, 1).unwrap();
+        assert_ne!(Chosen::of(&view, 0), Some(chosen.clone()));
+        assert_eq!(chosen.find(&view), Some(1));
+    }
+
+    #[test]
+    fn 答えは_frame_で読み_frame_でない本文は読めない() {
+        let frame = br#"{
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z", "asOf": "2026-11-28T12:34:56.789Z",
+            "fields": [{"name": "n", "type": "number", "role": "measure"}],
+            "values": [[1.0]]
+        }"#;
+        assert_eq!(
+            read(200, frame).map(|f| f.as_of),
+            Ok(Some("2026-11-28T12:34:56.789Z".to_owned()))
+        );
+        // 前の `/api/rows` の答えの形は、frame でない。
+        let rows = br#"{
+            "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
+            "truncated": false, "truncatedBy": null,
+            "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
+            "rows": {
+                "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
+                "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
+                "cacheWriteTokens": [], "cacheReadCostMicroUsd": [], "cacheWriteCostMicroUsd": [],
+                "outputCostMicroUsd": [], "inputCostMicroUsd": [], "turns": [], "maxContext": []
+            }
+        }"#;
+        assert_eq!(read(200, rows).map(|f| f.as_of), Err(Failure::Unreadable));
+    }
+
     #[test]
     fn 次に読む問いは_今から遡る期間_秒より下は切り捨てる() {
         let request = Request::back(NOW, 31);
@@ -1602,7 +1687,7 @@ mod tests {
         assert_eq!(request.from, "2026-10-28T12:34:56Z");
         assert_eq!(
             request.path(),
-            "/api/rows?from=2026-10-28T12:34:56Z&to=2026-11-28T12:34:56Z"
+            "/api/frame?from=2026-10-28T12:34:56Z&to=2026-11-28T12:34:56Z"
         );
         assert_eq!(Request::back(NOW, 365).from, "2025-11-28T12:34:56Z");
         // 秒ちょうどの時刻。
