@@ -1,0 +1,36 @@
+{
+  "protocol": "hexascope/1",
+  "source": {"name": "tracker", "title": {"ja": "課題", "en": "Issues"}},
+  "table": "issues",
+  "from": "2026-12-01T00:00:00.000Z",
+  "to": "2026-12-08T00:00:00.000Z",
+  "fields": [
+    {"name": "time", "type": "datetime", "role": "time", "label": {"ja": "更新した時刻", "en": "Updated at"}},
+    {"name": "createdAt", "type": "datetime", "role": "dimension", "label": {"ja": "作った時刻", "en": "Created at"}},
+    {"name": "issue", "type": "string", "role": "dimension", "key": true, "entity": "issue", "label": {"ja": "課題", "en": "Issue"}},
+    {"name": "status", "type": "string", "role": "dimension", "label": {"ja": "状態", "en": "Status"}},
+    {"name": "points", "type": "integer", "role": "measure", "unit": "{point}", "label": {"ja": "見積もりの点数", "en": "Story points"}}
+  ],
+  "values": [
+    ["2026-12-02T09:00:00.000Z", "2026-12-03T15:00:00.000Z", "2026-12-04T11:00:00.000Z"],
+    ["2026-12-01T10:00:00.000Z", "2026-11-20T10:00:00.000Z", "2026-12-04T09:00:00.000Z"],
+    ["t-101", "t-087", "t-102"],
+    ["done", "open", "open"],
+    [3, 5, 2]
+  ],
+  "hints": {
+    "primary": "points",
+    "joined": [
+      {
+        "id": "issue-events",
+        "label": {"ja": "課題ごとの見積もりと出来事", "en": "Estimates and events by issue"},
+        "tables": [
+          {"source": "tracker", "table": "issues", "within": "createdAt"},
+          {"source": "tracker", "table": "events"}
+        ],
+        "on": "issue",
+        "require": {"left": 0}
+      }
+    ]
+  }
+}

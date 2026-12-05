@@ -22,6 +22,7 @@ ci/build-web.sh                                                    # 画面を W
 (cd e2e && HEXASCOPE_E2E_CASTLIST=<castlist-server の binary> pnpm test)   # 画面を、本物の castlist を相手に、本物のブラウザで見る（先に ci/build-web.sh。下の「ブラウザの試験」）
 HEXASCOPE_LISTEN=127.0.0.1:18814 HEXASCOPE_CASTLIST_URL=http://127.0.0.1:8802 cargo run --bin hexascope-server   # 手元で起こす（止めるのは Ctrl-C。castlist は読むだけ）
 mdbook build docs                                                  # この本を作る
+uvx --from check-jsonschema check-jsonschema --schemafile docs/src/protocol/hexascope-1.schema.json docs/src/protocol/example-*.json   # 受け渡しの例を JSON Schema でみな確かめる（CI では流さない。CI の frame.rs の試験は、Schema の pattern・型・語の一覧だけを例と照らす）
 shellcheck ci/*.sh                                                 # ci/ の script の書き方
 ci/gen.sh                                                          # castlist の定義を tag から取り直し、呼ぶ側の crate を作り直す
 ci/gen.sh --check                                                  # 取った定義と、作り直した物が、入れてある物と同じか（CI の job model）
