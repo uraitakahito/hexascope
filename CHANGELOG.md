@@ -4,7 +4,7 @@
 
 ## 次の版
 
-- **呼び名「データ源」「源」を「データソース」に替えた**（t-tbj5）: 画面の字（左の盤の見出し「データソース」・点の種類「データソースのまま」・知らせの帯）・本（題「データソースを作る」・「外のデータソース」など）・誤りと記録の行の字（`データソースに聞けない` など）。英語の画面の見出しは `Data source`・`Data source rows`。設定の名（`HEXASCOPE_SOURCES`）・口（`/api/sources`・`?source=`）・URL の `#source=`・受け渡しの欄（`source`）・`data-source` の欄・誤りの印（`errors.source.*`）は替えない。字の見張り（`ci/check-wording.sh`）が、前の呼び方「源」を止める（CHANGELOG の出した版の節は見ない）。
+- **呼び名「データ源」「源」を「データソース」に替えた**（t-tbj5）: 画面の字（左の盤の見出し「データソース」・点の種類「データソースのまま」・知らせの帯）・本（題「データソースを作る」・「外のデータソース」など）・誤りと記録の行の字（`データソースに聞けない` など）。英語の画面の見出しは `Data source`・`Data source rows`。設定の名（`HEXASCOPE_SOURCES`）・口（`/api/sources`・`?source=`）・URL の `#source=`・受け渡しの欄（`source`）・`data-source` の欄・誤りの印（`errors.source.*`）は替えない。字の見張り（`ci/check-wording.sh`）が、前の呼び方「源」を止める（CHANGELOG.md は見ない。出した版の記録に前の呼び方が残るため）。
 
 ## 0.20.0
 

@@ -52,7 +52,7 @@ if [ "${#source_files[@]}" -gt 0 ]; then
   status=0
   grep -Hn '源' "${source_files[@]}" >&2 || status=$?
   if [ "$status" -eq 0 ]; then
-    echo "NG: 公開する字に、前の呼び方「源」「データ源」がある（上の行）。データを渡す相手は「データソース」と書く" >&2
+    echo "NG: 公開する字に、前の呼び方「源」「データ源」がある（上の行）。データを渡す相手は「データソース」と書く（資源・電源などのふつうの熟語も当たるので、言い換える）" >&2
     exit 1
   fi
   if [ "$status" -ne 1 ]; then

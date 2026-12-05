@@ -353,7 +353,7 @@ fn big_frame(n: usize) -> String {
     ]);
     json!({
         "protocol": "hexascope/1",
-        "source": {"name": SOURCE, "title": {"ja": "大きなデータソース", "en": "Big source"}},
+        "source": {"name": SOURCE, "title": {"ja": "大きなデータソース", "en": "Big data source"}},
         "from": WINDOW.0,
         "to": WINDOW.1,
         "fields": [
