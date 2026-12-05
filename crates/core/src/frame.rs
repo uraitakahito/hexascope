@@ -2411,8 +2411,15 @@ mod tests {
             field("costPerResponse")["agg"],
             json!({"ratio": ["cost", "turns"]})
         );
+        // 説明（`description`）は、言語ごとの字の object で書く。
+        let mut max_context = field("maxContext");
+        let description = max_context
+            .as_object_mut()
+            .and_then(|map| map.remove("description"))
+            .expect("説明");
+        assert!(description["ja"].is_string() && description["en"].is_string());
         assert_eq!(
-            field("maxContext"),
+            max_context,
             json!({"name": "maxContext", "type": "integer", "role": "measure", "unit": "{token}", "agg": "max"})
         );
         assert_eq!(

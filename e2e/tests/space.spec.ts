@@ -10,7 +10,7 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   // 画面の割り: 上の tab の箱は空間を開き、表はしまってある（下は、しまった帯）。
   await expect(body(page)).toHaveAttribute('data-panes', 'space');
   await expect(body(page)).toHaveAttribute('data-sheet', 'shut');
-  // 空間の既定の割り当て: X = モデル・Y = 役割・Z = 出力トークン・色 = 金額・大きさ = 回の数。
+  // 空間の既定の割り当て: X = モデル・Y = 役割・Z = 出力トークン・色 = 金額・大きさ = リクエスト数。
   await expectSlots(page, 'model', 'role', 'cost', 'turns');
   await expect(body(page)).toHaveAttribute('data-z', 'outputTokens');
   await expectCounts(page, SAMPLE.month);

@@ -482,7 +482,10 @@ fn 欄の一覧は_時刻と名_金額_量の_3_列に並べ_巻かない() {
         ),
         (0, 0, 1, 1)
     );
-    assert_eq!((column("Input tokens"), column("Context length")), (2, 2));
+    assert_eq!(
+        (column("Input tokens"), column("Max total input tokens")),
+        (2, 2)
+    );
     // いちばん下の欄も、一覧の初めの欄から 6 行のうち（巻かずに見える）。
     let top = items.iter().map(|(_, r)| r.min.y).fold(f32::MAX, f32::min);
     let bottom = items.iter().map(|(_, r)| r.max.y).fold(0.0, f32::max);

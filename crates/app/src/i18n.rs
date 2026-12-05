@@ -167,6 +167,17 @@ pub fn label(view: &View, column: impl ColumnRef) -> String {
         .unwrap_or_else(|| field.name.clone())
 }
 
+/// 列の 1 行の説明（源が frame の列の `description` に書いた物）。引く順: 今の言語の字・ほかの言語の字。無ければ `None`
+/// （訳の file には説明を持たない。意味を書くのは源）。
+pub fn description(view: &View, column: impl ColumnRef) -> Option<String> {
+    let field = view.field(column)?;
+    let (here, other) = match lang() {
+        Lang::Ja => (&field.description.ja, &field.description.en),
+        Lang::En => (&field.description.en, &field.description.ja),
+    };
+    here.clone().or_else(|| other.clone())
+}
+
 /// 訳の file に名の在る列の id（使用量の frame の列）の名。ほかの id は無い。
 fn known(id: &str) -> Option<String> {
     Some(match id {
@@ -246,7 +257,7 @@ mod tests {
                 "席",
                 "手伝いの種類",
                 "金額 (USD)",
-                "1 回あたりの金額 (USD)",
+                "1 リクエストあたりの金額 (USD)",
                 "cache 読みの金額 (USD)",
                 "cache 書きの金額 (USD)",
                 "出力の金額 (USD)",
@@ -255,8 +266,8 @@ mod tests {
                 "出力トークン",
                 "cache 読みトークン",
                 "cache 書きトークン",
-                "回の数",
-                "文脈の長さ",
+                "リクエスト数",
+                "最大の total input tokens",
             ]
             .map(str::to_owned)
         );
@@ -315,12 +326,25 @@ mod tests {
     }
 
     #[test]
+    fn 欄の説明は源の_description_を今の言語_ほかの言語の順に引き_無ければ無い() {
+        let usage = crate::state::usage();
+        assert!(description(usage, "maxContext").is_some_and(|text| {
+            text.contains("total input tokens") && text.contains("足した値ではなく")
+        }));
+        assert_eq!(description(usage, "cost"), None);
+        set(Lang::En);
+        assert!(description(usage, "maxContext").is_some_and(|text| text.contains("Not a sum")));
+        assert_eq!(label(usage, "maxContext"), "Max total input tokens");
+        set(Lang::Ja);
+    }
+
+    #[test]
     fn 言語を置くと_同じ鍵がその言語の字になる() {
         set(Lang::En);
         assert_eq!(t("top-reload"), "Reload");
         assert_eq!(
             label(crate::state::usage(), "costPerResponse"),
-            "Cost/turn (USD)"
+            "Cost/request (USD)"
         );
         set(Lang::Ja);
         assert_eq!(t("top-reload"), "読み直す");

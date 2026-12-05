@@ -16,10 +16,10 @@ use crate::timeline::{self, Bars, Span};
 /// 金額（USD）。
 pub const COST_FLOOR: f64 = 0.001;
 
-/// 1 回あたりの金額（USD）。安い model の 1 回は 0.001 ドルを下回るので、金額の下の端より 1 桁下げる。
+/// 1 リクエストあたりの金額（USD）。安い model の 1 リクエストは 0.001 ドルを下回るので、金額の下の端より 1 桁下げる。
 pub const PER_RESPONSE_FLOOR: f64 = 0.0001;
 
-/// 数（トークン・回の数）。`floor` の無い列の下の端と同じ。
+/// 数（トークン・リクエスト数）。`floor` の無い列の下の端と同じ。
 pub const COUNT_FLOOR: f64 = 1.0;
 
 /// 金額の内訳（USD）。額の最小の単位（100 万分の 1 ドル）。
@@ -1110,7 +1110,7 @@ mod tests {
         context: i64,
     }
 
-    /// 既定の行（1 回・どの数も 0）。
+    /// 既定の行（1 リクエスト・どの数も 0）。
     const BASE: R = R {
         t: "2026-11-22T10:05:00Z",
         actor: "se.1",
@@ -1468,7 +1468,7 @@ mod tests {
         }
         assert_eq!(COST_FLOOR, 0.001);
         assert_eq!(COUNT_FLOOR, 1.0);
-        // 数（トークン・回の数）: 1 より小さい数（0・負）は、下の端（1 → 0.0）。
+        // 数（トークン・リクエスト数）: 1 より小さい数（0・負）は、下の端（1 → 0.0）。
         close(view.value("inputTokens", 0), 0.0);
         close(view.value("inputTokens", 1), 0.0);
         close(view.value("outputTokens", 0), 3.0);
@@ -1476,7 +1476,7 @@ mod tests {
         close(view.value("cacheWriteTokens", 0), 2.0);
         close(view.value("turns", 0), 0.0);
         close(view.value("turns", 1), 0.0);
-        // 文脈の長さは log にしない。
+        // 最大の total input tokens は log にしない。
         close(view.value("maxContext", 0), 61_000.0);
         close(view.value("maxContext", 1), 0.0);
     }
@@ -1508,7 +1508,7 @@ mod tests {
         close(lo, 0.0);
         close(hi, 2.0);
         assert_eq!(view.range("maxContext"), (100.0, 300.0));
-        // どの点も同じ値（回の数は、どれも 1 → 0.0）。
+        // どの点も同じ値（リクエスト数は、どれも 1 → 0.0）。
         assert_eq!(view.range("turns"), (-0.5, 0.5));
         let t = ms(BASE.t) as f64 / 1000.0;
         assert_eq!(view.range("time"), (t - 0.5, t + 0.5));
@@ -1618,7 +1618,7 @@ mod tests {
         assert_eq!(view.tick("outputTokens", 12_000f64.log10()), "12k");
         assert_eq!(view.tick("cacheReadTokens", 3.4e6f64.log10()), "3.4M");
         assert_eq!(view.tick("turns", 0.0), "1");
-        // 文脈の長さ: 座標はそのまま。
+        // 最大の total input tokens: 座標はそのまま。
         assert_eq!(view.tick("maxContext", 61_000.0), "61k");
         assert_eq!(view.tick("maxContext", 0.0), "0");
     }
@@ -1705,28 +1705,29 @@ mod tests {
     }
 
     #[test]
-    fn 一回あたりの金額は_金額を回の数で割り_log_の下の端は_0_0001_ドル_回が無ければ字は線() {
+    fn リクエストあたりの金額は_金額をリクエスト数で割り_log_の下の端は_0_0001_ドル_無ければ字は線()
+    {
         let a = answer(&[
-            // $2 ÷ 10 回 = $0.2。
+            // $2 ÷ 10 リクエスト = $0.2。
             R {
                 actor: "a.1",
                 cost: 2_000_000,
                 turns: 10,
                 ..BASE
             },
-            // $0.0005 ÷ 1 回（安い model の 1 回。0.001 ドルより小さい）。
+            // $0.0005 ÷ 1 リクエスト（安い model の 1 リクエスト。0.001 ドルより小さい）。
             R {
                 actor: "b.1",
                 cost: 500,
                 ..BASE
             },
-            // $0.00003 ÷ 1 回: 下の端（0.0001 ドル）に寄せる。
+            // $0.00003 ÷ 1 リクエスト: 下の端（0.0001 ドル）に寄せる。
             R {
                 actor: "c.1",
                 cost: 30,
                 ..BASE
             },
-            // 回の数が 0 の点（castlist の行では起きない）: 値は無く、log の軸では下の端、等間隔の軸では 0。
+            // リクエスト数が 0 の点（castlist の行では起きない）: 値は無く、log の軸では下の端、等間隔の軸では 0。
             R {
                 actor: "d.1",
                 cost: 100,
@@ -2013,7 +2014,7 @@ mod tests {
     #[test]
     fn 等間隔の数の欄と_幅の無い時刻は_目盛りを図に任せる() {
         let view = View::of_answer(&answer(&[BASE]));
-        // log の欄は答える（下の log_marks の試験）。等間隔の数の欄（文脈の長さ）は、図の既定の刻みに任せる。
+        // log の欄は答える（下の log_marks の試験）。等間隔の数の欄（最大の total input tokens）は、図の既定の刻みに任せる。
         assert!(view.marks("cost", -3.0, 2.0).is_some());
         assert!(view.marks("turns", 0.0, 2.0).is_some());
         assert_eq!(view.marks("maxContext", 0.0, 200_000.0), None);
@@ -2172,9 +2173,9 @@ mod tests {
         assert_eq!(view.range(linear), (0.0, 20.0));
         assert_eq!(view.range(log), (COST_FLOOR.log10(), 20f64.log10()));
         assert_eq!(view.range("cost"), view.range(log));
-        // 回の数（既定は log）も等間隔にできる。0 は 0 の所。
+        // リクエスト数（既定は log）も等間隔にできる。0 は 0 の所。
         assert_eq!(view.range(("turns", Spacing::Linear)), (0.0, 40.0));
-        // 文脈の長さ（既定は等間隔）を log にすると、1 より小さい値は 1 の端に寄る。
+        // 最大の total input tokens（既定は等間隔）を log にすると、1 より小さい値は 1 の端に寄る。
         let context = ("maxContext", Spacing::Log);
         assert_eq!(view.value(context, 0), 0.0);
         // 字: 等間隔の座標は値そのもの、log は 10 の冪。
@@ -2284,7 +2285,7 @@ mod tests {
     const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
 
     /// 手で組んだ frame（使用量でない源）: 時の枠 1 時間・鍵は repo と隠した走り手の id・金額（USD・下の端 $0.01・小数 2〜6 桁）・
-    /// 回の数（整数）・1 回あたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
+    /// 走った回の数（整数）・1 回あたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
     fn runs() -> Frame {
         let v = serde_json::json!({
             "protocol": "hexascope/1",
@@ -2547,7 +2548,7 @@ mod tests {
             ("cacheReadTokens", Kind::Number, true, tokens),
             ("cacheWriteTokens", Kind::Number, true, tokens),
             ("turns", Kind::Number, true, Some(Unit::Ucum("{turn}"))),
-            // 文脈の長さは、裾が長くないので log にしない。
+            // 最大の total input tokens は、裾が長くないので log にしない。
             ("maxContext", Kind::Number, false, tokens),
         ];
         let ids: Vec<&str> = view

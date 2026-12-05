@@ -377,7 +377,7 @@ pub struct SpaceSlots {
 }
 
 impl Default for SpaceSlots {
-    /// 既定の割り当て: モデルと役割と出力トークンの空間に、金額の色と、回の数の大きさ（散布図の既定とは違う）。
+    /// 既定の割り当て: モデルと役割と出力トークンの空間に、金額の色と、リクエスト数の大きさ（散布図の既定とは違う）。
     fn default() -> Self {
         let [x, y, z, color, size] = Self::DEFAULTS.map(|(id, _)| id.to_owned());
         Self {
@@ -1193,7 +1193,7 @@ mod tests {
     }
 
     #[test]
-    fn 空間の既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさは回の数() {
+    fn 空間の既定の割り当ては_モデルと役割と出力トークン_色は金額_大きさはリクエスト数() {
         let space = SpaceSlots::default();
         assert_eq!(
             space,
@@ -1299,7 +1299,7 @@ mod tests {
         s.set(0, usage(), "time", Spacing::Log);
         s.set(2, usage(), "model", Spacing::Log);
         assert_eq!(s, Spacings::default());
-        // 文脈の長さ（既定は等間隔）は、log を選べる。
+        // 最大の total input tokens（既定は等間隔）は、log を選べる。
         s.set(2, usage(), "maxContext", Spacing::Log);
         assert_eq!(
             s.axis(2, usage(), "maxContext"),
@@ -1335,7 +1335,7 @@ mod tests {
                 "{hash}"
             );
         }
-        // 欄を回の数にして等間隔。X（時刻）は数でないので、xscale は効かない。
+        // 欄をリクエスト数にして等間隔。X（時刻）は数でないので、xscale は効かない。
         let start = Start::parse("#xscale=log&yscale=linear&y=turns", usage());
         assert_eq!(
             start.slots.y_axis(usage()),
@@ -1345,7 +1345,7 @@ mod tests {
             start.slots.x_axis(usage()),
             usage().axis(("time", Spacing::Linear))
         );
-        // 文脈の長さを log に。
+        // 最大の total input tokens を log に。
         let start = Start::parse("#x=maxContext&xscale=log", usage());
         assert_eq!(
             start.slots.x_axis(usage()),

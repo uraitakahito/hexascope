@@ -204,8 +204,8 @@ mod tests {
         Axis::new(u().index(id).unwrap(), spacing)
     }
 
-    /// 入力・出力・cache 読み・文脈の長さ・金額・回の数を、点ごとに渡して答えを組む（席は点ごとに違う名）。
-    /// 値は (入力, 出力, cache 読み, 文脈の長さ, 金額（マイクロ USD）, 回の数)。
+    /// 入力・出力・cache 読み・最大の total input tokens・金額・リクエスト数を、点ごとに渡して答えを組む（席は点ごとに違う名）。
+    /// 値は (入力, 出力, cache 読み, 最大の total input tokens, 金額（マイクロ USD）, リクエスト数)。
     fn view(points: &[(i64, i64, i64, i64, i64, i64)]) -> View {
         let mut a = Answer::default();
         a.models.push("m".to_owned());
@@ -235,7 +235,7 @@ mod tests {
         View::of_answer(&a)
     }
 
-    /// 入力 0〜640・出力 0〜340k（等間隔だと横が 1/500 に潰れる組）・cache 読み 1k〜1M・文脈の長さ 10k〜100k。
+    /// 入力 0〜640・出力 0〜340k（等間隔だと横が 1/500 に潰れる組）・cache 読み 1k〜1M・最大の total input tokens 10k〜100k。
     fn sample() -> View {
         view(&[
             (2, 100, 1_000, 10_000, 1_000, 1),
@@ -374,8 +374,8 @@ mod tests {
 
     #[test]
     fn log_どうしの潰れは_値でなく桁の数で比べる() {
-        // cache 読み 1k〜1M（3 桁）と文脈の長さ 10k〜100k（1 桁）: 値の幅の比は 90k ÷ 999k ≒ 1/11 だが、log で
-        // そろえるのは 1 桁の長さなので、桁の数の比（1/3）で比べ、潰れない。文脈の長さが 10k〜11k なら、桁の数は
+        // cache 読み 1k〜1M（3 桁）と最大の total input tokens 10k〜100k（1 桁）: 値の幅の比は 90k ÷ 999k ≒ 1/11 だが、log で
+        // そろえるのは 1 桁の長さなので、桁の数の比（1/3）で比べ、潰れない。最大の total input tokens が 10k〜11k なら、桁の数は
         // 0.04 桁 ÷ 3 桁 ≒ 1/72 で潰れる。
         let v = sample();
         let axes = [ax("cacheReadTokens", LOG), ax("maxContext", LOG)];
