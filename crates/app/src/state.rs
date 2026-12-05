@@ -951,7 +951,8 @@ impl From<&str> for Listed {
 }
 
 /// `/api/sources` の答えを、源の並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
-/// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。
+/// castlist だけとみなす）。源の名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。源ごとの
+/// `tables` は、表の名の並びにする（見せる名 `label` は読まない）。
 pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
     if status != 200 {
         return Err(format!("/api/sources が {status}"));
@@ -962,9 +963,34 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
         return Err("/api/sources の sources が並びでない".to_owned());
     };
     let mut names: Vec<Listed> = vec![CASTLIST.into()];
-    for name in list.iter().filter_map(|s| s.get("name")?.as_str()) {
-        if frame::slug(name) && !names.iter().any(|n| n.name == name) {
-            names.push(name.into());
+    for source in list {
+        let Some(name) = source.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        if !frame::slug(name) {
+            continue;
+        }
+        // 表の一覧: 各項の名（表の名の形の字だけ。2 度目は捨てる）。`tables` が並びでなければ、一覧を知らない源。
+        let tables = source
+            .get("tables")
+            .and_then(|t| t.as_array())
+            .map(|items| {
+                let mut tables: Vec<String> = Vec::new();
+                for table in items.iter().filter_map(|t| t.get("name")?.as_str()) {
+                    if frame::slug(table) && !tables.iter().any(|t| t == table) {
+                        tables.push(table.to_owned());
+                    }
+                }
+                tables
+            });
+        match names.iter_mut().find(|n| n.name == name) {
+            // castlist は頭に置いてある。一覧の castlist の項の表の一覧は、そこに書く（ほかの 2 度目の名は捨てる）。
+            Some(listed) if name == CASTLIST && listed.tables.is_none() => listed.tables = tables,
+            Some(_) => {}
+            None => names.push(Listed {
+                name: name.to_owned(),
+                tables,
+            }),
         }
     }
     Ok(names)

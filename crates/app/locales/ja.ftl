@@ -34,6 +34,7 @@ joined-failure-within = 表 { $table } の期間の絞りの列 { $field } が�
 joined-failure-table = 表 { $table } の答えが、結びの表と合いません
 joined-failure-count = 結びの表の数と、読んだ表の数が合いません
 joined-failure-gone = 読んだ表のどれも、この結びを述べていません
+joined-failure-unsearched = { $sources } を読めず、結びを探しきれませんでした
 failure-source-title = { $source } に届きません
 failure-source-unreadable-title = { $source } の答えを読めません
 failure-connect-title = サーバーにつながりません

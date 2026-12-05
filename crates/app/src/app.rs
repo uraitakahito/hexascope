@@ -108,6 +108,19 @@ struct Loaded {
     screens: Vec<Screen>,
     /// 結んだ点なら、結んだ物（源のままなら無い）。
     joint: Option<Joint>,
+    /// 源のままなら、読んだ frame（源の一覧が届いた時に、手がかりの結びを集め直す。結んだ点なら [`Joint::frames`]）。
+    frame: Option<Frame>,
+}
+
+impl Loaded {
+    /// 出している点の元の frame（源のままなら読んだ frame、結んだ点なら結びの表の frame）。
+    fn frames(&self) -> &[Frame] {
+        match (&self.joint, &self.frame) {
+            (Some(joint), _) => &joint.frames,
+            (None, Some(frame)) => std::slice::from_ref(frame),
+            (None, None) => &[],
+        }
+    }
 }
 
 /// 結んだ点の答え: 結び・結んだ物（結んだ表は欄の名に表の名を添えてある）・結んだ表の frame（結びの `tables` の順）。
@@ -130,6 +143,8 @@ enum Unjoined {
     Join(JoinError),
     /// 読んだ表のどれも、もう結びを述べていない。
     Gone,
+    /// 入口の `#points=` の結びを探す間に、読めない源が在って、探しきれなかった（読めなかった源の名）。
+    Unsearched(Vec<String>),
 }
 
 impl Unjoined {
@@ -141,6 +156,7 @@ impl Unjoined {
             Self::Join(JoinError::Entity(_)) => "entity",
             Self::Join(JoinError::Within { .. }) => "within",
             Self::Gone => "missing",
+            Self::Unsearched(_) => "unsearched",
         }
     }
 }
@@ -150,8 +166,8 @@ impl Unjoined {
 enum Errand {
     /// 今の源の既定の表を読む（源のまま）。
     Source,
-    /// 入口の `#points=` の結びを、源の一覧の順に、源の既定の表の手がかりから探す。
-    Seek,
+    /// 入口の `#points=` の結びを、源の一覧の順に、源の既定の表の手がかりから探す（読めなかった源の名）。
+    Seek(Vec<String>),
     /// 結びの表を、結びの `tables` の順に読む（読めた frame）。
     Join(Joined, Vec<Frame>),
 }
@@ -161,6 +177,8 @@ enum Errand {
 #[derive(Debug)]
 struct Round {
     key: Key,
+    /// 出している問い（答えか訳を待っている物）。
+    asked: Request,
     /// まだ出していない問い（頭から。どの問いも、回を始めた時の同じ期間）。
     queue: VecDeque<Request>,
     errand: Errand,
@@ -316,6 +334,8 @@ pub struct App {
     asked_at: Option<i64>,
     /// 源の一覧（`/api/sources` の名。castlist が頭）。まだ届いていなければ無い（届くまでは castlist だけとみなす）。
     sources: Option<Vec<String>>,
+    /// 源の一覧の、表の一覧を書いた源の表の名（`/api/sources` の `tables`。並びの初めが既定の表）。結びの表を照らす。
+    tables: Vec<(String, Vec<String>)>,
     /// 今の源（外の源の名）。castlist なら無い。
     source: Option<String>,
     /// 源の一覧を読み始めたか（開いて初めの 1 度）。
@@ -454,15 +474,21 @@ impl App {
         (round.key == self.key()).then_some(round)
     }
 
-    /// 源の名で、源の一覧（結びの表を照らす。[`Joined::known`]）を引く: 一覧に在る源（一覧がまだ無ければ castlist だけ）は、
-    /// 表の一覧を知らない源（画面は `/api/sources` の `tables` をまだ読まない）。
-    fn tables_of(&self) -> impl Fn(&str) -> Option<Option<&'static [String]>> + '_ {
+    /// 源の名で、源の一覧（結びの表を照らす。[`Joined::known`]・[`hexascope_core::frame::JoinTable::names`]）を引く: 一覧に
+    /// 在る源（一覧がまだ無ければ castlist だけ）は、その表の一覧（`/api/sources` の `tables`。書かれていなければ、表の一覧を
+    /// 知らない源）。
+    fn tables_of<'s>(&'s self) -> impl Fn(&str) -> Option<Option<&'s [String]>> + 's {
         move |name| {
             let known = self
                 .sources
                 .as_deref()
                 .map_or(name == CASTLIST, |list| list.iter().any(|n| n == name));
-            known.then_some(None)
+            known.then(|| {
+                self.tables
+                    .iter()
+                    .find(|(source, _)| source == name)
+                    .map(|(_, tables)| tables.as_slice())
+            })
         }
     }
 
@@ -475,7 +501,13 @@ impl App {
     /// 問いの答えなので、出さない。回の用ごとに: 源のままなら出し、結びを探しているなら手がかりを見て、結びの表を読んで
     /// いるなら、みな読めたら結んで出す。
     pub fn loaded(&mut self, frame: &Frame) {
-        let Some(Round { key, queue, errand }) = self.arrived() else {
+        let Some(Round {
+            key,
+            asked,
+            queue,
+            errand,
+        }) = self.arrived()
+        else {
             return;
         };
         match errand {
@@ -483,7 +515,7 @@ impl App {
                 self.joins = self.gather([frame]);
                 self.show(frame);
             }
-            Errand::Seek => {
+            Errand::Seek(missed) => {
                 let id = self.points.clone().unwrap_or_default();
                 if let Some(spec) = self.gather([frame]).into_iter().find(|j| j.id == id) {
                     // 見つけた: 結びを述べた源を今の源にし（源のままに戻すと、その源）、すぐに結びの表を読む。
@@ -492,9 +524,15 @@ impl App {
                     self.spec = Some(spec);
                     self.wanted = true;
                 } else if queue.is_empty() {
-                    self.unseek(id);
+                    self.unseek(id, missed);
                 } else {
-                    self.round = Some(Round { key, queue, errand });
+                    let errand = Errand::Seek(missed);
+                    self.round = Some(Round {
+                        key,
+                        asked,
+                        queue,
+                        errand,
+                    });
                 }
             }
             Errand::Join(spec, mut frames) => {
@@ -503,14 +541,26 @@ impl App {
                     self.join(spec, frames);
                 } else {
                     let errand = Errand::Join(spec, frames);
-                    self.round = Some(Round { key, queue, errand });
+                    self.round = Some(Round {
+                        key,
+                        asked,
+                        queue,
+                        errand,
+                    });
                 }
             }
         }
     }
 
-    /// 入口の `#points=` の結びが、どの源の既定の表にも無かった: 源のまま（castlist）で読み、帯に出す。
-    fn unseek(&mut self, id: String) {
+    /// 入口の `#points=` の結びが、源の既定の表の手がかりに見つからなかった。読めなかった源（`missed`）が在れば、無いとは
+    /// 言えないので、結びを残して「探しきれなかった」訳を出す（次の読み直しで、初めから探し直す）。みな読めて無ければ、
+    /// 源のまま（castlist）で読み、帯に出す。
+    fn unseek(&mut self, id: String, missed: Vec<String>) {
+        if !missed.is_empty() {
+            self.unjoined = Some(Unjoined::Unsearched(missed));
+            return;
+        }
+        self.unjoined = None;
         self.points = None;
         self.spec = None;
         self.missing = Some(id);
@@ -526,6 +576,11 @@ impl App {
             return;
         };
         self.spec = Some(spec.clone());
+        if spec.tables != asked.tables {
+            // 源が結びの表を替えた: 読んだ表は前の結びの物なので結ばず、新しい結びの表をすぐに読み直す。
+            self.wanted = true;
+            return;
+        }
         let refs: Vec<&Frame> = frames.iter().collect();
         let joined = join::join(&spec, &refs, self.tables_of());
         match joined {
@@ -561,6 +616,9 @@ impl App {
             cut_of(frame),
             None,
         );
+        if let Some(loaded) = &mut self.loaded {
+            loaded.frame = Some(frame.clone());
+        }
     }
 
     /// 写し `view`（`frame` の写し。結んだ点なら、結んだ表 `frame` の写し）を出す。`rows` はまとめる前の行の数、`cut` は
@@ -617,6 +675,7 @@ impl App {
             explain: frame.hints.explain.clone(),
             screens,
             joint,
+            frame: None,
         });
         // 新しい答え: 点が替わったので、決まりが同じでも引き直す。
         self.matcher = None;
@@ -668,15 +727,31 @@ impl App {
         let Some(round) = self.arrived() else {
             return;
         };
-        match &round.errand {
+        match round.errand {
             Errand::Source => self.failure = Some(why),
-            Errand::Seek if round.queue.is_empty() => {
-                let id = self.points.clone().unwrap_or_default();
-                self.unseek(id);
+            // 読めない源は飛ばし、名を控える（終わりまで見つからなければ、「探しきれなかった」の訳に出す）。
+            Errand::Seek(mut missed) => {
+                missed.push(
+                    round
+                        .asked
+                        .source
+                        .clone()
+                        .unwrap_or_else(|| CASTLIST.to_owned()),
+                );
+                if round.queue.is_empty() {
+                    let id = self.points.clone().unwrap_or_default();
+                    self.unseek(id, missed);
+                } else {
+                    self.round = Some(Round {
+                        errand: Errand::Seek(missed),
+                        ..round
+                    });
+                }
             }
-            Errand::Seek => self.round = Some(round),
             // 読めた表の数が、読めなかった表の番号。
-            Errand::Join(_, frames) => self.unjoined = Some(Unjoined::Read(frames.len(), why)),
+            Errand::Join(_, ref frames) => {
+                self.unjoined = Some(Unjoined::Read(frames.len(), why));
+            }
         }
     }
 
@@ -712,12 +787,27 @@ impl App {
         true
     }
 
-    /// 源の一覧（`/api/sources` の名の並び。castlist が頭）を渡す。2 つ以上なら、左の盤に源の切り替えを出す。入口の URL の源
-    /// （`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んでいた入口の源が一覧に
-    /// 在れば、その源に替えて読む（[`App::reselect`]）。
+    /// 源の一覧（`/api/sources` の源の並び。castlist が頭。源ごとの表の一覧も）を渡す。2 つ以上なら、左の盤に源の切り替えを
+    /// 出す。入口の URL の源（`#source=`）が一覧に無ければ、castlist に落とし、帯に出す。一覧が読めない間に castlist で読んで
+    /// いた入口の源が一覧に在れば、その源に替えて読む（[`App::reselect`]）。表の一覧は、結びの表を照らすのに使い、出している
+    /// frame の手がかりから結びを集め直す（一覧の前は castlist だけを知っていたので、外の源を含む結びを捨てていた）。
     pub fn sources_loaded<L: Into<Listed>>(&mut self, list: Vec<L>) {
-        let names: Vec<String> = list.into_iter().map(|l| l.into().name).collect();
+        let list: Vec<Listed> = list.into_iter().map(Into::into).collect();
+        self.tables = list
+            .iter()
+            .filter_map(|l| Some((l.name.clone(), l.tables.clone()?)))
+            .collect();
+        let names: Vec<String> = list.into_iter().map(|l| l.name).collect();
         self.sources_loading = false;
+        self.listed(names);
+        // 一覧が届く前に集めた結びは、castlist だけを知る源として集めた物。今出している frame の手がかりから集め直す。
+        if let Some(loaded) = &self.loaded {
+            self.joins = self.gather(loaded.frames());
+        }
+    }
+
+    /// 源の一覧の名を当てる（[`App::sources_loaded`]）。
+    fn listed(&mut self, names: Vec<String>) {
         // 一覧が読めない間に castlist で読んでいた入口の源: 在れば、その源に替えて読む。
         if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {
             self.fallback = None;
@@ -862,6 +952,7 @@ impl App {
         if let Some(mut round) = self.round.take().filter(|round| round.key == key)
             && let Some(request) = round.queue.pop_front()
         {
+            round.asked = request.clone();
             self.round = Some(round);
             self.loading = true;
             return Some(request);
@@ -899,7 +990,7 @@ impl App {
                     .collect(),
             ),
             _ if seek => (
-                Errand::Seek,
+                Errand::Seek(Vec::new()),
                 self.sources
                     .clone()
                     .unwrap_or_else(|| vec![CASTLIST.to_owned()])
@@ -912,6 +1003,7 @@ impl App {
         let request = queue.pop_front()?;
         self.round = Some(Round {
             key: self.key(),
+            asked: request.clone(),
             queue,
             errand,
         });
@@ -1753,6 +1845,13 @@ impl App {
             "joined-failure-title",
             &[("join", self.join_label().into())],
         );
+        if let Unjoined::Unsearched(missed) = why {
+            let text = t_args(
+                "joined-failure-unsearched",
+                &[("sources", missed.join("・").into())],
+            );
+            return (title, text);
+        }
         let Some(spec) = &self.spec else {
             return (title, t("joined-failure-gone"));
         };
@@ -1786,7 +1885,7 @@ impl App {
                 t_args("joined-failure-table", &[("table", table(*t).into())])
             }
             Unjoined::Join(JoinError::Count { .. }) => t("joined-failure-count"),
-            Unjoined::Gone => t("joined-failure-gone"),
+            Unjoined::Gone | Unjoined::Unsearched(_) => t("joined-failure-gone"),
         };
         (title, text)
     }
@@ -1836,11 +1935,10 @@ impl App {
             match (self.failure, &self.unjoined) {
                 (_, Some(why)) if !self.loading => {
                     let (title, text) = self.unjoined_text(why);
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(ui.available_height() * 0.4);
-                        ui.label(RichText::new(title).strong());
-                        ui.label(text);
-                    });
+                    if retry(ui, &title, &text) {
+                        self.wanted = true;
+                        self.docs_wanted = true;
+                    }
                 }
                 (Some(why), None) if !self.loading => {
                     if unreachable(ui, why, self.source()) {
@@ -2463,10 +2561,15 @@ fn size_notes(screen: Screen, agg: Option<&Agg>) -> Vec<String> {
 
 /// 初めて開いて（か、源を替えて）届かない時の画面（題と訳は、読んだ源 `source` の名で言う）。「もう 1 度」が押されたら真。
 fn unreachable(ui: &mut egui::Ui, why: Failure, source: &str) -> bool {
+    retry(ui, &why.title_for(source), &why.text_for(source))
+}
+
+/// 図の代わりの、読めない時の題と訳と「もう 1 度」の button（押されたら真）。
+fn retry(ui: &mut egui::Ui, title: &str, text: &str) -> bool {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.3);
-        ui.label(RichText::new(why.title_for(source)).strong().size(18.0));
-        ui.label(RichText::new(why.text_for(source)).color(MUTE));
+        ui.label(RichText::new(title).strong().size(18.0));
+        ui.label(RichText::new(text).color(MUTE));
         ui.add_space(8.0);
         ui.button(t("retry")).clicked()
     })

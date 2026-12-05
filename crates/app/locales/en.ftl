@@ -45,6 +45,7 @@ joined-failure-within = Table { $table } has no period column { $field }, or it 
 joined-failure-table = The answer for table { $table } does not match the join's table
 joined-failure-count = The number of tables read does not match the join
 joined-failure-gone = None of the tables read describes this join any more
+joined-failure-unsearched = Could not read { $sources }, so the search for the join is incomplete
 failure-source-title = Cannot reach { $source }
 failure-source-unreadable-title = Cannot read the { $source } answer
 failure-connect-title = Cannot connect to the server

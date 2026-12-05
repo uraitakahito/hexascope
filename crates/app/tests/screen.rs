@@ -4511,9 +4511,8 @@ fn 入口の_points_の結びがどの源にも無ければ_源のままで出�
     assert_eq!(app.poll(NOW).expect("castlist").source, None);
     app.loaded(&answer(sample()));
     assert_eq!(app.poll(NOW).expect("e2e").source.as_deref(), Some(STUB));
-    // 読めない源は飛ばす。
-    app.failed(Failure::Source);
-    // 見つからない: 源のまま（castlist）で読む。
+    app.loaded(&stub_frame(runs()));
+    // どの源もみな読めて、見つからない: 源のまま（castlist）で読む（読めない源が在れば、探しきれなかった訳。別の試験）。
     let request = app.poll(NOW).expect("castlist で読む");
     assert_eq!((request.source, request.table), (None, None));
     let status = app.status();
