@@ -88,7 +88,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 
 ## `/api/sources`
 
-`GET /api/sources`。源の一覧を返す: `{"sources": [{"name": "castlist", "kind": "builtin"}, {"name": "<名>", "kind": "external"}, …]}`。castlist（組み込みの源。`kind` は `builtin`）が先で、外の源（`external`）は設定に書いた順。聞く先の URL は出さない（画面は源を直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。
+`GET /api/sources`。源の一覧を返す: `{"sources": [{"name": "castlist", "kind": "builtin"}, {"name": "<名>", "kind": "external"}, …]}`。castlist（組み込みの源。`kind` は `builtin`）が先で、外の源（`external`）は設定に書いた順。聞く先の URL は出さない（画面は源を直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。源ごとの表の一覧の任意の欄 `tables` は、後の版で足す（形は [受け渡し](protocol.md) の「表と結び」。今の版は書かない）。
 
 ## `/api/config`
 

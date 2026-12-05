@@ -74,6 +74,34 @@ hexascope に、新しいデータ源（以下「源」）を見せたい人向�
 - 初めの見え方だけを決める。見る人の選びと URL の `#` が、いつも勝つ。
 - `explain`（名の欄の解説）は、hexascope の設定で許した解説の URL と同じ時だけ使う。
 
+## ほかの表と結ぶ
+
+> [!NOTE]
+> 画面が結ぶのは、後の版から（t-uh32 の段 3-2・3-3）。今の版の hexascope は、`entity` と `joined` を読んで捨てる。
+
+ほかの表（同じ源の別の表でも、別の源の表でも）と、同じ鍵で結んで見せたい時は、鍵の列に `entity`（何の鍵か）を書き、手がかりの `joined` で結びに名を付ける。決まりの全部は [受け渡し](protocol.md) の「表と結び」。
+
+```json
+"fields": [
+  {"name": "issue", "type": "string", "role": "dimension", "key": true, "entity": "issue"},
+  {"name": "points", "type": "integer", "role": "measure", "unit": "{point}"}
+],
+"hints": {
+  "primary": "points",
+  "joined": [
+    {"id": "issue-events", "label": {"ja": "課題ごとの見積もりと出来事"},
+     "tables": [{"source": "tracker", "table": "issues"}, {"source": "tracker", "table": "events"}],
+     "on": "issue", "require": {"left": 0}}
+  ]
+}
+```
+
+同じ物（2 つの表）: [`protocol/example-issues.json`](protocol/example-issues.json)・[`protocol/example-events.json`](protocol/example-events.json)
+
+- 結ぶ相手の表の列にも、同じ `entity` の名を書く（名がそろわないと結ばれない）。`entity` は `dimension` の列だけに書く。
+- hexascope は、名を付けた結びだけを結ぶ。表ごとに鍵で束ねてから結ぶので、数は二重に足されない。
+- 結べなかった物（鍵の無い行・相手の無い鍵）は、その表の主の量（`primary`）で数えて画面に出る。
+
 ## 頁と上限
 
 - 行が多ければ、答えに `next`（頁の印）を付け、hexascope が `&next=<印>` で次の頁を聞く。印の中身は源が決める（今の版の hexascope は、`next` を辿らず、問いに `next` が書かれた時だけ、その字を源に渡す）。
