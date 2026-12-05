@@ -952,9 +952,9 @@ impl View {
     }
 
     /// 絞りの字 `needle` に合う名を、列ごとに 1 度だけ引いておく。点が合うのは、隠していない名の列（使用量の frame なら
-    /// モデル・役割・課題・席・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
+    /// モデル・役割・課題・アクター・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
     /// 空の字は、みな合う。名の無い印 [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点を
-    /// みな拾わない）。隠した列（`hidden`。席の id など）の名には合わない。
+    /// みな拾わない）。隠した列（`hidden`。アクターの id など）の名には合わない。
     pub fn matcher(&self, needle: &str) -> Matcher {
         let needle = needle.trim().to_lowercase();
         if needle.is_empty() {
@@ -1059,8 +1059,8 @@ fn written(field: &Field, x: f64) -> String {
     }
 }
 
-/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。席の id の表が無い答えは、席の名を id にする
-/// （行を足しても id が替わらない。名の同じ別の席を見る試験は、id の表を自分で書く）。
+/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。アクターの id の表が無い答えは、アクターの名を id にする
+/// （行を足しても id が替わらない。名の同じ別のアクターを見る試験は、id の表を自分で書く）。
 #[cfg(test)]
 impl View {
     pub(crate) fn of_answer(answer: &crate::rows::Answer) -> Self {
@@ -1277,7 +1277,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ席_時の枠_モデル_agent_type_の行をまとめ_数は足し_peak_は大きい方_時刻は遅い方() {
+    fn 同じアクター_時の枠_モデル_agent_type_の行をまとめ_数は足し_peak_は大きい方_時刻は遅い方() {
         let full = R {
             cost: 100,
             input: 1,
@@ -1310,7 +1310,7 @@ mod tests {
                 t: "2026-11-22T10:10:00Z",
                 ..full
             },
-            // 3〜5: 席・モデル・agent type のどれかが違えば、同じ枠でも別の点。
+            // 3〜5: アクター・モデル・agent type のどれかが違えば、同じ枠でも別の点。
             R {
                 t: "2026-11-22T10:05:00Z",
                 actor: "se.2",
@@ -2310,7 +2310,7 @@ mod tests {
         assert!(view.matches(haiku, ""));
         assert!(view.matches(opus, "OPUS"), "モデル・大文字");
         assert!(!view.matches(haiku, "opus"));
-        assert!(view.matches(opus, "swe.1"), "席");
+        assert!(view.matches(opus, "swe.1"), "アクター");
         assert!(view.matches(opus, "software"), "役割");
         assert!(view.matches(opus, "ai-46"), "課題");
         assert!(view.matches(haiku, "explore"), "agent type");
@@ -2591,10 +2591,10 @@ mod tests {
     }
 
     #[test]
-    fn 名の同じ_2_つの席は_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
-        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えの席の表に同じ名が 2 つ。翻訳は castlist のアクターの id を、
-        // 隠した id の列 `actorId` にする）。席は id で束ねるので 2 点。名の列 `actor` のカテゴリ（凡例・軸の並び・色）は
-        // 名で引くので 1 つ（段 1-3a までの画面は、席の表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
+    fn 名の同じ_2_つのアクターは_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
+        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えのアクターの表に同じ名が 2 つ。翻訳は castlist のアクターの id を、
+        // 隠した id の列 `actorId` にする）。アクターは id で束ねるので 2 点。名の列 `actor` のカテゴリ（凡例・軸の並び・色）は
+        // 名で引くので 1 つ（段 1-3a までの画面は、アクターの表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
         let mut a = answer(&[BASE, BASE]);
         a.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
         a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];

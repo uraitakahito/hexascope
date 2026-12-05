@@ -23,7 +23,7 @@ const SIDE: f32 = 236.0;
 /// 上の帯の高さ。
 const TOP: f32 = 40.0;
 
-/// 行が 5 つ（点は 4 つ）の答え。2 つ目の席は、役割と課題の無い席（名の無い印「（無し）」）。
+/// 行が 5 つ（点は 4 つ）の答え。2 つ目のアクターは、役割と課題の無いアクター（名の無い印「（無し）」）。
 fn sample() -> Value {
     json!({
         "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
@@ -64,7 +64,7 @@ fn single() -> Value {
     json
 }
 
-/// 使用量の答えの JSON（`Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする（席の id は席の名、解説の
+/// 使用量の答えの JSON（`Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする（アクターの id はアクターの名、解説の
 /// 結びは解説の見本の URL）。
 fn answer(json: Value) -> Frame {
     let mut answer: Answer = serde_json::from_value(json).unwrap();

@@ -33,8 +33,8 @@ use serde_json::{Value, json};
 
 const PAGES: usize = 100;
 const PER_PAGE: usize = 1000;
-/// 席（アクター）の数。役割は 5 つ、課題は 12 個。
-const SEATS: usize = 40;
+/// アクターの数。役割は 5 つ、課題は 12 個。
+const ACTORS: usize = 40;
 
 /// 31 日の窓（2026-10-29T00:00:00Z から）の内の、`n` 番目の行の時刻（26 秒おき。ミリ秒つき）。
 fn at(n: usize) -> String {
@@ -45,8 +45,8 @@ fn at(n: usize) -> String {
         .unwrap()
 }
 
-fn seat(n: usize) -> String {
-    format!("019a0000-0000-7000-8000-{:012x}", n % SEATS)
+fn actor_id(n: usize) -> String {
+    format!("019a0000-0000-7000-8000-{:012x}", n % ACTORS)
 }
 
 /// 本物に近い 1 行（Usage）。
@@ -55,8 +55,8 @@ fn row(n: usize) -> Value {
     let model = ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"][n % 3];
     let mut row = json!({
         // 送り手の id（roster の物に近い長さ）。
-        "id": format!("usage:{}:{}:{t}:{n:08}:0123456789abcdef0123456789abcdef", seat(n), ["main", "Explore"][n % 2]),
-        "actorId": seat(n),
+        "id": format!("usage:{}:{}:{t}:{n:08}:0123456789abcdef0123456789abcdef", actor_id(n), ["main", "Explore"][n % 2]),
+        "actorId": actor_id(n),
         "model": model,
         "speed": "standard", "serviceTier": "standard",
         "fromAt": t, "toAt": t, "apiRequestCount": 12 + n % 7,
@@ -88,7 +88,7 @@ fn actor(n: usize) -> Value {
         "auditor",
     ][n % 5];
     json!({
-        "id": seat(n), "name": format!("se.{n}"),
+        "id": actor_id(n), "name": format!("se.{n}"),
         "labels": {
             "tpm.role": role,
             "tpm.subject": format!("t-{:04}", n % 12), "tpm.key": format!("t-{:04}.{n}", n % 12),
@@ -100,7 +100,7 @@ fn actor(n: usize) -> Value {
 /// `n` 頁目（0 から数える）の答え。最後の頁には、次の頁の印が無い（上限ちょうどで読み終える）。
 fn page(n: usize) -> String {
     let rows: Vec<Value> = (0..PER_PAGE).map(|i| row(n * PER_PAGE + i)).collect();
-    let actors: Vec<Value> = (0..SEATS).map(actor).collect();
+    let actors: Vec<Value> = (0..ACTORS).map(actor).collect();
     let mut page = json!({"asOf": "2026-11-29T00:00:00Z", "usage": rows, "actors": actors});
     if n + 1 < PAGES {
         page["nextToken"] = json!(format!("p{}", n + 1));
@@ -333,12 +333,12 @@ const SOURCE: &str = "big-frames";
 /// castlist と同じ期間（31 日）。外のデータソースの frame の `from`・`to` も、この字。
 const WINDOW: (&str, &str) = ("2026-10-29T00:00:00Z", "2026-11-29T00:00:00Z");
 
-/// `n` 行の frame（時刻・席・model・agent type・額・トークン。数の多い列ばかりの、小さな行）。
+/// `n` 行の frame（時刻・アクター・model・agent type・額・トークン。数の多い列ばかりの、小さな行）。
 fn big_frame(n: usize) -> String {
     let values = json!([
         (0..n).map(at).collect::<Vec<_>>(),
         (0..n)
-            .map(|i| format!("se.{}", i % SEATS))
+            .map(|i| format!("se.{}", i % ACTORS))
             .collect::<Vec<_>>(),
         (0..n)
             .map(|i| ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"][i % 3])

@@ -97,8 +97,8 @@ pub(crate) enum Refusal {
 /// castlist（と、外のデータソースみなで 1 つ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
 #[derive(Debug)]
 pub(crate) struct Queue {
-    /// 読んでいる 1 つと、並んで待つ物の席。
-    seats: Semaphore,
+    /// 読んでいる 1 つと、並んで待つ物の枠。
+    slots: Semaphore,
     /// 読む順（1 つだけ。待つ物は、並んだ順に通る）。
     gate: Semaphore,
 }
@@ -106,7 +106,7 @@ pub(crate) struct Queue {
 /// 読む順が来た印。落とすと、次の問いに順が回る。
 #[derive(Debug)]
 pub(crate) struct Turn<'a> {
-    _seat: SemaphorePermit<'a>,
+    _slot: SemaphorePermit<'a>,
     _gate: SemaphorePermit<'a>,
 }
 
@@ -114,18 +114,18 @@ impl Queue {
     /// 読むのは 1 度に 1 つ。`waiting` 個まで並んで待てる。
     pub(crate) fn new(waiting: usize) -> Self {
         Self {
-            seats: Semaphore::new(1 + waiting),
+            slots: Semaphore::new(1 + waiting),
             gate: Semaphore::new(1),
         }
     }
 
     /// 読む順を待つ。並びが一杯なら、待たずに断る。`deadline` までに順が来なければ、断る。
-    /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、席は空く。
+    /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、枠は空く。
     pub(crate) async fn enter(&self, deadline: Instant) -> Result<Turn<'_>, Refusal> {
-        let seat = self.seats.try_acquire().map_err(|_| Refusal::Busy)?;
+        let slot = self.slots.try_acquire().map_err(|_| Refusal::Busy)?;
         match tokio::time::timeout_at(deadline, self.gate.acquire()).await {
             Ok(Ok(gate)) => Ok(Turn {
-                _seat: seat,
+                _slot: slot,
                 _gate: gate,
             }),
             // 期限が来た（閉じた semaphore の誤りは、閉じないので起きない）。
@@ -511,7 +511,7 @@ mod tests {
             took >= Duration::from_millis(100) && took < Duration::from_millis(1000),
             "{took:?}"
         );
-        // 断られた物は、席も順も残さない: 読んでいた物が退けば、次の物がすぐ通る。
+        // 断られた物は、枠も順も残さない: 読んでいた物が退けば、次の物がすぐ通る。
         drop(first);
         let second = queue.enter(soon(100)).await.unwrap();
         drop(second);

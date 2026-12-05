@@ -692,10 +692,10 @@ fn unescape(text: &str) -> Option<String> {
 
 /// 選んだ点の鍵。選んだ点を、点の番号でなく、点のまとめの鍵（[`View::key`]: 時刻の列の枠と、frame の `key` の印の列
 /// （隠した列も含む）の値の字）で持つ（読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名
-/// そのものなので、表の並びにも因らない）。使用量の frame では、席は隠した id の列（`actorId`）で引くので、名の同じ 2 つの
-/// 席も別の点。
+/// そのものなので、表の並びにも因らない）。使用量の frame では、アクターは隠した id の列（`actorId`）で引くので、名の同じ 2 つの
+/// アクターも別の点。
 ///
-/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `席|枠の初めの時刻|モデル|agent type` の形
+/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `アクター|枠の初めの時刻|モデル|agent type` の形
 /// （使用量の frame の id の列。無い列は空の名。読み直しで引き直す時に作り直す）。
 #[derive(Clone, Debug)]
 pub struct Chosen {
@@ -703,7 +703,7 @@ pub struct Chosen {
     text: String,
 }
 
-/// 鍵が同じなら同じ点（字は、読み直しで席の名が替わっても、同じ点のまま）。
+/// 鍵が同じなら同じ点（字は、読み直しでアクターの名が替わっても、同じ点のまま）。
 impl PartialEq for Chosen {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
@@ -733,7 +733,7 @@ impl Chosen {
         (0..view.len()).find(|i| view.key(*i).as_ref() == Some(&self.key))
     }
 
-    /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
+    /// 1 つの字にした鍵（`アクター|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
     /// 点は空）。`data-selected` に書く。
     pub fn text(&self) -> String {
         self.text.clone()
@@ -1137,7 +1137,7 @@ pub fn hash_with_lang(hash: &str, lang: crate::i18n::Lang) -> String {
 mod tests {
     use super::*;
 
-    /// 試験の道具: 答えを使用量の frame（[`usage_frame`]）にして写す。席の id の表が無い答えは、席の名を id にする（行を
+    /// 試験の道具: 答えを使用量の frame（[`usage_frame`]）にして写す。アクターの id の表が無い答えは、アクターの名を id にする（行を
     /// 足しても id が替わらない）。
     fn usage_view(answer: &Answer) -> View {
         let mut answer = answer.clone();
@@ -1871,7 +1871,7 @@ mod tests {
         assert_eq!(start.space, SpaceSlots::default());
     }
 
-    /// 席・時刻・モデル・agent type の、行 1 つの答え。
+    /// アクター・時刻・モデル・agent type の、行 1 つの答え。
     fn one(actor: &str, t: &str, model: &str, agent: &str) -> Answer {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
@@ -1889,7 +1889,7 @@ mod tests {
     }
 
     #[test]
-    fn 選んだ点の鍵は_席と_10_分の枠と_モデルと_agent_type_の名で決まり_1_つの字にできる() {
+    fn 選んだ点の鍵は_アクターと_10_分の枠と_モデルと_agent_type_の名で決まり_1_つの字にできる() {
         let view = usage_view(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
         // 時刻は、10 分の枠の初め（UTC）。
         assert_eq!(
@@ -1916,7 +1916,7 @@ mod tests {
         }
     }
 
-    /// 席・モデル・agent type の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（席が違う）の frame。
+    /// アクター・モデル・agent type の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（アクターが違う）の frame。
     fn keyed(time: Option<Option<&str>>) -> View {
         let mut fields = Vec::new();
         let mut values = Vec::new();
@@ -2017,7 +2017,7 @@ mod tests {
     }
 
     #[test]
-    fn 名の同じ_2_つの席は_鍵の_id_の列で別の点として選ぶ() {
+    fn 名の同じ_2_つのアクターは_鍵の_id_の列で別の点として選ぶ() {
         // 2 行とも名は se.1 で、時刻・モデル・agent type も同じ。castlist のアクターの id だけが違う。
         let mut answer = one("se.1", "2026-11-27T10:01:00Z", "m", "main");
         answer.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
@@ -2027,7 +2027,7 @@ mod tests {
         r.model[0] = r.model[1];
         r.agent[0] = r.agent[1];
         let view = View::from_frame(&hexascope_core::usage_frame(&answer, None));
-        assert_eq!(view.len(), 2, "席の id で分かれる");
+        assert_eq!(view.len(), 2, "アクターの id で分かれる");
         let chosen = Chosen::of(&view, 1).unwrap();
         assert_ne!(Chosen::of(&view, 0), Some(chosen.clone()));
         assert_eq!(chosen.find(&view), Some(1));

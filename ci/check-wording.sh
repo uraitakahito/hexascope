@@ -7,8 +7,9 @@
 # 呼び方は、兄弟（castlist・callboard）の画面で決まった字にそろえる（callboard の ci/check-wording.sh と同じ決まり）:
 # 鍵と値の組（labels）は「ラベル」（前の呼び方の「札」は書かない）、使用量の画面とデータの名は「使用量」（前の「費え」は書かない）。
 # データを渡す相手（castlist・外の server）は「データソース」（前の呼び方の「データ源」「源」は書かない。t-tbj5）。
-# CHANGELOG.md は、出した版の節に前の呼び方「源」が残る（出した版の記録は書き替えない）ので、「源」だけは見ない。
-# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源（CHANGELOG.md のほか）
+# castlist のアクター（roster が名を付けた Claude Code 1 つ）は「アクター」（前の呼び方の「席」は書かない。castlist・callboard と同じ。t-65wy）。
+# CHANGELOG.md は、出した版の節に前の呼び方「源」「席」が残る（出した版の記録は書き替えない）ので、「源」「席」だけは見ない。
+# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源・席（源と席は CHANGELOG.md のほか）
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
 # crates/app/src・crates/app/locales・crates/server/web-src・e2e/tests）
@@ -43,16 +44,16 @@ if [ "$status" -ne 1 ]; then
   exit 1
 fi
 
-# 前の呼び方「源」は、CHANGELOG.md のほかの file で見る。
+# 前の呼び方「源」「席」は、CHANGELOG.md のほかの file で見る。
 source_files=()
 for f in "${files[@]}"; do
   [ "$(basename "$f")" = CHANGELOG.md ] || source_files+=("$f")
 done
 if [ "${#source_files[@]}" -gt 0 ]; then
   status=0
-  grep -Hn '源' "${source_files[@]}" >&2 || status=$?
+  grep -HnE '源|席' "${source_files[@]}" >&2 || status=$?
   if [ "$status" -eq 0 ]; then
-    echo "NG: 公開する字に、前の呼び方「源」「データ源」がある（上の行）。データを渡す相手は「データソース」と書く（資源・電源などのふつうの熟語も当たるので、言い換える）" >&2
+    echo "NG: 公開する字に、前の呼び方「源」「データ源」か「席」がある（上の行）。データを渡す相手は「データソース」、castlist のアクターは「アクター」と書く（資源・電源・出席などのふつうの熟語も当たるので、言い換える）" >&2
     exit 1
   fi
   if [ "$status" -ne 1 ]; then
@@ -60,4 +61,4 @@ if [ "${#source_files[@]}" -gt 0 ]; then
     exit 1
   fi
 fi
-echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」「費え」「源」）は無い"
+echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」「費え」「源」「席」）は無い"

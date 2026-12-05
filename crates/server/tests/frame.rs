@@ -72,7 +72,7 @@ fn times(json: &Value, frame: &Frame) -> Vec<String> {
 
 const DAY: (&str, &str) = ("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z");
 
-/// 席・役割・課題・agent type の違う 5 行と、額の内訳の無い 2 行と、そのアクター。
+/// アクター・役割・課題・agent type の違う 5 行と、額の内訳の無い 2 行と、そのアクター。
 fn ledger() -> Ledger {
     Ledger::new(vec![
         usage_row(
@@ -140,7 +140,7 @@ fn ledger() -> Ledger {
 }
 
 #[tokio::test]
-async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_内訳の無い行は入れず_中身は翻訳と同じ()
+async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_内訳の無い行は入れず_中身は翻訳と同じ()
  {
     let fake = start(ledger()).await;
     let app = with_docs(&fake);
@@ -165,7 +165,7 @@ async fn 席の名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_�
         ]
     );
     let some = |names: [&str; 5]| names.map(|n| Some(n.to_owned())).to_vec();
-    // 席の id の列は、castlist のアクターの id。名の列は、同じ名（se.1）でも id ごとに分かれる。
+    // アクターの id の列は、castlist のアクターの id。名の列は、同じ名（se.1）でも id ごとに分かれる。
     assert_eq!(texts(&got, "actorId"), some([SE, SE, TPM, BARE, TPM]));
     assert_eq!(
         texts(&got, "actor"),
@@ -976,7 +976,7 @@ fn gzip(body: &[u8]) -> usize {
     encoder.finish().unwrap().len()
 }
 
-/// 見本の行（1 日に散らした `n` 行。席 12・モデル 3・agent type 4・数はばらつかせる）とアクター。
+/// 見本の行（1 日に散らした `n` 行。アクター 12・モデル 3・agent type 4・数はばらつかせる）とアクター。
 fn typical(n: usize) -> Ledger {
     let ids: Vec<String> = (0..12)
         .map(|i| format!("019a{i:04x}-0000-7000-8000-0000000000{i:02}"))

@@ -1,11 +1,11 @@
 // 見本の行を、castlist の API で置く（ほかの試験より先に 1 度だけ。ブラウザの外から、castlist に直に送る。hexascope は書く道を持たない）。
-// 席は 3 つ:
+// アクターは 3 つ:
 //   se.1     ラベル tpm.role = software-engineer・tpm.key = t-old・tpm.subject = t-e2e1（課題は tpm.subject の t-e2e1）
 //   tpm.1    ラベル tpm.role = tpm・tpm.key = t-key（tpm.subject は無い。課題は tpm.key の t-key）
 //   other.1  tpm. のラベルは無い（役割も課題も「（無し）」）
 // モデルは 2 つ（claude-opus-5-5・claude-haiku-5）。使用量の行（PutUsage）は 8 つ。時刻は「今」から決める:
 //   直近（2 時間前の時（UTC）の内。h = その時の初め）
-//     u-se-1        se.1    Opus   main     h+02 分  ┐ 同じ席・同じ 10 分の枠・同じモデル・同じ agent type。
+//     u-se-1        se.1    Opus   main     h+02 分  ┐ 同じアクター・同じ 10 分の枠・同じモデル・同じ agent type。
 //     u-se-2        se.1    Opus   main     h+07 分  ┘ 画面で 1 点にまとまる
 //     u-se-explore  se.1    Opus   Explore  h+03 分    agent type が違うので、別の点
 //     u-se-later    se.1    Opus   main     h+25 分    10 分の枠が違うので、別の点
@@ -30,7 +30,7 @@ async function send(request: APIRequestContext, method: 'post' | 'put', url: str
   expect(response.ok(), `${url}: ${response.status()} ${await response.text()}`).toBeTruthy();
 }
 
-function seat(prefix: string, session: string, labels: Record<string, string>): Record<string, unknown> {
+function actor(prefix: string, session: string, labels: Record<string, string>): Record<string, unknown> {
   return {
     issuer: 'tpm',
     kind: 'ai',
@@ -87,9 +87,9 @@ setup('見本の行を置く', async ({ request }) => {
     expect(health.web, '起こした hexascope-server が、画面を埋め込んでいない。ci/build-web.sh を流してから、server を build し直す').toBe('built');
   }
 
-  await send(request, 'post', '/api/actors', seat('se', 's-se', { 'tpm.role': 'software-engineer', 'tpm.key': 't-old', 'tpm.subject': 't-e2e1' }));
-  await send(request, 'post', '/api/actors', seat('tpm', 's-tpm', { 'tpm.role': 'tpm', 'tpm.key': 't-key' }));
-  await send(request, 'post', '/api/actors', seat('other', 's-other', {}));
+  await send(request, 'post', '/api/actors', actor('se', 's-se', { 'tpm.role': 'software-engineer', 'tpm.key': 't-old', 'tpm.subject': 't-e2e1' }));
+  await send(request, 'post', '/api/actors', actor('tpm', 's-tpm', { 'tpm.role': 'tpm', 'tpm.key': 't-key' }));
+  await send(request, 'post', '/api/actors', actor('other', 's-other', {}));
 
   const OPUS = 'claude-opus-5-5';
   const HAIKU = 'claude-haiku-5';
@@ -103,7 +103,7 @@ setup('見本の行を置く', async ({ request }) => {
   await send(request, 'put', '/api/usage/u-tpm-old', usage('s-tpm', HAIKU, undefined, 10 * DAY, 2, 40_000));
   await send(request, 'put', '/api/usage/u-other-out', usage('s-other', HAIKU, undefined, 40 * DAY, 2, 20_000));
 
-  // 置けたか（castlist に直に聞く。1 度に聞ける期間は 31 日まで）: 直近 31 日に 7 行・席は 3 つ。
+  // 置けたか（castlist に直に聞く。1 度に聞ける期間は 31 日まで）: 直近 31 日に 7 行・アクターは 3 つ。
   const to = new Date();
   const from = new Date(to.getTime() - 31 * DAY);
   const listed = await (await request.get(`${CASTLIST}/api/usage?from=${from.toISOString()}&to=${to.toISOString()}&maxResults=100`)).json();
