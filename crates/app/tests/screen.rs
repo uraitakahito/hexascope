@@ -3681,7 +3681,7 @@ fn 源を替えると_答えと選んだ点と割り当てを捨てて_その源
     assert!(harness.state_mut().poll(NOW + 1000).is_some());
     harness.state_mut().loaded(&answer(sample()));
     harness.run();
-    choose(&mut harness, "Y 軸", "回の数");
+    choose(&mut harness, "Y 軸", "リクエスト数");
     open_sheet(&mut harness);
     let at = scatter_spot(&harness, 0);
     click_at(&mut harness, at);
@@ -3711,7 +3711,7 @@ fn 源を替えると_答えと選んだ点と割り当てを捨てて_その源
     );
     harness.state_mut().loaded(&stub_frame(runs()));
     harness.run();
-    // 割り当ては、新しい frame の手がかりで初めから（前に選んだ Y 軸「回の数」は持ち越さない）。
+    // 割り当ては、新しい frame の手がかりで初めから（前に選んだ Y 軸「リクエスト数」は持ち越さない）。
     assert_eq!(
         assigned(&harness),
         ["time", "minutes", "repo", "runs", "", "log"].map(str::to_owned)
