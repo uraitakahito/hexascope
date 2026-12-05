@@ -129,6 +129,8 @@ pub struct Field {
     pub label: Text,
     /// 1 行の説明。
     pub description: Text,
+    /// 用語の項（用語集の項の画面の URL と、見せる host）。受ける形でない URL は捨ててある。
+    pub term: Option<Term>,
     /// 単位（UCUM の字）。
     pub unit: Option<String>,
     /// 金額の通貨（ISO 4217）。`unit` と両方は持たない。
@@ -147,6 +149,15 @@ pub struct Field {
     pub hidden: bool,
     /// まとめ方（書かれなければ役の既定）。
     pub agg: Agg,
+}
+
+/// 列の用語の項（`term`）。画面は URL を新しい tab で開くだけで、先を読まない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Term {
+    /// 項の画面の絶対 URL（scheme は小文字の `http` か `https`）。
+    pub url: String,
+    /// URL の host（と port）。開く前に字で見せる。
+    pub host: String,
 }
 
 /// 小数の桁（0 から 12）。
@@ -1084,6 +1095,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 role,
                 label,
                 description,
+                term: None,
                 unit,
                 currency,
                 log,
@@ -1111,6 +1123,7 @@ impl Draft {
                 role: Role::Dimension,
                 label: Text::default(),
                 description: Text::default(),
+                term: None,
                 unit: None,
                 currency: None,
                 log: false,
@@ -1673,6 +1686,95 @@ mod tests {
             assert_eq!(frame.fields.len(), 3, "{field}");
             assert_eq!(frame.index("b"), None, "{field}");
         }
+    }
+
+    #[test]
+    fn 列の_term_を読み_host_を取り出す() {
+        for (url, host) in [
+            (
+                "https://uraitakahito.github.io/castlist/glossary.html#api-request",
+                "uraitakahito.github.io",
+            ),
+            (
+                "http://127.0.0.1:8808/glossary/castlist.api-request",
+                "127.0.0.1:8808",
+            ),
+            ("https://example.com", "example.com"),
+            ("https://example.com?x=1", "example.com"),
+            ("http://[::1]:8808/x", "[::1]:8808"),
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["term"] = json!(url);
+            let frame = read(v).unwrap_or_else(|e| panic!("{url}: {e}"));
+            assert_eq!(
+                frame.fields[2].term,
+                Some(Term {
+                    url: url.into(),
+                    host: host.into()
+                }),
+                "{url}"
+            );
+        }
+        // 書かなければ無い。
+        assert_eq!(read(minimal()).unwrap().fields[2].term, None);
+    }
+
+    #[test]
+    fn 受ける形でない_term_は_term_だけを捨てる() {
+        for url in [
+            "javascript:alert(1)",
+            "/glossary/castlist.api-request",
+            "glossary.html#x",
+            "HTTP://example.com/",
+            "Https://example.com/",
+            "ftp://example.com/x",
+            "https://127.0.0.1:8808@evil.example/",
+            "https://user@example.com/",
+            "https://exa mple.com/",
+            "https://example.com/a b",
+            "https://example.com/\u{7}",
+            "https://",
+            "https:///x",
+            "https:example.com",
+            "",
+        ] {
+            let mut v = minimal();
+            v["fields"][2]["term"] = json!(url);
+            let frame = read(v).unwrap_or_else(|e| panic!("{url:?}: {e}"));
+            assert_eq!(frame.fields.len(), 3, "{url:?}");
+            assert_eq!(frame.fields[2].term, None, "{url:?}");
+        }
+    }
+
+    #[test]
+    fn 字でない_term_は型の誤り() {
+        let mut v = minimal();
+        v["fields"][2]["term"] = json!({"url": "https://example.com"});
+        assert_eq!(
+            err(v),
+            FrameError::Type {
+                at: "fields[2].term".into(),
+                want: "字"
+            }
+        );
+    }
+
+    #[test]
+    fn 列の_term_を書き_読み戻せる() {
+        let mut v = minimal();
+        v["fields"][2]["term"] = json!("http://127.0.0.1:8808/glossary/castlist.api-request");
+        let frame = read(v).unwrap();
+        let json = frame.to_json();
+        assert_eq!(
+            json["fields"][2]["term"],
+            "http://127.0.0.1:8808/glossary/castlist.api-request"
+        );
+        round_trip(&frame);
+        // term の無い列は書かない。
+        assert_eq!(
+            read(minimal()).unwrap().to_json()["fields"][2].get("term"),
+            None
+        );
     }
 
     #[test]

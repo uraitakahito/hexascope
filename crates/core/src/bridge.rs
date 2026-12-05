@@ -147,6 +147,7 @@ fn fields() -> Vec<Field> {
         role,
         label: Text::default(),
         description: Text::default(),
+        term: None,
         unit: None,
         currency: None,
         log: false,
