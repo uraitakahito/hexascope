@@ -868,6 +868,13 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(10.0))
             .show(ui, |ui| self.center(ui));
+        // この枚で押された用語の link の URL を、入口が取り出す所へ移す（[`term_link`]）。
+        if let Some(urls) = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<Vec<String>>(opened_id()))
+        {
+            self.opens.extend(urls);
+        }
     }
 
     /// 上の帯: 名・画面の切り替え（散布図・空間）・期間の選び・「読み直す」・読めた時刻と行の数。
@@ -1084,7 +1091,6 @@ impl App {
                         &mut s.x,
                         &mut s.spacing,
                         0,
-                        &mut self.opens,
                     );
                     axis_slot(
                         ui,
@@ -1094,7 +1100,6 @@ impl App {
                         &mut s.y,
                         &mut s.spacing,
                         1,
-                        &mut self.opens,
                     );
                     // 軸の欄を選び替えたら、そろえる軸のチェックは既定に戻す。
                     if (&s.x, &s.y) != (&before.x, &before.y) {
@@ -1102,22 +1107,8 @@ impl App {
                     }
                     let axes = s.axes(view);
                     align_box(ui, &mut s.align, view, &axes);
-                    slot(
-                        ui,
-                        screen,
-                        view,
-                        ("color", &t("slot-color")),
-                        &mut s.color,
-                        &mut self.opens,
-                    );
-                    slot(
-                        ui,
-                        screen,
-                        view,
-                        ("size", &t("slot-size")),
-                        &mut s.size,
-                        &mut self.opens,
-                    );
+                    slot(ui, screen, view, ("color", &t("slot-color")), &mut s.color);
+                    slot(ui, screen, view, ("size", &t("slot-size")), &mut s.size);
                     // 点の値は、そろえには依らない。
                     if (Slots {
                         align: before.align,
@@ -1139,7 +1130,6 @@ impl App {
                         &mut s.x,
                         &mut s.spacing,
                         0,
-                        &mut self.opens,
                     );
                     axis_slot(
                         ui,
@@ -1149,7 +1139,6 @@ impl App {
                         &mut s.y,
                         &mut s.spacing,
                         1,
-                        &mut self.opens,
                     );
                     axis_slot(
                         ui,
@@ -1159,29 +1148,14 @@ impl App {
                         &mut s.z,
                         &mut s.spacing,
                         2,
-                        &mut self.opens,
                     );
                     if (&s.x, &s.y, &s.z) != (&before.x, &before.y, &before.z) {
                         s.align.clear();
                     }
                     let axes = s.axes(view).axes();
                     align_box(ui, &mut s.align, view, &axes);
-                    slot(
-                        ui,
-                        screen,
-                        view,
-                        ("color", &t("slot-color")),
-                        &mut s.color,
-                        &mut self.opens,
-                    );
-                    slot(
-                        ui,
-                        screen,
-                        view,
-                        ("size", &t("slot-size")),
-                        &mut s.size,
-                        &mut self.opens,
-                    );
+                    slot(ui, screen, view, ("color", &t("slot-color")), &mut s.color);
+                    slot(ui, screen, view, ("size", &t("slot-size")), &mut s.size);
                     let after = self.room.slots.clone();
                     // 刻み方とそろえを前のままにした割り当て（これが前と違えば、欄が替わった）。
                     let same_spacing = SpaceSlots {
@@ -1534,7 +1508,6 @@ fn slot(
     view: &View,
     (id, name): (&str, &str),
     chosen: &mut String,
-    opens: &mut Vec<String>,
 ) {
     // 名の横の ⓘ: 押すと、選んだ欄の説明と、用語の項（列の `term`）への link と host（無ければ「用語なし」）を出す。
     let (label, info) = ui
@@ -1542,7 +1515,7 @@ fn slot(
             let label = ui.label(RichText::new(name).strong().size(12.5));
             let info = ui.add(egui::Button::new(RichText::new("ⓘ").size(11.5)).frame(false));
             let about = t_args("term-info", &[("slot", name.into())]);
-            info.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &about));
+            info.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &about));
             (label, info)
         })
         .inner;
@@ -1554,7 +1527,7 @@ fn slot(
             if let Some(text) = i18n::description(view, chosen.as_str()) {
                 ui.add(egui::Label::new(RichText::new(text).size(11.5)).wrap());
             }
-            term_link(ui, view.field(chosen.as_str()), opens);
+            term_link(ui, view.field(chosen.as_str()));
         });
     let choices = view.choices();
     let response = egui::ComboBox::from_id_salt((screen.id(), id))
@@ -1586,6 +1559,11 @@ fn slot(
     }
 }
 
+/// 押された用語の link の URL を、描く間だけ置く egui の一時の置き場の id。
+fn opened_id() -> egui::Id {
+    egui::Id::unique("hexascope-opened-terms")
+}
+
 /// 割り当ての欄（置き場の id と列の id。空の列の id は無い欄）のうち、用語の項の在る物を `<置き場>=<URL>` で空白に並べる
 /// （`data-terms`）。
 fn terms(view: &View, slots: [(&str, &str); 5]) -> String {
@@ -1599,20 +1577,21 @@ fn terms(view: &View, slots: [(&str, &str); 5]) -> String {
         .join(" ")
 }
 
-/// 欄の用語の項（列の `term`）への link と、開く前に見せる host。無ければ「用語なし」（薄字）。押すと `opens` に URL を
-/// 積む（ブラウザの入口が新しい tab で開く。画面は先を読まない）。
-pub(crate) fn term_link(
-    ui: &mut egui::Ui,
-    field: Option<&hexascope_core::frame::Field>,
-    opens: &mut Vec<String>,
-) {
+/// 欄の用語の項（列の `term`）への link と、開く前に見せる host。無ければ「用語なし」（薄字）。押すと URL を
+/// egui の context の一時の置き場（[`opened_id`]）に積む。[`App::ui`] が描いた後に取り出し、[`App::take_opens`] で入口が
+/// 新しい tab で開く（画面は先を読まない）。欄の選びと右の盤に、積む先を引数で通さないため。
+pub(crate) fn term_link(ui: &mut egui::Ui, field: Option<&hexascope_core::frame::Field>) {
     match field.and_then(|f| f.term.as_ref()) {
         Some(term) => {
             if ui
                 .add(egui::Link::new(RichText::new(t("term-open")).size(11.5)))
                 .clicked()
             {
-                opens.push(term.url.clone());
+                let url = term.url.clone();
+                ui.ctx().data_mut(|d| {
+                    d.get_temp_mut_or_default::<Vec<String>>(opened_id())
+                        .push(url)
+                });
             }
             ui.label(mute(&term.host));
         }
@@ -1641,10 +1620,9 @@ fn axis_slot(
     chosen: &mut String,
     spacing: &mut Spacings,
     k: usize,
-    opens: &mut Vec<String>,
 ) {
     let was = chosen.clone();
-    slot(ui, screen, view, (id, name), chosen, opens);
+    slot(ui, screen, view, (id, name), chosen);
     if *chosen != was {
         spacing.clear(k);
     }
