@@ -1,20 +1,17 @@
 //! 画面の計算: frame（[`Frame`]）の行を束ねた点の表（[`Merged`]）を、図の上の座標・目盛りの字・色・大きさに写す。
 //!
 //! 列ごとの振る舞い（座標・幅・目盛り・log の軸の下の端・字の書き方・カテゴリの並び）は、frame の列の記述（[`Field`]）と
-//! 手がかり（`primary`）から決める。[`Dim`] は、列の id（[`Dim::id`]）で列を引く仮の口（段 1-4 で画面を列で動かすまで）。
+//! 手がかり（`primary`）から決める。列は、frame の列の並びの番号か id（名）で引く（[`ColumnRef`]・[`AxisRef`]）。
 //!
 //! 画面（egui）を持たない純な計算。描くのは `crates/app`。
 use time::OffsetDateTime;
 
 use crate::bridge::frame_of;
-use crate::dim::{Axis, Dim, Spacing};
+use crate::dim::{Axis, Kind, Spacing, Unit};
 use crate::frame::{Decimals, Field, FieldType, Frame};
 use crate::points::{self, Merged, MergedColumn};
 use crate::rows::{Answer, NO_NAME};
 use crate::timeline::{self, Bars, Span};
-
-/// 使用量の frame（[`frame_of`]）の、時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。選んだ点の鍵と、時の窓の幅の下限が使う。
-pub const FRAME_SECONDS: i64 = 600;
 
 /// 使用量の frame の列の、log の軸の下の端（列の `floor`。値は [`frame_of`] の列の記述が持ち、ここは試験と説明のための写し）。
 /// 金額（USD）。
@@ -392,7 +389,59 @@ fn months(lo: f64, hi: f64) -> Option<Vec<f64>> {
     }
 }
 
+/// 列の引き方: frame の列の並びの番号か、列の id（名）。
+pub trait ColumnRef: Copy {
+    /// `view` の中の列の番号。無い列は無い。
+    fn column(self, view: &View) -> Option<usize>;
+}
+
+impl ColumnRef for usize {
+    fn column(self, view: &View) -> Option<usize> {
+        (self < view.fields.len()).then_some(self)
+    }
+}
+
+impl ColumnRef for &str {
+    fn column(self, view: &View) -> Option<usize> {
+        view.index(self)
+    }
+}
+
+/// 軸の引き方: 軸（[`Axis`]）か、列（[`ColumnRef`]。列の既定の刻み方 [`View::spacing`]）か、列と刻み方の組。
+pub trait AxisRef: Copy {
+    /// `view` の中の軸。無い列の軸は無い。
+    fn axis(self, view: &View) -> Option<Axis>;
+}
+
+impl AxisRef for Axis {
+    fn axis(self, view: &View) -> Option<Axis> {
+        self.column.column(view).map(|_| self)
+    }
+}
+
+impl AxisRef for usize {
+    fn axis(self, view: &View) -> Option<Axis> {
+        let column = self.column(view)?;
+        Some(Axis::new(column, view.spacing(column)))
+    }
+}
+
+impl AxisRef for &str {
+    fn axis(self, view: &View) -> Option<Axis> {
+        view.index(self)?.axis(view)
+    }
+}
+
+impl<C: ColumnRef> AxisRef for (C, Spacing) {
+    fn axis(self, view: &View) -> Option<Axis> {
+        Some(Axis::new(self.0.column(view)?, self.1))
+    }
+}
+
 /// frame 1 つぶんの、図への写し。
+///
+/// 列は、番号か id で引く（[`ColumnRef`]・[`AxisRef`]）。frame に無い列は、どの写しも無い列の値（座標 0・幅 0 から 1・
+/// 空の字・低い方の端の色・下の限りの半径）を返す。
 #[derive(Clone, Debug, Default)]
 pub struct View {
     /// 列の記述（frame の列と同じ並び）。
@@ -405,8 +454,6 @@ pub struct View {
     orders: Vec<Option<Order>>,
     /// 列ごと・刻み方ごとの座標の幅（[`Spacing::ALL`] と同じ並び）。作る時に 1 度だけ量る（点ごとの色と大きさが、何度も引く）。
     ranges: Vec<[(f64, f64); Spacing::ALL.len()]>,
-    /// 欄（[`Dim::ALL`] の並び）ごとの、id の同じ列の番号。
-    dims: [Option<usize>; Dim::ALL.len()],
 }
 
 impl View {
@@ -424,7 +471,6 @@ impl View {
             .filter(|c| matches!(merged.columns.get(*c), Some(MergedColumn::Number(_))));
         let mut view = Self {
             fields: frame.fields.clone(),
-            dims: Dim::ALL.map(|dim| merged.index(dim.id())),
             merged,
             primary,
             orders: Vec::new(),
@@ -470,21 +516,81 @@ impl View {
             .and_then(|field| field.bucket_ms)
     }
 
+    /// 列の記述（frame の列と同じ並び）。
+    pub fn fields(&self) -> &[Field] {
+        &self.fields
+    }
+
+    /// 列の記述。無い列は無い。
+    pub fn field(&self, column: impl ColumnRef) -> Option<&Field> {
+        self.fields.get(column.column(self)?)
+    }
+
     /// 名 `name` の列の番号。
     pub fn index(&self, name: &str) -> Option<usize> {
         self.merged.index(name)
     }
 
-    /// 欄 `dim` の列の番号（id（[`Dim::id`]）の同じ列）。frame に無ければ無い。
-    pub fn column(&self, dim: Dim) -> Option<usize> {
-        self.dims[dim as usize]
+    /// 画面の欄の選び（軸・色・大きさ）と表に出す列: 隠していない列（`hidden` でない）の番号を、frame の並びで。
+    pub fn choices(&self) -> Vec<usize> {
+        (0..self.fields.len())
+            .filter(|c| !self.fields[*c].hidden)
+            .collect()
+    }
+
+    /// 列の種類（列の値の形から: 時刻の列は時刻・字の列はカテゴリ・数の列は数）。無い列は無い。
+    pub fn kind(&self, column: impl ColumnRef) -> Option<Kind> {
+        Some(match self.merged.columns.get(column.column(self)?)? {
+            MergedColumn::Time(_) => Kind::Time,
+            MergedColumn::Category { .. } => Kind::Category,
+            MergedColumn::Number(_) => Kind::Number,
+        })
+    }
+
+    /// 数の列の単位（列の `unit` か `currency`）。数でない列・どちらも無い列は無い。
+    pub fn unit(&self, column: impl ColumnRef) -> Option<Unit<'_>> {
+        let column = column.column(self)?;
+        if self.kind(column) != Some(Kind::Number) {
+            return None;
+        }
+        let field = &self.fields[column];
+        match (&field.unit, &field.currency) {
+            (Some(unit), _) => Some(Unit::Ucum(unit)),
+            (None, Some(currency)) => Some(Unit::Currency(currency)),
+            (None, None) => None,
+        }
+    }
+
+    /// 列の既定の刻み方（数の列で `log` なら log、ほかは等間隔）。
+    pub fn spacing(&self, column: impl ColumnRef) -> Spacing {
+        match column.column(self) {
+            Some(c) if self.fields[c].log && self.kind(c) == Some(Kind::Number) => Spacing::Log,
+            _ => Spacing::Linear,
+        }
+    }
+
+    /// 軸（[`AxisRef`]。列だけなら、列の既定の刻み方）。無い列は、無い列の番号（列の数）の等間隔の軸。
+    pub fn axis(&self, axis: impl AxisRef) -> Axis {
+        axis.axis(self)
+            .unwrap_or(Axis::new(self.fields.len(), Spacing::Linear))
+    }
+
+    /// 軸の座標が値の log10 か（数の列で、刻み方が log の時だけ。時刻とカテゴリは、刻み方に依らず、いつも偽）。
+    pub fn log(&self, axis: impl AxisRef) -> bool {
+        axis.axis(self)
+            .is_some_and(|a| self.is_log(a.column, a.spacing))
+    }
+
+    /// 主の量の列（手がかりの `primary`。数の列だけ）。無ければ、時の帯の棒とカテゴリの並びは点の数で量る。
+    pub fn primary(&self) -> Option<usize> {
+        self.primary
     }
 
     /// 点 `i` の、主の量の整数（[`AMOUNT_SCALE`] 倍に丸めた物。値の無い点は 0）。主の量の列が無ければ、1 点を 1 とする。
     fn amount(&self, i: usize) -> i64 {
         match self.primary {
             // 図と棒の高さにするので、収まらない値は端に寄せてよい（`as` は寄せる）。
-            Some(c) => (self.number_at(c, i).unwrap_or(0.0) * AMOUNT_SCALE).round() as i64,
+            Some(c) => (self.number(c, i).unwrap_or(0.0) * AMOUNT_SCALE).round() as i64,
             None => AMOUNT_SCALE as i64,
         }
     }
@@ -503,17 +609,20 @@ impl View {
         timeline::bars(span, &points)
     }
 
-    /// 列 `column` の、点 `i` の数（数の列だけ）。
-    fn number_at(&self, column: usize, i: usize) -> Option<f64> {
-        match self.merged.columns.get(column)? {
+    /// 点 `i` の、数の列の素の値（束ねた値。金額は通貨の単位）。数でない列・無い点・値の無い点（比の分母が 0 の点）は無い。
+    pub fn number(&self, column: impl ColumnRef, i: usize) -> Option<f64> {
+        match self.merged.columns.get(column.column(self)?)? {
             MergedColumn::Number(values) => values.get(i).copied().flatten(),
             _ => None,
         }
     }
 
-    /// 点 `i` の、数の欄の素の値（束ねた値。金額は USD）。数でない欄・無い点・値の無い点（回の数が 0 の 1 回あたりの金額）は無い。
-    pub fn number(&self, dim: Dim, i: usize) -> Option<f64> {
-        self.number_at(self.column(dim)?, i)
+    /// 点 `i` の、時刻の列の値（UNIX の時刻のミリ秒）。時刻でない列・無い点・値の無い点は無い。
+    pub fn time(&self, column: impl ColumnRef, i: usize) -> Option<i64> {
+        match self.merged.columns.get(column.column(self)?)? {
+            MergedColumn::Time(values) => values.get(i).copied().flatten(),
+            _ => None,
+        }
     }
 
     /// カテゴリの列の並びと、点ごとの名の表の番号。名の列でなければ無い。
@@ -539,15 +648,6 @@ impl View {
             )
     }
 
-    /// 列の既定の刻み方（列の `log`）。
-    fn spacing_of(&self, column: usize) -> Spacing {
-        if self.fields.get(column).is_some_and(|field| field.log) {
-            Spacing::Log
-        } else {
-            Spacing::Linear
-        }
-    }
-
     /// 通貨の印（`USD` は `$`、ほかの通貨は字の頭に通貨の名と空白）。通貨の列でなければ無い。
     fn symbol(&self, column: usize) -> Option<String> {
         let currency = self.fields.get(column)?.currency.as_deref()?;
@@ -558,32 +658,29 @@ impl View {
         })
     }
 
-    /// 列の、log の軸の下の端（列の `floor`。無ければ 1）。
-    pub fn floor_of(&self, column: usize) -> f64 {
-        self.fields
-            .get(column)
-            .map_or(COUNT_FLOOR, |field| field.floor)
+    /// 列の、log の軸の下の端（列の `floor`。無ければ 1。無い列も 1）。
+    pub fn floor(&self, column: impl ColumnRef) -> f64 {
+        self.field(column).map_or(COUNT_FLOOR, |field| field.floor)
     }
 
-    /// 欄の、log の軸の下の端（[`View::floor_of`]）。
-    pub fn floor(&self, dim: Dim) -> f64 {
-        self.column(dim).map_or(COUNT_FLOOR, |c| self.floor_of(c))
+    /// カテゴリの列の名（図の上の並び: 主の量の合計が大きい順。同じなら名の順）。カテゴリでない列・無い列は空。
+    pub fn categories(&self, column: impl ColumnRef) -> &[String] {
+        column
+            .column(self)
+            .and_then(|c| self.order(c))
+            .map_or(&[], |(order, _)| &order.names)
     }
 
-    /// カテゴリの列の名（図の上の並び: 主の量の合計が大きい順。同じなら名の順）。カテゴリでない列は空。
-    pub fn categories_of(&self, column: usize) -> &[String] {
-        self.order(column).map_or(&[], |(order, _)| &order.names)
+    /// 点 `i` の、軸の図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、刻み方が log の数は log10
+    /// （列の下の端（[`View::floor`]）より小さい値と、値の無い点は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない。
+    /// 値の無い点は 0）。無い点・無い列は 0。
+    pub fn value(&self, axis: impl AxisRef, i: usize) -> f64 {
+        axis.axis(self)
+            .map_or(0.0, |a| self.value_at(a.column, a.spacing, i))
     }
 
-    /// カテゴリの欄の名（[`View::categories_of`]）。
-    pub fn categories(&self, dim: Dim) -> &[String] {
-        self.column(dim).map_or(&[], |c| self.categories_of(c))
-    }
-
-    /// 点 `i` の、列 `column` の図の上の座標。時刻は UNIX の秒、カテゴリは並びの番号、刻み方が log の数は log10
-    /// （列の下の端（[`View::floor_of`]）より小さい値と、値の無い点は、その端に寄せる）、等間隔の数はそのまま（0 も寄せない。
-    /// 値の無い点は 0）。無い点は 0。
-    pub fn value_of(&self, column: usize, spacing: Spacing, i: usize) -> f64 {
+    /// [`View::value`] の、列と刻み方の決まった時。
+    fn value_at(&self, column: usize, spacing: Spacing, i: usize) -> f64 {
         if i >= self.len() {
             return 0.0;
         }
@@ -593,7 +690,7 @@ impl View {
         match self.merged.columns.get(column) {
             Some(MergedColumn::Time(values)) => values[i].map_or(0.0, |t| t as f64 / 1000.0),
             Some(MergedColumn::Number(values)) if spacing == Spacing::Log => {
-                let floor = self.floor_of(column);
+                let floor = self.floor(column);
                 values[i].unwrap_or(floor).max(floor).log10()
             }
             Some(MergedColumn::Number(values)) => values[i].unwrap_or(0.0),
@@ -601,28 +698,14 @@ impl View {
         }
     }
 
-    /// 点 `i` の、図の上の座標（[`View::value_of`]）。欄だけを渡すと、欄の既定の刻み方（[`Dim::spacing`]）。frame に無い欄は 0。
-    pub fn value(&self, axis: impl Into<Axis>, i: usize) -> f64 {
-        let axis = axis.into();
-        self.column(axis.dim)
-            .map_or(0.0, |c| self.value_of(c, axis.spacing, i))
-    }
-
-    /// 列の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
-    /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ 0 から 1。
+    /// 軸の座標の幅（下と上）。カテゴリは `-0.5` から `数 - 0.5`（1 つも無ければ、1 つぶんの幅）。ほかは点の座標の
+    /// 小さい方と大きい方で、幅が無ければ（点が 1 つ・どれも同じ値）上下に 0.5 ずつ広げる。点が無ければ・無い列は 0 から 1。
     /// 等間隔の数も、0 からでなく、点のいちばん小さい値から（原点は、刻み方に依らず幅の下の端）。
-    pub fn range_of(&self, column: usize, spacing: Spacing) -> (f64, f64) {
+    pub fn range(&self, axis: impl AxisRef) -> (f64, f64) {
         // `Spacing::ALL` は、書いた順（番号の順）に並ぶ。
-        self.ranges
-            .get(column)
-            .map_or((0.0, 1.0), |ranges| ranges[spacing as usize])
-    }
-
-    /// 欄の座標の幅（[`View::range_of`]）。frame に無い欄は 0 から 1。
-    pub fn range(&self, axis: impl Into<Axis>) -> (f64, f64) {
-        let axis = axis.into();
-        self.column(axis.dim)
-            .map_or((0.0, 1.0), |c| self.range_of(c, axis.spacing))
+        axis.axis(self)
+            .and_then(|a| Some(self.ranges.get(a.column)?[a.spacing as usize]))
+            .unwrap_or((0.0, 1.0))
     }
 
     /// 列の座標の幅を量る（どの点も見る）。
@@ -635,7 +718,7 @@ impl View {
         }
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for i in 0..self.len() {
-            let v = self.value_of(column, spacing, i);
+            let v = self.value_at(column, spacing, i);
             lo = lo.min(v);
             hi = hi.max(v);
         }
@@ -648,16 +731,25 @@ impl View {
 
     /// 点 `i` の、列の既定の刻み方での幅の内の位置（0 が下、1 が上）。
     fn position(&self, column: usize, i: usize) -> f32 {
-        let spacing = self.spacing_of(column);
-        let (lo, hi) = self.range_of(column, spacing);
+        let axis = Axis::new(column, self.spacing(column));
+        let (lo, hi) = self.range(axis);
         // 0 から 1 の内の値。
-        ((self.value_of(column, spacing, i) - lo) / (hi - lo)) as f32
+        ((self.value_at(column, axis.spacing, i) - lo) / (hi - lo)) as f32
     }
 
-    /// 列の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
+    /// 軸の目盛りの字（[`View::tick_by`]。刻みを見ない）。無い列は空。
+    pub fn tick(&self, axis: impl AxisRef, v: f64) -> String {
+        self.tick_by(axis, v, f64::NAN)
+    }
+
+    /// 軸の目盛りの字（`v` は図の上の座標）。カテゴリは名（番号ちょうどの所だけ）、時刻は `MM-DD HH:MM`（UTC）、
     /// 数は `12k`・`3.4M` の形（刻み方が log なら座標の 10 の冪の値。等間隔なら刻み `step`（座標の幅）を書き分けられる
-    /// 細かさまで。[`stepped`]）。通貨の列は通貨の印を付ける（`$1.2k`。負は `-$0.5`）。
-    pub fn tick_of(&self, column: usize, spacing: Spacing, v: f64, step: f64) -> String {
+    /// 細かさまで。[`stepped`]。log の数・時刻・カテゴリは、刻みを見ない）。通貨の列は通貨の印を付ける（`$1.2k`。
+    /// 負は `-$0.5`）。無い列は空。
+    pub fn tick_by(&self, axis: impl AxisRef, v: f64, step: f64) -> String {
+        let Some(Axis { column, spacing }) = axis.axis(self) else {
+            return String::new();
+        };
         if let Some((order, _)) = self.order(column) {
             let n = v.round();
             if (v - n).abs() > 0.01 || n < 0.0 {
@@ -683,27 +775,15 @@ impl View {
         }
     }
 
-    /// 軸の目盛りの字（[`View::tick_of`]。刻みを見ない）。frame に無い欄は空。
-    pub fn tick(&self, axis: impl Into<Axis>, v: f64) -> String {
-        self.tick_by(axis, v, f64::NAN)
-    }
-
-    /// [`View::tick`] と同じで、等間隔の数の目盛りは、刻み `step`（座標の幅）を書き分けられる細かさまで書く（[`stepped`]）。
-    /// log の数・時刻・カテゴリは、刻みを見ない。
-    pub fn tick_by(&self, axis: impl Into<Axis>, v: f64, step: f64) -> String {
-        let axis = axis.into();
-        self.column(axis.dim)
-            .map_or_else(String::new, |c| self.tick_of(c, axis.spacing, v, step))
-    }
-
     /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く列だけが答える。
     /// - カテゴリ: 番号ちょうどの所。
     /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
     ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
     ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
     /// - 刻み方が log の数: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
-    /// - 等間隔の数は `None`（図の既定の刻みに任せる）。
-    pub fn marks_of(&self, column: usize, spacing: Spacing, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+    /// - 等間隔の数と、無い列は `None`（図の既定の刻みに任せる）。
+    pub fn marks(&self, axis: impl AxisRef, lo: f64, hi: f64) -> Option<Vec<Mark>> {
+        let Axis { column, spacing } = axis.axis(self)?;
         if !(lo.is_finite() && hi.is_finite() && lo < hi) {
             return None;
         }
@@ -768,41 +848,35 @@ impl View {
         (marks.len() <= MARKS_MAX).then_some(marks)
     }
 
-    /// 軸の目盛りを置く所（[`View::marks_of`]）。frame に無い欄は `None`。
-    pub fn marks(&self, axis: impl Into<Axis>, lo: f64, hi: f64) -> Option<Vec<Mark>> {
-        let axis = axis.into();
-        self.marks_of(self.column(axis.dim)?, axis.spacing, lo, hi)
-    }
-
     /// 座標 `v` の目盛りに字を書くか（`lo`・`hi` は、いま見えている座標の幅）。[`View::marks`] が目盛りを答える log の軸は
     /// [`log_label`]（[`Mark::label`] と同じ）、ほかの軸と、答えない幅（図の既定の刻みに任せた所）は、いつも書く。
     /// 図の目盛りの字を決める所（[`Mark::label`] を運べない図）が呼ぶ。
-    pub fn labelled(&self, axis: impl Into<Axis>, v: f64, lo: f64, hi: f64) -> bool {
-        let axis = axis.into();
-        let log = self
-            .column(axis.dim)
-            .is_some_and(|c| self.is_log(c, axis.spacing));
-        !log || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
+    pub fn labelled(&self, axis: impl AxisRef, v: f64, lo: f64, hi: f64) -> bool {
+        !self.log(axis) || log_marks(lo, hi).is_none() || log_label(v, hi - lo)
     }
 
-    /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
-    pub fn ends(&self, dim: Dim) -> (String, String) {
-        let Some(column) = self.column(dim) else {
+    /// 凡例の両端の字（下と上）。カテゴリは並びの初めと終わりの名、ほかは列の既定の刻み方の幅の両端の目盛りの字。
+    /// 無い列は空。
+    pub fn ends(&self, column: impl ColumnRef) -> (String, String) {
+        let Some(column) = column.column(self) else {
             return (String::new(), String::new());
         };
         if let Some((order, _)) = self.order(column) {
             let name = |n: Option<&String>| n.cloned().unwrap_or_default();
             return (name(order.names.first()), name(order.names.last()));
         }
-        let (lo, hi) = self.range(dim);
-        (self.tick(dim, lo), self.tick(dim, hi))
+        let (lo, hi) = self.range(column);
+        (self.tick(column, lo), self.tick(column, hi))
     }
 
-    /// 点 `i` の、列 `column` の中身の字（点に指を乗せた時と表に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）。
+    /// 点 `i` の、列の中身の字（点に指を乗せた時と表に出す）。カテゴリは名、時刻は `YYYY-MM-DD HH:MM`（UTC）。
     /// 数は列の `decimals` で書く（数ならいつもその桁。幅なら `min` 桁から始め、0 でない値の大きさが `10^-桁` より小さい間は
     /// 2 桁ずつ増やし、`max` 桁で止める）。`decimals` の無い `integer` の列は 3 桁ごとに `,` を入れた字、`number` の列は
-    /// 短い字（[`human`]）。通貨の列は、頭に通貨の印（`$12.34`）。値の無い点は `—`。無い点は空。
-    pub fn text_of(&self, column: usize, i: usize) -> String {
+    /// 短い字（[`human`]）。通貨の列は、頭に通貨の印（`$12.34`）。値の無い点は `—`。無い点・無い列は空。
+    pub fn text(&self, column: impl ColumnRef, i: usize) -> String {
+        let Some(column) = column.column(self) else {
+            return String::new();
+        };
         if i >= self.len() {
             return String::new();
         }
@@ -828,12 +902,6 @@ impl View {
             },
             _ => String::new(),
         }
-    }
-
-    /// 点 `i` の、欄の中身の字（[`View::text_of`]）。frame に無い欄は空。
-    pub fn text(&self, dim: Dim, i: usize) -> String {
-        self.column(dim)
-            .map_or_else(String::new, |c| self.text_of(c, i))
     }
 
     /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。
@@ -868,9 +936,12 @@ impl View {
         Matcher { hits: Some(hits) }
     }
 
-    /// 点 `i` の、列 `column` での色。カテゴリの列は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（列の既定の
-    /// 刻み方での、幅の内の位置）。
-    pub fn color_of(&self, column: usize, i: usize) -> Rgb {
+    /// 点 `i` の、列での色。カテゴリの列は [`PALETTE`]（並びの順。越えたら初めに戻る）、ほかは [`ramp`]（列の既定の
+    /// 刻み方での、幅の内の位置）。無い列は、低い方の端の色。
+    pub fn color(&self, column: impl ColumnRef, i: usize) -> Rgb {
+        let Some(column) = column.column(self) else {
+            return ramp(0.0);
+        };
         match self.order(column) {
             Some((order, index)) if i < self.len() => {
                 PALETTE[order.of(index[i]) as usize % PALETTE.len()]
@@ -879,25 +950,15 @@ impl View {
         }
     }
 
-    /// 点 `i` の色（[`View::color_of`]）。frame に無い欄は、低い方の端の色。
-    pub fn color(&self, dim: Dim, i: usize) -> Rgb {
-        self.column(dim)
-            .map_or_else(|| ramp(0.0), |c| self.color_of(c, i))
-    }
-
-    /// 点 `i` の、列 `column` での半径（[`radius`]。列の既定の刻み方での、幅の内の位置）。
-    pub fn radius_of(&self, column: usize, i: usize) -> f32 {
-        radius(self.position(column, i))
-    }
-
-    /// 点 `i` の半径（[`View::radius_of`]）。frame に無い欄は、下の限り。
-    pub fn radius(&self, dim: Dim, i: usize) -> f32 {
-        self.column(dim)
-            .map_or(RADIUS_MIN, |c| self.radius_of(c, i))
+    /// 点 `i` の、列での半径（[`radius`]。列の既定の刻み方での、幅の内の位置）。無い列は、下の限り。
+    pub fn radius(&self, column: impl ColumnRef, i: usize) -> f32 {
+        column
+            .column(self)
+            .map_or(RADIUS_MIN, |c| radius(self.position(c, i)))
     }
 }
 
-/// 数の列の値 `x` の字（通貨の印は付けない。決まりは [`View::text_of`]）。
+/// 数の列の値 `x` の字（通貨の印は付けない。決まりは [`View::text`]）。
 fn written(field: &Field, x: f64) -> String {
     match field.decimals {
         Some(Decimals::Fixed(digits)) => format!("{x:.digits$}", digits = usize::from(digits)),
@@ -918,7 +979,7 @@ fn written(field: &Field, x: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::legacy::{Point, merge};
+    use crate::bridge::legacy::{FRAME_SECONDS, Point, merge};
     use crate::rows::Columns;
 
     /// 試験の行 1 つ（名は字で書く。表への番号は [`answer`] が振る）。
@@ -1002,30 +1063,30 @@ mod tests {
 
     /// 写しの点を、今の画面のまとめ方の点の形（名は答えの名の表の番号、額は µ$）にする（[`merge`] と比べる。名は表に 1 度ずつ）。
     fn points_of(view: &View, a: &Answer) -> Vec<Point> {
-        let name = |table: &[String], dim: Dim, i: usize| {
+        let name = |table: &[String], dim: &str, i: usize| {
             u32::try_from(table.iter().position(|n| *n == view.text(dim, i)).unwrap()).unwrap()
         };
-        let micro = |dim: Dim, i: usize| (view.number(dim, i).unwrap() * 1e6).round() as i64;
-        let count = |dim: Dim, i: usize| view.number(dim, i).unwrap() as i64;
+        let micro = |dim: &str, i: usize| (view.number(dim, i).unwrap() * 1e6).round() as i64;
+        let count = |dim: &str, i: usize| view.number(dim, i).unwrap() as i64;
         (0..view.len())
             .map(|i| Point {
                 t_ms: view.t_ms(i).unwrap(),
-                actor: name(&a.actors, Dim::Actor, i),
-                model: name(&a.models, Dim::Model, i),
-                role: name(&a.roles, Dim::Role, i),
-                key: name(&a.keys, Dim::Key, i),
-                agent: name(&a.agents, Dim::Agent, i),
-                cost_micro_usd: micro(Dim::Cost, i),
-                input_tokens: count(Dim::InputTokens, i),
-                output_tokens: count(Dim::OutputTokens, i),
-                cache_read_tokens: count(Dim::CacheReadTokens, i),
-                cache_write_tokens: count(Dim::CacheWriteTokens, i),
-                cache_read_cost_micro_usd: micro(Dim::CacheReadCost, i),
-                cache_write_cost_micro_usd: micro(Dim::CacheWriteCost, i),
-                output_cost_micro_usd: micro(Dim::OutputCost, i),
-                input_cost_micro_usd: micro(Dim::InputCost, i),
-                turns: count(Dim::Turns, i),
-                max_context: count(Dim::MaxContext, i),
+                actor: name(&a.actors, "actor", i),
+                model: name(&a.models, "model", i),
+                role: name(&a.roles, "role", i),
+                key: name(&a.keys, "key", i),
+                agent: name(&a.agents, "agent", i),
+                cost_micro_usd: micro("cost", i),
+                input_tokens: count("inputTokens", i),
+                output_tokens: count("outputTokens", i),
+                cache_read_tokens: count("cacheReadTokens", i),
+                cache_write_tokens: count("cacheWriteTokens", i),
+                cache_read_cost_micro_usd: micro("cacheReadCost", i),
+                cache_write_cost_micro_usd: micro("cacheWriteCost", i),
+                output_cost_micro_usd: micro("outputCost", i),
+                input_cost_micro_usd: micro("inputCost", i),
+                turns: count("turns", i),
+                max_context: count("maxContext", i),
             })
             .collect()
     }
@@ -1225,20 +1286,20 @@ mod tests {
     #[test]
     fn カテゴリの並びは_金額の合計が大きい順_同じ額なら名の順_座標は並びの番号() {
         let view = View::new(&four_models());
-        assert_eq!(view.categories(Dim::Model), ["m-b", "m-c", "m-a", "m-d"]);
+        assert_eq!(view.categories("model"), ["m-b", "m-c", "m-a", "m-d"]);
         // 点は行の順（m-a・m-c・m-b・m-b・m-d）。
-        let at: Vec<f64> = (0..view.len()).map(|i| view.value(Dim::Model, i)).collect();
+        let at: Vec<f64> = (0..view.len()).map(|i| view.value("model", i)).collect();
         assert_eq!(at, [2.0, 1.0, 0.0, 0.0, 3.0]);
-        assert_eq!(view.range(Dim::Model), (-0.5, 3.5));
+        assert_eq!(view.range("model"), (-0.5, 3.5));
         // ほかのカテゴリの欄も、同じ決まり（ここでは、どれも 1 つ）。
-        assert_eq!(view.categories(Dim::Role), ["se"]);
-        assert_eq!(view.categories(Dim::Key), ["t-1"]);
-        assert_eq!(view.categories(Dim::Actor), ["se.1"]);
-        assert_eq!(view.categories(Dim::Agent), ["main"]);
-        assert_eq!(view.range(Dim::Role), (-0.5, 0.5));
+        assert_eq!(view.categories("role"), ["se"]);
+        assert_eq!(view.categories("key"), ["t-1"]);
+        assert_eq!(view.categories("actor"), ["se.1"]);
+        assert_eq!(view.categories("agent"), ["main"]);
+        assert_eq!(view.range("role"), (-0.5, 0.5));
         // カテゴリでない欄には、名の並びは無い。
-        assert!(view.categories(Dim::Time).is_empty());
-        assert!(view.categories(Dim::Cost).is_empty());
+        assert!(view.categories("time").is_empty());
+        assert!(view.categories("cost").is_empty());
     }
 
     #[test]
@@ -1286,31 +1347,31 @@ mod tests {
         let view = View::new(&a);
         assert_eq!(view.len(), 5);
         close(
-            view.value(Dim::Time, 0),
+            view.value("time", 0),
             ms("2026-11-22T10:05:00Z") as f64 / 1000.0,
         );
         close(
-            view.value(Dim::Time, 1),
+            view.value("time", 1),
             ms("2026-11-22T10:15:00.500Z") as f64 / 1000.0,
         );
         // $2 → log10(2)。
-        close(view.value(Dim::Cost, 0), 2f64.log10());
+        close(view.value("cost", 0), 2f64.log10());
         for i in 1..5 {
-            close(view.value(Dim::Cost, i), -3.0);
+            close(view.value("cost", i), -3.0);
         }
         assert_eq!(COST_FLOOR, 0.001);
         assert_eq!(COUNT_FLOOR, 1.0);
         // 数（トークン・回の数）: 1 より小さい数（0・負）は、下の端（1 → 0.0）。
-        close(view.value(Dim::InputTokens, 0), 0.0);
-        close(view.value(Dim::InputTokens, 1), 0.0);
-        close(view.value(Dim::OutputTokens, 0), 3.0);
-        close(view.value(Dim::CacheReadTokens, 0), 1.0);
-        close(view.value(Dim::CacheWriteTokens, 0), 2.0);
-        close(view.value(Dim::Turns, 0), 0.0);
-        close(view.value(Dim::Turns, 1), 0.0);
+        close(view.value("inputTokens", 0), 0.0);
+        close(view.value("inputTokens", 1), 0.0);
+        close(view.value("outputTokens", 0), 3.0);
+        close(view.value("cacheReadTokens", 0), 1.0);
+        close(view.value("cacheWriteTokens", 0), 2.0);
+        close(view.value("turns", 0), 0.0);
+        close(view.value("turns", 1), 0.0);
         // 文脈の長さは log にしない。
-        close(view.value(Dim::MaxContext, 0), 61_000.0);
-        close(view.value(Dim::MaxContext, 1), 0.0);
+        close(view.value("maxContext", 0), 61_000.0);
+        close(view.value("maxContext", 1), 0.0);
     }
 
     #[test]
@@ -1336,20 +1397,20 @@ mod tests {
             },
         ]);
         let view = View::new(&a);
-        let (lo, hi) = view.range(Dim::Cost);
+        let (lo, hi) = view.range("cost");
         close(lo, 0.0);
         close(hi, 2.0);
-        assert_eq!(view.range(Dim::MaxContext), (100.0, 300.0));
+        assert_eq!(view.range("maxContext"), (100.0, 300.0));
         // どの点も同じ値（回の数は、どれも 1 → 0.0）。
-        assert_eq!(view.range(Dim::Turns), (-0.5, 0.5));
+        assert_eq!(view.range("turns"), (-0.5, 0.5));
         let t = ms(BASE.t) as f64 / 1000.0;
-        assert_eq!(view.range(Dim::Time), (t - 0.5, t + 0.5));
+        assert_eq!(view.range("time"), (t - 0.5, t + 0.5));
         let empty = View::new(&Answer::default());
-        for dim in [Dim::Time, Dim::Cost, Dim::MaxContext] {
+        for dim in ["time", "cost", "maxContext"] {
             assert_eq!(empty.range(dim), (0.0, 1.0), "{dim:?}");
         }
         // カテゴリが 1 つも無い時も、幅を持つ。
-        assert_eq!(empty.range(Dim::Model), (-0.5, 0.5));
+        assert_eq!(empty.range("model"), (-0.5, 0.5));
     }
 
     #[test]
@@ -1385,17 +1446,14 @@ mod tests {
     #[test]
     fn 等間隔の金額の字は刻みまで書き_負は符号を先に書く() {
         let view = View::new(&answer(&[BASE]));
-        let linear = Axis::new(Dim::Cost, Spacing::Linear);
+        let linear = ("cost", Spacing::Linear);
         assert_eq!(view.tick_by(linear, 10.5, 0.5), "$10.5");
         assert_eq!(view.tick_by(linear, -0.5, 0.5), "-$0.5");
         assert_eq!(view.tick(linear, -1200.0), "-$1.2k");
         // log の数・時刻・カテゴリは、刻みを見ない。
-        let log = Axis::new(Dim::Cost, Spacing::Log);
+        let log = ("cost", Spacing::Log);
         assert_eq!(view.tick_by(log, 1.0, 0.001), view.tick(log, 1.0));
-        assert_eq!(
-            view.tick_by(Dim::Time, 0.0, 0.001),
-            view.tick(Dim::Time, 0.0)
-        );
+        assert_eq!(view.tick_by("time", 0.0, 0.001), view.tick("time", 0.0));
     }
 
     #[test]
@@ -1434,28 +1492,28 @@ mod tests {
     fn 目盛りの字_カテゴリは名_時刻は月日と時分_金額は_ドルの短い字_数は短い字() {
         let view = View::new(&four_models());
         // カテゴリ: 番号ちょうどの所だけ名を出す（間と外は空）。
-        assert_eq!(view.tick(Dim::Model, 0.0), "m-b");
-        assert_eq!(view.tick(Dim::Model, 3.0), "m-d");
+        assert_eq!(view.tick("model", 0.0), "m-b");
+        assert_eq!(view.tick("model", 3.0), "m-d");
         for v in [0.5, -1.0, 4.0, -0.5, 3.5] {
-            assert_eq!(view.tick(Dim::Model, v), "", "{v}");
+            assert_eq!(view.tick("model", v), "", "{v}");
         }
         // 時刻: UTC の MM-DD HH:MM。
         let t = ms("2026-11-22T10:05:59Z") as f64 / 1000.0;
-        assert_eq!(view.tick(Dim::Time, t), "11-22 10:05");
+        assert_eq!(view.tick("time", t), "11-22 10:05");
         let t = ms("2027-01-02T00:00:00Z") as f64 / 1000.0;
-        assert_eq!(view.tick(Dim::Time, t), "01-02 00:00");
+        assert_eq!(view.tick("time", t), "01-02 00:00");
         // 金額: 座標は log10（USD）。
-        assert_eq!(view.tick(Dim::Cost, 1200f64.log10()), "$1.2k");
-        assert_eq!(view.tick(Dim::Cost, 0.0), "$1");
-        assert_eq!(view.tick(Dim::Cost, 25f64.log10()), "$25");
-        assert_eq!(view.tick(Dim::Cost, -3.0), "$0.001");
+        assert_eq!(view.tick("cost", 1200f64.log10()), "$1.2k");
+        assert_eq!(view.tick("cost", 0.0), "$1");
+        assert_eq!(view.tick("cost", 25f64.log10()), "$25");
+        assert_eq!(view.tick("cost", -3.0), "$0.001");
         // 数: 座標は log10。
-        assert_eq!(view.tick(Dim::OutputTokens, 12_000f64.log10()), "12k");
-        assert_eq!(view.tick(Dim::CacheReadTokens, 3.4e6f64.log10()), "3.4M");
-        assert_eq!(view.tick(Dim::Turns, 0.0), "1");
+        assert_eq!(view.tick("outputTokens", 12_000f64.log10()), "12k");
+        assert_eq!(view.tick("cacheReadTokens", 3.4e6f64.log10()), "3.4M");
+        assert_eq!(view.tick("turns", 0.0), "1");
         // 文脈の長さ: 座標はそのまま。
-        assert_eq!(view.tick(Dim::MaxContext, 61_000.0), "61k");
-        assert_eq!(view.tick(Dim::MaxContext, 0.0), "0");
+        assert_eq!(view.tick("maxContext", 61_000.0), "61k");
+        assert_eq!(view.tick("maxContext", 0.0), "0");
     }
 
     #[test]
@@ -1492,19 +1550,19 @@ mod tests {
             })
             .collect();
         let view = View::new(&answer(&rows));
-        assert_eq!(view.categories(Dim::Key), names);
+        assert_eq!(view.categories("key"), names);
         for (i, color) in PALETTE.iter().enumerate() {
-            assert_eq!(view.color(Dim::Key, i), *color, "{i}");
+            assert_eq!(view.color("key", i), *color, "{i}");
         }
-        assert_eq!(view.color(Dim::Key, 7), PALETTE[0]);
+        assert_eq!(view.color("key", 7), PALETTE[0]);
         // 数の欄: いちばん小さい点が低い方の端、いちばん大きい点が高い方の端。
-        assert_eq!(view.color(Dim::MaxContext, 0), ramp(0.0));
-        assert_eq!(view.color(Dim::MaxContext, 7), ramp(1.0));
+        assert_eq!(view.color("maxContext", 0), ramp(0.0));
+        assert_eq!(view.color("maxContext", 7), ramp(1.0));
         // 金額は log の座標の内の位置（$100 から $0.00001 → 下の端 $0.001 まで）。
-        assert_eq!(view.color(Dim::Cost, 0), ramp(1.0));
-        assert_eq!(view.color(Dim::Cost, 7), ramp(0.0));
+        assert_eq!(view.color("cost", 0), ramp(1.0));
+        assert_eq!(view.color("cost", 7), ramp(0.0));
         // 幅の無い欄（どの点も同じ値）は、真ん中。
-        assert_eq!(view.color(Dim::Turns, 3), ramp(0.5));
+        assert_eq!(view.color("turns", 3), ramp(0.5));
     }
 
     #[test]
@@ -1527,14 +1585,14 @@ mod tests {
             },
         ]);
         let view = View::new(&a);
-        assert_eq!(view.radius(Dim::OutputTokens, 0), RADIUS_MIN);
+        assert_eq!(view.radius("outputTokens", 0), RADIUS_MIN);
         // log の座標の真ん中。
-        assert_eq!(view.radius(Dim::OutputTokens, 1), radius(0.5));
-        assert_eq!(view.radius(Dim::OutputTokens, 2), RADIUS_MAX);
+        assert_eq!(view.radius("outputTokens", 1), radius(0.5));
+        assert_eq!(view.radius("outputTokens", 2), RADIUS_MAX);
         // 幅の無い欄は、真ん中。
-        assert_eq!(view.radius(Dim::Turns, 0), radius(0.5));
+        assert_eq!(view.radius("turns", 0), radius(0.5));
         for i in 0..3 {
-            let r = view.radius(Dim::Time, i);
+            let r = view.radius("time", i);
             assert!((RADIUS_MIN..=RADIUS_MAX).contains(&r), "{r}");
         }
     }
@@ -1571,30 +1629,27 @@ mod tests {
         ]);
         let view = View::new(&a);
         assert_eq!(PER_RESPONSE_FLOOR, 0.0001);
-        assert!(Dim::CostPerResponse.log() && Dim::CostPerResponse.money());
-        close(view.value(Dim::CostPerResponse, 0), 0.2f64.log10());
-        close(view.value(Dim::CostPerResponse, 1), 0.0005f64.log10());
-        close(view.value(Dim::CostPerResponse, 2), -4.0);
-        close(view.value(Dim::CostPerResponse, 3), -4.0);
-        let linear = Axis::new(Dim::CostPerResponse, Spacing::Linear);
+        assert!(
+            view.log("costPerResponse")
+                && view.unit("costPerResponse") == Some(Unit::Currency("USD"))
+        );
+        close(view.value("costPerResponse", 0), 0.2f64.log10());
+        close(view.value("costPerResponse", 1), 0.0005f64.log10());
+        close(view.value("costPerResponse", 2), -4.0);
+        close(view.value("costPerResponse", 3), -4.0);
+        let linear = ("costPerResponse", Spacing::Linear);
         close(view.value(linear, 0), 0.2);
         close(view.value(linear, 3), 0.0);
         // 点の字は小数 3 桁（0.001 ドルより小さければ 4 桁）。回が 0 なら「—」。
-        assert_eq!(view.text(Dim::CostPerResponse, 0), "$0.200");
-        assert_eq!(view.text(Dim::CostPerResponse, 1), "$0.0005");
-        assert_eq!(view.text(Dim::CostPerResponse, 3), "—");
+        assert_eq!(view.text("costPerResponse", 0), "$0.200");
+        assert_eq!(view.text("costPerResponse", 1), "$0.0005");
+        assert_eq!(view.text("costPerResponse", 3), "—");
         // 目盛りの字: 0.001 ドルより下も読める（$0 にならない）。
-        assert_eq!(view.tick(Dim::CostPerResponse, -4.0), "$0.0001");
-        assert_eq!(
-            view.tick(Dim::CostPerResponse, 0.0002f64.log10()),
-            "$0.0002"
-        );
-        assert_eq!(
-            view.tick(Dim::CostPerResponse, 0.0005f64.log10()),
-            "$0.0005"
-        );
-        assert_eq!(view.tick(Dim::CostPerResponse, -1.0), "$0.1");
-        assert_eq!(view.range(Dim::CostPerResponse), (-4.0, 0.2f64.log10()));
+        assert_eq!(view.tick("costPerResponse", -4.0), "$0.0001");
+        assert_eq!(view.tick("costPerResponse", 0.0002f64.log10()), "$0.0002");
+        assert_eq!(view.tick("costPerResponse", 0.0005f64.log10()), "$0.0005");
+        assert_eq!(view.tick("costPerResponse", -1.0), "$0.1");
+        assert_eq!(view.range("costPerResponse"), (-4.0, 0.2f64.log10()));
     }
 
     #[test]
@@ -1611,20 +1666,17 @@ mod tests {
             },
         ]));
         // $0.5 は log10(0.5)。$1 の端（数の欄の下の端）に寄せない。
-        close(view.value(Dim::CacheReadCost, 0), 0.5f64.log10());
+        close(view.value("cacheReadCost", 0), 0.5f64.log10());
         // 1 µ$ はそのまま、0 は下の端（1 µ$）に寄せる。
-        close(view.value(Dim::CacheWriteCost, 0), -6.0);
-        close(view.value(Dim::OutputCost, 0), -6.0);
-        close(view.value(Dim::InputCost, 0), (0.000_002f64).log10());
-        close(view.value(Dim::InputCost, 1), -6.0);
+        close(view.value("cacheWriteCost", 0), -6.0);
+        close(view.value("outputCost", 0), -6.0);
+        close(view.value("inputCost", 0), (0.000_002f64).log10());
+        close(view.value("inputCost", 1), -6.0);
         // 等間隔の軸は、ドルのまま。
-        close(
-            view.value(Axis::new(Dim::CacheReadCost, Spacing::Linear), 0),
-            0.5,
-        );
-        assert_eq!(view.floor(Dim::CacheReadCost), MICRO_USD_FLOOR);
-        assert_eq!(view.floor(Dim::Cost), COST_FLOOR);
-        assert_eq!(view.floor(Dim::CacheReadTokens), COUNT_FLOOR);
+        close(view.value(("cacheReadCost", Spacing::Linear), 0), 0.5);
+        assert_eq!(view.floor("cacheReadCost"), MICRO_USD_FLOOR);
+        assert_eq!(view.floor("cost"), COST_FLOOR);
+        assert_eq!(view.floor("cacheReadTokens"), COUNT_FLOOR);
     }
 
     #[test]
@@ -1661,47 +1713,41 @@ mod tests {
             },
         ]);
         let view = View::new(&a);
-        assert_eq!(view.text(Dim::Time, 0), "2026-11-22 10:05");
-        assert_eq!(view.text(Dim::Model, 0), "m-big");
-        assert_eq!(view.text(Dim::Role, 0), "software-engineer");
-        assert_eq!(view.text(Dim::Key, 0), "t-1");
-        assert_eq!(view.text(Dim::Actor, 0), "se.1");
-        assert_eq!(view.text(Dim::Agent, 0), "Explore");
-        assert_eq!(view.text(Dim::Cost, 0), "$12.34");
+        assert_eq!(view.text("time", 0), "2026-11-22 10:05");
+        assert_eq!(view.text("model", 0), "m-big");
+        assert_eq!(view.text("role", 0), "software-engineer");
+        assert_eq!(view.text("key", 0), "t-1");
+        assert_eq!(view.text("actor", 0), "se.1");
+        assert_eq!(view.text("agent", 0), "Explore");
+        assert_eq!(view.text("cost", 0), "$12.34");
         // 1 セントより小さい額は、4 桁まで。0 は $0.00。
-        assert_eq!(view.text(Dim::Cost, 1), "$0.0012");
-        assert_eq!(view.text(Dim::Cost, 2), "$0.00");
+        assert_eq!(view.text("cost", 1), "$0.0012");
+        assert_eq!(view.text("cost", 2), "$0.00");
         // 金額の内訳: 1 セント以上は 2 桁、0.0001 ドル以上は 4 桁、その下は 6 桁（1 µ$）。0 は $0.00。
-        assert_eq!(view.text(Dim::CacheReadCost, 0), "$0.000005");
-        assert_eq!(view.text(Dim::CacheWriteCost, 0), "$0.0005");
-        assert_eq!(view.text(Dim::OutputCost, 0), "$10.00");
-        assert_eq!(view.text(Dim::InputCost, 0), "$2.34");
-        assert_eq!(view.text(Dim::InputCost, 1), "$0.00");
-        assert_eq!(view.text(Dim::InputTokens, 0), "1,234,567");
-        assert_eq!(view.text(Dim::InputTokens, 1), "-1,234");
-        assert_eq!(view.text(Dim::OutputTokens, 0), "999");
-        assert_eq!(view.text(Dim::CacheReadTokens, 0), "0");
-        assert_eq!(view.text(Dim::CacheWriteTokens, 0), "1,000");
-        assert_eq!(view.text(Dim::Turns, 0), "3");
-        assert_eq!(view.text(Dim::MaxContext, 0), "61,000");
+        assert_eq!(view.text("cacheReadCost", 0), "$0.000005");
+        assert_eq!(view.text("cacheWriteCost", 0), "$0.0005");
+        assert_eq!(view.text("outputCost", 0), "$10.00");
+        assert_eq!(view.text("inputCost", 0), "$2.34");
+        assert_eq!(view.text("inputCost", 1), "$0.00");
+        assert_eq!(view.text("inputTokens", 0), "1,234,567");
+        assert_eq!(view.text("inputTokens", 1), "-1,234");
+        assert_eq!(view.text("outputTokens", 0), "999");
+        assert_eq!(view.text("cacheReadTokens", 0), "0");
+        assert_eq!(view.text("cacheWriteTokens", 0), "1,000");
+        assert_eq!(view.text("turns", 0), "3");
+        assert_eq!(view.text("maxContext", 0), "61,000");
         // 凡例の両端: カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
-        assert_eq!(view.ends(Dim::Model), ("m-big".to_owned(), "m1".to_owned()));
+        assert_eq!(view.ends("model"), ("m-big".to_owned(), "m1".to_owned()));
+        assert_eq!(view.ends("cost"), ("$0.001".to_owned(), "$12".to_owned()));
+        assert_eq!(view.ends("maxContext"), ("0".to_owned(), "61k".to_owned()));
         assert_eq!(
-            view.ends(Dim::Cost),
-            ("$0.001".to_owned(), "$12".to_owned())
-        );
-        assert_eq!(
-            view.ends(Dim::MaxContext),
-            ("0".to_owned(), "61k".to_owned())
-        );
-        assert_eq!(
-            view.ends(Dim::Time),
+            view.ends("time"),
             ("11-22 10:05".to_owned(), "11-23 00:00".to_owned())
         );
     }
 
     /// 目盛りの座標と刻みを、刻みごとに分けて取る。
-    fn marks_of(view: &View, dim: Dim, lo: f64, hi: f64) -> Vec<(f64, f64)> {
+    fn marks_of(view: &View, dim: impl AxisRef, lo: f64, hi: f64) -> Vec<(f64, f64)> {
         let marks = view.marks(dim, lo, hi).expect("決まった所に置く欄");
         marks.iter().map(|m| (m.value, m.step)).collect()
     }
@@ -1729,11 +1775,11 @@ mod tests {
         ]));
         // 見えている幅が番号の外まで在っても、置くのは 0・1・2 だけ（刻みは 1）。
         assert_eq!(
-            marks_of(&view, Dim::Model, -0.7, 2.6),
+            marks_of(&view, "model", -0.7, 2.6),
             [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0)]
         );
         // 寄せて、番号が 1 つだけ見えている時。
-        assert_eq!(marks_of(&view, Dim::Model, 0.6, 1.4), [(1.0, 1.0)]);
+        assert_eq!(marks_of(&view, "model", 0.6, 1.4), [(1.0, 1.0)]);
     }
 
     #[test]
@@ -1744,7 +1790,7 @@ mod tests {
         // 7 日の幅: 太い線は 1 日ごと（UTC の 0 時）、細い線は 6 時間ごと（0 時は太い線だけ）。
         let marks = marks_of(
             &view,
-            Dim::Time,
+            "time",
             at("2026-11-22T10:00:00Z"),
             at("2026-11-29T10:00:00Z"),
         );
@@ -1767,7 +1813,7 @@ mod tests {
         // 1 日の幅: 太い線は 6 時間ごと、細い線は 1 時間ごと。
         let marks = marks_of(
             &view,
-            Dim::Time,
+            "time",
             at("2026-11-22T00:00:00Z"),
             at("2026-11-23T00:00:00Z"),
         );
@@ -1776,7 +1822,7 @@ mod tests {
         // 31 日の幅: 太い線は週ごと（月曜の 0 時）、細い線は 1 日ごと。
         let marks = marks_of(
             &view,
-            Dim::Time,
+            "time",
             at("2026-10-28T00:00:00Z"),
             at("2026-11-28T00:00:00Z"),
         );
@@ -1802,7 +1848,7 @@ mod tests {
         // 1 年の幅: 太い線は暦の月の初め、細い線は週ごと（月曜）。
         let marks = marks_of(
             &view,
-            Dim::Time,
+            "time",
             at("2025-11-28T00:00:00Z"),
             at("2026-11-28T00:00:00Z"),
         );
@@ -1831,16 +1877,16 @@ mod tests {
         // どれだけ引いても（幅を広げても）、目盛りを作りすぎない・終わる。
         for width in [1e9, 1e12, 1e15, 1e20, 1e300] {
             let n = view
-                .marks(Dim::Time, -width, width)
+                .marks("time", -width, width)
                 .map_or(0, |marks| marks.len());
             assert!(n <= MARKS_MAX, "幅 {width:e}: {n}");
         }
-        assert_eq!(view.marks(Dim::Time, -f64::MAX, f64::MAX), None);
-        assert_eq!(view.marks(Dim::Time, 0.0, f64::MAX), None);
+        assert_eq!(view.marks("time", -f64::MAX, f64::MAX), None);
+        assert_eq!(view.marks("time", 0.0, f64::MAX), None);
         // 4 年の幅までは、月の初めに置く。
         let marks = view
             .marks(
-                Dim::Time,
+                "time",
                 at("2023-01-01T00:00:00Z"),
                 at("2026-12-31T00:00:00Z"),
             )
@@ -1849,7 +1895,7 @@ mod tests {
         // 1 時間より狭い幅は、置く所が無いので、図に任せる。
         assert_eq!(
             view.marks(
-                Dim::Time,
+                "time",
                 at("2026-11-22T10:01:00Z"),
                 at("2026-11-22T10:31:00Z")
             ),
@@ -1861,14 +1907,14 @@ mod tests {
     fn 等間隔の数の欄と_幅の無い時刻は_目盛りを図に任せる() {
         let view = View::new(&answer(&[BASE]));
         // log の欄は答える（下の log_marks の試験）。等間隔の数の欄（文脈の長さ）は、図の既定の刻みに任せる。
-        assert!(view.marks(Dim::Cost, -3.0, 2.0).is_some());
-        assert!(view.marks(Dim::Turns, 0.0, 2.0).is_some());
-        assert_eq!(view.marks(Dim::MaxContext, 0.0, 200_000.0), None);
+        assert!(view.marks("cost", -3.0, 2.0).is_some());
+        assert!(view.marks("turns", 0.0, 2.0).is_some());
+        assert_eq!(view.marks("maxContext", 0.0, 200_000.0), None);
         // 幅が無い・逆さ・数でない時は、置かない（図に任せる）。
-        assert_eq!(view.marks(Dim::Time, 5.0, 5.0), None);
-        assert_eq!(view.marks(Dim::Time, 9.0, 1.0), None);
-        assert_eq!(view.marks(Dim::Time, f64::NAN, 1.0), None);
-        assert_eq!(view.marks(Dim::Model, f64::NEG_INFINITY, 1.0), None);
+        assert_eq!(view.marks("time", 5.0, 5.0), None);
+        assert_eq!(view.marks("time", 9.0, 1.0), None);
+        assert_eq!(view.marks("time", f64::NAN, 1.0), None);
+        assert_eq!(view.marks("model", f64::NEG_INFINITY, 1.0), None);
     }
 
     /// 目盛りの（座標・刻み・字を書くか）。
@@ -1970,18 +2016,18 @@ mod tests {
     fn log_の欄は_view_の_marks_が答え_字を書くかは_labelled_と同じ() {
         let view = View::new(&answer(&[BASE]));
         let (lo, hi) = (-3.0, 2.0);
-        let marks = view.marks(Dim::Cost, lo, hi).expect("log の欄は答える");
+        let marks = view.marks("cost", lo, hi).expect("log の欄は答える");
         assert_eq!(triples(&marks), triples(&log_marks(lo, hi).unwrap()));
         for m in &marks {
-            assert_eq!(view.labelled(Dim::Cost, m.value, lo, hi), m.label, "{m:?}");
+            assert_eq!(view.labelled("cost", m.value, lo, hi), m.label, "{m:?}");
         }
         // 3 倍は、5 桁の幅では線も無いが、字を書かない所。1 桁より狭い幅なら書く。
-        assert!(!view.labelled(Dim::Cost, 3f64.log10(), 0.0, 2.0));
-        assert!(view.labelled(Dim::Cost, 3f64.log10(), 0.0, 0.9));
+        assert!(!view.labelled("cost", 3f64.log10(), 0.0, 2.0));
+        assert!(view.labelled("cost", 3f64.log10(), 0.0, 0.9));
         // 図に任せる幅（2 倍から 2.5 倍）・等間隔の数・時刻の欄は、いつも書く。
-        assert!(view.labelled(Dim::Cost, 0.35, 0.30, 0.40));
-        assert!(view.labelled(Dim::MaxContext, 12_345.0, 0.0, 200_000.0));
-        assert!(view.labelled(Dim::Time, 1.5, 0.0, 9.0));
+        assert!(view.labelled("cost", 0.35, 0.30, 0.40));
+        assert!(view.labelled("maxContext", 12_345.0, 0.0, 200_000.0));
+        assert!(view.labelled("time", 1.5, 0.0, 9.0));
     }
 
     #[test]
@@ -2006,26 +2052,23 @@ mod tests {
                 ..BASE
             },
         ]));
-        let linear = Axis::new(Dim::Cost, Spacing::Linear);
-        let log = Axis::new(Dim::Cost, Spacing::Log);
+        let linear = ("cost", Spacing::Linear);
+        let log = ("cost", Spacing::Log);
         // 座標: 等間隔は USD そのまま（0 も $0.0005 も寄せない）。log は今と同じ（欄だけを渡すと log）。
         let costs: Vec<f64> = (0..3).map(|i| view.value(linear, i)).collect();
         assert_eq!(costs, [20.0, 0.0, 0.0005]);
         for i in 0..3 {
-            assert_eq!(view.value(log, i), view.value(Dim::Cost, i));
+            assert_eq!(view.value(log, i), view.value("cost", i));
         }
         assert_eq!(view.value(log, 1), COST_FLOOR.log10());
         // 幅は刻み方ごと（等間隔は 0 から 20、log は $0.001 の端から $20）。
         assert_eq!(view.range(linear), (0.0, 20.0));
         assert_eq!(view.range(log), (COST_FLOOR.log10(), 20f64.log10()));
-        assert_eq!(view.range(Dim::Cost), view.range(log));
+        assert_eq!(view.range("cost"), view.range(log));
         // 回の数（既定は log）も等間隔にできる。0 は 0 の所。
-        assert_eq!(
-            view.range(Axis::new(Dim::Turns, Spacing::Linear)),
-            (0.0, 40.0)
-        );
+        assert_eq!(view.range(("turns", Spacing::Linear)), (0.0, 40.0));
         // 文脈の長さ（既定は等間隔）を log にすると、1 より小さい値は 1 の端に寄る。
-        let context = Axis::new(Dim::MaxContext, Spacing::Log);
+        let context = ("maxContext", Spacing::Log);
         assert_eq!(view.value(context, 0), 0.0);
         // 字: 等間隔の座標は値そのもの、log は 10 の冪。
         assert_eq!(view.tick(linear, 10.0), "$10");
@@ -2072,7 +2115,7 @@ mod tests {
         ]));
         let at = |model: &str| {
             (0..view.len())
-                .find(|i| view.text(Dim::Model, *i) == model)
+                .find(|i| view.text("model", *i) == model)
                 .unwrap()
         };
         let (opus, haiku) = (at("claude-opus-5-5"), at("claude-haiku-5-5"));
@@ -2112,7 +2155,7 @@ mod tests {
         ]));
         let at = |model: &str| {
             (0..view.len())
-                .find(|i| view.text(Dim::Model, *i) == model)
+                .find(|i| view.text("model", *i) == model)
                 .unwrap()
         };
         let (opus, haiku) = (at("claude-opus-5-5"), at("claude-haiku-5-5"));
@@ -2175,21 +2218,21 @@ mod tests {
         let repo = view.index("repo").expect("repo の列");
         let minutes = view.index("minutes").expect("minutes の列");
         assert_eq!(
-            view.categories_of(repo),
+            view.categories(repo),
             ["uraitakahito/hexascope", "uraitakahito/roster"]
         );
         // log の列: 下の端は書かれていなければ 1。
-        assert_eq!(view.floor_of(minutes), 1.0);
-        close(view.value_of(minutes, Spacing::Log, 0), 12.5f64.log10());
-        close(view.value_of(minutes, Spacing::Linear, 1), 4.0);
-        assert_eq!(view.range_of(minutes, Spacing::Linear), (4.0, 12.5));
+        assert_eq!(view.floor(minutes), 1.0);
+        close(view.value((minutes, Spacing::Log), 0), 12.5f64.log10());
+        close(view.value((minutes, Spacing::Linear), 1), 4.0);
+        assert_eq!(view.range((minutes, Spacing::Linear)), (4.0, 12.5));
         // 小数の桁の無い number の列は短い字。単位は字に付けない。
-        assert_eq!(view.text_of(minutes, 1), "4");
-        assert_eq!(view.tick_of(minutes, Spacing::Log, 3.0, f64::NAN), "1k");
-        // Dim は列の id で引く口: frame に在る id の列だけを引ける。
-        assert_eq!(view.column(Dim::Time), Some(0));
-        assert_eq!(view.column(Dim::Cost), None);
-        assert_eq!(view.text(Dim::Time, 0), "2026-12-01 09:00");
+        assert_eq!(view.text(minutes, 1), "4");
+        assert_eq!(view.tick_by((minutes, Spacing::Log), 3.0, f64::NAN), "1k");
+        // 列は id でも引ける: frame に在る id の列だけを引ける。
+        assert_eq!(view.index("time"), Some(0));
+        assert_eq!(view.index("cost"), None);
+        assert_eq!(view.text("time", 0), "2026-12-01 09:00");
         assert_eq!(view.t_ms(1), Some(ms("2026-12-01T09:30:00Z")));
         assert_eq!(view.t_ms(2), None);
     }
@@ -2208,43 +2251,43 @@ mod tests {
             at("minutes"),
         );
         // カテゴリの並びは、主の量（金額）の合計が大きい順: c（$3）・a（$2）・b。
-        assert_eq!(view.categories_of(repo), ["c", "a", "b"]);
+        assert_eq!(view.categories(repo), ["c", "a", "b"]);
         let order: Vec<f64> = (0..3)
-            .map(|i| view.value_of(repo, Spacing::Log, i))
+            .map(|i| view.value((repo, Spacing::Log), i))
             .collect();
         assert_eq!(order, [1.0, 2.0, 0.0]);
         // 下の端は列の floor。log の軸では、それより小さい値を寄せる。等間隔では寄せない。
-        assert_eq!(view.floor_of(cost), 0.01);
-        close(view.value_of(cost, Spacing::Log, 0), 2f64.log10());
-        close(view.value_of(cost, Spacing::Log, 1), -2.0);
-        close(view.value_of(cost, Spacing::Linear, 1), 0.000_012_3);
-        assert_eq!(view.range_of(cost, Spacing::Linear), (0.000_012_3, 3.0));
+        assert_eq!(view.floor(cost), 0.01);
+        close(view.value((cost, Spacing::Log), 0), 2f64.log10());
+        close(view.value((cost, Spacing::Log), 1), -2.0);
+        close(view.value((cost, Spacing::Linear), 1), 0.000_012_3);
+        assert_eq!(view.range((cost, Spacing::Linear)), (0.000_012_3, 3.0));
         // 字: 通貨 USD は `$`、小数は 2 桁から、値が小さい間は 2 桁ずつ 6 桁まで。
-        assert_eq!(view.text_of(cost, 0), "$2.00");
-        assert_eq!(view.text_of(cost, 1), "$0.000012");
-        assert_eq!(view.text_of(cost, 2), "$3.00");
+        assert_eq!(view.text(cost, 0), "$2.00");
+        assert_eq!(view.text(cost, 1), "$0.000012");
+        assert_eq!(view.text(cost, 2), "$3.00");
         // 小数の桁の無い integer の列は、3 桁ごとに区切る。
-        assert_eq!(view.text_of(runs, 0), "4");
-        assert_eq!(view.text_of(runs, 2), "1,000");
+        assert_eq!(view.text(runs, 0), "4");
+        assert_eq!(view.text(runs, 2), "1,000");
         // 比: 束ねた後に割る。分母が 0 の点は値が無く、字は「—」、log の軸では下の端、等間隔では 0。
-        assert_eq!(view.text_of(per, 0), "$0.500");
-        assert_eq!(view.text_of(per, 1), "—");
-        assert_eq!(view.text_of(per, 2), "$0.003");
-        close(view.value_of(per, Spacing::Log, 1), -3.0);
-        assert_eq!(view.value_of(per, Spacing::Linear, 1), 0.0);
+        assert_eq!(view.text(per, 0), "$0.500");
+        assert_eq!(view.text(per, 1), "—");
+        assert_eq!(view.text(per, 2), "$0.003");
+        close(view.value((per, Spacing::Log), 1), -3.0);
+        assert_eq!(view.value((per, Spacing::Linear), 1), 0.0);
         // いつも 1 桁（max でまとめる）。値の無い点は「—」。
-        assert_eq!(view.text_of(minutes, 0), "12.3");
-        assert_eq!(view.text_of(minutes, 2), "—");
+        assert_eq!(view.text(minutes, 0), "12.3");
+        assert_eq!(view.text(minutes, 2), "—");
         // 目盛りの字: 通貨の印は符号の後。
-        assert_eq!(view.tick_of(cost, Spacing::Log, 0.0, f64::NAN), "$1");
-        assert_eq!(view.tick_of(cost, Spacing::Linear, -0.5, 0.5), "-$0.5");
+        assert_eq!(view.tick_by((cost, Spacing::Log), 0.0, f64::NAN), "$1");
+        assert_eq!(view.tick_by((cost, Spacing::Linear), -0.5, 0.5), "-$0.5");
         // 名の列の字と、時刻（束ねた行の遅い方）。
-        assert_eq!(view.text_of(at("branch"), 0), "dev");
-        assert_eq!(view.text(Dim::Time, 0), "2026-12-01 09:40");
-        // Dim は id で列を引き、列の記述で書く（今の Dim::Cost の 4 桁の決まりでなく、この列の 6 桁）。
-        assert_eq!(view.column(Dim::Cost), Some(cost));
-        assert_eq!(view.text(Dim::Cost, 1), "$0.000012");
-        assert_eq!(view.floor(Dim::Cost), 0.01);
+        assert_eq!(view.text(at("branch"), 0), "dev");
+        assert_eq!(view.text("time", 0), "2026-12-01 09:40");
+        // id で引いても、列の記述で書く（使用量の frame の cost の 4 桁の決まりでなく、この列の 6 桁）。
+        assert_eq!(view.index("cost"), Some(cost));
+        assert_eq!(view.text("cost", 1), "$0.000012");
+        assert_eq!(view.floor("cost"), 0.01);
     }
 
     #[test]
@@ -2260,5 +2303,178 @@ mod tests {
         let bars = view.bars(span);
         assert_eq!(bars.width_ms, 3_600_000);
         assert_eq!(bars.cost_micro_usd, [2_000_000, 3_000_012, 0]);
+    }
+
+    /// 時刻の列が無く、隠した鍵の列（`hostId`）の在る frame（ホストごとの待ち時間）。a は id の違う 2 つのホスト。
+    fn hosts() -> Frame {
+        let v = serde_json::json!({
+            "protocol": "hexascope/1",
+            "source": {"name": "hosts"},
+            "from": "2026-12-01T00:00:00Z",
+            "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "host", "type": "string", "role": "dimension",
+                 "label": {"ja": "ホスト", "en": "Host"}},
+                {"name": "hostId", "type": "string", "role": "dimension", "key": true, "hidden": true},
+                {"name": "latency", "type": "number", "role": "measure", "unit": "ms", "agg": "max",
+                 "label": {"ja": "待ち時間", "en": "Latency"}},
+                {"name": "bytes", "type": "integer", "role": "measure", "unit": "By", "log": true},
+                {"name": "spend", "type": "number", "role": "measure", "currency": "USD"}
+            ],
+            "values": [
+                ["a", "a", "b"],
+                ["1", "2", "3"],
+                [12.0, 30.0, 7.5],
+                [100, 2000, 30],
+                [0.5, 1.0, 0.25]
+            ]
+        });
+        Frame::parse(&v.to_string()).unwrap()
+    }
+
+    #[test]
+    fn 欄の選びは隠していない列を_frame_の並びで_種類は列の値の形から() {
+        let view = View::from_frame(&hosts());
+        assert_eq!(
+            view.choices(),
+            [0, 2, 3, 4],
+            "隠した hostId は選びに出さない"
+        );
+        assert_eq!(
+            (0..5).map(|c| view.kind(c)).collect::<Vec<_>>(),
+            [
+                Some(Kind::Category),
+                Some(Kind::Category),
+                Some(Kind::Number),
+                Some(Kind::Number),
+                Some(Kind::Number)
+            ]
+        );
+        assert_eq!(view.kind(5), None, "無い列");
+        // 使用量の frame の欄の選びは、今までの 18 の欄（段 1-4 までの欄の並び）。
+        let usage = View::new(&Answer::default());
+        let ids: Vec<&str> = usage
+            .choices()
+            .into_iter()
+            .map(|c| usage.fields[c].name.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "time",
+                "model",
+                "role",
+                "key",
+                "actor",
+                "agent",
+                "cost",
+                "costPerResponse",
+                "cacheReadCost",
+                "cacheWriteCost",
+                "outputCost",
+                "inputCost",
+                "inputTokens",
+                "outputTokens",
+                "cacheReadTokens",
+                "cacheWriteTokens",
+                "turns",
+                "maxContext",
+            ]
+        );
+        assert_eq!(usage.kind(0), Some(Kind::Time));
+    }
+
+    #[test]
+    fn 時刻の列の無い_frame_も点にし_点の時刻と束ねる枠は無い() {
+        let view = View::from_frame(&hosts());
+        // 隠した鍵（hostId）で束ねる: 行ごとに id が違うので、3 点。
+        assert_eq!(view.len(), 3);
+        assert_eq!(view.bucket_ms(), None);
+        assert!((0..view.len()).all(|i| view.t_ms(i).is_none()));
+        // 時刻が無くても、カテゴリと数の座標は在る（散布図に置ける）。主の量が無いので、点の数の多い順。
+        assert_eq!(view.categories(0), ["a", "b"]);
+        close(view.value((2, Spacing::Linear), 1), 30.0);
+        close(view.value((3, Spacing::Log), 1), 2000f64.log10());
+        // 時の帯の棒には、時刻の無い点を数えない。
+        let span =
+            crate::timeline::Span::parse("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z").unwrap();
+        assert!(view.bars(span).cost_micro_usd.iter().all(|v| *v == 0));
+    }
+
+    #[test]
+    fn 名の同じ_2_つの席は_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
+        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えの席の表に同じ名が 2 つ。橋は表の番号を、隠した id の列
+        // `actorId` にする）。席は id で束ねるので 2 点。名の列 `actor` のカテゴリ（凡例・軸の並び・色）は名で引くので 1 つ
+        // （段 1-3a までの画面は、席の表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
+        let mut a = answer(&[BASE, BASE]);
+        a.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
+        a.rows.actor = vec![0, 1];
+        let view = View::new(&a);
+        assert_eq!(view.len(), 2);
+        assert_eq!(view.categories("actor"), ["se.1"]);
+        assert_eq!(view.text("actor", 0), view.text("actor", 1));
+        assert_eq!(view.color("actor", 0), view.color("actor", 1));
+    }
+
+    #[test]
+    fn 使用量の_frame_の欄の種類と既定の刻み方と単位() {
+        let view = View::new(&Answer::default());
+        let tokens = Some(Unit::Ucum("{token}"));
+        let usd = Some(Unit::Currency("USD"));
+        let table = [
+            ("time", Kind::Time, false, None),
+            ("model", Kind::Category, false, None),
+            ("role", Kind::Category, false, None),
+            ("key", Kind::Category, false, None),
+            ("actor", Kind::Category, false, None),
+            ("agent", Kind::Category, false, None),
+            ("cost", Kind::Number, true, usd),
+            ("costPerResponse", Kind::Number, true, usd),
+            ("cacheReadCost", Kind::Number, true, usd),
+            ("cacheWriteCost", Kind::Number, true, usd),
+            ("outputCost", Kind::Number, true, usd),
+            ("inputCost", Kind::Number, true, usd),
+            ("inputTokens", Kind::Number, true, tokens),
+            ("outputTokens", Kind::Number, true, tokens),
+            ("cacheReadTokens", Kind::Number, true, tokens),
+            ("cacheWriteTokens", Kind::Number, true, tokens),
+            ("turns", Kind::Number, true, Some(Unit::Ucum("{turn}"))),
+            // 文脈の長さは、裾が長くないので log にしない。
+            ("maxContext", Kind::Number, false, tokens),
+        ];
+        let ids: Vec<&str> = view
+            .choices()
+            .into_iter()
+            .map(|c| view.fields()[c].name.as_str())
+            .collect();
+        assert_eq!(ids, table.map(|row| row.0), "選びに出す順");
+        for (id, kind, log, unit) in table {
+            let spacing = if log { Spacing::Log } else { Spacing::Linear };
+            assert_eq!(view.kind(id), Some(kind), "{id}");
+            assert_eq!(view.spacing(id), spacing, "{id}");
+            assert_eq!(
+                view.axis(id),
+                Axis::new(view.index(id).unwrap(), spacing),
+                "{id}"
+            );
+            assert_eq!(view.unit(id), unit, "{id}");
+            // 数の欄だけが単位を持つ。
+            assert_eq!(view.unit(id).is_some(), kind == Kind::Number, "{id}");
+        }
+        // 軸の座標が log なのは、数の欄で刻み方が log の時だけ。
+        assert!(view.log(("cost", Spacing::Log)));
+        assert!(!view.log(("cost", Spacing::Linear)));
+        assert!(view.log(("maxContext", Spacing::Log)));
+        assert!(!view.log(("time", Spacing::Log)));
+        assert!(!view.log(("model", Spacing::Log)));
+        // 無い列: 種類も単位も無く、軸は無い列の番号の等間隔。
+        assert_eq!((view.kind("nope"), view.unit("nope")), (None, None));
+        assert!(!view.log(("nope", Spacing::Log)));
+        assert_eq!(
+            view.axis("nope"),
+            Axis::new(view.fields().len(), Spacing::Linear)
+        );
+        assert_eq!(view.text("nope", 0), "");
+        assert_eq!(view.range("nope"), (0.0, 1.0));
     }
 }

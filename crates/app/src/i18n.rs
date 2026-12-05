@@ -3,7 +3,7 @@
 //! - 引くのは [`t`]（差し込みの無い字）と [`t_args`]（差し込みの有る字）。**鍵は、いつも字（`"top-reload"`）で書く**
 //!   （変数や `format!` で渡さない）。試験（`tests/locales.rs`）が、コードの `t(`・`t_args(` の鍵を拾い、訳の file の鍵と
 //!   比べる（コードが使うのに file に無い鍵・file に在るのにコードが使わない鍵を落とす）。欄の名のように族を成す字も、
-//!   族ごとの `match` の腕で字の鍵を引く（[`dim`] など。欄を足すと、`match` の抜けを compile が止める）。
+//!   族ごとの `match` の腕で字の鍵を引く（[`label`]・[`spacing`] など）。
 //! - 差し込む値は 2 つに分ける: 数え上げ（行の数・点の数など）は数のまま渡す（Fluent の複数の選びは、数の時だけ効く）。
 //!   形を芯が決める値（`12k`・`$0.106`・時刻）は、芯の書き方で字にしてから渡す（言語で形を変えない）。
 //! - 引けない鍵と、組み立ての誤り（差し込みの変数の抜けなど）は、試験と手元（`debug_assertions`）では panic する。
@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use hexascope_core::align::Unaligned;
-use hexascope_core::{Dim, NO_NAME, Spacing, View};
+use hexascope_core::{ColumnRef, NO_NAME, Spacing, View};
 
 /// 日本語の訳の file。
 pub const JA: &str = include_str!("../locales/ja.ftl");
@@ -151,28 +151,45 @@ fn missing(lang: Lang, key: &str, why: &str) -> String {
     key.to_owned()
 }
 
-/// 欄の名。
-pub fn dim(dim: Dim) -> String {
-    match dim {
-        Dim::Time => t("dim-time"),
-        Dim::Model => t("dim-model"),
-        Dim::Role => t("dim-role"),
-        Dim::Key => t("dim-key"),
-        Dim::Actor => t("dim-actor"),
-        Dim::Agent => t("dim-agent"),
-        Dim::Cost => t("dim-cost"),
-        Dim::CostPerResponse => t("dim-cost-per-response"),
-        Dim::CacheReadCost => t("dim-cache-read-cost"),
-        Dim::CacheWriteCost => t("dim-cache-write-cost"),
-        Dim::OutputCost => t("dim-output-cost"),
-        Dim::InputCost => t("dim-input-cost"),
-        Dim::InputTokens => t("dim-input-tokens"),
-        Dim::OutputTokens => t("dim-output-tokens"),
-        Dim::CacheReadTokens => t("dim-cache-read-tokens"),
-        Dim::CacheWriteTokens => t("dim-cache-write-tokens"),
-        Dim::Turns => t("dim-turns"),
-        Dim::MaxContext => t("dim-max-context"),
-    }
+/// 列の名（欄の名）。引く順: 列の `label` の今の言語の字・列の `label` のほかの言語の字・訳の file の名（使用量の
+/// frame の列の id の名。[`known`]）・列の id。源の書いた名を、使用量の名より先に取る。無い列は空。
+pub fn label(view: &View, column: impl ColumnRef) -> String {
+    let Some(field) = view.field(column) else {
+        return String::new();
+    };
+    let (here, other) = match lang() {
+        Lang::Ja => (&field.label.ja, &field.label.en),
+        Lang::En => (&field.label.en, &field.label.ja),
+    };
+    here.clone()
+        .or_else(|| other.clone())
+        .or_else(|| known(&field.name))
+        .unwrap_or_else(|| field.name.clone())
+}
+
+/// 訳の file に名の在る列の id（使用量の frame の列）の名。ほかの id は無い。
+fn known(id: &str) -> Option<String> {
+    Some(match id {
+        "time" => t("dim-time"),
+        "model" => t("dim-model"),
+        "role" => t("dim-role"),
+        "key" => t("dim-key"),
+        "actor" => t("dim-actor"),
+        "agent" => t("dim-agent"),
+        "cost" => t("dim-cost"),
+        "costPerResponse" => t("dim-cost-per-response"),
+        "cacheReadCost" => t("dim-cache-read-cost"),
+        "cacheWriteCost" => t("dim-cache-write-cost"),
+        "outputCost" => t("dim-output-cost"),
+        "inputCost" => t("dim-input-cost"),
+        "inputTokens" => t("dim-input-tokens"),
+        "outputTokens" => t("dim-output-tokens"),
+        "cacheReadTokens" => t("dim-cache-read-tokens"),
+        "cacheWriteTokens" => t("dim-cache-write-tokens"),
+        "turns" => t("dim-turns"),
+        "maxContext" => t("dim-max-context"),
+        _ => return None,
+    })
 }
 
 /// 刻み方の名。
@@ -187,15 +204,16 @@ pub fn spacing(spacing: Spacing) -> String {
 pub fn unaligned(why: Unaligned) -> String {
     match why {
         Unaligned::NotNumber => t("align-why-not-number"),
+        Unaligned::NoUnit => t("align-why-no-unit"),
         Unaligned::Spacing => t("align-why-spacing"),
         Unaligned::Unit => t("align-why-unit"),
     }
 }
 
-/// 点 `i` の欄 `dim` を画面に出す字（表のセル・選んだ点・吹き出し）。点の欄の字を出す所は、みなこれを通す
+/// 点 `i` の列 `column` を画面に出す字（表のセル・選んだ点・吹き出し）。点の欄の字を出す所は、みなこれを通す
 /// （名の無い印を、その言語の字にする。[`name`]）。並べ替えや選んだ点の鍵のように、値として使う所は通さない。
-pub fn field(view: &View, dim: Dim, i: usize) -> String {
-    name(&view.text(dim, i))
+pub fn field(view: &View, column: impl ColumnRef, i: usize) -> String {
+    name(&view.text(column, i))
 }
 
 /// 名（カテゴリの欄の値）を画面に出す字。名の無い印（[`NO_NAME`]。答えの値）だけを、その言語の字にする。
@@ -213,8 +231,13 @@ mod tests {
 
     #[test]
     fn 欄の名と刻み方の名() {
+        let usage = crate::state::usage();
         assert_eq!(
-            Dim::ALL.map(dim),
+            usage
+                .choices()
+                .into_iter()
+                .map(|c| label(usage, c))
+                .collect::<Vec<_>>(),
             [
                 "時刻",
                 "モデル",
@@ -244,6 +267,35 @@ mod tests {
     }
 
     #[test]
+    fn 欄の名は_今の言語の_label_ほかの言語の_label_訳の_file_の名_列の_id_の順に引く() {
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "cost", "type": "number", "role": "measure"},
+                {"name": "minutes", "type": "number", "role": "measure"},
+                {"name": "host", "type": "string", "role": "dimension",
+                 "label": {"ja": "ホスト", "en": "Host"}},
+                {"name": "only", "type": "string", "role": "dimension", "label": {"ja": "だけ"}},
+                {"name": "turns", "type": "number", "role": "measure", "label": {"ja": "回"}}
+            ],
+            "values": [[1.0], [2.0], ["a"], ["b"], [3.0]]
+        });
+        let view = View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap());
+        let names = || (0..5).map(|c| label(&view, c)).collect::<Vec<_>>();
+        // 訳の file の名は、使用量の frame の id の列（今までの欄の名と同じ字）。源が書いた label は、どの言語でも、
+        // 訳の file の名より先（review-24）。
+        assert_eq!(names(), ["金額 (USD)", "minutes", "ホスト", "だけ", "回"]);
+        set(Lang::En);
+        assert_eq!(
+            names(),
+            ["Cost (USD)", "minutes", "Host", "だけ", "回"],
+            "英語の label が無ければ日本語の label、どちらも無ければ訳の file の名"
+        );
+        set(Lang::Ja);
+    }
+
+    #[test]
     fn 名の無い印だけを言語の字にする() {
         assert_eq!(name(NO_NAME), "（無し）");
         assert_eq!(name("tpm"), "tpm");
@@ -266,7 +318,10 @@ mod tests {
     fn 言語を置くと_同じ鍵がその言語の字になる() {
         set(Lang::En);
         assert_eq!(t("top-reload"), "Reload");
-        assert_eq!(dim(Dim::CostPerResponse), "Cost/turn (USD)");
+        assert_eq!(
+            label(crate::state::usage(), "costPerResponse"),
+            "Cost/turn (USD)"
+        );
         set(Lang::Ja);
         assert_eq!(t("top-reload"), "読み直す");
         assert_eq!(Lang::ALL.map(Lang::id), ["ja", "en"]);

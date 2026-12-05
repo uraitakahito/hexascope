@@ -11,11 +11,11 @@ use std::sync::Arc;
 use egui::{Color32, FontId, Galley, Pos2, RichText, Sense, Shape, Stroke, pos2, vec2};
 use hexascope_core::space::LABEL_GAP;
 use hexascope_core::{
-    AgentDocs, Axes, Dim, Eye, Kind, Label, Matrix, PALETTE, Rect, View, Window, align, edges,
+    AgentDocs, Axes, Eye, Kind, Label, Matrix, PALETTE, Rect, View, Window, align, edges,
     even_step, labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
 };
 
-use crate::app::{fits_within, mute, text_width, tooltip, unit};
+use crate::app::{EXPLAINED, fits_within, listed, mute, text_width, tooltip, unit};
 use crate::i18n::{self, t, t_args};
 use crate::state::{Chosen, SpaceSlots};
 use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
@@ -59,28 +59,6 @@ const HEAD_HALF: f32 = 4.0;
 /// 原点の丸の半径と、「原点」の字を丸から離す長さ（画面の点の単位）。
 const ORIGIN_RADIUS: f32 = 4.0;
 const ORIGIN_GAP: f32 = 6.0;
-
-/// 選んだ点の盤に出す欄（点に指を乗せた時の枠と同じ欄・同じ順）。
-const FIELDS: [Dim; 18] = [
-    Dim::Time,
-    Dim::Model,
-    Dim::Agent,
-    Dim::Actor,
-    Dim::Role,
-    Dim::Key,
-    Dim::Cost,
-    Dim::Turns,
-    Dim::CostPerResponse,
-    Dim::InputTokens,
-    Dim::OutputTokens,
-    Dim::CacheReadTokens,
-    Dim::CacheWriteTokens,
-    Dim::CacheReadCost,
-    Dim::CacheWriteCost,
-    Dim::OutputCost,
-    Dim::InputCost,
-    Dim::MaxContext,
-];
 
 /// 軸（X・Y・Z）の色。
 fn axis_color(k: usize) -> Color32 {
@@ -134,7 +112,8 @@ pub struct Dots {
     pub radius: Vec<f32>,
     /// 塗りの色（欄の色に [`FILL`] を掛けた物）。
     pub fill: Vec<Color32>,
-    /// 時刻（期間の初めからの秒）。GPU が、窓の内外を、点を送り直さずに決める。
+    /// 時刻（期間の初めからの秒）。GPU が、窓の内外を、点を送り直さずに決める。時刻の無い点（時刻の列の無い frame）は
+    /// `f32::MIN`（どの窓の始めよりも前なので、窓が在れば窓の外に描く。CPU の決め（時刻の無い点は窓の外）と同じ）。
     pub t: Vec<f32>,
     /// 絞りに合うか。合わない点は描かず、指で選ばない（GPU には送らない。絞りが替わると点を作り直して送り直す）。
     pub shown: Vec<bool>,
@@ -143,20 +122,24 @@ pub struct Dots {
 }
 
 impl Dots {
-    fn new(view: &View, slots: SpaceSlots, lens: Lens, matched: &[bool], edges: [f32; 3]) -> Self {
+    fn new(view: &View, slots: &SpaceSlots, lens: Lens, matched: &[bool], edges: [f32; 3]) -> Self {
         let n = view.len();
+        let (size, color) = (
+            view.axis(slots.size.as_str()),
+            view.axis(slots.color.as_str()),
+        );
         Self {
             edges,
             shown: (0..n)
                 .map(|i| matched.get(i).copied().unwrap_or(true))
                 .collect(),
             t: (0..n)
-                .map(|i| lens.seconds(view.t_ms(i).unwrap_or_default()))
+                .map(|i| view.t_ms(i).map_or(f32::MIN, |t| lens.seconds(t)))
                 .collect(),
-            at: positions_in(view, slots.axes(), edges),
-            radius: (0..n).map(|i| view.radius(slots.size, i)).collect(),
+            at: positions_in(view, slots.axes(view), edges),
+            radius: (0..n).map(|i| view.radius(size.column, i)).collect(),
             fill: (0..n)
-                .map(|i| theme::color(view.color(slots.color, i)).gamma_multiply(FILL))
+                .map(|i| theme::color(view.color(color.column, i)).gamma_multiply(FILL))
                 .collect(),
         }
     }
@@ -190,7 +173,7 @@ pub trait Renderer: std::fmt::Debug {
 fn dots<'a>(
     kept: &'a mut Option<Dots>,
     view: &View,
-    slots: SpaceSlots,
+    slots: &SpaceSlots,
     lens: Lens,
     matched: &[bool],
     edges: [f32; 3],
@@ -211,7 +194,7 @@ fn dots<'a>(
 /// （芯の [`even_step`]）を、どの軸にも使う（1 マスが同じ値・同じ長さになる）。そろえない軸は、軸ごとの刻み。
 fn steps(view: &View, axes: Axes, on: [bool; 3]) -> [Option<f64>; 3] {
     let axes = axes.axes();
-    let linear = |k: usize| axes[k].dim.kind() == Kind::Number && !axes[k].log();
+    let linear = |k: usize| view.kind(axes[k].column) == Some(Kind::Number) && !view.log(axes[k]);
     let own = |k: usize| {
         let (lo, hi) = view.range(axes[k]);
         even_step(lo, hi)
@@ -386,12 +369,15 @@ impl Room {
                 // 折り返す（長い名と長い値で、盤の端を越えて窓の端で切れていた）。窓が低い時は巻く。
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let width = ui.available_width();
-                    let names: Vec<RichText> =
-                        FIELDS.iter().map(|d| mute(&i18n::dim(*d))).collect();
+                    let fields = listed(view);
+                    let names: Vec<RichText> = fields
+                        .iter()
+                        .map(|c| mute(&i18n::label(view, *c)))
+                        .collect();
                     let widest = names.iter().map(|n| text_width(ui, n)).fold(0.0, f32::max);
                     let name_width = widest.min(width * 0.55).ceil();
                     let value_width = width - name_width - CHOSEN_GAP;
-                    for (dim, name) in FIELDS.into_iter().zip(names) {
+                    for (column, name) in fields.into_iter().zip(names) {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = CHOSEN_GAP;
                             ui.allocate_ui(vec2(name_width, 0.0), |ui| {
@@ -404,14 +390,14 @@ impl Room {
                                 ui.vertical(|ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(i18n::field(view, dim, i)).size(12.0),
+                                            RichText::new(i18n::field(view, column, i)).size(12.0),
                                         )
                                         .wrap(),
                                     );
-                                    if dim == Dim::Agent
+                                    if view.fields()[column].name == EXPLAINED
                                         && let Some(docs) = docs
                                     {
-                                        agent_detail(ui, docs, &view.text(Dim::Agent, i));
+                                        agent_detail(ui, docs, &view.text(column, i));
                                     }
                                 });
                             });
@@ -431,10 +417,9 @@ impl Room {
         lens: Lens,
         matched: &[bool],
     ) {
-        let slots = self.slots;
-        let axes = slots.axes();
+        let axes = self.slots.axes(view);
         // 箱の辺（そろえた軸は 1 単位が同じ長さ。そろえない軸は今の辺）と、等間隔の軸の目盛りの刻み。
-        let on = slots.align.resolve(view, &axes.axes()).on;
+        let on = self.slots.align.resolve(view, &axes.axes()).on;
         let on = [0, 1, 2].map(|k| on.get(k).copied().unwrap_or(false));
         let edges = edges(view, axes, on);
         let steps = steps(view, axes, on);
@@ -453,13 +438,16 @@ impl Room {
                         "space-axis-cell",
                         &[
                             ("axis", name.into()),
-                            ("dim", i18n::dim(axis.dim).into()),
+                            ("dim", i18n::label(view, axis.column).into()),
                             ("unit", u.into()),
                         ],
                     ),
                     None => t_args(
                         "space-axis",
-                        &[("axis", name.into()), ("dim", i18n::dim(axis.dim).into())],
+                        &[
+                            ("axis", name.into()),
+                            ("dim", i18n::label(view, axis.column).into()),
+                        ],
                     ),
                 };
                 ui.label(RichText::new(text).color(axis_color(k)));
@@ -507,7 +495,7 @@ impl Room {
         let (dots, fresh) = dots(
             &mut self.dots,
             view,
-            slots,
+            &self.slots,
             lens,
             matched,
             edges,
@@ -882,7 +870,7 @@ fn scaffold(
                     "space-arrow",
                     &[
                         ("axis", axis.into()),
-                        ("dim", i18n::dim(axes[k].dim).into()),
+                        ("dim", i18n::label(view, axes[k].column).into()),
                     ],
                 ),
                 FontId::proportional(AXIS_FONT),
@@ -1029,7 +1017,7 @@ fn agent_detail(ui: &mut egui::Ui, docs: &AgentDocs, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hexascope_core::{Answer, Dim};
+    use hexascope_core::Answer;
 
     /// 行が 2 つ（点も 2 つ）の答え。
     fn answer() -> Answer {
@@ -1055,7 +1043,7 @@ mod tests {
             dots(
                 &mut room.dots,
                 &view,
-                room.slots,
+                &room.slots,
                 Lens::default(),
                 &[],
                 hexascope_core::space::EXTENT,
@@ -1074,7 +1062,7 @@ mod tests {
         assert!(fresh(&mut room), "新しい答えの後の初めの枚");
         assert!(!fresh(&mut room), "新しい答えの後の 2 枚目");
         // 割り当ての替わり: 送る。
-        room.slots.z = Dim::Turns;
+        room.slots.z = "turns".to_owned();
         room.reassigned();
         assert!(fresh(&mut room), "割り当てを替えた後の初めの枚");
         assert!(!fresh(&mut room), "割り当てを替えた後の 2 枚目");
@@ -1085,7 +1073,7 @@ mod tests {
             dots(
                 &mut room.dots,
                 &view,
-                room.slots,
+                &room.slots,
                 Lens::default(),
                 &[],
                 squeezed,
@@ -1096,6 +1084,39 @@ mod tests {
         assert!(fresh_in(&mut room, &mut resend), "辺が替わった後の初めの枚");
         assert!(!fresh_in(&mut room, &mut resend), "辺が替わった後の 2 枚目");
         assert_eq!(room.dots.as_ref().unwrap().edges, squeezed);
+    }
+
+    #[test]
+    fn 時刻の無い点の_gpu_の時刻は_どの窓より前で_窓が在れば窓の外に描く() {
+        // 時刻の列の無い frame（どの点も時刻が無い）と、使用量の答え（時刻の在る点）。
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "host", "type": "string", "role": "dimension"},
+                {"name": "latency", "type": "number", "role": "measure"}
+            ],
+            "values": [["a", "b"], [1.0, 2.0]]
+        });
+        let timeless = View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap());
+        let lens = Lens {
+            base_ms: 1_000,
+            window: None,
+        };
+        let edges = hexascope_core::space::EXTENT;
+        let dots = Dots::new(&timeless, &SpaceSlots::default(), lens, &[], edges);
+        assert_eq!(dots.t, [f32::MIN; 2]);
+        // どの窓の始めの秒よりも前なので、GPU の窓の内外の決め（始めより前は外）で、窓が在れば窓の外に描く
+        // （CPU の決め（時刻の無い点は窓の外）と同じ）。
+        // 時刻の在る点は、期間の初めからの秒。
+        let dots = Dots::new(
+            &View::new(&answer()),
+            &SpaceSlots::default(),
+            lens,
+            &[],
+            edges,
+        );
+        assert_eq!(dots.t[0], lens.seconds(1_793_491_200_000));
     }
 
     #[test]

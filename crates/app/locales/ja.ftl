@@ -52,6 +52,7 @@ spacing-linear = 等間隔
 align-title = 同じ尺度にそろえる軸
 align-hover = { $axis } 軸をそろえる
 align-why-not-number = 数の欄でない
+align-why-no-unit = 単位の無い欄
 align-why-spacing = 刻み方が違う
 align-why-unit = 単位が違う
 align-stretched = ・{ $axis } は伸ばす
@@ -110,6 +111,7 @@ point-hover =
     cache 読み { $cache-read } ・ 書き { $cache-write }
     金額の内訳: cache 読み { $cost-cache-read } ・ 書き { $cost-cache-write } ・ 出力 { $cost-output } ・ 入力 { $cost-input }
     文脈 { $context }
+point-hover-line = { $name }: { $value }
 
 ## 空間
 
@@ -140,5 +142,6 @@ strip-play = ▶ 再生
 strip-stop = ■ 止める
 strip-canvas = 時の帯
 strip-bars = 棒: { $dim }・1 本 { $width }
+strip-bars-points = 棒: 点の数・1 本 { $width }
 strip-days = { $count } 日
 strip-hours = { $count } 時間

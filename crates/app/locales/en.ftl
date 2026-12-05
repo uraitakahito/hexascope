@@ -63,6 +63,7 @@ spacing-linear = linear
 align-title = Same scale
 align-hover = Align the { $axis } axis
 align-why-not-number = Not a numeric field
+align-why-no-unit = Field without a unit
 align-why-spacing = Different scale
 align-why-unit = Different unit
 align-stretched = { " · " }{ $axis } stretched
@@ -121,6 +122,7 @@ point-hover =
     Cache read { $cache-read } · write { $cache-write }
     Cost: cache read { $cost-cache-read } · write { $cost-cache-write } · out { $cost-output } · in { $cost-input }
     Context { $context }
+point-hover-line = { $name }: { $value }
 
 ## 空間
 
@@ -154,6 +156,7 @@ strip-play = ▶ Play
 strip-stop = ■ Stop
 strip-canvas = Time strip
 strip-bars = Bars: { $dim } · { $width } each
+strip-bars-points = Bars: points · { $width } each
 strip-days = { $count ->
         [one] 1 day
        *[other] { $count } days

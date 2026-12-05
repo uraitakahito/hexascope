@@ -84,7 +84,7 @@ fn start() -> Start {
     let hash = web_sys::window()
         .and_then(|window| window.location().hash().ok())
         .unwrap_or_default();
-    Start::parse(&hash)
+    Start::parse(&hash, crate::state::usage())
 }
 
 /// 初めの言語。`boot.js` が `<html lang>` に書いた物（`ja`・`en`）。読めなければ日本語。
@@ -238,9 +238,9 @@ fn write(status: &Status) {
         ("rows", status.rows.to_string()),
         ("points", status.points.to_string()),
         ("view", status.view.to_owned()),
-        ("x", status.x.to_owned()),
-        ("y", status.y.to_owned()),
-        ("z", status.z.to_owned()),
+        ("x", status.x.clone()),
+        ("y", status.y.clone()),
+        ("z", status.z.clone()),
         // `xScale` などは、属性の名では `data-x-scale` など。
         ("xScale", status.x_scale.to_owned()),
         ("yScale", status.y_scale.to_owned()),
@@ -248,8 +248,8 @@ fn write(status: &Status) {
         ("align", status.align.clone()),
         // `alignNote` は、属性の名では `data-align-note`。
         ("alignNote", status.align_note.to_owned()),
-        ("color", status.color.to_owned()),
-        ("size", status.size.to_owned()),
+        ("color", status.color.clone()),
+        ("size", status.size.clone()),
         ("selected", status.selected.clone()),
         ("renderer", status.renderer.to_owned()),
         ("drawn", status.drawn.to_string()),

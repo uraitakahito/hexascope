@@ -2,13 +2,20 @@
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
-use hexascope_core::{
-    AgentDocs, Answer, Axes, Axis, Dim, FRAME_SECONDS, Kind, Spacing, View, Window,
-};
+use hexascope_core::frame::Role;
+use hexascope_core::{AgentDocs, Answer, Axes, Axis, ColumnRef, Kind, Spacing, View, Window};
 use time::OffsetDateTime;
 
 use crate::i18n::{t, t_args};
 use time::format_description::well_known::Rfc3339;
+
+/// 読めた答えの無い間に使う列: 使用量の frame（[`hexascope_core::frame_of`]）の、行の無い時の列。段 1-8 まで、画面が
+/// 読むのは castlist の使用量だけなので、入口の URL の欄の id は、この列で読む（[`Start::parse`]）。
+pub fn usage() -> &'static View {
+    static USAGE: std::sync::LazyLock<View> =
+        std::sync::LazyLock::new(|| View::new(&Answer::default()));
+    &USAGE
+}
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
 pub const REFRESH_MS: i64 = 600_000;
@@ -80,29 +87,31 @@ impl Screen {
     }
 }
 
-/// 軸ごとの刻み方の選び（X・Y・Z の順）。選んでいない軸は、欄の既定の刻み方（[`Dim::spacing`]）。
-/// 欄の既定と同じ選びと、数でない欄の選びは持たない（同じ見た目の割り当てが、いつも同じ値になる）。
+/// 軸ごとの刻み方の選び（X・Y・Z の順）。選んでいない軸は、列の既定の刻み方（[`View::spacing`]）。
+/// 列の既定と同じ選びと、数でない列の選びは持たない（同じ見た目の割り当てが、いつも同じ値になる）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Spacings([Option<Spacing>; 3]);
 
 impl Spacings {
-    /// 軸 `k`（0・1・2）の、欄 `dim` での刻み方（数でない欄は、選びに依らず欄の既定）。
-    pub fn of(&self, k: usize, dim: Dim) -> Spacing {
+    /// 軸 `k`（0・1・2）の、`view` の列 `column` での刻み方（数でない列・無い列は、選びに依らず列の既定）。
+    pub fn of(&self, k: usize, view: &View, column: impl ColumnRef) -> Spacing {
         match self.0.get(k).copied().flatten() {
-            Some(chosen) if dim.kind() == Kind::Number => chosen,
-            _ => dim.spacing(),
+            Some(chosen) if view.kind(column) == Some(Kind::Number) => chosen,
+            _ => view.spacing(column),
         }
     }
 
-    /// 軸 `k` の、欄 `dim` での欄と刻み方。
-    pub fn axis(&self, k: usize, dim: Dim) -> Axis {
-        Axis::new(dim, self.of(k, dim))
+    /// 軸 `k` の、`view` の列 `column` での列と刻み方（無い列は、無い列の番号の軸）。
+    pub fn axis(&self, k: usize, view: &View, column: impl ColumnRef) -> Axis {
+        let column = column.column(view).unwrap_or(view.fields().len());
+        Axis::new(column, self.of(k, view, column))
     }
 
-    /// 軸 `k` の刻み方を選ぶ（欄 `dim` の既定と同じ・数でない欄なら、選びを外す）。
-    pub fn set(&mut self, k: usize, dim: Dim, spacing: Spacing) {
+    /// 軸 `k` の刻み方を選ぶ（`view` の列 `column` の既定と同じ・数でない列なら、選びを外す）。
+    pub fn set(&mut self, k: usize, view: &View, column: impl ColumnRef, spacing: Spacing) {
         if let Some(slot) = self.0.get_mut(k) {
-            *slot = (dim.kind() == Kind::Number && spacing != dim.spacing()).then_some(spacing);
+            *slot = (view.kind(column) == Some(Kind::Number) && spacing != view.spacing(column))
+                .then_some(spacing);
         }
     }
 
@@ -153,7 +162,7 @@ impl Aligns {
         self.touched
     }
 
-    /// 軸 `axes` の、見せるチェックと、効いている軸と、状態（`view` は今の答え。答えが無ければ空の答え）。
+    /// 軸 `axes` の、見せるチェックと、効いている軸と、状態（`view` は今の答え。答えが無ければ、行の無い使用量の答え）。
     pub fn resolve(&self, view: &View, axes: &[Axis]) -> Aligned {
         let checks = if self.touched {
             (0..axes.len())
@@ -162,7 +171,7 @@ impl Aligns {
         } else {
             align::defaults(view, axes)
         };
-        let on = align::effective(axes, &checks);
+        let on = align::effective(view, axes, &checks);
         let note = align::note(view, axes, &on);
         Aligned { checks, on, note }
     }
@@ -196,13 +205,40 @@ pub fn letters(on: &[bool]) -> String {
         .collect()
 }
 
-/// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさと、X・Y 軸の刻み方と、そろえる軸のチェック）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 置き場の欄（列の id）が、今の frame の選び（[`View::choices`]）に無ければ、置き場の既定の id にし、それも無ければ
+/// 役 `role` の初めの列、それも無ければ初めの列の id にする（選びが 1 つも無ければ、替えない）。替えたら真。
+fn fit(view: &View, id: &mut String, (default, role): (&str, Role)) -> bool {
+    let choices = view.choices();
+    let name = |c: &usize| view.fields()[*c].name.as_str();
+    if choices.iter().any(|c| name(c) == id.as_str()) {
+        return false;
+    }
+    let found = choices
+        .iter()
+        .find(|c| name(c) == default)
+        .or_else(|| choices.iter().find(|c| view.fields()[**c].role == role))
+        .or(choices.first());
+    match found {
+        Some(c) => {
+            *id = name(c).to_owned();
+            true
+        }
+        None => false,
+    }
+}
+
+/// `view` の選び（[`View::choices`]）に在る列の id か。
+fn chosen(view: &View, id: &str) -> bool {
+    view.choices().iter().any(|c| view.fields()[*c].name == id)
+}
+
+/// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさの列の id と、X・Y 軸の刻み方と、そろえる軸のチェック）。
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slots {
-    pub x: Dim,
-    pub y: Dim,
-    pub color: Dim,
-    pub size: Dim,
+    pub x: String,
+    pub y: String,
+    pub color: String,
+    pub size: String,
     /// X・Y 軸の刻み方（Z の所は使わない）。
     pub spacing: Spacings,
     /// X・Y 軸のそろえる軸のチェック（Z の所は使わない）。
@@ -210,22 +246,23 @@ pub struct Slots {
 }
 
 impl Default for Slots {
-    /// 既定の割り当て: 時刻と金額の図に、モデルの色と、出力トークンの大きさ。刻み方は欄の既定。
+    /// 既定の割り当て: 時刻と金額の図に、モデルの色と、出力トークンの大きさ。刻み方は列の既定。
     fn default() -> Self {
+        let [x, y, color, size] = Self::DEFAULTS.map(|(id, _)| id.to_owned());
         Self {
-            x: Dim::Time,
-            y: Dim::Cost,
-            color: Dim::Model,
-            size: Dim::OutputTokens,
+            x,
+            y,
+            color,
+            size,
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
     }
 }
 
-/// 軸の刻み方の id（`data-x-scale` などに書く）。数でない欄の軸は空（刻み方を選べない）。
-pub fn scale_id(axis: Axis) -> &'static str {
-    if axis.dim.kind() == Kind::Number {
+/// 軸の刻み方の id（`data-x-scale` などに書く）。数でない列・無い列の軸は空（刻み方を選べない）。
+pub fn scale_id(view: &View, axis: Axis) -> &'static str {
+    if view.kind(axis.column) == Some(Kind::Number) {
         axis.spacing.id()
     } else {
         ""
@@ -233,30 +270,57 @@ pub fn scale_id(axis: Axis) -> &'static str {
 }
 
 impl Slots {
-    /// X 軸の欄と刻み方。
-    pub fn x_axis(&self) -> Axis {
-        self.spacing.axis(0, self.x)
+    /// 置き場（X・Y・色・大きさ）ごとの、既定の欄の id と、それが frame に無い時に代わりに取る列の役（時刻の列・初めの数・
+    /// 初めの名）。
+    const DEFAULTS: [(&'static str, Role); 4] = [
+        ("time", Role::Time),
+        ("cost", Role::Measure),
+        ("model", Role::Dimension),
+        ("outputTokens", Role::Measure),
+    ];
+
+    /// X 軸の列と刻み方（`view` の列。frame に無い id は、無い列の軸）。
+    pub fn x_axis(&self, view: &View) -> Axis {
+        self.spacing.axis(0, view, self.x.as_str())
     }
 
-    /// Y 軸の欄と刻み方。
-    pub fn y_axis(&self) -> Axis {
-        self.spacing.axis(1, self.y)
+    /// Y 軸の列と刻み方。
+    pub fn y_axis(&self, view: &View) -> Axis {
+        self.spacing.axis(1, view, self.y.as_str())
     }
 
-    /// X・Y 軸の欄と刻み方。
-    pub fn axes(&self) -> [Axis; 2] {
-        [self.x_axis(), self.y_axis()]
+    /// X・Y 軸の列と刻み方。
+    pub fn axes(&self, view: &View) -> [Axis; 2] {
+        [self.x_axis(view), self.y_axis(view)]
+    }
+
+    /// 欄の id を `view` の列に合わせる（選びに無い id は、置き場の既定の決め方の id にする。[`fit`]）。軸の欄を替えたら、
+    /// その軸の刻み方の選びと、そろえる軸のチェックを外す（人が欄を選び替えた時と同じ）。どれかを替えたら真。
+    pub fn fit(&mut self, view: &View) -> bool {
+        let [x, y, color, size] = Self::DEFAULTS;
+        let axes = [fit(view, &mut self.x, x), fit(view, &mut self.y, y)];
+        for (k, moved) in axes.into_iter().enumerate() {
+            if moved {
+                self.spacing.clear(k);
+                self.align.clear();
+            }
+        }
+        let others = [
+            fit(view, &mut self.color, color),
+            fit(view, &mut self.size, size),
+        ];
+        axes.contains(&true) || others.contains(&true)
     }
 }
 
-/// 空間の欄の割り当て（X 軸・Y 軸・Z 軸・色・大きさ）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 空間の欄の割り当て（X 軸・Y 軸・Z 軸・色・大きさの列の id）。
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpaceSlots {
-    pub x: Dim,
-    pub y: Dim,
-    pub z: Dim,
-    pub color: Dim,
-    pub size: Dim,
+    pub x: String,
+    pub y: String,
+    pub z: String,
+    pub color: String,
+    pub size: String,
     /// X・Y・Z 軸の刻み方。
     pub spacing: Spacings,
     /// X・Y・Z 軸のそろえる軸のチェック。
@@ -266,12 +330,13 @@ pub struct SpaceSlots {
 impl Default for SpaceSlots {
     /// 既定の割り当て: モデルと役割と出力トークンの空間に、金額の色と、回の数の大きさ（散布図の既定とは違う）。
     fn default() -> Self {
+        let [x, y, z, color, size] = Self::DEFAULTS.map(|(id, _)| id.to_owned());
         Self {
-            x: Dim::Model,
-            y: Dim::Role,
-            z: Dim::OutputTokens,
-            color: Dim::Cost,
-            size: Dim::Turns,
+            x,
+            y,
+            z,
+            color,
+            size,
             spacing: Spacings::default(),
             align: Aligns::default(),
         }
@@ -279,13 +344,43 @@ impl Default for SpaceSlots {
 }
 
 impl SpaceSlots {
-    /// 3 つの軸の欄と刻み方。
-    pub fn axes(&self) -> Axes {
+    /// 置き場（X・Y・Z・色・大きさ）ごとの、既定の欄の id と、それが frame に無い時に代わりに取る列の役。
+    const DEFAULTS: [(&'static str, Role); 5] = [
+        ("model", Role::Dimension),
+        ("role", Role::Dimension),
+        ("outputTokens", Role::Measure),
+        ("cost", Role::Measure),
+        ("turns", Role::Measure),
+    ];
+
+    /// 3 つの軸の列と刻み方（`view` の列。frame に無い id は、無い列の軸）。
+    pub fn axes(&self, view: &View) -> Axes {
         Axes {
-            x: self.spacing.axis(0, self.x),
-            y: self.spacing.axis(1, self.y),
-            z: self.spacing.axis(2, self.z),
+            x: self.spacing.axis(0, view, self.x.as_str()),
+            y: self.spacing.axis(1, view, self.y.as_str()),
+            z: self.spacing.axis(2, view, self.z.as_str()),
         }
+    }
+
+    /// 欄の id を `view` の列に合わせる（[`Slots::fit`] と同じ決まり）。どれかを替えたら真。
+    pub fn fit(&mut self, view: &View) -> bool {
+        let [x, y, z, color, size] = Self::DEFAULTS;
+        let axes = [
+            fit(view, &mut self.x, x),
+            fit(view, &mut self.y, y),
+            fit(view, &mut self.z, z),
+        ];
+        for (k, moved) in axes.into_iter().enumerate() {
+            if moved {
+                self.spacing.clear(k);
+                self.align.clear();
+            }
+        }
+        let others = [
+            fit(view, &mut self.color, color),
+            fit(view, &mut self.size, size),
+        ];
+        axes.contains(&true) || others.contains(&true)
     }
 }
 
@@ -309,17 +404,20 @@ pub struct Start {
 impl Start {
     /// URL の `#` から後ろの字（`#days=7&view=space&x=model&y=cost&z=turns&color=role&size=turns`。頭の `#` は、
     /// 在っても無くてもよい）を読む。`days` は期間の日の数（7・31・90・365）、`view` は開く画面の id（`scatter`・`space`）、
-    /// `x`・`y`・`z`・`color`・`size` は欄の id。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
+    /// `x`・`y`・`z`・`color`・`size` は欄の id（`view` の選び（[`View::choices`]）に在る列の id。無い id は知らない値）。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
     /// （並びは問わない）。`z` は、空間の割り当てに効く（散布図には Z が無い）。`xscale`・`yscale`・`zscale` は軸の刻み方の
     /// id（`log`・`linear`）で、欄の引数と同じ画面に効く。欄が決まった後に当てる（`#yscale=linear&y=cost` のように前に
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
-    pub fn parse(hash: &str) -> Self {
+    ///
+    /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、使用量の frame の列 [`usage`]）。既定の欄の
+    /// id が答えの frame に無い時は、答えが届いた時に埋める（[`Slots::fit`]）。
+    pub fn parse(hash: &str, view: &View) -> Self {
         let mut start = Self::default();
         // 欄の引数は、どちらの画面に効くかが終わりまで決まらないので、読めた値を控えておく（x・y・color・size・z の順）。
-        let mut dims: [Option<Dim>; 5] = [None; 5];
+        let mut dims: [Option<&str>; 5] = [None; 5];
         // 刻み方の引数も、欄が決まるまで控える（xscale・yscale・zscale の順）。
         let mut scales: [Option<Spacing>; 3] = [None; 3];
         // そろえる軸のチェックも、画面が決まるまで控える。
@@ -387,16 +485,20 @@ impl Start {
                 "z" => 4,
                 _ => continue,
             };
-            if let Some(dim) = Dim::ALL.into_iter().find(|dim| dim.id() == value) {
-                dims[at] = Some(dim);
+            if chosen(view, value) {
+                dims[at] = Some(value);
             }
         }
         let [x, y, color, size, z] = dims;
-        let put = |slot: &mut Dim, dim: Option<Dim>| *slot = dim.unwrap_or(*slot);
+        let put = |slot: &mut String, id: Option<&str>| {
+            if let Some(id) = id {
+                *slot = id.to_owned();
+            }
+        };
         // 刻み方は、決まった欄に当てる（数でない欄・欄の既定と同じ刻み方は、選びにならない）。
-        let space = |spacing: &mut Spacings, k: usize, dim: Dim| {
+        let space = |spacing: &mut Spacings, k: usize, id: &str| {
             if let Some(s) = scales[k] {
-                spacing.set(k, dim, s);
+                spacing.set(k, view, id, s);
             }
         };
         match start.screen {
@@ -406,11 +508,6 @@ impl Start {
                 put(&mut slots.y, y);
                 put(&mut slots.color, color);
                 put(&mut slots.size, size);
-                space(&mut slots.spacing, 0, slots.x);
-                space(&mut slots.spacing, 1, slots.y);
-                if let Some([x, y, _]) = aligns {
-                    slots.align = Aligns::chosen([x, y, false]);
-                }
             }
             Screen::Space => {
                 let slots = &mut start.space;
@@ -418,15 +515,32 @@ impl Start {
                 put(&mut slots.y, y);
                 put(&mut slots.color, color);
                 put(&mut slots.size, size);
-                space(&mut slots.spacing, 0, slots.x);
-                space(&mut slots.spacing, 1, slots.y);
+            }
+        }
+        put(&mut start.space.z, z);
+        // 刻み方とそろえは、欄の id を `view` の列に合わせてから当てる（既定の欄が `view` に無ければ、代わりの欄に効く。
+        // 使用量の frame の列では、どの欄も在るので替わらない）。
+        start.slots.fit(view);
+        start.space.fit(view);
+        match start.screen {
+            Screen::Scatter => {
+                let slots = &mut start.slots;
+                space(&mut slots.spacing, 0, &slots.x);
+                space(&mut slots.spacing, 1, &slots.y);
+                if let Some([x, y, _]) = aligns {
+                    slots.align = Aligns::chosen([x, y, false]);
+                }
+            }
+            Screen::Space => {
+                let slots = &mut start.space;
+                space(&mut slots.spacing, 0, &slots.x);
+                space(&mut slots.spacing, 1, &slots.y);
                 if let Some(marks) = aligns {
                     slots.align = Aligns::chosen(marks);
                 }
             }
         }
-        put(&mut start.space.z, z);
-        space(&mut start.space.spacing, 2, start.space.z);
+        space(&mut start.space.spacing, 2, &start.space.z);
         start
     }
 }
@@ -453,13 +567,17 @@ fn unescape(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// 点のまとめの鍵（席の名・10 分の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ
+/// 点のまとめの鍵（席の名・時の枠・モデル名・手伝いの種類の名）。選んだ点を、点の番号でなく、これで持つ
 /// （読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名そのものなので、表の並びにも因らない）。
+///
+/// 名は id（`actor`・`model`・`agent`）の列で引く（使用量の frame の鍵。無い列は空の名）。席は、隠した鍵の id
+/// （`actorId`）でなく名で引く（橋の id は答えの中の番号で、読み直しで替わりうるため。空間の散らし
+/// [`hexascope_core::spread`] と同じ。段 1-8 で server の翻訳が本当の id を送ってから、列の鍵で引くように替える）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
     actor: String,
-    /// 10 分の枠の番号（UNIX の時刻を枠の長さで割った物）。
-    frame: i64,
+    /// 時の枠の初めの時刻（UNIX の時刻。ミリ秒）。時刻の列の枠（`bucket`）で決め、枠が無ければ点の時刻。時刻の無い点は無い。
+    start_ms: Option<i64>,
     model: String,
     agent: String,
 }
@@ -467,36 +585,47 @@ pub struct Chosen {
 impl Chosen {
     /// 点 `i` の鍵。無い点は無い。
     pub fn of(view: &View, i: usize) -> Option<Self> {
-        let t_ms = view.t_ms(i)?;
+        if i >= view.len() {
+            return None;
+        }
         Some(Self {
-            actor: view.text(Dim::Actor, i),
-            frame: frame(t_ms),
-            model: view.text(Dim::Model, i),
-            agent: view.text(Dim::Agent, i),
+            actor: view.text("actor", i),
+            start_ms: start_ms(view, i),
+            model: view.text("model", i),
+            agent: view.text("agent", i),
         })
     }
 
     /// この鍵の点の番号。無ければ無い（答えが替わって、その点が無くなった）。点を 1 つずつ見る（答えが届いた時だけ呼ぶ）。
     pub fn find(&self, view: &View) -> Option<usize> {
         (0..view.len()).find(|i| {
-            // 枠の番号を先に比べ、名の字を作るのは、枠が同じ点だけ。
-            view.t_ms(*i).map(frame) == Some(self.frame)
-                && view.text(Dim::Actor, *i) == self.actor
-                && view.text(Dim::Model, *i) == self.model
-                && view.text(Dim::Agent, *i) == self.agent
+            // 枠を先に比べ、名の字を作るのは、枠が同じ点だけ。
+            start_ms(view, *i) == self.start_ms
+                && view.text("actor", *i) == self.actor
+                && view.text("model", *i) == self.model
+                && view.text("agent", *i) == self.agent
         })
     }
 
-    /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|手伝いの種類`。時刻は UTC の RFC 3339）。`data-selected` に書く。
+    /// 1 つの字にした鍵（`席|枠の初めの時刻|モデル|手伝いの種類`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
+    /// 点は空）。`data-selected` に書く。
     pub fn text(&self) -> String {
-        let start = utc(self.frame.saturating_mul(FRAME_SECONDS));
+        let start = self
+            .start_ms
+            .map(|ms| utc(ms.div_euclid(1000)))
+            .unwrap_or_default();
         format!("{}|{start}|{}|{}", self.actor, self.model, self.agent)
     }
 }
 
-/// 時刻（UNIX の時刻。ミリ秒）の、10 分の枠の番号（点のまとめと同じ枠）。
-fn frame(t_ms: i64) -> i64 {
-    t_ms.div_euclid(FRAME_SECONDS * 1000)
+/// 点 `i` の時の枠の初めの時刻（UNIX の時刻。ミリ秒）。時刻の列の枠（点のまとめと同じ枠）が無ければ点の時刻。
+/// 時刻の無い点は無い。
+fn start_ms(view: &View, i: usize) -> Option<i64> {
+    let t_ms = view.t_ms(i)?;
+    Some(match view.bucket_ms() {
+        Some(ms) if ms > 0 => t_ms.div_euclid(ms) * ms,
+        _ => t_ms,
+    })
 }
 
 /// 次に読む問い（`/api/rows` の期間。RFC 3339 の UTC の字）。
@@ -665,12 +794,12 @@ pub struct Status {
     /// 最後に触った図の id（`scatter`・`space`）。
     pub view: &'static str,
     /// 割り当てた欄の id（今の画面の割り当て）。
-    pub x: &'static str,
-    pub y: &'static str,
-    pub color: &'static str,
-    pub size: &'static str,
+    pub x: String,
+    pub y: String,
+    pub color: String,
+    pub size: String,
     /// 空間の Z 軸の欄の id。散布図の時は空。
-    pub z: &'static str,
+    pub z: String,
     /// X・Y 軸の刻み方の id（`log`・`linear`。今の画面の割り当て）。数でない欄の軸は空。
     pub x_scale: &'static str,
     pub y_scale: &'static str,
@@ -769,7 +898,7 @@ mod tests {
         );
         // 書き替えた字を読んでも、ほかの引数は同じに読める。
         let hash = hash_with_lang("#days=7&view=space&x=model", Lang::En);
-        let start = Start::parse(&hash);
+        let start = Start::parse(&hash, usage());
         assert_eq!((start.period, start.screen), (Period::Week, Screen::Space));
     }
 
@@ -797,10 +926,10 @@ mod tests {
         assert_eq!(
             Slots::default(),
             Slots {
-                x: Dim::Time,
-                y: Dim::Cost,
-                color: Dim::Model,
-                size: Dim::OutputTokens,
+                x: "time".into(),
+                y: "cost".into(),
+                color: "model".into(),
+                size: "outputTokens".into(),
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             }
@@ -811,7 +940,7 @@ mod tests {
     fn 初めの状態は_hash_の引数で決まり_何も無ければ既定() {
         // 何も無い（`#` だけ・空）なら、既定（31 日・時刻と金額・モデルの色・出力トークンの大きさ）。
         for hash in ["", "#"] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash:?}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash:?}");
         }
         assert_eq!(Start::default().period, Period::Month);
         assert_eq!(Start::default().slots, Slots::default());
@@ -819,37 +948,37 @@ mod tests {
         let all = Start {
             period: Period::Week,
             slots: Slots {
-                x: Dim::Model,
-                y: Dim::Cost,
-                color: Dim::Role,
-                size: Dim::Turns,
+                x: "model".into(),
+                y: "cost".into(),
+                color: "role".into(),
+                size: "turns".into(),
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             },
             ..Start::default()
         };
         assert_eq!(
-            Start::parse("#days=7&x=model&y=cost&color=role&size=turns"),
+            Start::parse("#days=7&x=model&y=cost&color=role&size=turns", usage()),
             all
         );
         // 頭の `#` は無くてもよい。並びは問わない。
         assert_eq!(
-            Start::parse("size=turns&color=role&y=cost&x=model&days=7"),
+            Start::parse("size=turns&color=role&y=cost&x=model&days=7", usage()),
             all
         );
         // 在る引数だけが替わり、ほかは既定のまま。
         assert_eq!(
-            Start::parse("#days=90"),
+            Start::parse("#days=90", usage()),
             Start {
                 period: Period::Quarter,
                 ..Start::default()
             }
         );
         assert_eq!(
-            Start::parse("#color=actor"),
+            Start::parse("#color=actor", usage()),
             Start {
                 slots: Slots {
-                    color: Dim::Actor,
+                    color: "actor".into(),
                     ..Slots::default()
                 },
                 ..Start::default()
@@ -861,19 +990,19 @@ mod tests {
     fn hash_の_days_は_選べる期間の日の数だけ_欄は_id_のどれも() {
         for period in Period::ALL {
             let hash = format!("#days={}", period.days());
-            assert_eq!(Start::parse(&hash).period, period, "{hash}");
+            assert_eq!(Start::parse(&hash, usage()).period, period, "{hash}");
         }
         // 欄の id は、どの欄も、どの置き場にも書ける（大文字と小文字は分ける）。
-        for dim in Dim::ALL {
-            let id = dim.id();
-            let start = Start::parse(&format!("#x={id}&y={id}&color={id}&size={id}"));
+        for c in usage().choices() {
+            let id = usage().fields()[c].name.as_str();
+            let start = Start::parse(&format!("#x={id}&y={id}&color={id}&size={id}"), usage());
             assert_eq!(
                 start.slots,
                 Slots {
-                    x: dim,
-                    y: dim,
-                    color: dim,
-                    size: dim,
+                    x: id.into(),
+                    y: id.into(),
+                    color: id.into(),
+                    size: id.into(),
                     spacing: Spacings::default(),
                     align: Aligns::default(),
                 },
@@ -899,7 +1028,7 @@ mod tests {
             "#color=",
             "#y=%63ost",
         ] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
         // 知らない名・`=` の無い物・空の組。
         for hash in [
@@ -911,32 +1040,35 @@ mod tests {
             "#=7",
             "#from=2026-01-01",
         ] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
         // 読めない物が混じっていても、読める物は読む。
         assert_eq!(
-            Start::parse("#days=8&x=model&nope=1&&y=nope&size=turns&color"),
+            Start::parse("#days=8&x=model&nope=1&&y=nope&size=turns&color", usage()),
             Start {
                 period: Period::Month,
                 slots: Slots {
-                    x: Dim::Model,
-                    size: Dim::Turns,
+                    x: "model".into(),
+                    size: "turns".into(),
                     ..Slots::default()
                 },
                 ..Start::default()
             }
         );
         // 同じ名が 2 度在れば、後の物（後の物が読めなければ、前の物のまま）。
-        assert_eq!(Start::parse("#days=7&days=90").period, Period::Quarter);
-        assert_eq!(Start::parse("#days=7&days=8").period, Period::Week);
-        assert_eq!(Start::parse("#x=model&x=actor").slots.x, Dim::Actor);
+        assert_eq!(
+            Start::parse("#days=7&days=90", usage()).period,
+            Period::Quarter
+        );
+        assert_eq!(Start::parse("#days=7&days=8", usage()).period, Period::Week);
+        assert_eq!(Start::parse("#x=model&x=actor", usage()).slots.x, "actor");
     }
 
     #[test]
     fn hash_の_points_と_recorded_は知らない名として読み飛ばす() {
         assert_eq!(
-            Start::parse("#points=issues&recorded=1&days=7"),
-            Start::parse("#days=7")
+            Start::parse("#points=issues&recorded=1&days=7", usage()),
+            Start::parse("#days=7", usage())
         );
         for hash in [
             "#points=issues",
@@ -944,7 +1076,7 @@ mod tests {
             "#recorded=1",
             "#recorded=0",
         ] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
     }
 
@@ -967,21 +1099,21 @@ mod tests {
         assert_eq!(
             space,
             SpaceSlots {
-                x: Dim::Model,
-                y: Dim::Role,
-                z: Dim::OutputTokens,
-                color: Dim::Cost,
-                size: Dim::Turns,
+                x: "model".into(),
+                y: "role".into(),
+                z: "outputTokens".into(),
+                color: "cost".into(),
+                size: "turns".into(),
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             }
         );
         assert_eq!(
-            space.axes(),
+            space.axes(usage()),
             Axes {
-                x: Dim::Model.into(),
-                y: Dim::Role.into(),
-                z: Dim::OutputTokens.into(),
+                x: usage().axis("model"),
+                y: usage().axis("role"),
+                z: usage().axis("outputTokens"),
             }
         );
         assert_eq!(Start::default().screen, Screen::Scatter);
@@ -995,19 +1127,22 @@ mod tests {
             space: slots,
             ..Start::default()
         };
-        assert_eq!(Start::parse("#view=space"), space(SpaceSlots::default()));
         assert_eq!(
-            Start::parse("#view=scatter"),
+            Start::parse("#view=space", usage()),
+            space(SpaceSlots::default())
+        );
+        assert_eq!(
+            Start::parse("#view=scatter", usage()),
             Start::default(),
             "散布図は既定の画面"
         );
         // 空間で開くなら、x などは空間の割り当てに効き、散布図の割り当ては既定のまま。並びは問わない。
         let want = space(SpaceSlots {
-            x: Dim::Role,
-            y: Dim::Actor,
-            z: Dim::Turns,
-            color: Dim::Model,
-            size: Dim::Cost,
+            x: "role".into(),
+            y: "actor".into(),
+            z: "turns".into(),
+            color: "model".into(),
+            size: "cost".into(),
             spacing: Spacings::default(),
             align: Aligns::default(),
         });
@@ -1016,69 +1151,69 @@ mod tests {
             "#x=role&y=actor&z=turns&color=model&size=cost&view=space",
             "size=cost&color=model&view=space&z=turns&y=actor&x=role",
         ] {
-            let start = Start::parse(hash);
+            let start = Start::parse(hash, usage());
             assert_eq!(start, want, "{hash}");
             assert_eq!(start.slots, Slots::default(), "{hash}");
         }
         // 散布図で開くなら、x などは散布図の割り当てに効く。z は空間の割り当て（散布図に Z は無い）。
         assert_eq!(
-            Start::parse("#view=scatter&x=role&z=turns"),
+            Start::parse("#view=scatter&x=role&z=turns", usage()),
             Start {
                 slots: Slots {
-                    x: Dim::Role,
+                    x: "role".into(),
                     ..Slots::default()
                 },
                 space: SpaceSlots {
-                    z: Dim::Turns,
+                    z: "turns".into(),
                     ..SpaceSlots::default()
                 },
                 ..Start::default()
             }
         );
         // 期間とも一緒に書ける。
-        let start = Start::parse("#days=90&view=space&z=maxContext");
+        let start = Start::parse("#days=90&view=space&z=maxContext", usage());
         assert_eq!(start.period, Period::Quarter);
         assert_eq!(start.screen, Screen::Space);
-        assert_eq!(start.space.z, Dim::MaxContext);
+        assert_eq!(start.space.z, "maxContext");
     }
 
     #[test]
     fn 刻み方の選びは_欄の既定と同じ時と数でない欄の時は持たず_欄を替えると外せる() {
         let mut s = Spacings::default();
-        assert_eq!(s.of(1, Dim::Cost), Spacing::Log);
-        s.set(1, Dim::Cost, Spacing::Linear);
-        assert_eq!(s.of(1, Dim::Cost), Spacing::Linear);
+        assert_eq!(s.of(1, usage(), "cost"), Spacing::Log);
+        s.set(1, usage(), "cost", Spacing::Linear);
+        assert_eq!(s.of(1, usage(), "cost"), Spacing::Linear);
         // 既定と同じ刻み方を選ぶと、選びを持たない形（初めと同じ値）に戻る。
-        s.set(1, Dim::Cost, Spacing::Log);
+        s.set(1, usage(), "cost", Spacing::Log);
         assert_eq!(s, Spacings::default());
         // 数でない欄の軸は、選べない。
-        s.set(0, Dim::Time, Spacing::Log);
-        s.set(2, Dim::Model, Spacing::Log);
+        s.set(0, usage(), "time", Spacing::Log);
+        s.set(2, usage(), "model", Spacing::Log);
         assert_eq!(s, Spacings::default());
         // 文脈の長さ（既定は等間隔）は、log を選べる。
-        s.set(2, Dim::MaxContext, Spacing::Log);
+        s.set(2, usage(), "maxContext", Spacing::Log);
         assert_eq!(
-            s.axis(2, Dim::MaxContext),
-            Axis::new(Dim::MaxContext, Spacing::Log)
+            s.axis(2, usage(), "maxContext"),
+            usage().axis(("maxContext", Spacing::Log))
         );
         s.clear(2);
         assert_eq!(s, Spacings::default());
         // 選んだ後に軸の欄が数でない欄になれば、その軸は欄の既定（選びの log が残っていても使わない）。
-        s.set(1, Dim::MaxContext, Spacing::Log);
-        assert_eq!(s.of(1, Dim::MaxContext), Spacing::Log);
-        assert_eq!(s.of(1, Dim::Model), Spacing::Linear);
-        assert_eq!(s.of(1, Dim::Time), Spacing::Linear);
-        assert!(!s.axis(1, Dim::Model).log());
+        s.set(1, usage(), "maxContext", Spacing::Log);
+        assert_eq!(s.of(1, usage(), "maxContext"), Spacing::Log);
+        assert_eq!(s.of(1, usage(), "model"), Spacing::Linear);
+        assert_eq!(s.of(1, usage(), "time"), Spacing::Linear);
+        assert!(!usage().log(s.axis(1, usage(), "model")));
         s.clear(1);
         // 軸の番号の外は、何もしない。
-        s.set(3, Dim::Cost, Spacing::Linear);
+        s.set(3, usage(), "cost", Spacing::Linear);
         s.clear(3);
-        assert_eq!(s.of(3, Dim::Cost), Spacing::Log);
+        assert_eq!(s.of(3, usage(), "cost"), Spacing::Log);
     }
 
     #[test]
     fn hash_の_scale_は_欄が決まった後に当て_並びを問わず_数でない欄と知らない値は読み飛ばす() {
-        let linear_y = |slots: Slots| slots.y_axis().spacing;
+        let linear_y = |slots: Slots| slots.y_axis(usage()).spacing;
         // 散布図の Y（既定は金額）を等間隔に。欄の引数の前に書いても後に書いても効く。
         for hash in [
             "#yscale=linear",
@@ -1086,41 +1221,53 @@ mod tests {
             "#y=cost&yscale=linear",
         ] {
             assert_eq!(
-                linear_y(Start::parse(hash).slots),
+                linear_y(Start::parse(hash, usage()).slots),
                 Spacing::Linear,
                 "{hash}"
             );
         }
         // 欄を回の数にして等間隔。X（時刻）は数でないので、xscale は効かない。
-        let start = Start::parse("#xscale=log&yscale=linear&y=turns");
-        assert_eq!(start.slots.y_axis(), Axis::new(Dim::Turns, Spacing::Linear));
-        assert_eq!(start.slots.x_axis(), Axis::new(Dim::Time, Spacing::Linear));
-        // 文脈の長さを log に。
-        let start = Start::parse("#x=maxContext&xscale=log");
+        let start = Start::parse("#xscale=log&yscale=linear&y=turns", usage());
         assert_eq!(
-            start.slots.x_axis(),
-            Axis::new(Dim::MaxContext, Spacing::Log)
+            start.slots.y_axis(usage()),
+            usage().axis(("turns", Spacing::Linear))
+        );
+        assert_eq!(
+            start.slots.x_axis(usage()),
+            usage().axis(("time", Spacing::Linear))
+        );
+        // 文脈の長さを log に。
+        let start = Start::parse("#x=maxContext&xscale=log", usage());
+        assert_eq!(
+            start.slots.x_axis(usage()),
+            usage().axis(("maxContext", Spacing::Log))
         );
         // 空間で開けば、xscale・yscale は空間の割り当てに効き、zscale は空間の Z に効く（並びを問わない）。
         for hash in [
             "#view=space&zscale=linear&z=cost",
             "#zscale=linear&view=space&z=cost",
         ] {
-            let start = Start::parse(hash);
+            let start = Start::parse(hash, usage());
             assert_eq!(
-                start.space.axes().z,
-                Axis::new(Dim::Cost, Spacing::Linear),
+                start.space.axes(usage()).z,
+                usage().axis(("cost", Spacing::Linear)),
                 "{hash}"
             );
             assert_eq!(start.slots, Slots::default(), "{hash}");
         }
-        let start = Start::parse("#view=space&x=cost&xscale=linear");
-        assert_eq!(start.space.axes().x, Axis::new(Dim::Cost, Spacing::Linear));
+        let start = Start::parse("#view=space&x=cost&xscale=linear", usage());
+        assert_eq!(
+            start.space.axes(usage()).x,
+            usage().axis(("cost", Spacing::Linear))
+        );
         assert_eq!(start.slots, Slots::default());
         // 散布図で開けば、zscale は空間の Z（既定は出力トークン）に効く。
         assert_eq!(
-            Start::parse("#zscale=linear").space.axes().z,
-            Axis::new(Dim::OutputTokens, Spacing::Linear)
+            Start::parse("#zscale=linear", usage())
+                .space
+                .axes(usage())
+                .z,
+            usage().axis(("outputTokens", Spacing::Linear))
         );
         // 知らない値・大文字・空は読み飛ばす。後の物が読めなければ、前の物のまま。
         for hash in [
@@ -1130,10 +1277,10 @@ mod tests {
             "#YSCALE=linear",
             "#yscale=log",
         ] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
         assert_eq!(
-            linear_y(Start::parse("#yscale=linear&yscale=nope").slots),
+            linear_y(Start::parse("#yscale=linear&yscale=nope", usage()).slots),
             Spacing::Linear
         );
     }
@@ -1141,53 +1288,53 @@ mod tests {
     #[test]
     fn hash_の_align_は_view_で開く画面に効き_欄の前に書いても効き_知らない字は読み飛ばす() {
         // 散布図の X・Y。欄の前に書いても後に書いても同じ。人が選んだとみなす。
-        let start = Start::parse("#align=xy&x=inputTokens&y=outputTokens");
+        let start = Start::parse("#align=xy&x=inputTokens&y=outputTokens", usage());
         assert_eq!(start.slots.align, Aligns::chosen([true, true, false]));
         assert!(start.slots.align.touched());
         assert_eq!(
-            (start.slots.x, start.slots.y),
-            (Dim::InputTokens, Dim::OutputTokens)
+            (start.slots.x.as_str(), start.slots.y.as_str()),
+            ("inputTokens", "outputTokens")
         );
         assert_eq!(
-            Start::parse("#x=inputTokens&y=outputTokens&align=xy").slots,
+            Start::parse("#x=inputTokens&y=outputTokens&align=xy", usage()).slots,
             start.slots
         );
         // 空は、どれもチェックしない（人が選んだ形なので、答えで既定に戻さない）。
-        let none = Start::parse("#align=");
+        let none = Start::parse("#align=", usage());
         assert_eq!(none.slots.align, Aligns::chosen([false; 3]));
         assert!(none.slots.align.touched());
         // 知らない字・大文字は読み飛ばす。散布図には Z が無いので、z も読み飛ばす。
         assert_eq!(
-            Start::parse("#align=xQz").slots.align,
+            Start::parse("#align=xQz", usage()).slots.align,
             Aligns::chosen([true, false, false])
         );
         assert_eq!(
-            Start::parse("#align=XY").slots.align,
+            Start::parse("#align=XY", usage()).slots.align,
             Aligns::chosen([false; 3])
         );
         // 空間で開けば空間に効き（並びを問わない）、散布図は既定のまま。
         for hash in ["#view=space&align=xyz", "#align=zyx&view=space"] {
-            let start = Start::parse(hash);
+            let start = Start::parse(hash, usage());
             assert_eq!(start.space.align, Aligns::chosen([true; 3]), "{hash}");
             assert_eq!(start.slots, Slots::default(), "{hash}");
         }
         // そろえられない軸の字も、印として持つ（効くかは画面が決める）。
         assert_eq!(
-            Start::parse("#view=space&align=yz").space.align,
+            Start::parse("#view=space&align=yz", usage()).space.align,
             Aligns::chosen([false, true, true])
         );
         // `=` の無い物は読み飛ばす（既定のまま）。同じ名が 2 度在れば、後の物。
-        assert_eq!(Start::parse("#align"), Start::default());
+        assert_eq!(Start::parse("#align", usage()), Start::default());
         assert_eq!(
-            Start::parse("#align=xy&align=").slots.align,
+            Start::parse("#align=xy&align=", usage()).slots.align,
             Aligns::chosen([false; 3])
         );
     }
 
     #[test]
     fn そろえる軸は_触るまで既定で_触ると見せていた形から人の印を保ち_欄の替わりで既定に戻る() {
-        let view = View::default();
-        let tokens = [Dim::InputTokens.into(), Dim::OutputTokens.into()];
+        let view = usage().clone();
+        let tokens = [usage().axis("inputTokens"), usage().axis("outputTokens")];
         let mut align = Aligns::default();
         // 触っていない: 既定（そろえられる軸をみなチェック）。
         let now = align.resolve(&view, &tokens);
@@ -1205,8 +1352,8 @@ mod tests {
         assert_eq!(letters(&now.on), "");
         // 刻み方を替えて Y が組から外れても、印は残る（灰で効かない）。
         let mixed = [
-            Dim::InputTokens.into(),
-            Axis::new(Dim::OutputTokens, Spacing::Linear),
+            usage().axis("inputTokens"),
+            usage().axis(("outputTokens", Spacing::Linear)),
         ];
         assert_eq!(align.resolve(&view, &mixed).checks, [false, true]);
         assert_eq!(align.resolve(&view, &mixed).note, Note::Unavailable);
@@ -1214,7 +1361,7 @@ mod tests {
         align.clear();
         assert_eq!(align, Aligns::default());
         // 今の初めの割り当て（時刻 × 金額）には、そろえられる組が無い。
-        let first = Slots::default().axes();
+        let first = Slots::default().axes(usage());
         let now = Aligns::default().resolve(&view, &first);
         assert_eq!(
             (now.checks, now.on, now.note),
@@ -1234,18 +1381,21 @@ mod tests {
             "#z=Turns",
             "#z=",
         ] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
         // 後の物が読めなければ、前の物のまま。読めない画面の名では、x は既定の画面（散布図）に効く。
-        assert_eq!(Start::parse("#view=space&view=nope").screen, Screen::Space);
         assert_eq!(
-            Start::parse("#view=space&view=scatter").screen,
+            Start::parse("#view=space&view=nope", usage()).screen,
+            Screen::Space
+        );
+        assert_eq!(
+            Start::parse("#view=space&view=scatter", usage()).screen,
             Screen::Scatter
         );
-        assert_eq!(Start::parse("#z=turns&z=nope").space.z, Dim::Turns);
-        let start = Start::parse("#view=nope&x=role");
+        assert_eq!(Start::parse("#z=turns&z=nope", usage()).space.z, "turns");
+        let start = Start::parse("#view=nope&x=role", usage());
         assert_eq!(start.screen, Screen::Scatter);
-        assert_eq!(start.slots.x, Dim::Role);
+        assert_eq!(start.slots.x, "role");
         assert_eq!(start.space, SpaceSlots::default());
     }
 
@@ -1292,6 +1442,65 @@ mod tests {
         ] {
             assert_eq!(chosen.find(&View::new(&answer)), None);
         }
+    }
+
+    /// 席・モデル・手伝いの種類の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（席が違う）の frame。
+    fn keyed(time: Option<Option<&str>>) -> View {
+        let mut fields = Vec::new();
+        let mut values = Vec::new();
+        if let Some(bucket) = time {
+            let mut field = serde_json::json!({"name": "time", "type": "datetime", "role": "time"});
+            if let Some(bucket) = bucket {
+                field["bucket"] = bucket.into();
+            }
+            fields.push(field);
+            values.push(serde_json::json!([
+                "2026-12-01T09:37:12.345Z",
+                "2026-12-01T10:05:00Z"
+            ]));
+        }
+        for name in ["actor", "model", "agent"] {
+            fields.push(
+                serde_json::json!({"name": name, "type": "string", "role": "dimension", "key": true}),
+            );
+        }
+        values.push(serde_json::json!(["se.1", "se.2"]));
+        values.push(serde_json::json!(["m", "m"]));
+        values.push(serde_json::json!(["main", "main"]));
+        fields.push(serde_json::json!({"name": "cost", "type": "number", "role": "measure"}));
+        values.push(serde_json::json!([1.0, 2.0]));
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": fields, "values": values,
+        });
+        View::from_frame(&hexascope_core::Frame::parse(&frame.to_string()).unwrap())
+    }
+
+    #[test]
+    fn 選んだ点の鍵の時刻は_frame_の時刻の列の枠で_枠が無ければ点の時刻_時刻の列が無ければ空() {
+        let text = |view: &View, i: usize| Chosen::of(view, i).map(|chosen| chosen.text());
+        // 1 時間の枠: 時刻は枠の初め（10 分の枠ではない）。
+        let hourly = keyed(Some(Some("PT1H")));
+        assert_eq!(hourly.len(), 2);
+        assert_eq!(
+            text(&hourly, 0).as_deref(),
+            Some("se.1|2026-12-01T09:00:00Z|m|main")
+        );
+        let chosen = Chosen::of(&hourly, 1).unwrap();
+        assert_eq!(chosen.find(&hourly), Some(1));
+        // 枠が無ければ、点の時刻（秒より下は書かない）。
+        let plain = keyed(Some(None));
+        assert_eq!(
+            text(&plain, 0).as_deref(),
+            Some("se.1|2026-12-01T09:37:12Z|m|main")
+        );
+        assert_eq!(Chosen::of(&plain, 1).unwrap().find(&plain), Some(1));
+        // 時刻の列が無ければ、時刻の所は空（時刻の無い点も選べる）。
+        let timeless = keyed(None);
+        assert_eq!(timeless.len(), 2);
+        assert_eq!(text(&timeless, 1).as_deref(), Some("se.2||m|main"));
+        assert_eq!(Chosen::of(&timeless, 1).unwrap().find(&timeless), Some(1));
     }
 
     #[test]
@@ -1356,8 +1565,10 @@ mod tests {
 
     #[test]
     fn 入口の引数の_window_play_filter() {
-        let start =
-            Start::parse("#window=2026-11-01T00:00:00Z/2026-11-02T00:00:00Z&play=1&filter=opus");
+        let start = Start::parse(
+            "#window=2026-11-01T00:00:00Z/2026-11-02T00:00:00Z&play=1&filter=opus",
+            usage(),
+        );
         assert_eq!(
             start.window,
             Some(Window {
@@ -1368,7 +1579,10 @@ mod tests {
         assert!(start.play);
         assert_eq!(start.filter, "opus");
         // % の形の字は戻す（日本語・空白・& など）。
-        assert_eq!(Start::parse("#filter=%E5%BD%B9%20a%26b").filter, "役 a&b");
+        assert_eq!(
+            Start::parse("#filter=%E5%BD%B9%20a%26b", usage()).filter,
+            "役 a&b"
+        );
         // 読めない窓・1 でない play・壊れた % の形は、読み飛ばす（既定のまま）。
         for hash in [
             "#window=x/y",
@@ -1377,10 +1591,10 @@ mod tests {
             "#play=0",
             "#filter=%E5%",
         ] {
-            assert_eq!(Start::parse(hash), Start::default(), "{hash}");
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
         }
         // ほかの引数と並べても、効き方は替わらない。
-        let start = Start::parse("#view=space&filter=tpm&days=7");
+        let start = Start::parse("#view=space&filter=tpm&days=7", usage());
         assert_eq!(
             (start.screen, start.period, start.filter.as_str()),
             (Screen::Space, Period::Week, "tpm")
@@ -1389,15 +1603,19 @@ mod tests {
 
     #[test]
     fn 入口の引数の_play_は後の物_壊れた_percent_と_window_の_percent() {
-        assert!(!Start::parse("#play=1&play=0").play, "後の物");
-        assert!(Start::parse("#play=0&play=1").play);
+        assert!(!Start::parse("#play=1&play=0", usage()).play, "後の物");
+        assert!(Start::parse("#play=0&play=1", usage()).play);
         assert_eq!(
-            Start::parse("#filter=%+A"),
+            Start::parse("#filter=%+A", usage()),
             Start::default(),
             "% の後が 16 進の 2 字でない"
         );
         assert_eq!(
-            Start::parse("#window=2026-11-01T00%3A00%3A00Z%2F2026-11-02T00%3A00%3A00Z").window,
+            Start::parse(
+                "#window=2026-11-01T00%3A00%3A00Z%2F2026-11-02T00%3A00%3A00Z",
+                usage()
+            )
+            .window,
             Some(Window {
                 from_ms: 1_793_491_200_000,
                 to_ms: 1_793_577_600_000

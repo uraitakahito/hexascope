@@ -239,7 +239,9 @@ pub(crate) mod legacy {
     use time::format_description::well_known::Rfc3339;
 
     use crate::rows::Answer;
-    use crate::view::FRAME_SECONDS;
+
+    /// 時の枠の長さ（秒）。10 分（UTC の分の十の位まで）。
+    pub const FRAME_SECONDS: i64 = 600;
 
     /// まとめた行（図の点 1 つ）。名の欄は、答えの名の表への番号。
     #[derive(Clone, Debug, Default, PartialEq, Eq)]

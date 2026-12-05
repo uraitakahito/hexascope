@@ -11,10 +11,10 @@
 //!
 //! 窓を動かす・端を動かす・再生の 1 歩の決まりは芯（`hexascope_core::timeline`）の純な計算。ここは描いて、指を渡すだけ。
 use egui::{CursorIcon, Key, Modifiers, Rect, Sense, Stroke, pos2};
-use hexascope_core::{Bars, Dim, Edge, Span, Window, play_from, step};
+use hexascope_core::{Bars, Edge, Span, Window, play_from, step};
 
 use crate::app::mute;
-use crate::i18n::{self, t, t_args};
+use crate::i18n::{t, t_args};
 use crate::theme::{ACCENT, BG, LINE, OUTSIDE};
 
 /// 帯の高さ（画面の点の単位）。
@@ -148,8 +148,15 @@ impl Strip {
         }
     }
 
-    /// 帯を描き、指の操作を窓に渡す。上の行に ▶/■ と棒の字、その下に棒と窓。
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, span: Span, bars: &Bars) {
+    /// 帯を描き、指の操作を窓に渡す。上の行に ▶/■ と棒の字（`primary` は主の量の列の名。無ければ、棒は点の数）、その下に
+    /// 棒と窓。
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        span: Span,
+        bars: &Bars,
+        primary: Option<String>,
+    ) {
         ui.horizontal(|ui| {
             if ui
                 .button(if self.playing { stop() } else { play() })
@@ -157,13 +164,15 @@ impl Strip {
             {
                 self.toggle(span);
             }
-            ui.label(mute(&t_args(
-                "strip-bars",
-                &[
-                    ("dim", i18n::dim(Dim::Cost).into()),
-                    ("width", width_text(bars.width_ms).into()),
-                ],
-            )));
+            let width = width_text(bars.width_ms);
+            let text = match primary {
+                Some(dim) => t_args(
+                    "strip-bars",
+                    &[("dim", dim.into()), ("width", width.into())],
+                ),
+                None => t_args("strip-bars-points", &[("width", width.into())]),
+            };
+            ui.label(mute(&text));
         });
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());

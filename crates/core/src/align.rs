@@ -4,29 +4,30 @@
 //! 画面（egui）を持たない純な計算で、どの入力でも panic しない。描き方（散布図の縦横比・空間の辺）は、散布図は画面が、
 //! 空間は [`crate::space::edges`] が決める。
 //!
-//! そろえられる軸は、単位（[`Dim::unit`]）と刻み方（[`Spacing`]）がどちらも同じ数の軸が 2 本以上ある組の軸だけ。
+//! そろえられる軸は、単位（[`View::unit`]。列の `unit` か `currency`）と刻み方（[`Spacing`]）がどちらも同じ数の軸が
+//! 2 本以上ある組の軸だけ（`unit` の列と `currency` の列は、そろえない）。
 //! 軸は 3 本までなので、そういう組は図に 1 つしか無い（2 組できるには 4 本要る）。
-use crate::dim::{Axis, Spacing, Unit};
+use crate::dim::{Axis, Kind, Spacing, Unit};
 use crate::view::View;
 
 /// 潰れるとみなす幅の比。組の中で、ある軸の座標の幅が、いちばん広い軸の幅のこれより狭い時、そろえると、その軸は
 /// 図の上で 1/20 より短くなる。既定では、その軸をそろえない（[`defaults`]）。
 pub const SQUASH: f64 = 1.0 / 20.0;
 
-/// 軸の単位と刻み方の組（数の欄でなければ無い）。
-fn class(axis: Axis) -> Option<(Unit, Spacing)> {
-    axis.dim.unit().map(|unit| (unit, axis.spacing))
+/// 軸の単位と刻み方の組（単位の在る数の列でなければ無い）。
+fn class(view: &View, axis: Axis) -> Option<(Unit<'_>, Spacing)> {
+    view.unit(axis.column).map(|unit| (unit, axis.spacing))
 }
 
 /// 軸ごとに、そろえられるか（単位と刻み方が同じ軸が、ほかに 1 本以上ある）。
-pub fn eligible(axes: &[Axis]) -> Vec<bool> {
+pub fn eligible(view: &View, axes: &[Axis]) -> Vec<bool> {
     axes.iter()
         .enumerate()
         .map(|(k, &a)| {
-            class(a).is_some_and(|c| {
+            class(view, a).is_some_and(|c| {
                 axes.iter()
                     .enumerate()
-                    .any(|(j, &b)| j != k && class(b) == Some(c))
+                    .any(|(j, &b)| j != k && class(view, b) == Some(c))
             })
         })
         .collect()
@@ -37,6 +38,8 @@ pub fn eligible(axes: &[Axis]) -> Vec<bool> {
 pub enum Unaligned {
     /// 数の欄でない。
     NotNumber,
+    /// 数の欄だが、単位（`unit`・`currency`）が無い。
+    NoUnit,
     /// 同じ単位の軸は在るが、刻み方が違う。
     Spacing,
     /// 同じ単位の軸が無い。
@@ -44,19 +47,23 @@ pub enum Unaligned {
 }
 
 /// そろえられない訳（そろえられる軸なら無い）。チェックを灰にした時に、指を乗せると出す。
-pub fn why_not(axes: &[Axis], k: usize) -> Option<Unaligned> {
+pub fn why_not(view: &View, axes: &[Axis], k: usize) -> Option<Unaligned> {
     let axis = *axes.get(k)?;
-    if eligible(axes).get(k).copied().unwrap_or(false) {
+    if eligible(view, axes).get(k).copied().unwrap_or(false) {
         return None;
     }
-    if axis.dim.unit().is_none() {
-        return Some(Unaligned::NotNumber);
-    }
+    let Some(unit) = view.unit(axis.column) else {
+        return Some(if view.kind(axis.column) == Some(Kind::Number) {
+            Unaligned::NoUnit
+        } else {
+            Unaligned::NotNumber
+        });
+    };
     // 同じ単位の軸は在るが、刻み方が違う。
     let same_unit = axes
         .iter()
         .enumerate()
-        .any(|(j, b)| j != k && b.dim.unit() == axis.dim.unit());
+        .any(|(j, b)| j != k && view.unit(b.column) == Some(unit));
     Some(if same_unit {
         Unaligned::Spacing
     } else {
@@ -97,7 +104,7 @@ fn at_least_two(mut marks: Vec<bool>) -> Vec<bool> {
 /// 人がまだチェックに触っていない時のチェック: そろえられる軸をみなチェックし、潰れる軸は外す。外した後に 2 本残らなければ、
 /// どれもチェックしない。
 pub fn defaults(view: &View, axes: &[Axis]) -> Vec<bool> {
-    let can = eligible(axes);
+    let can = eligible(view, axes);
     let marks = (0..axes.len())
         .map(|k| can[k] && !squashed(view, axes, &can, k))
         .collect();
@@ -105,8 +112,8 @@ pub fn defaults(view: &View, axes: &[Axis]) -> Vec<bool> {
 }
 
 /// 効いている軸: チェックしてあって、そろえられる軸。2 本に満たなければ、どれも効かない。
-pub fn effective(axes: &[Axis], checks: &[bool]) -> Vec<bool> {
-    let can = eligible(axes);
+pub fn effective(view: &View, axes: &[Axis], checks: &[bool]) -> Vec<bool> {
+    let can = eligible(view, axes);
     at_least_two(
         (0..axes.len())
             .map(|k| can[k] && checks.get(k).copied().unwrap_or(false))
@@ -141,7 +148,7 @@ impl Note {
 
 /// 効いている軸 `on`（[`effective`]）の時の状態。
 pub fn note(view: &View, axes: &[Axis], on: &[bool]) -> Note {
-    let can = eligible(axes);
+    let can = eligible(view, axes);
     if !can.iter().any(|c| *c) {
         return Note::Unavailable;
     }
@@ -182,14 +189,19 @@ pub fn step_at_least(min: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dim::Dim;
     use crate::rows::Answer;
 
     const LOG: Spacing = Spacing::Log;
     const LIN: Spacing = Spacing::Linear;
 
-    fn ax(dim: Dim, spacing: Spacing) -> Axis {
-        Axis::new(dim, spacing)
+    /// 使用量の frame の列（行は無い）。軸の単位を引く。
+    fn u() -> View {
+        View::new(&Answer::default())
+    }
+
+    /// 使用量の frame の、id の列の軸。
+    fn ax(id: &str, spacing: Spacing) -> Axis {
+        Axis::new(u().index(id).unwrap(), spacing)
     }
 
     /// 入力・出力・cache 読み・文脈の長さ・金額・回の数を、点ごとに渡して答えを組む（席は点ごとに違う名）。
@@ -236,98 +248,127 @@ mod tests {
         let t = |d| ax(d, LOG);
         // 2 本: トークンどうし（log）・トークンと USD・時刻とトークン・刻み方が違うトークンどうし。
         assert_eq!(
-            eligible(&[t(Dim::InputTokens), t(Dim::OutputTokens)]),
+            eligible(&u(), &[t("inputTokens"), t("outputTokens")]),
             [true, true]
         );
         assert_eq!(
-            eligible(&[t(Dim::InputTokens), t(Dim::Cost)]),
+            eligible(&u(), &[t("inputTokens"), t("cost")]),
             [false, false]
         );
         assert_eq!(
-            eligible(&[ax(Dim::Time, LIN), t(Dim::OutputTokens)]),
+            eligible(&u(), &[ax("time", LIN), t("outputTokens")]),
             [false, false]
         );
         assert_eq!(
-            eligible(&[ax(Dim::InputTokens, LIN), t(Dim::OutputTokens)]),
+            eligible(&u(), &[ax("inputTokens", LIN), t("outputTokens")]),
             [false, false]
         );
         // 同じ欄どうしも、そろえられる。
-        assert_eq!(eligible(&[t(Dim::Cost), t(Dim::Cost)]), [true, true]);
+        assert_eq!(eligible(&u(), &[t("cost"), t("cost")]), [true, true]);
         // 金額の内訳は USD: 内訳どうし・金額とはそろえられ、同じ物のトークンとはそろえられない。
         assert_eq!(
-            eligible(&[ax(Dim::CacheReadCost, LIN), ax(Dim::CacheWriteCost, LIN)]),
+            eligible(&u(), &[ax("cacheReadCost", LIN), ax("cacheWriteCost", LIN)]),
             [true, true]
         );
         assert_eq!(
-            eligible(&[t(Dim::OutputCost), t(Dim::InputCost), t(Dim::Cost)]),
+            eligible(&u(), &[t("outputCost"), t("inputCost"), t("cost")]),
             [true, true, true]
         );
         assert_eq!(
-            eligible(&[t(Dim::CacheReadCost), t(Dim::CacheReadTokens)]),
+            eligible(&u(), &[t("cacheReadCost"), t("cacheReadTokens")]),
             [false, false]
         );
         // 3 本: 3 本とも・2 本だけ（Z が USD）・無い（カテゴリ）。
         assert_eq!(
-            eligible(&[
-                ax(Dim::CacheWriteTokens, LIN),
-                ax(Dim::MaxContext, LIN),
-                ax(Dim::OutputTokens, LIN)
-            ]),
+            eligible(
+                &u(),
+                &[
+                    ax("cacheWriteTokens", LIN),
+                    ax("maxContext", LIN),
+                    ax("outputTokens", LIN)
+                ]
+            ),
             [true, true, true]
         );
         assert_eq!(
-            eligible(&[t(Dim::InputTokens), t(Dim::OutputTokens), t(Dim::Cost)]),
+            eligible(&u(), &[t("inputTokens"), t("outputTokens"), t("cost")]),
             [true, true, false]
         );
         assert_eq!(
-            eligible(&[
-                ax(Dim::Model, LIN),
-                ax(Dim::Role, LIN),
-                t(Dim::OutputTokens)
-            ]),
+            eligible(
+                &u(),
+                &[ax("model", LIN), ax("role", LIN), t("outputTokens")]
+            ),
             [false, false, false]
         );
         // 時刻とカテゴリの欄は、刻み方の値に因らず単位が無い。
         assert_eq!(
-            eligible(&[ax(Dim::Time, LOG), ax(Dim::Time, LOG)]),
+            eligible(&u(), &[ax("time", LOG), ax("time", LOG)]),
             [false, false]
         );
     }
 
     #[test]
+    fn 単位の字か通貨が同じ軸どうしだけ_unit_と_currency_は字が同じでもそろえない() {
+        let frame = serde_json::json!({
+            "protocol": "hexascope/1", "source": {"name": "s"},
+            "from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z",
+            "fields": [
+                {"name": "a", "type": "number", "role": "measure", "unit": "USD"},
+                {"name": "b", "type": "number", "role": "measure", "unit": "USD"},
+                {"name": "c", "type": "number", "role": "measure", "currency": "USD"},
+                {"name": "d", "type": "number", "role": "measure", "currency": "USD"},
+                {"name": "e", "type": "number", "role": "measure"},
+                {"name": "f", "type": "number", "role": "measure", "unit": "min"}
+            ],
+            "values": [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0]]
+        });
+        let v = View::from_frame(&crate::Frame::parse(&frame.to_string()).unwrap());
+        let ax = |id: &str| v.axis((id, LIN));
+        assert_eq!(eligible(&v, &[ax("a"), ax("b")]), [true, true]);
+        assert_eq!(eligible(&v, &[ax("c"), ax("d")]), [true, true]);
+        assert_eq!(eligible(&v, &[ax("a"), ax("c")]), [false, false]);
+        assert_eq!(eligible(&v, &[ax("a"), ax("f")]), [false, false]);
+        // 単位の無い数の列は、そろえない。訳は「数の欄でない」でなく「単位の無い欄」（review-24）。
+        assert_eq!(eligible(&v, &[ax("e"), ax("e")]), [false, false]);
+        assert_eq!(why_not(&v, &[ax("e"), ax("a")], 0), Some(Unaligned::NoUnit));
+        assert_eq!(why_not(&v, &[ax("a"), ax("c")], 0), Some(Unaligned::Unit));
+    }
+
+    #[test]
     fn そろえられない訳() {
         let axes = [
-            ax(Dim::InputTokens, LIN),
-            ax(Dim::OutputTokens, LOG),
-            ax(Dim::Model, LIN),
+            ax("inputTokens", LIN),
+            ax("outputTokens", LOG),
+            ax("model", LIN),
         ];
-        assert_eq!(why_not(&axes, 0), Some(Unaligned::Spacing));
-        assert_eq!(why_not(&axes, 2), Some(Unaligned::NotNumber));
-        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::Cost, LOG)];
-        assert_eq!(why_not(&axes, 0), Some(Unaligned::Unit));
-        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
-        assert_eq!(why_not(&axes, 0), None);
-        assert_eq!(why_not(&axes, 5), None, "無い軸は訳も無い");
+        assert_eq!(why_not(&u(), &axes, 0), Some(Unaligned::Spacing));
+        assert_eq!(why_not(&u(), &axes, 2), Some(Unaligned::NotNumber));
+        let axes = [ax("inputTokens", LOG), ax("cost", LOG)];
+        assert_eq!(why_not(&u(), &axes, 0), Some(Unaligned::Unit));
+        let axes = [ax("inputTokens", LOG), ax("outputTokens", LOG)];
+        assert_eq!(why_not(&u(), &axes, 0), None);
+        assert_eq!(why_not(&u(), &axes, 5), None, "無い軸は訳も無い");
     }
 
     #[test]
     fn 既定は_そろえられる軸をみなチェックし_潰れる軸は外す() {
         let v = sample();
         // log どうし: 入力 2〜640（2.5 桁）と出力 100〜340k（3.5 桁）は潰れない。
-        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
+        let axes = [ax("inputTokens", LOG), ax("outputTokens", LOG)];
         assert_eq!(defaults(&v, &axes), [true, true]);
         // 等間隔どうし: 入力 638 と出力 339,900 は 1/500 ほどで潰れる。外すと 1 本なので、どれもチェックしない。
-        let axes = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LIN)];
+        let axes = [ax("inputTokens", LIN), ax("outputTokens", LIN)];
         assert_eq!(defaults(&v, &axes), [false, false]);
         // 3 本: 入力は潰れて外れ、出力と cache 読み（等間隔の 999k）は残る。
         let axes = [
-            ax(Dim::InputTokens, LIN),
-            ax(Dim::OutputTokens, LIN),
-            ax(Dim::CacheReadTokens, LIN),
+            ax("inputTokens", LIN),
+            ax("outputTokens", LIN),
+            ax("cacheReadTokens", LIN),
         ];
         assert_eq!(defaults(&v, &axes), [false, true, true]);
         // そろえられない組は、どれもチェックしない。
-        let axes = [ax(Dim::InputTokens, LOG), ax(Dim::Cost, LOG)];
+        let axes = [ax("inputTokens", LOG), ax("cost", LOG)];
         assert_eq!(defaults(&v, &axes), [false, false]);
     }
 
@@ -337,7 +378,7 @@ mod tests {
         // そろえるのは 1 桁の長さなので、桁の数の比（1/3）で比べ、潰れない。文脈の長さが 10k〜11k なら、桁の数は
         // 0.04 桁 ÷ 3 桁 ≒ 1/72 で潰れる。
         let v = sample();
-        let axes = [ax(Dim::CacheReadTokens, LOG), ax(Dim::MaxContext, LOG)];
+        let axes = [ax("cacheReadTokens", LOG), ax("maxContext", LOG)];
         assert_eq!(defaults(&v, &axes), [true, true], "3 桁と 1 桁は潰れない");
         let narrow = view(&[(1, 1, 1_000, 10_000, 1, 1), (1, 1, 1_000_000, 11_000, 1, 1)]);
         assert_eq!(defaults(&narrow, &axes), [false, false]);
@@ -350,32 +391,38 @@ mod tests {
     #[test]
     fn 効くのは_チェックしてあって_そろえられる軸が_2_本以上の時だけ() {
         let axes = [
-            ax(Dim::InputTokens, LOG),
-            ax(Dim::OutputTokens, LOG),
-            ax(Dim::Cost, LOG),
+            ax("inputTokens", LOG),
+            ax("outputTokens", LOG),
+            ax("cost", LOG),
         ];
-        assert_eq!(effective(&axes, &[true, true, false]), [true, true, false]);
+        assert_eq!(
+            effective(&u(), &axes, &[true, true, false]),
+            [true, true, false]
+        );
         // そろえられない軸のチェックは効かない（印は人の物として残してよい）。
-        assert_eq!(effective(&axes, &[true, true, true]), [true, true, false]);
+        assert_eq!(
+            effective(&u(), &axes, &[true, true, true]),
+            [true, true, false]
+        );
         // 1 本だけでは、そろえない。
         assert_eq!(
-            effective(&axes, &[true, false, true]),
+            effective(&u(), &axes, &[true, false, true]),
             [false, false, false]
         );
         // 刻み方を片方だけ替えると、組から外れて効かなくなる（印は残っている）。
-        let changed = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LOG)];
-        assert_eq!(effective(&changed, &[true, true]), [false, false]);
+        let changed = [ax("inputTokens", LIN), ax("outputTokens", LOG)];
+        assert_eq!(effective(&u(), &changed, &[true, true]), [false, false]);
         // チェックの配列が短くても、panic しない。
-        assert_eq!(effective(&axes, &[true]), [false, false, false]);
+        assert_eq!(effective(&u(), &axes, &[true]), [false, false, false]);
     }
 
     #[test]
     fn 状態の種類() {
         let v = sample();
-        let log = [ax(Dim::InputTokens, LOG), ax(Dim::OutputTokens, LOG)];
+        let log = [ax("inputTokens", LOG), ax("outputTokens", LOG)];
         assert_eq!(note(&v, &log, &[true, true]), Note::Aligned);
         assert_eq!(note(&v, &log, &[false, false]), Note::Free);
-        let lin = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LIN)];
+        let lin = [ax("inputTokens", LIN), ax("outputTokens", LIN)];
         match note(&v, &lin, &[false, false]) {
             Note::Squashed { axis, ratio } => {
                 assert_eq!(axis, 0);
@@ -387,12 +434,12 @@ mod tests {
         assert_eq!(note(&v, &lin, &[true, true]), Note::Aligned);
         // 3 本で、既定は出力と cache 読みをそろえる。人がみな外しても、潰れるせいではないので「そろえていない」。
         let three = [
-            ax(Dim::InputTokens, LIN),
-            ax(Dim::OutputTokens, LIN),
-            ax(Dim::CacheReadTokens, LIN),
+            ax("inputTokens", LIN),
+            ax("outputTokens", LIN),
+            ax("cacheReadTokens", LIN),
         ];
         assert_eq!(note(&v, &three, &[false, false, false]), Note::Free);
-        let none = [ax(Dim::Time, LIN), ax(Dim::Cost, LOG)];
+        let none = [ax("time", LIN), ax("cost", LOG)];
         assert_eq!(note(&v, &none, &[false, false]), Note::Unavailable);
         assert_eq!(
             [
@@ -412,11 +459,11 @@ mod tests {
     #[test]
     fn 点が無い時と幅の無い時も_panic_しない() {
         let empty = view(&[]);
-        let axes = [ax(Dim::InputTokens, LIN), ax(Dim::OutputTokens, LIN)];
+        let axes = [ax("inputTokens", LIN), ax("outputTokens", LIN)];
         assert_eq!(defaults(&empty, &axes), [true, true], "幅は 0〜1 で同じ");
         let one = view(&[(5, 5, 5, 5, 5, 5)]);
         assert_eq!(defaults(&one, &axes), [true, true], "幅は 1 で同じ");
-        assert_eq!(eligible(&[]), Vec::<bool>::new());
+        assert_eq!(eligible(&u(), &[]), Vec::<bool>::new());
         assert_eq!(note(&one, &[], &[]), Note::Unavailable);
     }
 
