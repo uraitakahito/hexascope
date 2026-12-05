@@ -71,6 +71,8 @@ pub struct AgentDoc {
 /// 確かめた解説の表（名で引く）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentDocs {
+    /// 読んだ設定の URL（frame の手がかりの `explain.docs` と比べる。[`crate::frame::Explain::allowed`]）。
+    source: String,
     page: Option<String>,
     entries: HashMap<String, AgentDoc>,
 }
@@ -102,7 +104,16 @@ impl AgentDocs {
                 summary,
             });
         }
-        Ok(Self { page, entries })
+        Ok(Self {
+            source: source.to_owned(),
+            page,
+            entries,
+        })
+    }
+
+    /// 読んだ設定の URL。
+    pub fn source(&self) -> &str {
+        &self.source
     }
 
     /// 名の解説。無ければ無い。

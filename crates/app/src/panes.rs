@@ -9,6 +9,8 @@
 //! 分ける。出すと、しまう前の割合に戻る（egui_tiles は隠した枚の割合も持つ）。初めは、しまって始める。
 //!
 //! 見えている枚: tab の箱の中で開いている枚（どの枚も、いつも tab の箱の中に在る）。しまった表は見えていない。
+//!
+//! frame の手がかりの `views` が許さない図の枚は、隠す（表をしまうのと同じ egui_tiles の隠した印。tab も出さない）。
 use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, Tiles, Tree};
 
 use crate::i18n::t;
@@ -138,6 +140,15 @@ impl Layout {
         }
     }
 
+    /// 図の枚のうち、`screens` に無い物を隠し、在る物を出す（frame の手がかりの `views`）。
+    pub(crate) fn allow(&mut self, screens: &[Screen]) {
+        for screen in Screen::ALL {
+            if let Some(id) = self.tree.tiles.find_pane(&Pane::of(screen)) {
+                self.tree.set_visible(id, screens.contains(&screen));
+            }
+        }
+    }
+
     /// 表の枚の tile。
     fn sheet(&self) -> Option<egui_tiles::TileId> {
         self.tree.tiles.find_pane(&Pane::Table)
@@ -196,6 +207,17 @@ mod tests {
         layout.shut_sheet(Screen::Scatter);
         assert!(!layout.sheet_open());
         assert_eq!(layout.text(), "scatter");
+    }
+
+    #[test]
+    fn 許さない図の枚は隠し_許せばまた出す() {
+        let mut layout = Layout::default();
+        layout.allow(&[Screen::Space]);
+        layout.activate(Pane::Space);
+        assert_eq!(layout.visible(), vec![Pane::Space]);
+        layout.allow(&Screen::ALL);
+        layout.activate(Pane::Scatter);
+        assert_eq!(layout.visible(), vec![Pane::Scatter]);
     }
 
     #[test]

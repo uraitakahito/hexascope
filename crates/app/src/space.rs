@@ -15,7 +15,7 @@ use hexascope_core::{
     even_step, labels, origin, pick_by, positions_in, project, scales_in, ticks_by,
 };
 
-use crate::app::{EXPLAINED, fits_within, listed, mute, text_width, tooltip, unit};
+use crate::app::{Explainer, fits_within, listed, mute, text_width, tooltip, unit};
 use crate::i18n::{self, t, t_args};
 use crate::state::{Chosen, SpaceSlots};
 use crate::theme::{self, ACCENT, FG, LINE, MUTE, OUTSIDE, OUTSIDE_FADE};
@@ -353,9 +353,9 @@ impl Room {
             .unwrap_or_default()
     }
 
-    /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。手伝いの種類の解説を読めていれば、その値の下に、要約と
+    /// 右の盤: 選んだ点の中身（点に指を乗せた時の枠と同じ欄）。解説を結べれば（`explainer`）、その列の値の下に、要約と
     /// docs の節への link（無い名は「docs に解説なし」と、頁の頭への link）。
-    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View, docs: Option<&AgentDocs>) {
+    pub(crate) fn detail(&self, ui: &mut egui::Ui, view: &View, explainer: Option<Explainer>) {
         egui::Panel::right("chosen")
             .exact_size(236.0)
             .show(ui, |ui| {
@@ -394,10 +394,8 @@ impl Room {
                                         )
                                         .wrap(),
                                     );
-                                    if view.fields()[column].name == EXPLAINED
-                                        && let Some(docs) = docs
-                                    {
-                                        agent_detail(ui, docs, &view.text(column, i));
+                                    if let Some(e) = explainer.filter(|e| e.column == column) {
+                                        agent_detail(ui, e.docs, &view.text(column, i));
                                     }
                                 });
                             });
@@ -413,7 +411,7 @@ impl Room {
         &mut self,
         ui: &mut egui::Ui,
         view: &View,
-        docs: Option<&AgentDocs>,
+        explainer: Option<Explainer>,
         lens: Lens,
         matched: &[bool],
     ) {
@@ -583,7 +581,7 @@ impl Room {
         }
         if let Some((i, (at, r))) = hover.and_then(|i| seen(i).map(|s| (i, s))) {
             painter.circle_stroke(at, r + 3.0, Stroke::new(2.0, FG));
-            tooltip(&painter, frame, at, view, docs, i);
+            tooltip(&painter, frame, at, view, explainer, i);
         }
     }
 }
