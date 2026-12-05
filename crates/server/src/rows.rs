@@ -363,6 +363,7 @@ async fn read(
                     cache_write_1h_tokens: row.cache_write1h_tokens,
                     turns: row.turns,
                     max_context: row.max_context,
+                    total_input_tokens: row.total_input_tokens,
                     costs: costs(row),
                 });
             }

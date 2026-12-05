@@ -486,13 +486,21 @@ fn 欄の一覧は_時刻と名_金額_量の_3_列に並べ_巻かない() {
         (column("Input tokens"), column("Max total input tokens")),
         (2, 2)
     );
-    // いちばん下の欄も、一覧の初めの欄から 6 行のうち（巻かずに見える）。
+    // いちばん下の欄も、一覧の初めの欄から 8 行のうち（巻かずに見える。量の列がトークン 4・リクエスト数・最大の
+    // total input tokens・total input tokens の和・1 リクエストあたりの 8 つで、いちばん長い）。
     let top = items.iter().map(|(_, r)| r.min.y).fold(f32::MAX, f32::min);
     let bottom = items.iter().map(|(_, r)| r.max.y).fold(0.0, f32::max);
     let row = items[0].1.height();
     assert!(
-        bottom - top < row * 6.0 + 5.0 * 6.0 + 1.0,
+        bottom - top < row * 8.0 + 5.0 * 8.0 + 1.0,
         "{top}〜{bottom}"
+    );
+    assert_eq!(
+        (
+            column("Sum of total input tokens"),
+            column("Total input tokens per request")
+        ),
+        (2, 2)
     );
     apart(&items, "欄の一覧");
 }

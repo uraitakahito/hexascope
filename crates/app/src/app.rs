@@ -45,7 +45,7 @@ pub(crate) struct Explainer<'a> {
 }
 
 /// 吹き出しと右の盤の欄の並び（使用量の frame の列の id。吹き出しの訳 `point-hover` の並び）。
-const LISTED: [&str; 18] = [
+const LISTED: [&str; 20] = [
     "time",
     "model",
     "agent",
@@ -64,6 +64,8 @@ const LISTED: [&str; 18] = [
     "outputCost",
     "inputCost",
     "maxContext",
+    "totalInputTokens",
+    "totalInputTokensPerRequest",
 ];
 
 /// 吹き出しと右の盤に出す列: 隠していない列を、[`LISTED`] の並びで（ほかの列は、その後に frame の並びで）。
@@ -2337,6 +2339,8 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
             ("cost-output", field("outputCost")),
             ("cost-input", field("inputCost")),
             ("context", field("maxContext")),
+            ("total-input", field("totalInputTokens")),
+            ("per-request", field("totalInputTokensPerRequest")),
         ],
     );
     let agent = view.index("agent");

@@ -366,7 +366,12 @@ impl TableDelegate for Cells<'_> {
             ui.painter()
                 .rect_filled(rect, 0.0, Color32::from_white_alpha(6));
         }
-        let response = ui.interact(rect, ui.scope_id().with("row"), Sense::click());
+        // 押しを受ける所は、行のうち見えている所だけ（欄が多く、行が枚の幅より広い時も、部品の真ん中が見える所に在る）。
+        let response = ui.interact(
+            rect.intersect(ui.clip_rect()),
+            ui.scope_id().with("row"),
+            Sense::click(),
+        );
         let view = self.view;
         response.widget_info(|| {
             let key = Chosen::of(view, i)

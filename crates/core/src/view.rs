@@ -2487,6 +2487,8 @@ mod tests {
                 "cacheWriteTokens",
                 "turns",
                 "maxContext",
+                "totalInputTokens",
+                "totalInputTokensPerRequest",
             ]
         );
         assert_eq!(usage.kind(0), Some(Kind::Time));
@@ -2550,6 +2552,9 @@ mod tests {
             ("turns", Kind::Number, true, Some(Unit::Ucum("{turn}"))),
             // 最大の total input tokens は、裾が長くないので log にしない。
             ("maxContext", Kind::Number, false, tokens),
+            // total input tokens の和は、ほかのトークンの和と同じく log。1 リクエストあたりは、最大と比べるので等間隔。
+            ("totalInputTokens", Kind::Number, true, tokens),
+            ("totalInputTokensPerRequest", Kind::Number, false, tokens),
         ];
         let ids: Vec<&str> = view
             .choices()

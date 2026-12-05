@@ -19,7 +19,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 手伝いの種類の解説（点の吹き出しと右の盤。[画面](ui.md) の「手伝いの種類の解説」）。解説の文は roster の docs の頁「[手伝いの種類](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
-要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳。下の「額の内訳」）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
+要る castlist の版は 2.3.0 から（`ListUsage` と、行の額の内訳。下の「額の内訳」）。欄「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`。2.3.x の castlist では、2 つの欄は値が無いだけで、ほかは同じ）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
 
 ## `/api/frame`
 
@@ -29,7 +29,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - `from` が `to` より前でなければ、行の無い frame（castlist は呼ばない）。
 - 行をまとめない・並べ替えない（castlist が返した順: 窓の順で、窓の内は castlist が受けた順）。同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（束ねるのは読む側。画面の束ね方は [画面](ui.md) の「行のまとめ」）。
 - frame の頭: `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。行が期間の全部でない時は `truncated: true` と、その訳 `truncatedBy`（`"pages"`・`"time"`。下の「上限」）。全部なら `truncated: false`（`truncatedBy` は書かない）。
-- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、席の id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。1 リクエストあたりの金額（`costPerResponse`）は値を持たない（みな `null`。読む側が束ねた後に出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
+- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、席の id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。`totalInputTokens` は castlist の行の物の写し（無い行は `null`）。1 リクエストあたりの金額（`costPerResponse`）と 1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`）は値を持たない（みな `null`。読む側が束ねた後に、比の宣言のとおりに出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
 - `hints.explain`（手伝いの種類の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
 - 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
 - 大きさ: 名を行ごとに書くので、同じ字が多く、gzip でよく縮む。見本の 1,000 行（席 12・model 3・手伝いの種類 4）で 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。

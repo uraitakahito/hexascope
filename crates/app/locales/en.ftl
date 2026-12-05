@@ -106,6 +106,8 @@ dim-cache-read-tokens = Cache read tokens
 dim-cache-write-tokens = Cache write tokens
 dim-turns = Requests
 dim-max-context = Max total input tokens
+dim-total-input-tokens = Sum of total input tokens
+dim-total-input-tokens-per-request = Total input tokens per request
 name-none = (none)
 
 ## 散布図
@@ -132,6 +134,7 @@ point-hover =
     Cache read { $cache-read } · write { $cache-write }
     Cost: cache read { $cost-cache-read } · write { $cost-cache-write } · out { $cost-output } · in { $cost-input }
     Max total input tokens { $context }
+    Sum of total input tokens { $total-input } · per request { $per-request }
 point-hover-line = { $name }: { $value }
 
 ## 空間
