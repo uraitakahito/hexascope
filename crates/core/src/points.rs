@@ -222,7 +222,12 @@ fn table(values: &[Option<String>]) -> (Vec<String>, Vec<u32>) {
 }
 
 /// 数の列の、点 1 つの値（`group` は束ねた行、`last` は時刻の遅い行）。比は後で出すので、ここでは無い。
-fn number(agg: Agg, values: &[Option<f64>], group: &[usize], last: usize) -> Option<f64> {
+pub(crate) fn number(
+    agg: Agg,
+    values: &[Option<f64>],
+    group: &[usize],
+    last: usize,
+) -> Option<f64> {
     let present = || group.iter().filter_map(|r| values[*r]);
     match agg {
         Agg::Sum => present().reduce(|a, b| a + b),

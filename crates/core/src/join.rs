@@ -1,7 +1,33 @@
 //! 名を付けた結び（[`Joined`]。`docs/src/protocol.md` の「表と結び」）で、いくつかの表（[`Frame`]）を結ぶ純な計算。
+//!
+//! hexascope はデータを持たないので、結ぶのは、読んだ frame の上の計算だけ（結んだ物も覚えない）。順は定めのとおり:
+//! 1. 期間の絞り（`within`。その表の列の値が、その表の frame の窓 `[from, to)` に入る行だけ。`null` の行も外す）。
+//! 2. 表ごとに、`on` の `entity` の列の値（鍵）で束ねる（列ごとの `agg`。`latest` は表の時刻の列の遅い行、`median` は
+//!    2 行以上で無い。表の `key` の列と `bucket` は使わない。鍵の無い行は束ねない）。
+//! 3. 鍵の等しさで結ぶ（字は字のまま、型の違う値は等しくない）。`require` で残した鍵ごとに 1 点。鍵の無い表の列は無い。
+//! 4. 結べなかった物を表ごとに数える（鍵の無い行・相手の無い鍵。表の主の量が足す列なら、その和。ほかは行の数）。
+//! 5. 比は、結んだ表の上で、[`crate::points::merge`]（[`crate::View::from_frame`]）が、点の分子と分母から出す。
+//!
+//! 結んだ表（[`Join::frame`]）は 1 つの [`Frame`] で、行が点（並びは、表の並びの順に、鍵が初めて出た順）:
+//! - 鍵の列: id は `on` の名。束ねの鍵（`key`）で、`entity` を持つ。型は表の鍵の列の型（表で型が違えば字の列にし、
+//!   同じ字の別の鍵が 1 点にまとまらないように、束ねの鍵にしない）。見せる名・説明・用語・隠すかは、初めの表の鍵の列の物。
+//! - ほかの列: 表ごとに、鍵の列でない列を `<番号>.<名>`（番号は結びの `tables` の番号）で。見せる名・単位・通貨・桁・
+//!   log・隠すかは列の物。`key`・`bucket`・`entity` は持たない。どの表の列かは [`Join::table_of`]。
+//! - 時刻: 点の時刻（`time` の役の列）は、`require` が `left` でその表に時刻の列が在ればその表の、ほかは `tables` の並びで
+//!   初めに時刻の列を持つ表の、鍵ごとの遅い時刻。ほかの表の時刻の列は、`datetime` の名の欄にする。どの表にも無ければ、
+//!   時刻の無い点。点の時刻の表に鍵の無い点は時刻が無く、[`crate::points::merge`] は時刻の無い点を捨てる。
+//! - 主の量: 時刻を決めた表（無ければ `left` の表か初めの表）の主の量。
+//! - 源の名は結びの `id`、見せる名は結びの `label`。窓は初めの表の窓。どれかの表が途中まで（`truncated`）なら、
+//!   結んだ表も途中までで、訳は初めの途中までの表の `<番号>.<訳>`（訳が無ければ番号）。
+//!
+//! 列の id の `.` は、受け渡しの JSON の列の名の字の外。結んだ表は画面の中だけで使い、JSON には書かない。
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use crate::frame::{Frame, Joined};
+use crate::frame::{
+    Agg, Column, Field, FieldType, Frame, Hints, Joined, Require, Role, Source, timestamp,
+};
+use crate::points;
 
 /// 結んだ表の、表 `table`（結びの `tables` の番号）の列 `name` の id（`<番号>.<名>`）。
 pub fn column_name(table: usize, name: &str) -> String {
@@ -11,7 +37,7 @@ pub fn column_name(table: usize, name: &str) -> String {
 /// 結んだ物。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Join {
-    /// 結んだ表。
+    /// 結んだ表（行が点）。[`crate::View::from_frame`] に渡せる。
     pub frame: Frame,
     /// 点（結んだ表の行）ごと・表ごとの、素の行の番号。
     rows: Vec<Vec<Vec<usize>>>,
@@ -22,7 +48,7 @@ pub struct Join {
 }
 
 impl Join {
-    /// 点 `point` に入った、表 `table` の素の行の番号（その表の frame の行の番号。行の順）。
+    /// 点 `point` に入った、表 `table` の素の行の番号（その表の frame の行の番号。行の順）。右の盤に素の行を出すため。
     pub fn rows(&self, point: usize, table: usize) -> &[usize] {
         self.rows
             .get(point)
@@ -39,9 +65,9 @@ impl Join {
 /// 表 1 つの、結べなかった物の数。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Unmatched {
-    /// 鍵の無い行。
+    /// 鍵の無い行（期間の絞りの後で、`on` の列が `null` の行）。
     pub keyless: f64,
-    /// 相手の無い鍵。
+    /// 相手の無い鍵（その表に在るが、点にならなかった鍵）の行。
     pub partnerless: f64,
     /// 何で数えたか。
     pub by: Measure,
@@ -50,13 +76,13 @@ pub struct Unmatched {
 /// 結べなかった物の数え方。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
-    /// 表の主の量の和（その表の frame の列の番号）。
+    /// 表の主の量（`agg` が `sum`）の和（その表の frame の列の番号）。
     Primary(usize),
     /// 行の数。
     Rows,
 }
 
-/// 結びを描けない訳。
+/// 結びを描けない訳（画面に出す）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JoinError {
     /// 渡した frame の数が、結びの表の数と違う。
@@ -66,9 +92,9 @@ pub enum JoinError {
         /// 渡した frame の数。
         frames: usize,
     },
-    /// 渡した frame が、結びの表（源の名と表の名）と違う。
+    /// 渡した frame（番号）が、結びの表（源の名と表の名）と違う。
     Table(usize),
-    /// 表の frame に、`on` の `entity` の列が無い。
+    /// 表（番号）の frame に、`on` の `entity` の列が無い。
     Entity(usize),
     /// 表の frame に、`within` の列が無いか、`datetime` でない。
     Within {
@@ -81,41 +107,394 @@ pub enum JoinError {
 
 impl fmt::Display for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Count { tables, frames } => {
+                write!(f, "結びの表が {tables} つなのに、frame が {frames} つある")
+            }
+            Self::Table(i) => write!(f, "{i} 番目の frame が、結びの表と違う"),
+            Self::Entity(i) => write!(f, "{i} 番目の表に、結ぶ鍵の entity の列が無い"),
+            Self::Within { table, field } => write!(
+                f,
+                "{table} 番目の表の期間の絞りの列 {field} が無いか、datetime でない"
+            ),
+        }
     }
 }
 
 impl std::error::Error for JoinError {}
 
-/// 結ぶ。`frames` は、結びの `tables` と同じ並びの表の frame。`tables_of` は [`Joined::known`] と同じ。
+/// 鍵の値（字は字のまま、整数は bit の並び。型の違う値は等しくない）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Text(String),
+    Number(u64),
+}
+
+/// 表 1 つの、絞って鍵で束ねた物。
+struct Grouped<'a> {
+    frame: &'a Frame,
+    /// 鍵の列の番号。
+    entity: usize,
+    /// 鍵ごとの素の行（行の順）。並びは、鍵が初めて出た順。
+    groups: Vec<(Key, Vec<usize>)>,
+    /// 鍵 → `groups` の位置。
+    index: HashMap<Key, usize>,
+    /// 鍵の無い行。
+    keyless: Vec<usize>,
+}
+
+impl Grouped<'_> {
+    /// 鍵 `key` の素の行（表に無い鍵は無い）。
+    fn rows(&self, key: &Key) -> Option<&[usize]> {
+        self.index.get(key).map(|&g| self.groups[g].1.as_slice())
+    }
+
+    /// 時刻の役の列の番号。
+    fn time(&self) -> Option<usize> {
+        self.frame.fields.iter().position(|f| f.role == Role::Time)
+    }
+
+    /// 結べなかった物の数え方（主の量が足す列なら、その和。ほかは行の数）。
+    fn measure(&self) -> Measure {
+        self.frame
+            .hints
+            .primary
+            .filter(|&p| self.frame.fields[p].agg == Agg::Sum)
+            .map_or(Measure::Rows, Measure::Primary)
+    }
+
+    /// 行 `rows` の量（[`Grouped::measure`] の数え方で）。
+    fn amount<'r>(&self, rows: impl IntoIterator<Item = &'r usize>) -> f64 {
+        match self.measure() {
+            Measure::Primary(p) => match &self.frame.columns[p] {
+                Column::Number(values) => rows.into_iter().filter_map(|r| values[*r]).sum(),
+                _ => 0.0,
+            },
+            Measure::Rows => rows.into_iter().count() as f64,
+        }
+    }
+}
+
+/// 結ぶ。`frames` は、結びの `tables` と同じ並びの表の frame。`tables_of` は [`Joined::known`] と同じ（源の表の一覧で、
+/// 表の名を照らす。[`crate::frame::JoinTable::names`]）。
 pub fn join<'a>(
     joined: &Joined,
     frames: &[&Frame],
     tables_of: impl Fn(&str) -> Option<Option<&'a [String]>>,
 ) -> Result<Join, JoinError> {
-    let _ = (joined, tables_of);
-    Ok(Join {
-        frame: frames[0].clone(),
-        rows: Vec::new(),
-        tables: Vec::new(),
-        unmatched: vec![
-            Unmatched {
-                keyless: 0.0,
-                partnerless: 0.0,
-                by: Measure::Rows,
+    if frames.len() != joined.tables.len() {
+        return Err(JoinError::Count {
+            tables: joined.tables.len(),
+            frames: frames.len(),
+        });
+    }
+    let mut grouped = Vec::with_capacity(frames.len());
+    for (i, (item, frame)) in joined.tables.iter().zip(frames).enumerate() {
+        let list = tables_of(&item.source).flatten();
+        if !item.names(&frame.source.name, frame.table.as_deref(), list) {
+            return Err(JoinError::Table(i));
+        }
+        let entity = frame
+            .fields
+            .iter()
+            .position(|f| f.entity.as_deref() == Some(joined.on.as_str()))
+            .ok_or(JoinError::Entity(i))?;
+        let within = match &item.within {
+            None => None,
+            Some(name) => {
+                let wrong = || JoinError::Within {
+                    table: i,
+                    field: name.clone(),
+                };
+                let c = frame.index(name).ok_or_else(wrong)?;
+                match &frame.columns[c] {
+                    Column::Time(values) if frame.fields[c].kind == FieldType::Datetime => {
+                        Some(values)
+                    }
+                    _ => return Err(wrong()),
+                }
+            }
+        };
+        // frame の窓は、読んだ時に確かめた RFC 3339 の時刻。
+        let window = timestamp(&frame.from).zip(timestamp(&frame.to));
+        let mut g = Grouped {
+            frame,
+            entity,
+            groups: Vec::new(),
+            index: HashMap::new(),
+            keyless: Vec::new(),
+        };
+        for row in 0..frame.rows() {
+            if let Some(values) = within {
+                let inside = values[row]
+                    .zip(window)
+                    .is_some_and(|(t, (from, to))| from <= t && t < to);
+                if !inside {
+                    continue;
+                }
+            }
+            let key = match &frame.columns[entity] {
+                Column::Text(values) => values[row].clone().map(Key::Text),
+                // -0 と 0 は同じ鍵にする。
+                Column::Number(values) => values[row].map(|n| Key::Number((n + 0.0).to_bits())),
+                Column::Time(_) => None,
             };
-            frames.len()
-        ],
+            let Some(key) = key else {
+                g.keyless.push(row);
+                continue;
+            };
+            let n = *g.index.entry(key.clone()).or_insert(g.groups.len());
+            match g.groups.get_mut(n) {
+                Some((_, rows)) => rows.push(row),
+                None => g.groups.push((key, vec![row])),
+            }
+        }
+        grouped.push(g);
+    }
+
+    // 点にする鍵（表の並びの順に、鍵が初めて出た順）。
+    let mut keys: Vec<Key> = Vec::new();
+    let mut seen: HashSet<&Key> = HashSet::new();
+    for g in &grouped {
+        for (key, _) in &g.groups {
+            let kept = match joined.require {
+                Require::All => grouped.iter().all(|other| other.index.contains_key(key)),
+                Require::Any => true,
+                Require::Left(n) => grouped[n].index.contains_key(key),
+            };
+            if kept && seen.insert(key) {
+                keys.push(key.clone());
+            }
+        }
+    }
+    let points: HashSet<&Key> = keys.iter().collect();
+    let unmatched = grouped
+        .iter()
+        .map(|g| Unmatched {
+            keyless: g.amount(&g.keyless),
+            partnerless: g.amount(
+                g.groups
+                    .iter()
+                    .filter(|(key, _)| !points.contains(key))
+                    .flat_map(|(_, rows)| rows),
+            ),
+            by: g.measure(),
+        })
+        .collect();
+
+    let left = match joined.require {
+        Require::Left(n) => Some(n),
+        _ => None,
+    };
+    let timed = left
+        .filter(|&n| grouped[n].time().is_some())
+        .or_else(|| grouped.iter().position(|g| g.time().is_some()));
+    let main = timed.or(left).unwrap_or(0);
+
+    let rows: Vec<Vec<Vec<usize>>> = keys
+        .iter()
+        .map(|key| {
+            grouped
+                .iter()
+                .map(|g| g.rows(key).map(<[usize]>::to_vec).unwrap_or_default())
+                .collect()
+        })
+        .collect();
+
+    let (key_field, key_column) = key_column(joined, &grouped, &keys);
+    let mut fields = vec![key_field];
+    let mut columns = vec![key_column];
+    let mut tables = vec![None];
+    let mut primary = None;
+    for (t, g) in grouped.iter().enumerate() {
+        let time = g.time();
+        // 表の列の番号 → 結んだ表の列の番号（比の付け替えに使う）。
+        let mut moved: HashMap<usize, usize> = HashMap::new();
+        let start = fields.len();
+        for (c, field) in g.frame.fields.iter().enumerate() {
+            if c == g.entity {
+                continue;
+            }
+            moved.insert(c, fields.len());
+            let role = match field.role {
+                Role::Time if timed == Some(t) => Role::Time,
+                Role::Time => Role::Dimension,
+                role => role,
+            };
+            fields.push(Field {
+                name: column_name(t, &field.name),
+                role,
+                bucket_ms: None,
+                key: false,
+                entity: None,
+                ..field.clone()
+            });
+            tables.push(Some(t));
+            let groups: Vec<Option<&[usize]>> = keys.iter().map(|key| g.rows(key)).collect();
+            columns.push(values(g.frame, c, time, &groups));
+        }
+        for field in &mut fields[start..] {
+            if let Agg::Ratio {
+                numerator,
+                denominator,
+            } = field.agg
+            {
+                field.agg = Agg::Ratio {
+                    numerator: moved[&numerator],
+                    denominator: moved[&denominator],
+                };
+            }
+        }
+        if t == main {
+            primary = g.frame.hints.primary.and_then(|p| moved.get(&p).copied());
+        }
+    }
+
+    let truncated = frames.iter().position(|f| f.truncated);
+    let frame = Frame {
+        source: Source {
+            name: joined.id.clone(),
+            title: joined.label.clone(),
+        },
+        table: None,
+        from: frames[0].from.clone(),
+        to: frames[0].to.clone(),
+        as_of: None,
+        fields,
+        columns,
+        next: None,
+        truncated: truncated.is_some(),
+        truncated_by: truncated.map(|t| match &frames[t].truncated_by {
+            Some(by) => format!("{t}.{by}"),
+            None => t.to_string(),
+        }),
+        hints: Hints {
+            primary,
+            ..Hints::default()
+        },
+    };
+    Ok(Join {
+        frame,
+        rows,
+        tables,
+        unmatched,
     })
 }
 
-/// いくつかの frame の結びを集める。
+/// 鍵の列の記述と値。
+fn key_column(joined: &Joined, grouped: &[Grouped<'_>], keys: &[Key]) -> (Field, Column) {
+    let first = &grouped[0].frame.fields[grouped[0].entity];
+    let mixed = grouped
+        .iter()
+        .any(|g| g.frame.fields[g.entity].kind != first.kind);
+    let field = Field {
+        name: joined.on.clone(),
+        kind: if mixed { FieldType::String } else { first.kind },
+        role: Role::Dimension,
+        bucket_ms: None,
+        key: !mixed,
+        entity: Some(joined.on.clone()),
+        agg: Agg::Latest,
+        ..first.clone()
+    };
+    let column = if field.kind == FieldType::String {
+        Column::Text(
+            keys.iter()
+                .map(|key| {
+                    Some(match key {
+                        Key::Text(s) => s.clone(),
+                        Key::Number(bits) => f64::from_bits(*bits).to_string(),
+                    })
+                })
+                .collect(),
+        )
+    } else {
+        Column::Number(
+            keys.iter()
+                .map(|key| match key {
+                    Key::Number(bits) => Some(f64::from_bits(*bits)),
+                    Key::Text(_) => None,
+                })
+                .collect(),
+        )
+    };
+    (field, column)
+}
+
+/// 表の列 `c` の、点ごとの束ねた値（`groups` は点ごとの素の行。表に鍵が無ければ無い）。`time` は表の時刻の役の列。
+fn values(frame: &Frame, c: usize, time: Option<usize>, groups: &[Option<&[usize]>]) -> Column {
+    let times = time.and_then(|t| match &frame.columns[t] {
+        Column::Time(values) => Some(values.as_slice()),
+        _ => None,
+    });
+    // 時刻の遅い行（同じ時刻なら先に来た行。時刻の列が無ければ初めの行）。
+    let latest = |group: &[usize]| {
+        group.iter().copied().fold(group[0], |best, r| {
+            if times.is_some_and(|times| times[r] > times[best]) {
+                r
+            } else {
+                best
+            }
+        })
+    };
+    let field = &frame.fields[c];
+    match &frame.columns[c] {
+        // 時刻の役の列は、束ねた行の遅い時刻。
+        Column::Time(values) if Some(c) == time => Column::Time(
+            groups
+                .iter()
+                .map(|g| g.and_then(|g| g.iter().filter_map(|r| values[*r]).max()))
+                .collect(),
+        ),
+        Column::Time(values) => Column::Time(
+            groups
+                .iter()
+                .map(|g| g.and_then(|g| values[latest(g)]))
+                .collect(),
+        ),
+        Column::Text(values) => Column::Text(
+            groups
+                .iter()
+                .map(|g| g.and_then(|g| values[latest(g)].clone()))
+                .collect(),
+        ),
+        // 比は、結んだ表の上で、点の分子と分母から出す（受け渡しの frame と同じく、値を持たない）。
+        Column::Number(_) if matches!(field.agg, Agg::Ratio { .. }) => {
+            Column::Number(vec![None; groups.len()])
+        }
+        Column::Number(values) => Column::Number(
+            groups
+                .iter()
+                .map(|g| g.and_then(|g| points::number(field.agg, values, g, latest(g))))
+                .collect(),
+        ),
+    }
+}
+
+/// いくつかの frame の手がかりの結びを集める。frame ごとに、自分の表（源の表の一覧で照らす。[`crate::frame::JoinTable::names`]）を
+/// 含む結びだけを取り、同じ `id` の結びは中身が同じなら 1 つ・違えばみな捨て、知らない表を指す結び（[`Joined::known`]）も
+/// 捨てる。`tables_of` は [`Joined::known`] と同じ。
 pub fn gather<'a, 'b>(
     frames: impl IntoIterator<Item = &'a Frame>,
     tables_of: impl Fn(&str) -> Option<Option<&'b [String]>>,
 ) -> Vec<Joined> {
-    let _ = (frames.into_iter(), tables_of);
-    Vec::new()
+    let mut list = Vec::new();
+    for frame in frames {
+        let tables = tables_of(&frame.source.name).flatten();
+        for joined in &frame.hints.joined {
+            if joined
+                .tables
+                .iter()
+                .any(|t| t.names(&frame.source.name, frame.table.as_deref(), tables))
+            {
+                list.push(joined.clone());
+            }
+        }
+    }
+    crate::frame::distinct(list)
+        .into_iter()
+        .filter(|joined| joined.known(&tables_of))
+        .collect()
 }
 
 #[cfg(test)]

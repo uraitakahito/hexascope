@@ -13,6 +13,8 @@
 //! - 列ごと捨てる（frame は読む）: `type`・`role`・`agg` に知らない語のある列（後の版で足す語）と、捨てた列を指す比の列。知らない語の列は、名と values の長さのほかは見ない。
 //!   捨てた列は [`Frame::fields`] にも [`Frame::columns`] にも残さない（列の番号は、残した列の中の位置）。
 //! - 捨てる: 知らない欄（後の版で足す欄）と、手がかり（`hints`）のうち、知らない語・無い列・役の合わない列を指す物。
+//!   列の `entity` のうち、名の欄でない列・字か整数でない列・形の違う名・同じ名の 2 つ目の物（`entity` だけ）。手がかりの `joined` の
+//!   うち、形の悪い結びと、自分の表を含まない結びと、中身の違う同じ `id` の結び（その結びだけ）。
 //!   `bucket` の暦の長さ（週・月・年）は、決めるまで受けず、`bucket` の無い列として読む。
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -297,8 +299,15 @@ impl JoinTable {
     /// この項が、源 `source` の表 `table`（frame の `table`）を指すか。表の名は字で照らす。どちらも無ければ既定の表どうしで
     /// 等しい。片方だけ無ければ、源の表の一覧 `tables` の初めの名で埋めて照らし、一覧が無ければ違う表とする。
     pub fn names(&self, source: &str, table: Option<&str>, tables: Option<&[String]>) -> bool {
-        let _ = (source, table, tables);
-        false
+        if self.source != source {
+            return false;
+        }
+        let first = || tables.and_then(|list| list.first()).map(String::as_str);
+        match (self.table.as_deref(), table) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a == b,
+            (Some(a), None) | (None, Some(a)) => first() == Some(a),
+        }
     }
 }
 
@@ -307,8 +316,14 @@ impl Joined {
     /// その源の表の一覧（`/api/sources` の `tables`。一覧を持たない源なら `None`）。一覧を持つ源の既定の表（`table` を
     /// 書かない項）は、一覧の初めの表なので、知っている表とする。
     pub fn known<'a>(&self, tables_of: impl Fn(&str) -> Option<Option<&'a [String]>>) -> bool {
-        let _ = tables_of;
-        true
+        self.tables.iter().all(|t| match tables_of(&t.source) {
+            None => false,
+            Some(None) => true,
+            Some(Some(list)) => match &t.table {
+                None => !list.is_empty(),
+                Some(name) => list.contains(name),
+            },
+        })
     }
 }
 
@@ -566,13 +581,24 @@ impl Frame {
             }
             lists.push(list);
         }
-        let (fields, kept) = resolve(drafts)?;
+        let (mut fields, kept) = resolve(drafts)?;
+        // 同じ entity の列が 2 つ以上なら、前の列だけを鍵にする。
+        let mut entities = HashSet::new();
+        for field in &mut fields {
+            if field
+                .entity
+                .as_ref()
+                .is_some_and(|e| !entities.insert(e.clone()))
+            {
+                field.entity = None;
+            }
+        }
         let columns = fields
             .iter()
             .zip(kept.iter().map(|&i| lists[i]))
             .map(|(field, list)| column(field, list))
             .collect::<Result<Vec<_>, _>>()?;
-        let hints = hints(top.get("hints"), &fields);
+        let hints = hints(top.get("hints"), &fields, &name, table.as_deref());
 
         Ok(Self {
             source: Source { name, title },
@@ -769,6 +795,9 @@ impl Serialize for FieldOut<'_> {
         if field.key {
             map.serialize_entry("key", &true)?;
         }
+        if let Some(entity) = &field.entity {
+            map.serialize_entry("entity", entity)?;
+        }
         if field.hidden {
             map.serialize_entry("hidden", &true)?;
         }
@@ -931,8 +960,51 @@ impl Serialize for HintsOut<'_> {
                 .collect();
             map.serialize_entry("views", &views)?;
         }
+        if !hints.joined.is_empty() {
+            let joined: Vec<Value> = hints.joined.iter().map(joined_json).collect();
+            map.serialize_entry("joined", &joined)?;
+        }
         map.end()
     }
+}
+
+/// 結び 1 つの JSON（既定の `require` の `all` と、無い任意の欄は書かない）。
+fn joined_json(joined: &Joined) -> Value {
+    let mut obj = Map::new();
+    obj.insert("id".into(), joined.id.clone().into());
+    if !joined.label.is_empty() {
+        obj.insert(
+            "label".into(),
+            serde_json::to_value(TextOut(&joined.label)).unwrap_or_default(),
+        );
+    }
+    let tables: Vec<Value> = joined
+        .tables
+        .iter()
+        .map(|t| {
+            let mut item = Map::new();
+            item.insert("source".into(), t.source.clone().into());
+            if let Some(table) = &t.table {
+                item.insert("table".into(), table.clone().into());
+            }
+            if let Some(within) = &t.within {
+                item.insert("within".into(), within.clone().into());
+            }
+            Value::Object(item)
+        })
+        .collect();
+    obj.insert("tables".into(), tables.into());
+    obj.insert("on".into(), joined.on.clone().into());
+    match joined.require {
+        Require::All => {}
+        Require::Any => {
+            obj.insert("require".into(), "any".into());
+        }
+        Require::Left(n) => {
+            obj.insert("require".into(), serde_json::json!({ "left": n }));
+        }
+    }
+    Value::Object(obj)
 }
 
 /// 画面ごとの初めの割り当て（`x`・`y`・`z`・`color`・`size` の順）。
@@ -1110,6 +1182,17 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
         let label = text(obj, "label", &format!("{at}.label"))?;
         let description = text(obj, "description", &format!("{at}.description"))?;
         let term = string(obj, "term", &format!("{at}.term"))?.and_then(|url| term(&url));
+        // 何の鍵か。名の欄で、字か整数の列の、形の合う名だけ（ほかは entity だけを捨てる）。
+        let entity = match get(obj, "entity") {
+            Some(Value::String(e))
+                if entity_name(e)
+                    && role == Role::Dimension
+                    && matches!(kind, FieldType::String | FieldType::Integer) =>
+            {
+                Some(e.clone())
+            }
+            _ => None,
+        };
         match role {
             Role::Time if time => return Err(FrameError::SecondTime(name)),
             Role::Time if kind != FieldType::Datetime => {
@@ -1168,7 +1251,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 decimals,
                 bucket_ms,
                 key,
-                entity: None,
+                entity,
                 hidden,
                 agg,
             },
@@ -1355,7 +1438,8 @@ fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
 }
 
 /// 手がかりを読む。形の違う物・知らない語・無い列・役の合わない列は捨てる。
-fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
+/// `joined` は、形の悪い結びと、自分の表（源 `source` の表 `table`）を含まない結びを捨て、同じ `id` の結びを 1 つにする。
+fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&str>) -> Hints {
     let Some(Value::Object(obj)) = value else {
         return Hints::default();
     };
@@ -1419,8 +1503,113 @@ fn hints(value: Option<&Value>, fields: &[Field]) -> Hints {
         primary: find(obj.get("primary"), Some(Role::Measure)).filter(|i| !fields[*i].hidden),
         explain,
         views,
-        joined: Vec::new(),
+        joined: match obj.get("joined") {
+            Some(Value::Array(list)) => distinct(
+                list.iter()
+                    .filter_map(joined)
+                    // 項か frame の片方だけが表の名を書かない時は、自分の表かもしれないので残す（源の表の一覧で照らすのは、
+                    // 集める時の [`crate::join::gather`]）。
+                    .filter(|j| {
+                        j.tables.iter().any(|t| {
+                            t.source == source
+                                && match (t.table.as_deref(), table) {
+                                    (Some(a), Some(b)) => a == b,
+                                    _ => true,
+                                }
+                        })
+                    })
+                    .collect(),
+            ),
+            _ => Vec::new(),
+        },
     }
+}
+
+/// 結び 1 つを読む。形が違えば無い（その結びだけを捨てる）。結びの中の知らない欄は捨てる。
+fn joined(value: &Value) -> Option<Joined> {
+    let obj = value.as_object()?;
+    // 任意の字の欄（無いか null なら無い。字でなければ形の誤り）。
+    let optional = |obj: &Object, key: &str| match get(obj, key) {
+        None => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        Some(_) => None,
+    };
+    let id = optional(obj, "id")?.filter(|id| entity_name(id))?;
+    let label = match get(obj, "label") {
+        None => Text::default(),
+        Some(Value::Object(label)) => Text {
+            ja: optional(label, "ja")?,
+            en: optional(label, "en")?,
+        },
+        Some(_) => return None,
+    };
+    let Some(Value::Array(items)) = get(obj, "tables") else {
+        return None;
+    };
+    let mut tables: Vec<JoinTable> = Vec::with_capacity(items.len());
+    for item in items {
+        let item = item.as_object()?;
+        let source = optional(item, "source")?.filter(|s| slug(s))?;
+        let table = optional(item, "table")?;
+        if table.as_deref().is_some_and(|t| !slug(t)) {
+            return None;
+        }
+        let within = optional(item, "within")?;
+        if tables
+            .iter()
+            .any(|t| t.source == source && t.table == table)
+        {
+            return None;
+        }
+        tables.push(JoinTable {
+            source,
+            table,
+            within,
+        });
+    }
+    if tables.len() < 2 {
+        return None;
+    }
+    let on = optional(obj, "on")?.filter(|on| entity_name(on))?;
+    let require = match get(obj, "require") {
+        None => Require::All,
+        Some(Value::String(word)) => match word.as_str() {
+            "all" => Require::All,
+            "any" => Require::Any,
+            _ => return None,
+        },
+        Some(Value::Object(left)) => {
+            let n = left.get("left")?.as_u64()?;
+            let n = usize::try_from(n).ok().filter(|n| *n < tables.len())?;
+            Require::Left(n)
+        }
+        Some(_) => return None,
+    };
+    Some(Joined {
+        id,
+        label,
+        tables,
+        on,
+        require,
+    })
+}
+
+/// 同じ `id` の結びを、中身（見せる名も含めて、みな）が同じなら 1 つにし、違えば、その `id` の結びをみな捨てる
+/// （どれが先に届いたかで、結びが変わらないように）。並びは、`id` が初めて出た順。
+pub(crate) fn distinct(list: Vec<Joined>) -> Vec<Joined> {
+    let mut out: Vec<Joined> = Vec::with_capacity(list.len());
+    let mut differ = HashSet::new();
+    for j in list {
+        match out.iter().find(|seen| seen.id == j.id) {
+            Some(seen) if *seen != j => {
+                differ.insert(j.id);
+            }
+            Some(_) => {}
+            None => out.push(j),
+        }
+    }
+    out.retain(|j| !differ.contains(&j.id));
+    out
 }
 
 /// 欄の値（無いか `null` なら無い）。
@@ -1572,6 +1761,11 @@ pub(crate) fn timestamp(text: &str) -> Option<i64> {
 pub fn slug(name: &str) -> bool {
     let lower = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     name.starts_with(lower) && name.chars().all(|c| lower(c) || c == '-')
+}
+
+/// `entity` と結びの `id`・`on` の名（英小文字で始まり、英小文字・数字・`-`）。
+fn entity_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase()) && slug(name)
 }
 
 /// 列の名（英字で始まり、英字・数字・`_`）。
