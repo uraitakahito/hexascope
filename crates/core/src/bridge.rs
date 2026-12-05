@@ -943,7 +943,10 @@ mod tests {
     fn total_input_tokens_の和は足し_1_リクエストあたりは束ねた和をリクエスト数で割り_無い行は値の無い所()
      {
         let mut a = answer(&[
-            R { api_request_count: 1, ..BASE },
+            R {
+                api_request_count: 1,
+                ..BASE
+            },
             R {
                 t: "2026-11-22T10:06:00Z",
                 api_request_count: 3,
