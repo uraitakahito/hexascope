@@ -223,6 +223,8 @@ pub struct App {
     polled_at: Option<i64>,
     /// 最後の枚で、散布図の指の下に在った点。
     hovered: Option<usize>,
+    /// 押された用語の項の link の URL（[`App::take_opens`] で入口が取り出して開く）。
+    opens: Vec<String>,
     /// 最後に描いた散布図の、図の座標と画面の写し。
     plotted: Option<egui_plot::PlotTransform>,
     /// 最後に描いた散布図で、選んだ点の枠を描いた所。
@@ -256,6 +258,12 @@ impl App {
     /// 初めの画面（期間は 31 日・既定の割り当て・まだ何も読んでいない）。
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 押された用語の項の link の URL を取り出す（取り出した後は空）。ブラウザの入口が毎枚呼び、新しい tab で開く
+    /// （開く側は opener を渡さない）。画面は URL の先を読まない。
+    pub fn take_opens(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.opens)
     }
 
     /// 入口の URL の `#` から後ろの字（[`Start::parse`]）で、初めの状態（期間・画面・欄の割り当てなど）を決めて始める画面
@@ -705,6 +713,16 @@ impl App {
         // 空間の印（Z 軸・選んだ点・描き手・描いた点）は、空間の枚が見えている時に書く（右の盤と同じ決まり）。
         let seen = self.layout.visible().contains(&Pane::Space);
         let aligned = self.aligned();
+        let terms = terms(
+            view,
+            [
+                ("x", slots.x.as_str()),
+                ("y", slots.y.as_str()),
+                ("z", if seen { self.room.slots.z.as_str() } else { "" }),
+                ("color", slots.color.as_str()),
+                ("size", slots.size.as_str()),
+            ],
+        );
         Status {
             state: match (loaded, self.failure) {
                 (Some(_), _) => "ready",
@@ -749,6 +767,7 @@ impl App {
             align: letters(&aligned.on),
             align_note: aligned.note.id(),
             selected: self.room.selected(),
+            terms,
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
             probe: match (seen, self.room.probe) {
@@ -849,6 +868,13 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(10.0))
             .show(ui, |ui| self.center(ui));
+        // この枚で押された用語の link の URL を、入口が取り出す所へ移す（[`term_link`]）。
+        if let Some(urls) = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<Vec<String>>(opened_id()))
+        {
+            self.opens.extend(urls);
+        }
     }
 
     /// 上の帯: 名・画面の切り替え（散布図・空間）・期間の選び・「読み直す」・読めた時刻と行の数。
@@ -1483,7 +1509,35 @@ fn slot(
     (id, name): (&str, &str),
     chosen: &mut String,
 ) {
-    let label = ui.label(RichText::new(name).strong().size(12.5));
+    // 名の横の ℹ: 押すと、選んだ欄の説明と、用語の項（列の `term`）への link と host（無ければ「用語なし」）を出す。
+    let (label, info) = ui
+        .horizontal(|ui| {
+            let label = ui.label(RichText::new(name).strong().size(12.5));
+            // ℹ（U+2139）は egui の既定の font（NotoEmoji）に在る字。ⓘ（U+24D8）は無く、見る人の機械の font に依って四角に
+            // 描かれうる。
+            let info = ui.add(egui::Button::new(RichText::new("ℹ").size(11.5)).frame(false));
+            let about = t_args("term-info", &[("slot", name.into())]);
+            info.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &about));
+            (label, info)
+        })
+        .inner;
+    egui::Popup::from_toggle_button_response(&info)
+        // 枠の id は画面と置き場から作る（button の位置から作る自動の id だと、開いたまま画面を替えた時に、同じ位置の別の
+        // 欄の ℹ に当たりうる）。
+        .id(egui::Id::unique(("term-info", screen.id(), id)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_max_width(220.0);
+            ui.label(RichText::new(i18n::label(view, chosen.as_str())).strong());
+            if let Some(text) = i18n::description(view, chosen.as_str()) {
+                ui.add(egui::Label::new(RichText::new(text).size(11.5)).wrap());
+            }
+            term_link(
+                ui,
+                view.field(chosen.as_str()),
+                i18n::label(view, chosen.as_str()),
+            );
+        });
     let choices = view.choices();
     let response = egui::ComboBox::from_id_salt((screen.id(), id))
         .width(200.0)
@@ -1511,6 +1565,57 @@ fn slot(
         .labelled_by(label.id);
     if let Some(text) = i18n::description(view, chosen.as_str()) {
         response.on_hover_text(text);
+    }
+}
+
+/// 用語の項を開く時に `window.open` へ渡す features。opener も referrer も渡さない（開いた頁が `window.opener` で
+/// この tab を動かせないように）。ブラウザの入口（`web.rs`）が使い、試験が字を確かめる。
+pub const OPEN_FEATURES: &str = "noopener,noreferrer";
+
+/// 押された用語の link の URL を、描く間だけ置く egui の一時の置き場の id。
+fn opened_id() -> egui::Id {
+    egui::Id::unique("hexascope-opened-terms")
+}
+
+/// 割り当ての欄（置き場の id と列の id。空の列の id は無い欄）のうち、用語の項の在る物を `<置き場>=<URL>` で空白に並べる
+/// （`data-terms`）。
+fn terms(view: &View, slots: [(&str, &str); 5]) -> String {
+    slots
+        .iter()
+        .filter_map(|(slot, column)| {
+            let term = view.field(*column)?.term.as_ref()?;
+            Some(format!("{slot}={}", term.url))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// 欄の用語の項（列の `term`）への link と、開く前に見せる host。無ければ「用語なし」（薄字）。押すと URL を
+/// egui の context の一時の置き場（[`opened_id`]）に積む。[`App::ui`] が描いた後に取り出し、[`App::take_opens`] で入口が
+/// 新しい tab で開く（画面は先を読まない）。欄の選びと右の盤に、積む先を引数で通さないため。
+pub(crate) fn term_link(
+    ui: &mut egui::Ui,
+    field: Option<&hexascope_core::frame::Field>,
+    label: String,
+) {
+    match field.and_then(|f| f.term.as_ref()) {
+        Some(term) => {
+            let link = ui.add(egui::Link::new(RichText::new(t("term-open")).size(11.5)));
+            // 読み上げの名には欄の名を入れる（用語の在る欄がいくつもあっても、どの欄の link か見分けられるように）。
+            let name = t_args("term-open-for", &[("dim", label.into())]);
+            link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
+            if link.clicked() {
+                let url = term.url.clone();
+                ui.ctx().data_mut(|d| {
+                    d.get_temp_mut_or_default::<Vec<String>>(opened_id())
+                        .push(url)
+                });
+            }
+            ui.label(mute(&term.host));
+        }
+        None => {
+            ui.label(mute(&t("term-none")));
+        }
     }
 }
 

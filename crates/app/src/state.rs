@@ -970,6 +970,9 @@ pub struct Status {
     pub align_note: &'static str,
     /// 選んだ点の鍵の字（[`Chosen::text`]）。選んでいない時と、散布図の時は空。
     pub selected: String,
+    /// 今の画面の割り当ての欄のうち、用語の項（列の `term`）の在る物（`<置き場>=<URL>` を空白で並べる。置き場は
+    /// `x`・`y`・`z`・`color`・`size` の順）。無ければ空。
+    pub terms: String,
     /// 空間の点を描いた道（`painter`）。散布図の時は空。
     pub renderer: &'static str,
     /// 空間で描いた点の数（目の前に写った点。時の窓の外の灰の点も数える）。散布図の時は 0。
