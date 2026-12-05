@@ -137,11 +137,11 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 1 つの源は、表をいくつか持てる（例: 課題の源の、課題の表 `issues` と出来事の表 `events`）。
 
 - 答え 1 つは frame 1 つ（表 1 つ）のまま。hexascope は表ごとに道の引数 `?table=<名>` で聞き、源は frame の `table` で名乗る（上の「道」）。`?table=` の無い問いの答えが、源の既定の表。
-- hexascope の server は、源の表の一覧を、`GET /api/sources` の答えの源ごとの任意の欄 `tables` で画面に渡す（server が書くのは後の版から。今の答えの形は [概要](index.md) の「`/api/sources`」）:
+- hexascope の server は、源の表の一覧を、`GET /api/sources` の答えの源ごとの任意の欄 `tables` で画面に渡す（今の server が書くのは castlist の表の一覧だけ。答えの形は [概要](index.md) の「`/api/sources`」）:
 
   ```json
   {"sources": [
-    {"name": "castlist", "kind": "builtin", "tables": [{"name": "usage", "label": {"ja": "使用量", "en": "Usage"}}]},
+    {"name": "castlist", "kind": "builtin", "tables": [{"name": "usage", "label": {"ja": "使用量", "en": "Usage"}}, {"name": "events", "label": {"ja": "出来事", "en": "Events"}}]},
     {"name": "tracker", "kind": "external"}
   ]}
   ```
@@ -213,10 +213,12 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 - `hexascope/1` の中では、**任意の欄と、決まった欄の語を足すだけ**にする。hexascope は知らない欄を捨て、列の `type`・`role`・`agg` に知らない語があれば**その列だけを捨てる**（frame は読む。`agg` の比が捨てた列を指せば、比の列も捨てる）。捨てる列も、`name`（字と重なり）と `values` の長さ（ほかの列と同じか）は確かめ、合わなければ誤り（frame を読めない）。ほかの欄は見ない。手がかりの知らない語も捨てる。だから、古い hexascope も新しい源を読め、新しい hexascope も古い源を読める。
 - JSON Schema は、今の版の語で閉じてある（源の作り手が、今の hexascope が読む形かを確かめるため）。語を足した時は、Schema も一緒に足す。
 - 欄の意味を替える・欄を要る物にする・答えの頭の形を替える（1 つの答えに frame をいくつも入れる など）時は、`hexascope/2` にする。hexascope は受ける版の一覧を持ち、受けない版の源だけを「読めない」にする。
-- 列の `entity` と手がかりの `joined`（上の「表と結び」）は、`hexascope/1` に足した語。今の版の hexascope は、まだ結ばない（読んで捨てる）。後の版で足す見込みの物: 時の枠（ISO の週など）で結ぶ形・表をまたぐ比・結んだ点の初めの割り当て（今は、画面の一般の決め方で埋める）。
+- 列の `entity` と手がかりの `joined`（上の「表と結び」）は、`hexascope/1` に足した語。今の版の hexascope の画面は、まだ結ばない（読んで捨てる）。hexascope の中の castlist の翻訳は、使用量の表と出来事の表の frame に書く（下の「hexascope の中の翻訳」）。後の版で足す見込みの物: 時の枠（ISO の週など）で結ぶ形・表をまたぐ比・結んだ点の初めの割り当て（今は、画面の一般の決め方で埋める）。
 
 ## hexascope の中の翻訳
 
-castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。castlist の repo は変えない。
+castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` にして渡す。castlist の repo は変えない。
 
 server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外の源の frame を、確かめてからそのまま返す。[概要](index.md) の「外の源」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。席の id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
+
+castlist の 2 つの表は、席（アクター）で結べる本物の組: 使用量の表の席の id の列 `actorId` と、出来事の表の席の id の列 `actorId` は、どちらも `entity: "actor"` を持ち、どちらの frame の手がかりにも、同じ結び `usage-events`（`tables` は `castlist` の `usage` と `events`・`on` は `actor`・`require` は `{"left": 0}`。使用量の席をみな残し、席ごとの出来事の数を付ける）を書く。鍵は席の id で、席の名（`actor`）ではない（出し手の違うアクターは同じ名を持ちうるので、名で結ぶと別の席を 1 つに束ねる）。どちらも castlist の表なので、源をまたぐ結び（片方の源が落ちる など）は、この組では起きない。出来事の表の列・上限・窓は、[概要](index.md) の「出来事の表」。`/api/sources` の castlist の項は、表の一覧 `tables`（`usage`・`events`。初めが既定の表）を持つ。
