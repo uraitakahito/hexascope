@@ -222,7 +222,8 @@ pub struct Hints {
     pub explain: Option<Explain>,
     /// 出してよい画面。無ければ両方。
     pub views: Option<Vec<ViewName>>,
-    /// 名を付けた結び（形の悪い物・自分の表を含まない物・中身の違う同じ `id` の物は捨ててある）。
+    /// 名を付けた結び（形の悪い物と、自分の表を含まない物は捨ててある）。同じ `id` の結びは片づけず、書かれたまま持つ
+    /// （ほかの frame の結びと合わせて、[`crate::join::gather`] が 1 度だけ片づける）。
     pub joined: Vec<Joined>,
 }
 
@@ -312,6 +313,28 @@ impl JoinTable {
 }
 
 impl Joined {
+    /// 表の名を書かない項を、源の表の一覧の初めの名で埋めると、同じ表が 2 度並ぶか（一覧を持たない源の、表の名を書かない
+    /// 項は、ほかの項と違う表とみなす）。`tables_of` は [`Joined::known`] と同じ。
+    pub fn repeated<'a>(&self, tables_of: impl Fn(&str) -> Option<Option<&'a [String]>>) -> bool {
+        let names: Vec<(&str, Option<&str>)> = self
+            .tables
+            .iter()
+            .map(|t| {
+                let first = || {
+                    tables_of(&t.source)
+                        .flatten()
+                        .and_then(|list| list.first())
+                        .map(String::as_str)
+                };
+                (t.source.as_str(), t.table.as_deref().or_else(first))
+            })
+            .collect();
+        names
+            .iter()
+            .enumerate()
+            .any(|(i, a)| names[..i].contains(a))
+    }
+
     /// 結びの表がみな、hexascope の知っている表か。`tables_of(源の名)` は、源の一覧に無い源なら `None`、在れば
     /// その源の表の一覧（`/api/sources` の `tables`。一覧を持たない源なら `None`）。一覧を持つ源の既定の表（`table` を
     /// 書かない項）は、一覧の初めの表なので、知っている表とする。
@@ -1438,7 +1461,7 @@ fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
 }
 
 /// 手がかりを読む。形の違う物・知らない語・無い列・役の合わない列は捨てる。
-/// `joined` は、形の悪い結びと、自分の表（源 `source` の表 `table`）を含まない結びを捨て、同じ `id` の結びを 1 つにする。
+/// `joined` は、形の悪い結びと、自分の表（源 `source` の表 `table`）を含まない結びを捨てる（同じ `id` の結びは片づけない）。
 fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&str>) -> Hints {
     let Some(Value::Object(obj)) = value else {
         return Hints::default();
@@ -1504,22 +1527,22 @@ fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&s
         explain,
         views,
         joined: match obj.get("joined") {
-            Some(Value::Array(list)) => distinct(
-                list.iter()
-                    .filter_map(joined)
-                    // 項か frame の片方だけが表の名を書かない時は、自分の表かもしれないので残す（源の表の一覧で照らすのは、
-                    // 集める時の [`crate::join::gather`]）。
-                    .filter(|j| {
-                        j.tables.iter().any(|t| {
-                            t.source == source
-                                && match (t.table.as_deref(), table) {
-                                    (Some(a), Some(b)) => a == b,
-                                    _ => true,
-                                }
-                        })
+            // 同じ id の結びは、ここでは片づけない（ほかの frame の結びと合わせて、集める時に 1 度だけ片づける）。
+            Some(Value::Array(list)) => list
+                .iter()
+                .filter_map(joined)
+                // 項か frame の片方だけが表の名を書かない時は、自分の表かもしれないので残す（源の表の一覧で照らすのは、
+                // 集める時の [`crate::join::gather`]）。
+                .filter(|j| {
+                    j.tables.iter().any(|t| {
+                        t.source == source
+                            && match (t.table.as_deref(), table) {
+                                (Some(a), Some(b)) => a == b,
+                                _ => true,
+                            }
                     })
-                    .collect(),
-            ),
+                })
+                .collect(),
             _ => Vec::new(),
         },
     }

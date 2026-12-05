@@ -10,14 +10,15 @@
 //!
 //! 結んだ表（[`Join::frame`]）は 1 つの [`Frame`] で、行が点（並びは、表の並びの順に、鍵が初めて出た順）。画面の計算は
 //! [`crate::View::from_join`] で作る:
-//! - 鍵の列: id は `on` の名。束ねの鍵（`key`）で、`entity` を持つ。型は表の鍵の列の型（表で型が違えば字の列にし、
-//!   同じ字の別の鍵が 1 点にまとまらないように、束ねの鍵にしない）。見せる名・説明・用語・隠すかは、初めの表の鍵の列の物。
+//! - 鍵の列: id は `on` の名。束ねの鍵（`key`）で、`entity` を持つ。型は表の鍵の列の型。見せる名・説明・用語・隠すかは、
+//!   初めの表の鍵の列の物。表で型が違えば、鍵の列は見せる字（`7`）の字の列で束ねの鍵にせず、その次に、型の分かる字
+//!   （`s:7`・`n:7`）の隠した鍵の列 `<on>.key` を置いて束ねの鍵にする（同じ字に見えても別の点で、点の鍵も別）。
 //! - ほかの列: 表ごとに、鍵の列でない列を `<番号>.<名>`（番号は結びの `tables` の番号）で。見せる名・単位・通貨・桁・
 //!   log・隠すかは列の物。`key`・`bucket`・`entity` は持たない。どの表の列かは [`Join::table_of`]。
 //! - 時刻: 点の時刻（`time` の役の列）は、`require` が `left` でその表に時刻の列が在ればその表の、ほかは `tables` の並びで
 //!   初めに時刻の列を持つ表の、鍵ごとの遅い時刻。ほかの表の時刻の列は、`datetime` の名の欄にする。どの表にも無ければ、
-//!   時刻の無い点。点の時刻の表で時刻の無い点（`any` で鍵の無い点など）は、`tables` の並びで次に、その鍵と時刻の列を
-//!   持つ表の遅い時刻で埋め、どれにも無ければ時刻の無い点（[`crate::View::from_join`] は、時刻の無い点も捨てない）。
+//!   時刻の無い点。点の時刻の表で時刻の無い点（`any` で鍵の無い点など）は、`tables` の並びで、時刻を決めた表のほかの、
+//!   初めにその鍵と時刻の列を持つ表の遅い時刻で埋め、どれにも無ければ時刻の無い点（[`crate::View::from_join`] は、時刻の無い点も捨てない）。
 //! - 主の量: 時刻を決めた表（無ければ `left` の表か初めの表）の主の量。
 //! - 源の名は結びの `id`、見せる名は結びの `label`。窓は初めの表の窓。答えた時刻（`asOf`）は、結ぶ表のいちばん古い時刻
 //!   （どれかの表に無ければ無い）。どれかの表が途中まで（`truncated`）なら、
@@ -304,10 +305,8 @@ pub fn join<'a>(
         })
         .collect();
 
-    let (key_field, key_column) = key_column(joined, &grouped, &keys);
-    let mut fields = vec![key_field];
-    let mut columns = vec![key_column];
-    let mut tables = vec![None];
+    let (mut fields, mut columns) = key_columns(joined, &grouped, &keys);
+    let mut tables = vec![None; fields.len()];
     let mut primary = None;
     for (t, g) in grouped.iter().enumerate() {
         let time = g.time();
@@ -353,8 +352,8 @@ pub fn join<'a>(
         }
     }
 
-    // 点の時刻の表に時刻の無い点（any で鍵の無い点など）は、tables の並びで次に、その鍵と時刻の列を持つ表の、鍵ごとの遅い
-    // 時刻で埋める。どの表にも無ければ、時刻の無い点（View::from_join は、時刻の無い点も捨てない）。
+    // 点の時刻の表に時刻の無い点（any で鍵の無い点など）は、tables の並びで、時刻を決めた表のほかの、初めにその鍵と時刻の
+    // 列を持つ表の、鍵ごとの遅い時刻で埋める。どの表にも無ければ、時刻の無い点（View::from_join は、時刻の無い点も捨てない）。
     if let Some(timed) = timed
         && let Some(c) = fields.iter().position(|f| f.role == Role::Time)
         && let Column::Time(values) = &mut columns[c]
@@ -363,12 +362,16 @@ pub fn join<'a>(
             if value.is_some() {
                 continue;
             }
-            *value = grouped[timed + 1..].iter().find_map(|g| {
-                let Column::Time(times) = &g.frame.columns[g.time()?] else {
-                    return None;
-                };
-                g.rows(key)?.iter().filter_map(|r| times[*r]).max()
-            });
+            *value = grouped
+                .iter()
+                .enumerate()
+                .filter(|(t, _)| *t != timed)
+                .find_map(|(_, g)| {
+                    let Column::Time(times) = &g.frame.columns[g.time()?] else {
+                        return None;
+                    };
+                    g.rows(key)?.iter().filter_map(|r| times[*r]).max()
+                });
         }
     }
 
@@ -413,8 +416,13 @@ pub fn join<'a>(
     })
 }
 
-/// 鍵の列の記述と値。
-fn key_column(joined: &Joined, grouped: &[Grouped<'_>], keys: &[Key]) -> (Field, Column) {
+/// 鍵の列の記述と値。表で鍵の列の型が違えば、見せる鍵の列（字の列。束ねの鍵にしない）と、型の分かる字（`s:7`・`n:7`）の
+/// 隠した鍵の列（`<on>.key`。束ねの鍵）の 2 つ。
+fn key_columns(
+    joined: &Joined,
+    grouped: &[Grouped<'_>],
+    keys: &[Key],
+) -> (Vec<Field>, Vec<Column>) {
     let first = &grouped[0].frame.fields[grouped[0].entity];
     let mixed = grouped
         .iter()
@@ -429,28 +437,42 @@ fn key_column(joined: &Joined, grouped: &[Grouped<'_>], keys: &[Key]) -> (Field,
         agg: Agg::Latest,
         ..first.clone()
     };
-    let column = if field.kind == FieldType::String {
+    let text = |typed: bool| {
         Column::Text(
             keys.iter()
                 .map(|key| {
-                    Some(match key {
-                        Key::Text(s) => s.clone(),
-                        Key::Number(bits) => f64::from_bits(*bits).to_string(),
+                    Some(match (key, typed) {
+                        (Key::Text(s), false) => s.clone(),
+                        (Key::Text(s), true) => format!("s:{s}"),
+                        (Key::Number(bits), false) => f64::from_bits(*bits).to_string(),
+                        (Key::Number(bits), true) => format!("n:{}", f64::from_bits(*bits)),
                     })
                 })
                 .collect(),
         )
-    } else {
-        Column::Number(
-            keys.iter()
-                .map(|key| match key {
-                    Key::Number(bits) => Some(f64::from_bits(*bits)),
-                    Key::Text(_) => None,
-                })
-                .collect(),
-        )
     };
-    (field, column)
+    if !mixed {
+        let column = match field.kind {
+            FieldType::String => text(false),
+            _ => Column::Number(
+                keys.iter()
+                    .map(|key| match key {
+                        Key::Number(bits) => Some(f64::from_bits(*bits)),
+                        Key::Text(_) => None,
+                    })
+                    .collect(),
+            ),
+        };
+        return (vec![field], vec![column]);
+    }
+    let typed = Field {
+        name: format!("{}.key", joined.on),
+        key: true,
+        hidden: true,
+        entity: None,
+        ..field.clone()
+    };
+    (vec![field, typed], vec![text(false), text(true)])
 }
 
 /// 表の列 `c` の、点ごとの束ねた値（`groups` は点ごとの素の行。表に鍵が無ければ無い）。`time` は表の時刻の役の列。
@@ -504,8 +526,8 @@ fn values(frame: &Frame, c: usize, time: Option<usize>, groups: &[Option<&[usize
 }
 
 /// いくつかの frame の手がかりの結びを集める。frame ごとに、自分の表（源の表の一覧で照らす。[`crate::frame::JoinTable::names`]）を
-/// 含む結びだけを取り、同じ `id` の結びは中身が同じなら 1 つ・違えばみな捨て、知らない表を指す結び（[`Joined::known`]）も
-/// 捨てる。`tables_of` は [`Joined::known`] と同じ。
+/// 含む結びだけを取り、同じ `id` の結びは（同じ frame の中でも、別の frame からでも）中身が同じなら 1 つ・違えばみな捨て、
+/// 知らない表を指す結び（[`Joined::known`]）と、表の名を一覧で埋めると同じ表が 2 度並ぶ結び（[`Joined::repeated`]）も捨てる。`tables_of` は [`Joined::known`] と同じ。
 pub fn gather<'a, 'b>(
     frames: impl IntoIterator<Item = &'a Frame>,
     tables_of: impl Fn(&str) -> Option<Option<&'b [String]>>,
@@ -525,7 +547,7 @@ pub fn gather<'a, 'b>(
     }
     crate::frame::distinct(list)
         .into_iter()
-        .filter(|joined| joined.known(&tables_of))
+        .filter(|joined| joined.known(&tables_of) && !joined.repeated(&tables_of))
         .collect()
 }
 
@@ -936,8 +958,6 @@ mod tests {
         assert!(view.key(0).is_some() && view.key(1).is_some());
         assert_ne!(view.key(0), view.key(1));
         assert!(!view.choices().contains(&typed));
-        // 型がそろえば、型の分かる鍵の列は作らない。
-        assert_eq!(all.frame.index("issue.key"), None);
 
         // 整数どうしは、整数の鍵の列で結び、束ねの鍵にする。
         let other = table(
@@ -954,6 +974,8 @@ mod tests {
         let key = &ints.frame.fields[ints.frame.index("issue").unwrap()];
         assert_eq!(key.kind, FieldType::Integer);
         assert!(key.key);
+        // 型がそろえば、型の分かる鍵の列は作らない。
+        assert_eq!(ints.frame.index("issue.key"), None);
     }
 
     #[test]
