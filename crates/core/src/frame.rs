@@ -2426,13 +2426,15 @@ mod tests {
     }
 
     #[test]
-    fn 同じ_frame_の同じ_id_の結びは_中身が同じなら_1_つで_違えばみな捨てる() {
+    fn 同じ_frame_の同じ_id_の結びは_読む時は片づけずに素のまま持つ() {
+        // 同じ id の片づけは、ほかの frame の結びと合わせて 1 度だけ（crate::join::gather）。
         let frame = read(issues_with(json!([issue_events(), issue_events()]))).unwrap();
-        assert_eq!(frame.hints.joined.len(), 1);
+        assert_eq!(frame.hints.joined.len(), 2);
         let mut other = issue_events();
         other["require"] = json!("all");
         let frame = read(issues_with(json!([issue_events(), other]))).unwrap();
-        assert!(frame.hints.joined.is_empty());
+        assert_eq!(frame.hints.joined.len(), 2);
+        assert_eq!(frame.hints.joined[1].require, Require::All);
     }
 
     #[test]

@@ -640,6 +640,11 @@ mod tests {
         }
     }
 
+    /// 例の結びの JSON（課題の表の手がかりの joined の初め）。
+    fn example_json() -> Value {
+        serde_json::from_str::<Value>(ISSUES).unwrap()["hints"]["joined"][0].clone()
+    }
+
     /// どの源も表の一覧を持たない（源の一覧には在る）。
     fn open(_: &str) -> Option<Option<&'static [String]>> {
         Some(None)
@@ -899,7 +904,8 @@ mod tests {
         assert_eq!(all.unmatched[0].partnerless, 1.0);
         assert_eq!(all.unmatched[1].partnerless, 1.0);
 
-        // any では 2 点。型の混ざった鍵の列は字の列にし、同じ字でも 1 点にまとまらないように、束ねの鍵にしない。
+        // any では 2 点。型の混ざった鍵は、見せる鍵の列（字の列。見せる字は 7）と、型の分かる字の隠した鍵の列
+        // （`<on>.key`。束ねの鍵）にする。同じ字に見えても別の点で、点の鍵も別。
         let any = join(
             &spec(&["cost", "n"], Require::Any),
             &[&text, &integer],
@@ -907,10 +913,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(any.frame.rows(), 2);
-        let key = &any.frame.fields[any.frame.index("issue").unwrap()];
-        assert_eq!(key.kind, FieldType::String);
-        assert!(!key.key);
-        assert_eq!(View::from_frame(&any.frame).len(), 2);
+        let shown = any.frame.index("issue").unwrap();
+        assert_eq!(any.frame.fields[shown].kind, FieldType::String);
+        assert!(!any.frame.fields[shown].key);
+        assert_eq!(
+            texts(&any.frame, "issue"),
+            [Some("7".into()), Some("7".into())]
+        );
+        let typed = any
+            .frame
+            .index("issue.key")
+            .expect("型の分かる鍵の列が無い");
+        assert!(any.frame.fields[typed].key && any.frame.fields[typed].hidden);
+        assert_eq!(
+            texts(&any.frame, "issue.key"),
+            [Some("s:7".into()), Some("n:7".into())]
+        );
+        assert_eq!(any.table_of(typed), None);
+        let view = View::from_join(&any);
+        assert_eq!(view.len(), 2);
+        assert_eq!(view.text("issue", 1), "7");
+        assert!(view.key(0).is_some() && view.key(1).is_some());
+        assert_ne!(view.key(0), view.key(1));
+        assert!(!view.choices().contains(&typed));
+        // 型がそろえば、型の分かる鍵の列は作らない。
+        assert_eq!(all.frame.index("issue.key"), None);
 
         // 整数どうしは、整数の鍵の列で結び、束ねの鍵にする。
         let other = table(
@@ -1261,6 +1288,39 @@ mod tests {
     }
 
     #[test]
+    fn 時刻を決めた表に時刻の無い点は_ほかの表を並びの初めから見て埋める() {
+        // left の 1。1 番目の表の a は時刻が null なので、並びの初めの 0 番目の表の時刻で埋める（2 番目の表ではない）。
+        let before = timed(
+            "p",
+            json!(["a", "b"]),
+            json!(["2026-12-02T00:00:00Z", "2026-12-02T00:00:00Z"]),
+        );
+        let main = timed(
+            "q",
+            json!(["a", "b"]),
+            json!([null, "2026-12-03T00:00:00Z"]),
+        );
+        let after = timed(
+            "r",
+            json!(["a", "b"]),
+            json!(["2026-12-05T00:00:00Z", "2026-12-05T00:00:00Z"]),
+        );
+        let j = join(
+            &spec(&["p", "q", "r"], Require::Left(1)),
+            &[&before, &main, &after],
+            open,
+        )
+        .unwrap();
+        assert_eq!(
+            times(&j.frame, "1.at"),
+            [
+                Some(ms("2026-12-02T00:00:00Z")),
+                Some(ms("2026-12-03T00:00:00Z"))
+            ]
+        );
+    }
+
+    #[test]
     fn 結んだ表の_as_of_は結ぶ表のいちばん古い時刻で_どれかの表に無ければ無い() {
         let with = |name: &str, as_of: Option<&str>| {
             let mut f = simple(name, json!(["a"]), json!([1]), false);
@@ -1290,6 +1350,45 @@ mod tests {
         let j = join(&example(), &[&issues, &events], open).unwrap();
         assert!(j.frame.truncated);
         assert_eq!(j.frame.truncated_by.as_deref(), Some("1.limit"));
+    }
+
+    #[test]
+    fn 集めた結びから_表の名を一覧の初めの名で埋めると同じ表を_2_度並べた結びを捨てる() {
+        let mut v: Value = serde_json::from_str(ISSUES).unwrap();
+        v["hints"]["joined"][0]["tables"] = json!([
+            {"source": "tracker"},
+            {"source": "tracker", "table": "issues"}
+        ]);
+        let frame = Frame::parse(&v.to_string()).unwrap();
+        assert_eq!(frame.hints.joined.len(), 1);
+        // 既定の表は一覧の初めの issues なので、issues を 2 度並べた結び。
+        let first = ["issues".to_owned(), "events".to_owned()];
+        assert!(gather([&frame], |_| Some(Some(&first[..]))).is_empty());
+        // 既定の表が events なら、違う表どうし。
+        let other = ["events".to_owned(), "issues".to_owned()];
+        assert_eq!(gather([&frame], |_| Some(Some(&other[..]))).len(), 1);
+        // 一覧を持たない源は、今のまま（違う表とみなす）。
+        assert_eq!(gather([&frame], open).len(), 1);
+    }
+
+    #[test]
+    fn 集めた結びは_1_つの_frame_の中で食い違った_id_も_ほかの_frame_の同じ_id_もみな捨てる() {
+        let base = example_json();
+        let mut differ = base.clone();
+        differ["require"] = json!("all");
+        let mut a: Value = serde_json::from_str(ISSUES).unwrap();
+        a["hints"]["joined"] = json!([base.clone(), differ]);
+        let mut b: Value = serde_json::from_str(EVENTS).unwrap();
+        b["hints"]["joined"] = json!([base.clone()]);
+        let a = Frame::parse(&a.to_string()).unwrap();
+        let b = Frame::parse(&b.to_string()).unwrap();
+        assert!(gather([&a, &b], open).is_empty());
+        assert!(gather([&b, &a], open).is_empty());
+        // 同じ中身が 1 つの frame に 2 度でも、1 つの結び。
+        let mut c: Value = serde_json::from_str(ISSUES).unwrap();
+        c["hints"]["joined"] = json!([base.clone(), base]);
+        let c = Frame::parse(&c.to_string()).unwrap();
+        assert_eq!(gather([&c, &b], open), [example()]);
     }
 
     #[test]
