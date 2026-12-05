@@ -2,6 +2,14 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 次の版
+
+castlist の使用量の欄の名替え（t-m4kv。castlist 2.5.0 で足した新しい名）に合わせ、欄の id を替える版。
+
+- **欄の id**: `turns` → `apiRequestCount`（リクエスト数）、`maxContext` → `peakTotalInputTokens`（最大の total input tokens）。画面の字（「リクエスト数」「最大の total input tokens」）は替えない。`/api/frame` の frame の列の名・`data-` の欄の値・訳の鍵（`dim-api-request-count`・`dim-peak-total-input-tokens`）も新しい id。単位は `{request}`。
+- **前の URL**: `#x=turns`・`#z=maxContext` など、前の id を書いた URL は、今の id で読む（ずっと残す）。
+- **呼ぶ先の castlist**: castlist 2.5.0 の定義で client を作り直した。答えの新しい名（`apiRequestCount`・`peakTotalInputTokens`）を読み、無い答え（2.5.0 より前の castlist）は前の名で読む（前の名を読む道は、castlist 3.0.0 で前の名を外す時に外す）。要る版は今までどおり 2.3.0 から。
+
 ## 0.19.0
 
 外の源を足せるようにし（server の側。t-uh32 の段 2-1）、画面で源を選べるようにし（t-uh32 の段 2-2）、源が名を付けた結びを画面で結び、castlist の出来事の表を足した（t-uh32 の段 3）版と、欄の名・凡例の注・欄を 2 つ足す直し（t-g663）・カテゴリの軸の区画（t-hht8）・用語集への link（t-4c67）・欄の名「agent type」（t-6j58）。castlist だけでも、左の盤に点の種類「席ごとの使用量と出来事」が出る。源が castlist だけなら、画面の見え方（左の盤の点の種類の段・t-g663 の欄の名と欄・t-hht8 のカテゴリの軸の区画・設定を書いた時の t-4c67 の用語集の ℹ・t-6j58 の欄の名「agent type」のほか）・呼ぶ先の castlist の要る版（2.3.0 から。足した 2 欄は 2.4.0 から）・口（8080）は 0.18.0 と同じ。

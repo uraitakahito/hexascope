@@ -15,7 +15,7 @@ const KEY: &str = "tpm.key";
 /// 役割・課題のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
 pub const NO_NAME: &str = "（無し）";
 
-/// main の回（行に `agent` の欄が無い）の、agent type の表の字。
+/// main の API リクエスト（行に `agent` の欄が無い）の、agent type の表の字。
 pub const MAIN: &str = "main";
 
 /// 役割の名（ラベル `tpm.role`）。無ければ無い。
@@ -95,9 +95,10 @@ pub struct Columns {
     pub cache_write_cost_micro_usd: Vec<i64>,
     pub output_cost_micro_usd: Vec<i64>,
     pub input_cost_micro_usd: Vec<i64>,
-    pub turns: Vec<i64>,
-    /// 区間の内でいちばん長い文脈（トークン）。
-    pub max_context: Vec<i64>,
+    /// 区間の API リクエストの数（castlist の行の `apiRequestCount`）。
+    pub api_request_count: Vec<i64>,
+    /// 区間で最大の total input tokens（castlist の行の `peakTotalInputTokens`）。
+    pub peak_total_input_tokens: Vec<i64>,
     /// 区間の total input tokens の和（castlist の行の `totalInputTokens`。castlist 2.4.0 から。無い行は `None`）。
     /// JSON に無ければ空（[`crate::bridge::usage_frame`] は、足りない所を値の無い所として読む）。
     #[serde(default)]
@@ -120,7 +121,7 @@ impl Columns {
 pub struct Row<'a> {
     pub actor_id: &'a str,
     pub model: &'a str,
-    /// agent type の名。main の回なら無い。
+    /// agent type の名。main の API リクエストなら無い。
     pub agent: Option<&'a str>,
     /// 区間の終わりの時刻（`toAt`。RFC 3339）。
     pub t: String,
@@ -130,15 +131,15 @@ pub struct Row<'a> {
     pub cache_read_tokens: i64,
     pub cache_write_5m_tokens: i64,
     pub cache_write_1h_tokens: i64,
-    pub turns: i64,
-    pub max_context: i64,
+    pub api_request_count: i64,
+    pub peak_total_input_tokens: i64,
     /// 区間の total input tokens の和。castlist 2.4.0 より前の castlist の答えには無い。
     pub total_input_tokens: Option<i64>,
     /// 額の内訳。castlist 2.3.0 より前に送った行には無い（無い行は [`Builder::page`] が足さない）。
     pub costs: Option<Costs>,
 }
 
-/// castlist の行の額の内訳（100 万分の 1 ドル）。roster が回ごとに値段の表で出して送った物で、5 つの和は行の額。
+/// castlist の行の額の内訳（100 万分の 1 ドル）。roster が API リクエストごとに値段の表で出して送った物で、5 つの和は行の額。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Costs {
     pub input: i64,
@@ -288,8 +289,10 @@ impl Builder {
                 .push(costs.cache_write_5m.saturating_add(costs.cache_write_1h));
             columns.output_cost_micro_usd.push(costs.output);
             columns.input_cost_micro_usd.push(costs.input);
-            columns.turns.push(row.turns);
-            columns.max_context.push(row.max_context);
+            columns.api_request_count.push(row.api_request_count);
+            columns
+                .peak_total_input_tokens
+                .push(row.peak_total_input_tokens);
             columns.total_input_tokens.push(row.total_input_tokens);
         }
     }
@@ -336,8 +339,8 @@ mod tests {
             cache_read_tokens: 4,
             cache_write_5m_tokens: 5,
             cache_write_1h_tokens: 6,
-            turns: 7,
-            max_context: 8,
+            api_request_count: 7,
+            peak_total_input_tokens: 8,
             total_input_tokens: Some(17),
             costs: Some(Costs::default()),
         }
@@ -469,8 +472,8 @@ mod tests {
         assert_eq!(rows.cache_read_tokens, [4; 5]);
         // 5 分の物（5）と 1 時間の物（6）の和。
         assert_eq!(rows.cache_write_tokens, [11; 5]);
-        assert_eq!(rows.turns, [7; 5]);
-        assert_eq!(rows.max_context, [8; 5]);
+        assert_eq!(rows.api_request_count, [7; 5]);
+        assert_eq!(rows.peak_total_input_tokens, [8; 5]);
         assert_eq!(NO_NAME, "（無し）");
         assert_eq!(MAIN, "main");
     }
@@ -651,7 +654,7 @@ mod tests {
                     "t": ["2026-11-22T01:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                     "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],
                     "cacheWriteTokens": [5], "cacheReadCostMicroUsd": [6], "cacheWriteCostMicroUsd": [7],
-                    "outputCostMicroUsd": [8], "inputCostMicroUsd": [9], "turns": [10], "maxContext": [11],
+                    "outputCostMicroUsd": [8], "inputCostMicroUsd": [9], "apiRequestCount": [10], "peakTotalInputTokens": [11],
                 },
             });
             let answer: Answer = serde_json::from_value(json).unwrap();
@@ -660,7 +663,7 @@ mod tests {
             assert!(answer.actor_ids.is_empty());
             assert_eq!(answer.actors, ["se.1"]);
             assert_eq!(answer.rows.len(), 1);
-            assert_eq!(answer.rows.max_context, [11]);
+            assert_eq!(answer.rows.peak_total_input_tokens, [11]);
         }
     }
 }

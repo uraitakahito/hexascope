@@ -1864,8 +1864,8 @@ mod tests {
                 "outputTokens",
                 "cacheReadTokens",
                 "cacheWriteTokens",
-                "turns",
-                "maxContext",
+                "apiRequestCount",
+                "peakTotalInputTokens",
                 "totalInputTokens",
                 "totalInputTokensPerRequest",
             ]
@@ -1888,9 +1888,9 @@ mod tests {
             assert!(!at(name).key, "{name}");
             assert_eq!(at(name).agg, Agg::Latest, "{name}");
         }
-        assert_eq!(at("maxContext").agg, Agg::Max);
-        assert_eq!(at("maxContext").unit.as_deref(), Some("{token}"));
-        assert!(!at("maxContext").log);
+        assert_eq!(at("peakTotalInputTokens").agg, Agg::Max);
+        assert_eq!(at("peakTotalInputTokens").unit.as_deref(), Some("{token}"));
+        assert!(!at("peakTotalInputTokens").log);
         let cost = at("cost");
         assert_eq!(
             (cost.kind, cost.role, cost.agg),
@@ -1914,13 +1914,16 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!((at("turns").floor, at("turns").decimals), (1.0, None));
-        assert_eq!(at("turns").kind, FieldType::Integer);
+        assert_eq!(
+            (at("apiRequestCount").floor, at("apiRequestCount").decimals),
+            (1.0, None)
+        );
+        assert_eq!(at("apiRequestCount").kind, FieldType::Integer);
         assert_eq!(
             at("costPerResponse").agg,
             Agg::Ratio {
                 numerator: frame.index("cost").unwrap(),
-                denominator: frame.index("turns").unwrap(),
+                denominator: frame.index("apiRequestCount").unwrap(),
             }
         );
 
@@ -1938,7 +1941,7 @@ mod tests {
             ])
         );
         assert_eq!(
-            column("maxContext"),
+            column("peakTotalInputTokens"),
             &Column::Number(vec![Some(182_000.0), Some(11_000.0)])
         );
 
@@ -1960,7 +1963,7 @@ mod tests {
                 y: i("role"),
                 z: i("outputTokens"),
                 color: i("cost"),
-                size: i("turns"),
+                size: i("apiRequestCount"),
             }
         );
         assert_eq!(frame.hints.primary, i("cost"));
@@ -3304,18 +3307,18 @@ mod tests {
         );
         assert_eq!(
             field("costPerResponse")["agg"],
-            json!({"ratio": ["cost", "turns"]})
+            json!({"ratio": ["cost", "apiRequestCount"]})
         );
         // 説明（`description`）は、言語ごとの字の object で書く。
-        let mut max_context = field("maxContext");
-        let description = max_context
+        let mut peak_total_input_tokens = field("peakTotalInputTokens");
+        let description = peak_total_input_tokens
             .as_object_mut()
             .and_then(|map| map.remove("description"))
             .expect("説明");
         assert!(description["ja"].is_string() && description["en"].is_string());
         assert_eq!(
-            max_context,
-            json!({"name": "maxContext", "type": "integer", "role": "measure", "unit": "{token}", "agg": "max"})
+            peak_total_input_tokens,
+            json!({"name": "peakTotalInputTokens", "type": "integer", "role": "measure", "unit": "{token}", "agg": "max"})
         );
         assert_eq!(
             values("time"),
@@ -3330,7 +3333,7 @@ mod tests {
             json!({
                 "defaults": {
                     "scatter": {"x": "time", "y": "cost", "color": "model", "size": "outputTokens"},
-                    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "turns"},
+                    "space": {"x": "model", "y": "role", "z": "outputTokens", "color": "cost", "size": "apiRequestCount"},
                 },
                 "primary": "cost",
                 "explain": {"field": "agent", "docs": DOCS},

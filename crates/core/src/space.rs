@@ -861,8 +861,8 @@ mod tests {
             a.rows.cache_write_cost_micro_usd.push(0);
             a.rows.output_cost_micro_usd.push(0);
             a.rows.input_cost_micro_usd.push(0);
-            a.rows.turns.push(1);
-            a.rows.max_context.push(r.context);
+            a.rows.api_request_count.push(1);
+            a.rows.peak_total_input_tokens.push(r.context);
         }
         a
     }
@@ -1307,7 +1307,7 @@ mod tests {
             Axes {
                 x: a("time"),
                 y: a("cost"),
-                z: a("maxContext"),
+                z: a("peakTotalInputTokens"),
             },
             Axes {
                 x: a("actor"),
@@ -1328,7 +1328,7 @@ mod tests {
         let axes = Axes {
             x: a("cost"),
             y: a("outputTokens"),
-            z: a("maxContext"),
+            z: a("peakTotalInputTokens"),
         };
         let points = positions(&view, axes);
         // 点 0 がどの数もいちばん小さく、点 9 がいちばん大きい。
@@ -1379,7 +1379,7 @@ mod tests {
         let axes = Axes {
             x: a("model"),
             y: a("cost"),
-            z: a("maxContext"),
+            z: a("peakTotalInputTokens"),
         };
         let s = scales(&view, axes);
         for (k, dim) in axes.axes().into_iter().enumerate() {
@@ -1593,7 +1593,7 @@ mod tests {
         // 出力トークンは 10 から 100 まで（log の座標で 1 から 2）。
         let axes = Axes {
             x: a("outputTokens"),
-            y: a("maxContext"),
+            y: a("peakTotalInputTokens"),
             z: a("time"),
         };
         let s = scales(&view, axes);
@@ -1616,7 +1616,7 @@ mod tests {
         assert!(t[0].priority > t[1].priority && t[1].priority == t[4].priority);
         assert!(t[4].priority > t[2].priority);
         // 等間隔の数は、幅を 4 つに割った所でなく、1・2・5 の刻みの切りのよい数（0 から 900 → 100 ごとの 10 本）。
-        let t = ticks(&view, "maxContext", s[1]);
+        let t = ticks(&view, "peakTotalInputTokens", s[1]);
         assert_eq!(
             t.iter().map(|t| t.value).collect::<Vec<_>>(),
             (0..=9).map(|j| f64::from(j) * 100.0).collect::<Vec<_>>()
@@ -1624,7 +1624,7 @@ mod tests {
         assert_eq!(t[9].text, "900");
         assert!(t.iter().all(|t| !t.minor));
         // 目盛りはみな、箱の内。
-        for dim in ["outputTokens", "maxContext"] {
+        for dim in ["outputTokens", "peakTotalInputTokens"] {
             let k = if dim == "outputTokens" { 0 } else { 1 };
             for tick in ticks(&view, dim, s[k]) {
                 assert!(tick.at.abs() <= EXTENT[k] + 1e-6, "{tick:?}");
@@ -1718,7 +1718,7 @@ mod tests {
             hi: 3.8f64.log10(),
             extent: 1.0,
         };
-        let t = ticks(&view, "turns", scale);
+        let t = ticks(&view, "apiRequestCount", scale);
         assert_eq!(t.len(), 5);
         assert!(t.iter().all(|t| !t.text.is_empty() && !t.minor), "{t:?}");
     }
@@ -1736,7 +1736,7 @@ mod tests {
         let axes = Axes {
             x: a("time"),
             y: a("cost"),
-            z: a("turns"),
+            z: a("apiRequestCount"),
         };
         let s = scales(&view, axes);
         let t = ticks(&view, "time", s[0]);
@@ -1873,7 +1873,7 @@ mod tests {
     fn tokens(spacing: Spacing) -> Axes {
         Axes {
             x: a(("outputTokens", spacing)),
-            y: a(("maxContext", spacing)),
+            y: a(("peakTotalInputTokens", spacing)),
             z: a(("cost", spacing)),
         }
     }
@@ -1898,7 +1898,7 @@ mod tests {
         let tall = Axes {
             x: a(("outputTokens", Spacing::Linear)),
             y: a(("cost", Spacing::Linear)),
-            z: a(("maxContext", Spacing::Linear)),
+            z: a(("peakTotalInputTokens", Spacing::Linear)),
         };
         let e = edges(&view, tall, [true, false, true]);
         assert!(near(e[2], EXTENT[2], 1e-6), "{e:?}");
@@ -1977,7 +1977,7 @@ mod tests {
     #[test]
     fn 刻みを決めた目盛りと_決めない目盛り() {
         let view = View::of_answer(&answer(&many(10)));
-        let axis = a(("maxContext", Spacing::Linear));
+        let axis = a(("peakTotalInputTokens", Spacing::Linear));
         let scale = scales(&view, tokens(Spacing::Linear))[1];
         // 決めない時は今の目盛り（0〜900 は 100 ごと）。
         let free: Vec<f64> = ticks(&view, axis, scale).iter().map(|t| t.value).collect();

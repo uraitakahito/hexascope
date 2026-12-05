@@ -382,7 +382,7 @@ impl ::aws_smithy_runtime_api::client::interceptors::Intercept
 #[cfg(test)]
 mod put_usage_test {
 
-    /// id は道に、本文は camelCase。by は鍵の付随する id。agent は手伝い（subagent）の回だけ
+    /// id は道に、本文は camelCase。by は鍵の付随する id。agent は subagent の API リクエストだけ
     /// Test ID: PutUsageRequest
     #[::tokio::test]
     #[::tracing_test::traced_test]
@@ -413,6 +413,7 @@ mod put_usage_test {
                 ::aws_smithy_types::DateTime::from_fractional_secs(1795517700, 0_f64),
             ))
             .set_turns(::std::option::Option::Some(3))
+            .set_api_request_count(::std::option::Option::Some(3))
             .set_input_tokens(::std::option::Option::Some(30))
             .set_output_tokens(::std::option::Option::Some(1200))
             .set_cache_read_tokens(::std::option::Option::Some(90000))
@@ -427,16 +428,19 @@ mod put_usage_test {
             .set_cache_write5m_cost_micro_usd(::std::option::Option::Some(0))
             .set_cache_write1h_cost_micro_usd(::std::option::Option::Some(174850))
             .set_max_context(::std::option::Option::Some(61000))
+            .set_peak_total_input_tokens(::std::option::Option::Some(61000))
             .set_buckets(::std::option::Option::Some(vec![
                 crate::types::UsageBucket::builder()
                     .set_bucket(::std::option::Option::Some(1))
                     .set_turns(::std::option::Option::Some(1))
+                    .set_api_request_count(::std::option::Option::Some(1))
                     .set_cost_micro_usd(::std::option::Option::Some(50000))
                     .build()
                     .unwrap(),
                 crate::types::UsageBucket::builder()
                     .set_bucket(::std::option::Option::Some(2))
                     .set_turns(::std::option::Option::Some(2))
+                    .set_api_request_count(::std::option::Option::Some(2))
                     .set_cost_micro_usd(::std::option::Option::Some(200000))
                     .build()
                     .unwrap(),
@@ -455,14 +459,14 @@ mod put_usage_test {
         ));
         let body = http_request.body().bytes().expect("body should be strict");
         ::aws_smithy_protocol_test::assert_ok(
-        ::aws_smithy_protocol_test::validate_body(body, "{\"issuer\":\"tpm\",\"by\":\"claude.session:s-1\",\"model\":\"claude-opus-5-5\",\"agent\":\"Explore\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"inputCostMicroUsd\":150,\"outputCostMicroUsd\":30000,\"cacheReadCostMicroUsd\":45000,\"cacheWrite5mCostMicroUsd\":0,\"cacheWrite1hCostMicroUsd\":174850,\"maxContext\":61000,\"buckets\":[{\"bucket\":1,\"turns\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\"}", ::aws_smithy_protocol_test::MediaType::from("application/json"))
+        ::aws_smithy_protocol_test::validate_body(body, "{\"issuer\":\"tpm\",\"by\":\"claude.session:s-1\",\"model\":\"claude-opus-5-5\",\"agent\":\"Explore\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"apiRequestCount\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"inputCostMicroUsd\":150,\"outputCostMicroUsd\":30000,\"cacheReadCostMicroUsd\":45000,\"cacheWrite5mCostMicroUsd\":0,\"cacheWrite1hCostMicroUsd\":174850,\"maxContext\":61000,\"peakTotalInputTokens\":61000,\"buckets\":[{\"bucket\":1,\"turns\":1,\"apiRequestCount\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"apiRequestCount\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\"}", ::aws_smithy_protocol_test::MediaType::from("application/json"))
         );
         let uri: ::http_1x::Uri = http_request.uri().parse().expect("invalid URI sent");
         ::pretty_assertions::assert_eq!(http_request.method(), "PUT", "method was incorrect");
         ::pretty_assertions::assert_eq!(uri.path(), "/api/usage/u-1", "path was incorrect");
     }
 
-    /// 新しく足せば 201 で、足した行を返す（本体の回なら agent が無い）
+    /// 新しく足せば 201 で、足した行を返す（main の API リクエストなら agent が無い）
     /// Test ID: PutUsageCreated
     #[::tokio::test]
     #[::tracing_test::traced_test]
@@ -482,6 +486,7 @@ mod put_usage_test {
                 ::aws_smithy_types::DateTime::from_fractional_secs(1795517700, 0_f64),
             ))
             .set_turns(::std::option::Option::Some(3))
+            .set_api_request_count(::std::option::Option::Some(3))
             .set_input_tokens(::std::option::Option::Some(30))
             .set_output_tokens(::std::option::Option::Some(1200))
             .set_cache_read_tokens(::std::option::Option::Some(90000))
@@ -496,17 +501,20 @@ mod put_usage_test {
             .set_cache_write5m_cost_micro_usd(::std::option::Option::Some(0))
             .set_cache_write1h_cost_micro_usd(::std::option::Option::Some(174850))
             .set_max_context(::std::option::Option::Some(61000))
+            .set_peak_total_input_tokens(::std::option::Option::Some(61000))
             .set_total_input_tokens(::std::option::Option::Some(94030))
             .set_buckets(::std::option::Option::Some(vec![
                 crate::types::UsageBucket::builder()
                     .set_bucket(::std::option::Option::Some(1))
                     .set_turns(::std::option::Option::Some(1))
+                    .set_api_request_count(::std::option::Option::Some(1))
                     .set_cost_micro_usd(::std::option::Option::Some(50000))
                     .build()
                     .unwrap(),
                 crate::types::UsageBucket::builder()
                     .set_bucket(::std::option::Option::Some(2))
                     .set_turns(::std::option::Option::Some(2))
+                    .set_api_request_count(::std::option::Option::Some(2))
                     .set_cost_micro_usd(::std::option::Option::Some(200000))
                     .build()
                     .unwrap(),
@@ -524,7 +532,7 @@ mod put_usage_test {
         let mut http_response = ::aws_smithy_runtime_api::http::Response::try_from(::http_1x::response::Builder::new()
         .header("Content-Type", "application/json")
         .status(201)
-                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"u-1\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"model\":\"claude-opus-5-5\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"inputCostMicroUsd\":150,\"outputCostMicroUsd\":30000,\"cacheReadCostMicroUsd\":45000,\"cacheWrite5mCostMicroUsd\":0,\"cacheWrite1hCostMicroUsd\":174850,\"maxContext\":61000,\"totalInputTokens\":94030,\"buckets\":[{\"bucket\":1,\"turns\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\",\"receivedAt\":\"2026-11-24T11:00:01Z\",\"clockSkew\":false}"))
+                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"u-1\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"model\":\"claude-opus-5-5\",\"speed\":\"standard\",\"serviceTier\":\"standard\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:55:00Z\",\"turns\":3,\"apiRequestCount\":3,\"inputTokens\":30,\"outputTokens\":1200,\"cacheReadTokens\":90000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":4000,\"webSearchRequests\":2,\"webFetchRequests\":5,\"costMicroUsd\":250000,\"inputCostMicroUsd\":150,\"outputCostMicroUsd\":30000,\"cacheReadCostMicroUsd\":45000,\"cacheWrite5mCostMicroUsd\":0,\"cacheWrite1hCostMicroUsd\":174850,\"maxContext\":61000,\"peakTotalInputTokens\":61000,\"totalInputTokens\":94030,\"buckets\":[{\"bucket\":1,\"turns\":1,\"apiRequestCount\":1,\"costMicroUsd\":50000},{\"bucket\":2,\"turns\":2,\"apiRequestCount\":2,\"costMicroUsd\":200000}],\"sentAt\":\"2026-11-24T11:00:00Z\",\"receivedAt\":\"2026-11-24T11:00:01Z\",\"clockSkew\":false}"))
                     .unwrap()
                     ).unwrap();
         use ::aws_smithy_runtime_api::client::runtime_plugin::RuntimePlugin;
@@ -696,6 +704,16 @@ mod put_usage_test {
             parsed.total_input_tokens,
             expected_output.total_input_tokens,
             "Unexpected value for `total_input_tokens`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.api_request_count,
+            expected_output.api_request_count,
+            "Unexpected value for `api_request_count`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.peak_total_input_tokens,
+            expected_output.peak_total_input_tokens,
+            "Unexpected value for `peak_total_input_tokens`"
         );
     }
 
@@ -720,6 +738,7 @@ mod put_usage_test {
                 ::aws_smithy_types::DateTime::from_fractional_secs(1795514700, 0_f64),
             ))
             .set_turns(::std::option::Option::Some(1))
+            .set_api_request_count(::std::option::Option::Some(1))
             .set_input_tokens(::std::option::Option::Some(0))
             .set_output_tokens(::std::option::Option::Some(0))
             .set_cache_read_tokens(::std::option::Option::Some(9000000000))
@@ -729,11 +748,13 @@ mod put_usage_test {
             .set_web_fetch_requests(::std::option::Option::Some(6000000000))
             .set_cost_micro_usd(::std::option::Option::Some(0))
             .set_max_context(::std::option::Option::Some(1000000))
+            .set_peak_total_input_tokens(::std::option::Option::Some(1000000))
             .set_total_input_tokens(::std::option::Option::Some(9000000000))
             .set_buckets(::std::option::Option::Some(vec![
                 crate::types::UsageBucket::builder()
                     .set_bucket(::std::option::Option::Some(40))
                     .set_turns(::std::option::Option::Some(1))
+                    .set_api_request_count(::std::option::Option::Some(1))
                     .set_cost_micro_usd(::std::option::Option::Some(0))
                     .build()
                     .unwrap(),
@@ -751,7 +772,7 @@ mod put_usage_test {
         let mut http_response = ::aws_smithy_runtime_api::http::Response::try_from(::http_1x::response::Builder::new()
         .header("Content-Type", "application/json")
         .status(200)
-                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"u-2\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"model\":\"claude-opus-5-5\",\"agent\":\"Explore\",\"speed\":\"fast\",\"serviceTier\":\"priority\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:05:00Z\",\"turns\":1,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadTokens\":9000000000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":0,\"webSearchRequests\":0,\"webFetchRequests\":6000000000,\"costMicroUsd\":0,\"maxContext\":1000000,\"totalInputTokens\":9000000000,\"buckets\":[{\"bucket\":40,\"turns\":1,\"costMicroUsd\":0}],\"sentAt\":\"2026-11-24T11:00:00Z\",\"receivedAt\":\"2026-11-24T11:00:01Z\",\"clockSkew\":false}"))
+                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"u-2\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"model\":\"claude-opus-5-5\",\"agent\":\"Explore\",\"speed\":\"fast\",\"serviceTier\":\"priority\",\"fromAt\":\"2026-11-24T10:05:00Z\",\"toAt\":\"2026-11-24T10:05:00Z\",\"turns\":1,\"apiRequestCount\":1,\"inputTokens\":0,\"outputTokens\":0,\"cacheReadTokens\":9000000000,\"cacheWrite5mTokens\":0,\"cacheWrite1hTokens\":0,\"webSearchRequests\":0,\"webFetchRequests\":6000000000,\"costMicroUsd\":0,\"maxContext\":1000000,\"peakTotalInputTokens\":1000000,\"totalInputTokens\":9000000000,\"buckets\":[{\"bucket\":40,\"turns\":1,\"apiRequestCount\":1,\"costMicroUsd\":0}],\"sentAt\":\"2026-11-24T11:00:00Z\",\"receivedAt\":\"2026-11-24T11:00:01Z\",\"clockSkew\":false}"))
                     .unwrap()
                     ).unwrap();
         use ::aws_smithy_runtime_api::client::runtime_plugin::RuntimePlugin;
@@ -923,6 +944,16 @@ mod put_usage_test {
             parsed.total_input_tokens,
             expected_output.total_input_tokens,
             "Unexpected value for `total_input_tokens`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.api_request_count,
+            expected_output.api_request_count,
+            "Unexpected value for `api_request_count`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.peak_total_input_tokens,
+            expected_output.peak_total_input_tokens,
+            "Unexpected value for `peak_total_input_tokens`"
         );
     }
 }

@@ -11,7 +11,7 @@ test('#view=space で開くと、空間の画面を既定の割り当てで出�
   await expect(body(page)).toHaveAttribute('data-panes', 'space');
   await expect(body(page)).toHaveAttribute('data-sheet', 'shut');
   // 空間の既定の割り当て: X = モデル・Y = 役割・Z = 出力トークン・色 = 金額・大きさ = リクエスト数。
-  await expectSlots(page, 'model', 'role', 'cost', 'turns');
+  await expectSlots(page, 'model', 'role', 'cost', 'apiRequestCount');
   await expect(body(page)).toHaveAttribute('data-z', 'outputTokens');
   await expectCounts(page, SAMPLE.month);
   await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
@@ -67,7 +67,7 @@ test('空間の原点の丸は、点の後に描くので、その画素は丸�
 
 test('#view=space&align=xy で空間の X・Y をそろえ、原点の丸は辺が替わっても描かれる（console の誤りは 0）', async ({ page }) => {
   const problems = collectProblems(page);
-  await openReady(page, '/#view=space&x=cacheWriteTokens&y=maxContext&xscale=linear&align=xy');
+  await openReady(page, '/#view=space&x=cacheWriteTokens&y=peakTotalInputTokens&xscale=linear&align=xy');
   await expect(body(page)).toHaveAttribute('data-view', 'space');
   await expect(body(page)).toHaveAttribute('data-x-scale', 'linear');
   await expect(body(page)).toHaveAttribute('data-align', 'xy');
@@ -104,18 +104,18 @@ test('空間のカテゴリの軸に区画の帯を描き（data-bands）、引�
 // 割り当てが替わらない。
 test('空間の軸がみな数なら、区画の帯を描かない（data-bands は空）', async ({ page }) => {
   const problems = collectProblems(page);
-  await openReady(page, '/#view=space&x=cost&y=outputTokens&z=turns');
+  await openReady(page, '/#view=space&x=cost&y=outputTokens&z=apiRequestCount');
   await expect(body(page)).toHaveAttribute('data-x', 'cost');
   await expect(body(page)).toHaveAttribute('data-bands', '');
   expect(problems).toEqual([]);
 });
 
-test('#view=space&z=turns&x=role で、空間の割り当てが替わる', async ({ page }) => {
+test('#view=space&z=apiRequestCount&x=role で、空間の割り当てが替わる', async ({ page }) => {
   const problems = collectProblems(page);
-  await openReady(page, '/#view=space&z=turns&x=role');
+  await openReady(page, '/#view=space&z=apiRequestCount&x=role');
   await expect(body(page)).toHaveAttribute('data-view', 'space');
-  await expectSlots(page, 'role', 'role', 'cost', 'turns');
-  await expect(body(page)).toHaveAttribute('data-z', 'turns');
+  await expectSlots(page, 'role', 'role', 'cost', 'apiRequestCount');
+  await expect(body(page)).toHaveAttribute('data-z', 'apiRequestCount');
   await expectCounts(page, SAMPLE.month);
   await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
   expect(problems).toEqual([]);
@@ -142,7 +142,7 @@ test('散布図の軸がみな数なら、区画の帯を描かない（data-sca
 
 test('散布図で開くと、data-view は scatter で、data-z・data-selected・data-renderer は空（#x は散布図の割り当てに効く）', async ({ page }) => {
   const problems = collectProblems(page);
-  await openReady(page, '/#x=role&z=turns');
+  await openReady(page, '/#x=role&z=apiRequestCount');
   await expect(body(page)).toHaveAttribute('data-view', 'scatter');
   await expectSlots(page, 'role', 'cost', 'model', 'outputTokens');
   await expect(body(page)).toHaveAttribute('data-z', '');

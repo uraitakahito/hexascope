@@ -30,15 +30,15 @@ test('#days で初めの期間が替わり、読む期間と行の数が替わ�
 
 test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page }) => {
   const problems = collectProblems(page);
-  await openReady(page, '/#x=model&y=turns&color=role&size=cost');
-  await expectSlots(page, 'model', 'turns', 'role', 'cost');
+  await openReady(page, '/#x=model&y=apiRequestCount&color=role&size=cost');
+  await expectSlots(page, 'model', 'apiRequestCount', 'role', 'cost');
   // 期間は、既定の 31 日のまま。
   await expectCounts(page, SAMPLE.month);
 
   // 期間と欄を一緒に。
   await page.goto('about:blank');
-  await openReady(page, '/#days=7&x=actor&y=maxContext&color=key&size=inputTokens');
-  await expectSlots(page, 'actor', 'maxContext', 'key', 'inputTokens');
+  await openReady(page, '/#days=7&x=actor&y=peakTotalInputTokens&color=key&size=inputTokens');
+  await expectSlots(page, 'actor', 'peakTotalInputTokens', 'key', 'inputTokens');
   await expectCounts(page, SAMPLE.week);
 
   // 1 リクエストあたりの金額の欄（t-jyst）も、id で割り当てられ、既定は log。
@@ -46,6 +46,20 @@ test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page
   await openReady(page, '/#x=costPerResponse&y=cost');
   await expectSlots(page, 'costPerResponse', 'cost', 'model', 'outputTokens');
   await expect(body(page)).toHaveAttribute('data-x-scale', 'log');
+  expect(problems).toEqual([]);
+});
+
+test('名を替えた列の前の id（turns・maxContext）の URL は、今の列で開く（t-m4kv）', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#x=turns&y=maxContext&color=role&size=turns');
+  await expectSlots(page, 'apiRequestCount', 'peakTotalInputTokens', 'role', 'apiRequestCount');
+  await expectCounts(page, SAMPLE.month);
+
+  // 空間の既定の例の前の形（z=turns&size=turns）。
+  await page.goto('about:blank');
+  await openReady(page, '/#view=space&z=turns&size=maxContext');
+  await expect(body(page)).toHaveAttribute('data-z', 'apiRequestCount');
+  await expect(body(page)).toHaveAttribute('data-size', 'peakTotalInputTokens');
   expect(problems).toEqual([]);
 });
 
@@ -59,16 +73,16 @@ test('#xscale・#yscale・#zscale で軸の刻み方が替わり、欄の既定�
 
   // Y を等間隔に。欄の引数の前に書いても効く。
   await page.goto('about:blank');
-  await openReady(page, '/#yscale=linear&y=cost&x=maxContext&xscale=log');
-  await expectSlots(page, 'maxContext', 'cost', 'model', 'outputTokens');
+  await openReady(page, '/#yscale=linear&y=cost&x=peakTotalInputTokens&xscale=log');
+  await expectSlots(page, 'peakTotalInputTokens', 'cost', 'model', 'outputTokens');
   await expect(body(page)).toHaveAttribute('data-x-scale', 'log');
   await expect(body(page)).toHaveAttribute('data-y-scale', 'linear');
   await expectCounts(page, SAMPLE.month);
 
   // 空間の Z を等間隔に。知らない値（Log）は読み飛ばし、Y（役割）は数でないので空。
   await page.goto('about:blank');
-  await openReady(page, '/#view=space&zscale=linear&z=turns&yscale=Log');
-  await expect(body(page)).toHaveAttribute('data-z', 'turns');
+  await openReady(page, '/#view=space&zscale=linear&z=apiRequestCount&yscale=Log');
+  await expect(body(page)).toHaveAttribute('data-z', 'apiRequestCount');
   await expect(body(page)).toHaveAttribute('data-z-scale', 'linear');
   await expect(body(page)).toHaveAttribute('data-y-scale', '');
   expect(problems).toEqual([]);
@@ -108,8 +122,8 @@ test('#x・#y で金額の内訳の欄（cache 読みの金額・cache 書きの
 test('知らない名と値は読み飛ばし、そこは既定のまま', async ({ page }) => {
   const problems = collectProblems(page);
   // days=8 は選べない期間、y=nope は知らない欄、zoom は知らない名。読める x と size だけが替わる。
-  await openReady(page, '/#days=8&x=agent&y=nope&zoom=2&size=turns');
-  await expectSlots(page, 'agent', 'cost', 'model', 'turns');
+  await openReady(page, '/#days=8&x=agent&y=nope&zoom=2&size=apiRequestCount');
+  await expectSlots(page, 'agent', 'cost', 'model', 'apiRequestCount');
   await expectCounts(page, SAMPLE.month);
   expect(problems).toEqual([]);
 });

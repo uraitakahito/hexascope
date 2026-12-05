@@ -127,8 +127,8 @@
 | 出力トークン | `outputTokens` | 数 | log |
 | cache 読みトークン | `cacheReadTokens` | 数 | log |
 | cache 書きトークン | `cacheWriteTokens` | 数 | log |
-| リクエスト数 | `turns` | 数 | log。点の API リクエスト（model に頼みを 1 つ送り、レスポンスを 1 つ受けること）の数。人のプロンプトの数ではない |
-| 最大の total input tokens | `maxContext` | 数 | そのまま（等間隔）。total input tokens は、1 つの API リクエストで送った量（入力 ＋ cache 読み ＋ cache 書き。出力は入らない）。点の中で最も大きいリクエストの値を取る（点の中のリクエストの和ではない。和は金額に沿うが、この値は沿うとは限らない）。目盛りは下の「等間隔の軸の目盛り」 |
+| リクエスト数 | `apiRequestCount` | 数 | log。点の API リクエスト（model に頼みを 1 つ送り、レスポンスを 1 つ受けること）の数。人のプロンプトの数ではない |
+| 最大の total input tokens | `peakTotalInputTokens` | 数 | そのまま（等間隔）。total input tokens は、1 つの API リクエストで送った量（入力 ＋ cache 読み ＋ cache 書き。出力は入らない）。点の中で最も大きいリクエストの値を取る（点の中のリクエストの和ではない。和は金額に沿うが、この値は沿うとは限らない）。目盛りは下の「等間隔の軸の目盛り」 |
 | total input tokens の和 | `totalInputTokens` | 数 | log。点の中の API リクエストの total input tokens の和（castlist が行ごとに出した `totalInputTokens` を足す。castlist 2.4.0 から。前の castlist の行は値が無く、点も値が無い）。金額によく沿う量（読み直しの多いリクエストほど大きい）。castlist 2.4.0 は前に足した行にも和を出すので、1 つの答えの中で和の在る行と無い行は混じらない（混じると、和は在る行の分だけで、1 リクエストあたりは小さく出る） |
 | 1 リクエストあたりの total input tokens | `totalInputTokensPerRequest` | 数 | そのまま（等間隔。最大の total input tokens と見比べる）。点の total input tokens の和 ÷ 点のリクエスト数（束ねた後に割る比。値は castlist の和から出し、hexascope は値を持たない）。和の無い点は値が無い |
 
@@ -208,7 +208,7 @@ castlist は、同じアクター・同じ時・同じ種類の行を 2 つ以�
 ## 凡例の注と欄の説明
 
 - **大きさの凡例の注**: 大きさの欄が、束ねた点で足さない欄（frame の列の `agg` が `max`・`min`）なら、凡例の下に薄字で「点の中の最大（足した値ではない）」（`min` なら「最小」）と出す。使用量の答えでは「最大の total input tokens」がそれで、大きい点ほど金額が高い、とは限らない（金額はリクエスト数にも依る）。空間では、もう 1 行「遠い点ほど小さく描く」（遠近の縮み。下の「空間」）。
-- **欄の説明**: frame の列に `description`（[受け渡し](protocol.md) の「列」）が在れば、左の盤の欄の選び（選んだ欄の箱と、一覧の各欄）と大きさの凡例の名に指を乗せた時に出す。言語は欄の名と同じ引き方（今の言語・ほかの言語）。画面の訳の file は説明を持たない（意味を書くのは源）。使用量の答えでは、castlist の翻訳が `costPerResponse`・`turns`・`maxContext` に書く。
+- **欄の説明**: frame の列に `description`（[受け渡し](protocol.md) の「列」）が在れば、左の盤の欄の選び（選んだ欄の箱と、一覧の各欄）と大きさの凡例の名に指を乗せた時に出す。言語は欄の名と同じ引き方（今の言語・ほかの言語）。画面の訳の file は説明を持たない（意味を書くのは源）。使用量の答えでは、castlist の翻訳が `costPerResponse`・`apiRequestCount`・`peakTotalInputTokens` に書く。
 - **用語の項**: 左の盤の欄の名（X 軸・Y 軸・Z 軸・色・大きさ）の横の ℹ（名は「<置き場> の説明」）を押すと、選んだ欄の見せる名・説明（在れば）と、列の `term`（[受け渡し](protocol.md) の「列」）への link「用語集で読む ↗」と、開く先の host（`127.0.0.1:8808` など）を出す。`term` が無ければ「用語なし」（薄字）。右の盤（選んだ点）は、`term` の在る欄の値の下に同じ link と host を出す（無い欄は何も出さない）。link は新しい tab で開き、opener と referrer を渡さない（`window.open(url, "_blank", "noopener,noreferrer")`）。画面は URL の先を読まない（CSP は変わらない）。link の読み上げの名は「<欄の名> を用語集で読む」。ℹ の枠は、外を押すと閉じる（枠は画面と置き場ごと）。
 
 ## 手がかり
@@ -225,8 +225,8 @@ frame の手がかり（`hints`。[受け渡し](protocol.md) の「手がかり
 入口の URL の `#` の後ろに、初めの期間と画面と欄の割り当てと、時の窓と再生を書ける。その画面への link を、人に渡せる。
 
 ```text
-http://127.0.0.1:<port>/#days=7&x=model&y=cost&color=role&size=turns
-http://127.0.0.1:<port>/#view=space&z=turns&x=role
+http://127.0.0.1:<port>/#days=7&x=model&y=cost&color=role&size=apiRequestCount
+http://127.0.0.1:<port>/#view=space&z=apiRequestCount&x=role
 http://127.0.0.1:<port>/#y=cost&yscale=linear
 http://127.0.0.1:<port>/#x=inputTokens&y=outputTokens&xscale=linear&yscale=linear&align=xy
 http://127.0.0.1:<port>/#view=space&x=cacheReadCost&y=cacheWriteCost&z=cost&xscale=linear&yscale=linear&align=xy
@@ -243,7 +243,8 @@ http://127.0.0.1:<port>/#source=ci-runs&days=7
 | `y` | Y 軸の欄の id（同じく） | 散布図は `cost`、空間は `role` |
 | `z` | 空間の Z 軸の欄の id（散布図には Z が無いので、`view` に依らず空間の割り当てに効く） | `outputTokens` |
 | `color` | 色の欄の id（同じく） | 散布図は `model`、空間は `cost` |
-| `size` | 大きさの欄の id（同じく） | 散布図は `outputTokens`、空間は `turns` |
+| `size` | 大きさの欄の id（同じく） | 散布図は `outputTokens`、空間は `apiRequestCount` |
+| （名を替えた欄） | `x`・`y`・`z`・`color`・`size` に、castlist の名替え（castlist 2.5.0・hexascope の次の版。t-m4kv）の前の id を書いた URL（`turns`・`maxContext`）は、今の id（`apiRequestCount`・`peakTotalInputTokens`）で読む（前の URL の link を開けるよう、ずっと残す） | — |
 | `xscale`・`yscale` | X・Y 軸の刻み方。`log`・`linear`（等間隔）。`x`・`y` と同じく、`view` で開く画面の割り当てに効く。欄が決まった後に当てるので、`x`・`y` の前に書いても効く。数でない欄の軸には効かない | 欄の既定（下の「軸の刻み方」） |
 | `zscale` | 空間の Z 軸の刻み方（同じく。`z` と同じく、`view` に依らず空間に効く） | 欄の既定 |
 | `align` | そろえる軸のチェック（上の「欄」の「そろえる軸」）。チェックする軸の字（`xy`・`xz`・`xyz` など。空の `align=` はどれもチェックしない）。`xscale` と同じく、`view` で開く画面に効く（`#view=space&align=xy` は空間に効く。散布図では `z` を読み飛ばす）。欄の前に書いても効く。知らない字は読み飛ばす。渡すと「人が選んだ」とみなし、答えで既定に戻さない（そろえられない軸の字は、印として持ち、灰で効かない） | 既定（そろえられる組の軸をみなチェックし、潰れる軸は外す） |

@@ -130,8 +130,8 @@ dim-input-tokens = Input tokens
 dim-output-tokens = Output tokens
 dim-cache-read-tokens = Cache read tokens
 dim-cache-write-tokens = Cache write tokens
-dim-turns = Requests
-dim-max-context = Max total input tokens
+dim-api-request-count = Requests
+dim-peak-total-input-tokens = Max total input tokens
 dim-total-input-tokens = Sum of total input tokens
 dim-total-input-tokens-per-request = Total input tokens per request
 name-none = (none)
@@ -155,7 +155,7 @@ point-hover =
     { $time }
     { $model } · { $agent }
     { $actor } · { $role } · { $key }
-    { $cost } · requests { $turns } · { $cost-per-response }/request
+    { $cost } · requests { $api-request-count } · { $cost-per-response }/request
     In { $input } · Out { $output }
     Cache read { $cache-read } · write { $cache-write }
     Cost: cache read { $cost-cache-read } · write { $cost-cache-write } · out { $cost-output } · in { $cost-input }

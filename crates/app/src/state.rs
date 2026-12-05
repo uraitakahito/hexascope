@@ -252,6 +252,21 @@ fn fit(view: &View, id: &mut String, (default, role): (&str, Role)) -> bool {
     }
 }
 
+/// 名を替えた列の、前の id と今の id（castlist の名替え。t-m4kv）。前の URL（`#x=turns`・`#z=maxContext` など）の欄の引数を、
+/// 今の id で読む。前の URL を開けるように、ずっと残す。
+const RENAMED: [(&str, &str); 2] = [
+    ("turns", "apiRequestCount"),
+    ("maxContext", "peakTotalInputTokens"),
+];
+
+/// URL の欄の id を、名を替えた列なら今の id にする（[`RENAMED`]）。ほかの id はそのまま。
+fn renamed(id: &str) -> &str {
+    RENAMED
+        .iter()
+        .find(|(old, _)| *old == id)
+        .map_or(id, |(_, new)| new)
+}
+
 /// `view` の選び（[`View::choices`]）に在る列の id か。
 fn chosen(view: &View, id: &str) -> bool {
     view.choices().iter().any(|c| view.fields()[*c].name == id)
@@ -399,7 +414,7 @@ impl SpaceSlots {
         ("role", Role::Dimension),
         ("outputTokens", Role::Measure),
         ("cost", Role::Measure),
-        ("turns", Role::Measure),
+        ("apiRequestCount", Role::Measure),
     ];
 
     /// 3 つの軸の列と刻み方（`view` の列。frame に無い id は、無い列の軸）。
@@ -478,9 +493,10 @@ pub struct Start {
 }
 
 impl Start {
-    /// URL の `#` から後ろの字（`#days=7&view=space&x=model&y=cost&z=turns&color=role&size=turns`。頭の `#` は、
+    /// URL の `#` から後ろの字（`#days=7&view=space&x=model&y=cost&z=apiRequestCount&color=role&size=apiRequestCount`。頭の `#` は、
     /// 在っても無くてもよい）を読む。`days` は期間の日の数（7・31・90・365）、`view` は開く画面の id（`scatter`・`space`）、
-    /// `x`・`y`・`z`・`color`・`size` は欄の id（`view` の選び（[`View::choices`]）に在る列の id。無い id は知らない値）。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
+    /// `x`・`y`・`z`・`color`・`size` は欄の id（`view` の選び（[`View::choices`]）に在る列の id。無い id は知らない値。名を替えた
+    /// 列の前の id は、今の id で読む（[`RENAMED`]））。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
     /// （並びは問わない）。`z` は、空間の割り当てに効く（散布図には Z が無い）。`xscale`・`yscale`・`zscale` は軸の刻み方の
     /// id（`log`・`linear`）で、欄の引数と同じ画面に効く。欄が決まった後に当てる（`#yscale=linear&y=cost` のように前に
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
@@ -583,6 +599,7 @@ impl Start {
                 "z" => 4,
                 _ => continue,
             };
+            let value = renamed(value);
             if chosen(view, value) {
                 dims[at] = Some(value);
             }
@@ -1317,7 +1334,7 @@ mod tests {
                 x: "model".into(),
                 y: "cost".into(),
                 color: "role".into(),
-                size: "turns".into(),
+                size: "apiRequestCount".into(),
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             },
@@ -1328,12 +1345,18 @@ mod tests {
             ..Start::default()
         };
         assert_eq!(
-            Start::parse("#days=7&x=model&y=cost&color=role&size=turns", usage()),
+            Start::parse(
+                "#days=7&x=model&y=cost&color=role&size=apiRequestCount",
+                usage()
+            ),
             all
         );
         // 頭の `#` は無くてもよい。並びは問わない。
         assert_eq!(
-            Start::parse("size=turns&color=role&y=cost&x=model&days=7", usage()),
+            Start::parse(
+                "size=apiRequestCount&color=role&y=cost&x=model&days=7",
+                usage()
+            ),
             all
         );
         // 在る引数だけが替わり、ほかは既定のまま。
@@ -1418,12 +1441,15 @@ mod tests {
         }
         // 読めない物が混じっていても、読める物は読む。
         assert_eq!(
-            Start::parse("#days=8&x=model&nope=1&&y=nope&size=turns&color", usage()),
+            Start::parse(
+                "#days=8&x=model&nope=1&&y=nope&size=apiRequestCount&color",
+                usage()
+            ),
             Start {
                 period: Period::Month,
                 slots: Slots {
                     x: "model".into(),
-                    size: "turns".into(),
+                    size: "apiRequestCount".into(),
                     ..Slots::default()
                 },
                 pinned: Pinned {
@@ -1512,7 +1538,7 @@ mod tests {
                 y: "role".into(),
                 z: "outputTokens".into(),
                 color: "cost".into(),
-                size: "turns".into(),
+                size: "apiRequestCount".into(),
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             }
@@ -1554,7 +1580,7 @@ mod tests {
             ..space(SpaceSlots {
                 x: "role".into(),
                 y: "actor".into(),
-                z: "turns".into(),
+                z: "apiRequestCount".into(),
                 color: "model".into(),
                 size: "cost".into(),
                 spacing: Spacings::default(),
@@ -1562,9 +1588,9 @@ mod tests {
             })
         };
         for hash in [
-            "#view=space&x=role&y=actor&z=turns&color=model&size=cost",
-            "#x=role&y=actor&z=turns&color=model&size=cost&view=space",
-            "size=cost&color=model&view=space&z=turns&y=actor&x=role",
+            "#view=space&x=role&y=actor&z=apiRequestCount&color=model&size=cost",
+            "#x=role&y=actor&z=apiRequestCount&color=model&size=cost&view=space",
+            "size=cost&color=model&view=space&z=apiRequestCount&y=actor&x=role",
         ] {
             let start = Start::parse(hash, usage());
             assert_eq!(start, want, "{hash}");
@@ -1572,14 +1598,14 @@ mod tests {
         }
         // 散布図で開くなら、x などは散布図の割り当てに効く。z は空間の割り当て（散布図に Z は無い）。
         assert_eq!(
-            Start::parse("#view=scatter&x=role&z=turns", usage()),
+            Start::parse("#view=scatter&x=role&z=apiRequestCount", usage()),
             Start {
                 slots: Slots {
                     x: "role".into(),
                     ..Slots::default()
                 },
                 space: SpaceSlots {
-                    z: "turns".into(),
+                    z: "apiRequestCount".into(),
                     ..SpaceSlots::default()
                 },
                 pinned: Pinned {
@@ -1590,10 +1616,10 @@ mod tests {
             }
         );
         // 期間とも一緒に書ける。
-        let start = Start::parse("#days=90&view=space&z=maxContext", usage());
+        let start = Start::parse("#days=90&view=space&z=peakTotalInputTokens", usage());
         assert_eq!(start.period, Period::Quarter);
         assert_eq!(start.screen, Screen::Space);
-        assert_eq!(start.space.z, "maxContext");
+        assert_eq!(start.space.z, "peakTotalInputTokens");
     }
 
     #[test]
@@ -1610,16 +1636,16 @@ mod tests {
         s.set(2, usage(), "model", Spacing::Log);
         assert_eq!(s, Spacings::default());
         // 最大の total input tokens（既定は等間隔）は、log を選べる。
-        s.set(2, usage(), "maxContext", Spacing::Log);
+        s.set(2, usage(), "peakTotalInputTokens", Spacing::Log);
         assert_eq!(
-            s.axis(2, usage(), "maxContext"),
-            usage().axis(("maxContext", Spacing::Log))
+            s.axis(2, usage(), "peakTotalInputTokens"),
+            usage().axis(("peakTotalInputTokens", Spacing::Log))
         );
         s.clear(2);
         assert_eq!(s, Spacings::default());
         // 選んだ後に軸の欄が数でない欄になれば、その軸は欄の既定（選びの log が残っていても使わない）。
-        s.set(1, usage(), "maxContext", Spacing::Log);
-        assert_eq!(s.of(1, usage(), "maxContext"), Spacing::Log);
+        s.set(1, usage(), "peakTotalInputTokens", Spacing::Log);
+        assert_eq!(s.of(1, usage(), "peakTotalInputTokens"), Spacing::Log);
         assert_eq!(s.of(1, usage(), "model"), Spacing::Linear);
         assert_eq!(s.of(1, usage(), "time"), Spacing::Linear);
         assert!(!usage().log(s.axis(1, usage(), "model")));
@@ -1628,6 +1654,29 @@ mod tests {
         s.set(3, usage(), "cost", Spacing::Linear);
         s.clear(3);
         assert_eq!(s.of(3, usage(), "cost"), Spacing::Log);
+    }
+
+    #[test]
+    fn hash_の名を替えた列の前の_id_は_今の_id_で読む() {
+        // castlist の名替え（t-m4kv）の前の URL: turns と maxContext。
+        let start = Start::parse(
+            "#x=turns&y=maxContext&xscale=log&color=turns&size=maxContext",
+            usage(),
+        );
+        assert_eq!(start.slots.x, "apiRequestCount");
+        assert_eq!(start.slots.y, "peakTotalInputTokens");
+        assert_eq!(start.slots.color, "apiRequestCount");
+        assert_eq!(start.slots.size, "peakTotalInputTokens");
+        assert_eq!(
+            start.slots.x_axis(usage()),
+            usage().axis(("apiRequestCount", Spacing::Log))
+        );
+        let start = Start::parse("#view=space&z=turns&size=turns", usage());
+        assert_eq!(start.space.z, "apiRequestCount");
+        assert_eq!(start.space.size, "apiRequestCount");
+        // 今の id はそのまま、知らない id は読み飛ばす（大文字の違いも知らない id）。
+        let start = Start::parse("#view=space&z=Turns", usage());
+        assert_ne!(start.space.z, "Turns");
     }
 
     #[test]
@@ -1646,20 +1695,20 @@ mod tests {
             );
         }
         // 欄をリクエスト数にして等間隔。X（時刻）は数でないので、xscale は効かない。
-        let start = Start::parse("#xscale=log&yscale=linear&y=turns", usage());
+        let start = Start::parse("#xscale=log&yscale=linear&y=apiRequestCount", usage());
         assert_eq!(
             start.slots.y_axis(usage()),
-            usage().axis(("turns", Spacing::Linear))
+            usage().axis(("apiRequestCount", Spacing::Linear))
         );
         assert_eq!(
             start.slots.x_axis(usage()),
             usage().axis(("time", Spacing::Linear))
         );
         // 最大の total input tokens を log に。
-        let start = Start::parse("#x=maxContext&xscale=log", usage());
+        let start = Start::parse("#x=peakTotalInputTokens&xscale=log", usage());
         assert_eq!(
             start.slots.x_axis(usage()),
-            usage().axis(("maxContext", Spacing::Log))
+            usage().axis(("peakTotalInputTokens", Spacing::Log))
         );
         // 空間で開けば、xscale・yscale は空間の割り当てに効き、zscale は空間の Z に効く（並びを問わない）。
         for hash in [
@@ -1811,7 +1860,10 @@ mod tests {
             Start::parse("#view=space&view=scatter", usage()).screen,
             Screen::Scatter
         );
-        assert_eq!(Start::parse("#z=turns&z=nope", usage()).space.z, "turns");
+        assert_eq!(
+            Start::parse("#z=apiRequestCount&z=nope", usage()).space.z,
+            "apiRequestCount"
+        );
         let start = Start::parse("#view=nope&x=role", usage());
         assert_eq!(start.screen, Screen::Scatter);
         assert_eq!(start.slots.x, "role");
@@ -1829,7 +1881,7 @@ mod tests {
                 "t": ["2026-11-01T00:00:00Z", t], "actor": [0, 1], "model": [0, 1], "role": [0, 0],
                 "key": [0, 0], "agent": [0, 1], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
                 "outputTokens": [0, 0], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0], "cacheReadCostMicroUsd": [0, 0], "cacheWriteCostMicroUsd": [0, 0], "outputCostMicroUsd": [0, 0], "inputCostMicroUsd": [0, 0],
-                "turns": [1, 1], "maxContext": [0, 0]
+                "apiRequestCount": [1, 1], "peakTotalInputTokens": [0, 0]
             }
         });
         serde_json::from_value(body).unwrap()
@@ -2001,7 +2053,7 @@ mod tests {
                 "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
                 "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
                 "cacheWriteTokens": [], "cacheReadCostMicroUsd": [], "cacheWriteCostMicroUsd": [],
-                "outputCostMicroUsd": [], "inputCostMicroUsd": [], "turns": [], "maxContext": []
+                "outputCostMicroUsd": [], "inputCostMicroUsd": [], "apiRequestCount": [], "peakTotalInputTokens": []
             }
         }"#;
         assert_eq!(read(200, rows).map(|f| f.as_of), Err(Failure::Unreadable));
@@ -2238,7 +2290,7 @@ mod tests {
         assert!(slots.hint(usage(), &hints.space, [false, true, false, false]));
         assert_eq!(
             [slots.x, slots.y, slots.color, slots.size],
-            ["model", "cost", "cost", "turns"].map(str::to_owned)
+            ["model", "cost", "cost", "apiRequestCount"].map(str::to_owned)
         );
     }
 

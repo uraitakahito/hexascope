@@ -1155,7 +1155,7 @@ mod tests {
         output_cost_micro_usd: i64,
         input_cost_micro_usd: i64,
         turns: i64,
-        max_context: i64,
+        peak_total_input_tokens: i64,
     }
 
     /// 答えを使用量の frame にして束ねた点（[`points_of`] の形）。
@@ -1229,8 +1229,8 @@ mod tests {
             a.rows.cache_write_cost_micro_usd.push(write);
             a.rows.output_cost_micro_usd.push(output);
             a.rows.input_cost_micro_usd.push(input);
-            a.rows.turns.push(r.turns);
-            a.rows.max_context.push(r.context);
+            a.rows.api_request_count.push(r.turns);
+            a.rows.peak_total_input_tokens.push(r.context);
         }
         a
     }
@@ -1266,8 +1266,8 @@ mod tests {
                 cache_write_cost_micro_usd: micro("cacheWriteCost", i),
                 output_cost_micro_usd: micro("outputCost", i),
                 input_cost_micro_usd: micro("inputCost", i),
-                turns: count("turns", i),
-                max_context: count("maxContext", i),
+                turns: count("apiRequestCount", i),
+                peak_total_input_tokens: count("peakTotalInputTokens", i),
             })
             .collect()
     }
@@ -1277,7 +1277,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ席_時の枠_モデル_agent_type_の行をまとめ_数は足し_文脈は大きい方_時刻は遅い方() {
+    fn 同じ席_時の枠_モデル_agent_type_の行をまとめ_数は足し_peak_は大きい方_時刻は遅い方() {
         let full = R {
             cost: 100,
             input: 1,
@@ -1357,7 +1357,7 @@ mod tests {
                 output_cost_micro_usd: 60,
                 input_cost_micro_usd: 30,
                 turns: 4,
-                max_context: 900,
+                peak_total_input_tokens: 900,
             }
         );
         assert_eq!(points[1].t_ms, ms("2026-11-22T10:10:00Z"));
@@ -1418,7 +1418,7 @@ mod tests {
             },
         ]);
         // 3 行目だけ、数の列が 1 つ足りない。
-        a.rows.turns.pop();
+        a.rows.api_request_count.pop();
         let points = merge(&a);
         assert_eq!(points.len(), 1, "{points:#?}");
         assert_eq!(points[0].actor, 0);
@@ -1483,7 +1483,7 @@ mod tests {
     }
 
     #[test]
-    fn 座標_時刻は_unix_の秒_log_の欄は_log10_で_0_と負は下の端_文脈はそのまま() {
+    fn 座標_時刻は_unix_の秒_log_の欄は_log10_で_0_と負は下の端_peak_はそのまま() {
         let a = answer(&[
             R {
                 t: "2026-11-22T10:05:00Z",
@@ -1547,11 +1547,11 @@ mod tests {
         close(view.value("outputTokens", 0), 3.0);
         close(view.value("cacheReadTokens", 0), 1.0);
         close(view.value("cacheWriteTokens", 0), 2.0);
-        close(view.value("turns", 0), 0.0);
-        close(view.value("turns", 1), 0.0);
+        close(view.value("apiRequestCount", 0), 0.0);
+        close(view.value("apiRequestCount", 1), 0.0);
         // 最大の total input tokens は log にしない。
-        close(view.value("maxContext", 0), 61_000.0);
-        close(view.value("maxContext", 1), 0.0);
+        close(view.value("peakTotalInputTokens", 0), 61_000.0);
+        close(view.value("peakTotalInputTokens", 1), 0.0);
     }
 
     #[test]
@@ -1580,13 +1580,13 @@ mod tests {
         let (lo, hi) = view.range("cost");
         close(lo, 0.0);
         close(hi, 2.0);
-        assert_eq!(view.range("maxContext"), (100.0, 300.0));
+        assert_eq!(view.range("peakTotalInputTokens"), (100.0, 300.0));
         // どの点も同じ値（リクエスト数は、どれも 1 → 0.0）。
-        assert_eq!(view.range("turns"), (-0.5, 0.5));
+        assert_eq!(view.range("apiRequestCount"), (-0.5, 0.5));
         let t = ms(BASE.t) as f64 / 1000.0;
         assert_eq!(view.range("time"), (t - 0.5, t + 0.5));
         let empty = View::of_answer(&Answer::default());
-        for dim in ["time", "cost", "maxContext"] {
+        for dim in ["time", "cost", "peakTotalInputTokens"] {
             assert_eq!(empty.range(dim), (0.0, 1.0), "{dim:?}");
         }
         // カテゴリが 1 つも無い時も、幅を持つ。
@@ -1690,10 +1690,10 @@ mod tests {
         // 数: 座標は log10。
         assert_eq!(view.tick("outputTokens", 12_000f64.log10()), "12k");
         assert_eq!(view.tick("cacheReadTokens", 3.4e6f64.log10()), "3.4M");
-        assert_eq!(view.tick("turns", 0.0), "1");
+        assert_eq!(view.tick("apiRequestCount", 0.0), "1");
         // 最大の total input tokens: 座標はそのまま。
-        assert_eq!(view.tick("maxContext", 61_000.0), "61k");
-        assert_eq!(view.tick("maxContext", 0.0), "0");
+        assert_eq!(view.tick("peakTotalInputTokens", 61_000.0), "61k");
+        assert_eq!(view.tick("peakTotalInputTokens", 0.0), "0");
     }
 
     #[test]
@@ -1736,13 +1736,13 @@ mod tests {
         }
         assert_eq!(view.color("key", 7), PALETTE[0]);
         // 数の欄: いちばん小さい点が低い方の端、いちばん大きい点が高い方の端。
-        assert_eq!(view.color("maxContext", 0), ramp(0.0));
-        assert_eq!(view.color("maxContext", 7), ramp(1.0));
+        assert_eq!(view.color("peakTotalInputTokens", 0), ramp(0.0));
+        assert_eq!(view.color("peakTotalInputTokens", 7), ramp(1.0));
         // 金額は log の座標の内の位置（$100 から $0.00001 → 下の端 $0.001 まで）。
         assert_eq!(view.color("cost", 0), ramp(1.0));
         assert_eq!(view.color("cost", 7), ramp(0.0));
         // 幅の無い欄（どの点も同じ値）は、真ん中。
-        assert_eq!(view.color("turns", 3), ramp(0.5));
+        assert_eq!(view.color("apiRequestCount", 3), ramp(0.5));
     }
 
     #[test]
@@ -1770,7 +1770,7 @@ mod tests {
         assert_eq!(view.radius("outputTokens", 1), radius(0.5));
         assert_eq!(view.radius("outputTokens", 2), RADIUS_MAX);
         // 幅の無い欄は、真ん中。
-        assert_eq!(view.radius("turns", 0), radius(0.5));
+        assert_eq!(view.radius("apiRequestCount", 0), radius(0.5));
         for i in 0..3 {
             let r = view.radius("time", i);
             assert!((RADIUS_MIN..=RADIUS_MAX).contains(&r), "{r}");
@@ -1821,7 +1821,7 @@ mod tests {
         let linear = ("costPerResponse", Spacing::Linear);
         close(view.value(linear, 0), 0.2);
         close(view.value(linear, 3), 0.0);
-        // 点の字は小数 3 桁（0.001 ドルより小さければ 4 桁）。回が 0 なら「—」。
+        // 点の字は小数 3 桁（0.001 ドルより小さければ 4 桁）。リクエスト数が 0 なら「—」。
         assert_eq!(view.text("costPerResponse", 0), "$0.200");
         assert_eq!(view.text("costPerResponse", 1), "$0.0005");
         assert_eq!(view.text("costPerResponse", 3), "—");
@@ -1915,12 +1915,15 @@ mod tests {
         assert_eq!(view.text("outputTokens", 0), "999");
         assert_eq!(view.text("cacheReadTokens", 0), "0");
         assert_eq!(view.text("cacheWriteTokens", 0), "1,000");
-        assert_eq!(view.text("turns", 0), "3");
-        assert_eq!(view.text("maxContext", 0), "61,000");
+        assert_eq!(view.text("apiRequestCount", 0), "3");
+        assert_eq!(view.text("peakTotalInputTokens", 0), "61,000");
         // 凡例の両端: カテゴリは並びの初めと終わりの名、ほかは幅の両端の目盛りの字。
         assert_eq!(view.ends("model"), ("m-big".to_owned(), "m1".to_owned()));
         assert_eq!(view.ends("cost"), ("$0.001".to_owned(), "$12".to_owned()));
-        assert_eq!(view.ends("maxContext"), ("0".to_owned(), "61k".to_owned()));
+        assert_eq!(
+            view.ends("peakTotalInputTokens"),
+            ("0".to_owned(), "61k".to_owned())
+        );
         assert_eq!(
             view.ends("time"),
             ("11-22 10:05".to_owned(), "11-23 00:00".to_owned())
@@ -2089,8 +2092,8 @@ mod tests {
         let view = View::of_answer(&answer(&[BASE]));
         // log の欄は答える（下の log_marks の試験）。等間隔の数の欄（最大の total input tokens）は、図の既定の刻みに任せる。
         assert!(view.marks("cost", -3.0, 2.0).is_some());
-        assert!(view.marks("turns", 0.0, 2.0).is_some());
-        assert_eq!(view.marks("maxContext", 0.0, 200_000.0), None);
+        assert!(view.marks("apiRequestCount", 0.0, 2.0).is_some());
+        assert_eq!(view.marks("peakTotalInputTokens", 0.0, 200_000.0), None);
         // 幅が無い・逆さ・数でない時は、置かない（図に任せる）。
         assert_eq!(view.marks("time", 5.0, 5.0), None);
         assert_eq!(view.marks("time", 9.0, 1.0), None);
@@ -2207,7 +2210,7 @@ mod tests {
         assert!(view.labelled("cost", 3f64.log10(), 0.0, 0.9));
         // 図に任せる幅（2 倍から 2.5 倍）・等間隔の数・時刻の欄は、いつも書く。
         assert!(view.labelled("cost", 0.35, 0.30, 0.40));
-        assert!(view.labelled("maxContext", 12_345.0, 0.0, 200_000.0));
+        assert!(view.labelled("peakTotalInputTokens", 12_345.0, 0.0, 200_000.0));
         assert!(view.labelled("time", 1.5, 0.0, 9.0));
     }
 
@@ -2247,9 +2250,12 @@ mod tests {
         assert_eq!(view.range(log), (COST_FLOOR.log10(), 20f64.log10()));
         assert_eq!(view.range("cost"), view.range(log));
         // リクエスト数（既定は log）も等間隔にできる。0 は 0 の所。
-        assert_eq!(view.range(("turns", Spacing::Linear)), (0.0, 40.0));
+        assert_eq!(
+            view.range(("apiRequestCount", Spacing::Linear)),
+            (0.0, 40.0)
+        );
         // 最大の total input tokens（既定は等間隔）を log にすると、1 より小さい値は 1 の端に寄る。
-        let context = ("maxContext", Spacing::Log);
+        let context = ("peakTotalInputTokens", Spacing::Log);
         assert_eq!(view.value(context, 0), 0.0);
         // 字: 等間隔の座標は値そのもの、log は 10 の冪。
         assert_eq!(view.tick(linear, 10.0), "$10");
@@ -2558,8 +2564,8 @@ mod tests {
                 "outputTokens",
                 "cacheReadTokens",
                 "cacheWriteTokens",
-                "turns",
-                "maxContext",
+                "apiRequestCount",
+                "peakTotalInputTokens",
                 "totalInputTokens",
                 "totalInputTokensPerRequest",
             ]
@@ -2622,9 +2628,14 @@ mod tests {
             ("outputTokens", Kind::Number, true, tokens),
             ("cacheReadTokens", Kind::Number, true, tokens),
             ("cacheWriteTokens", Kind::Number, true, tokens),
-            ("turns", Kind::Number, true, Some(Unit::Ucum("{turn}"))),
+            (
+                "apiRequestCount",
+                Kind::Number,
+                true,
+                Some(Unit::Ucum("{request}")),
+            ),
             // 最大の total input tokens は、裾が長くないので log にしない。
-            ("maxContext", Kind::Number, false, tokens),
+            ("peakTotalInputTokens", Kind::Number, false, tokens),
             // total input tokens の和は、ほかのトークンの和と同じく log。1 リクエストあたりは、最大と比べるので等間隔。
             ("totalInputTokens", Kind::Number, true, tokens),
             ("totalInputTokensPerRequest", Kind::Number, false, tokens),
@@ -2651,7 +2662,7 @@ mod tests {
         // 軸の座標が log なのは、数の欄で刻み方が log の時だけ。
         assert!(view.log(("cost", Spacing::Log)));
         assert!(!view.log(("cost", Spacing::Linear)));
-        assert!(view.log(("maxContext", Spacing::Log)));
+        assert!(view.log(("peakTotalInputTokens", Spacing::Log)));
         assert!(!view.log(("time", Spacing::Log)));
         assert!(!view.log(("model", Spacing::Log)));
         // 無い列: 種類も単位も無く、軸は無い列の番号の等間隔。

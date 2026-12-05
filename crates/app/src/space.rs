@@ -1192,7 +1192,7 @@ mod tests {
                 "t": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"], "actor": [0, 1], "model": [0, 0],
                 "role": [0, 0], "key": [0, 0], "agent": [0, 0], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
                 "outputTokens": [10, 20], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0], "cacheReadCostMicroUsd": [0, 0], "cacheWriteCostMicroUsd": [0, 0], "outputCostMicroUsd": [0, 0], "inputCostMicroUsd": [0, 0],
-                "turns": [1, 2], "maxContext": [0, 0]
+                "apiRequestCount": [1, 2], "peakTotalInputTokens": [0, 0]
             }
         });
         serde_json::from_value(body).unwrap()
@@ -1249,7 +1249,7 @@ mod tests {
         assert!(fresh(&mut room), "新しい答えの後の初めの枚");
         assert!(!fresh(&mut room), "新しい答えの後の 2 枚目");
         // 割り当ての替わり: 送る。
-        room.slots.z = "turns".to_owned();
+        room.slots.z = "apiRequestCount".to_owned();
         room.reassigned();
         assert!(fresh(&mut room), "割り当てを替えた後の初めの枚");
         assert!(!fresh(&mut room), "割り当てを替えた後の 2 枚目");
