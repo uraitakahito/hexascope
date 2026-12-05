@@ -81,7 +81,7 @@ test('#view=space&align=xy で空間の X・Y をそろえ、原点の丸は辺�
   expect(problems).toEqual([]);
 });
 
-test('空間のカテゴリの軸に区画の帯を描き（data-bands）、引いて回しても替わらない。数の軸だけなら描かない', async ({ page }) => {
+test('空間のカテゴリの軸に区画の帯を描き（data-bands）、引いて回しても替わらない', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/#view=space&x=model&y=agent');
   await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
@@ -97,8 +97,15 @@ test('空間のカテゴリの軸に区画の帯を描き（data-bands）、引�
   await page.mouse.up();
   await expect(body(page)).not.toHaveAttribute('data-origin', before!);
   await expect(body(page)).toHaveAttribute('data-bands', 'xy');
+  expect(problems).toEqual([]);
+});
 
+// 別の試験にする: 同じ頁で `#` だけを替える goto は、頁を読み直さない（画面は `#` を開いた時にしか読まない）ので、
+// 割り当てが替わらない。
+test('空間の軸がみな数なら、区画の帯を描かない（data-bands は空）', async ({ page }) => {
+  const problems = collectProblems(page);
   await openReady(page, '/#view=space&x=cost&y=outputTokens&z=turns');
+  await expect(body(page)).toHaveAttribute('data-x', 'cost');
   await expect(body(page)).toHaveAttribute('data-bands', '');
   expect(problems).toEqual([]);
 });
