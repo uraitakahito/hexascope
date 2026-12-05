@@ -33,7 +33,7 @@ pub mod view;
 pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
-pub use bridge::usage_frame;
+pub use bridge::{Event, Events, events_frame, usage_frame};
 pub use dim::{Axis, Kind, Spacing, Unit};
 pub use frame::{Frame, FrameError};
 pub use points::{Merged, MergedColumn};

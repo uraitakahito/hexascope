@@ -47,6 +47,7 @@
       "type": "string",
       "role": "dimension",
       "key": true,
+      "entity": "actor",
       "hidden": true
     },
     {
@@ -338,6 +339,29 @@
     "views": [
       "scatter",
       "space"
+    ],
+    "joined": [
+      {
+        "id": "usage-events",
+        "label": {
+          "ja": "席ごとの使用量と出来事",
+          "en": "Usage and events by seat"
+        },
+        "tables": [
+          {
+            "source": "castlist",
+            "table": "usage"
+          },
+          {
+            "source": "castlist",
+            "table": "events"
+          }
+        ],
+        "on": "actor",
+        "require": {
+          "left": 0
+        }
+      }
     ]
   }
 }

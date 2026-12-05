@@ -61,6 +61,18 @@ pub const MAX_WAITING: usize = 4;
 /// 1 度に聞ける期間の上限（日）。うるう年の 1 年。越える問いは 400（窓は多くて 12 個）。
 pub const MAX_RANGE_DAYS: i64 = 366;
 
+/// 出来事の表（`?table=events`）の 1 頁の数。
+pub const EVENTS_PAGE_SIZE: i32 = 1000;
+
+/// 出来事の表で、1 つの問いで読む頁の上限。
+pub const EVENTS_MAX_PAGES: usize = 20;
+
+/// 出来事の表の行の上限。
+pub const EVENTS_MAX_ROWS: usize = 20_000;
+
+/// 出来事の表を読む全体（並んで待つ時間も含む）にかけてよい長さ。
+pub const EVENTS_BUDGET: Duration = Duration::from_secs(5);
+
 /// 読む順を待つのを、断った訳。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {

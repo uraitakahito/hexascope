@@ -79,6 +79,18 @@ fn bad_gateway(
     message
 }
 
+/// 源の一覧の castlist の項: 表の一覧 `tables`（使用量が既定の表、出来事が 2 つ目）を持つ。
+fn castlist() -> Value {
+    json!({
+        "name": "castlist",
+        "kind": "builtin",
+        "tables": [
+            {"name": "usage", "label": {"ja": "使用量", "en": "Usage"}},
+            {"name": "events", "label": {"ja": "出来事", "en": "Events"}},
+        ],
+    })
+}
+
 #[tokio::test]
 async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞く先の_url_は出さない() {
     let (status, headers, body) = send(
@@ -96,11 +108,11 @@ async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞�
     );
     assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
     let got: Value = serde_json::from_str(&body).unwrap();
-    // castlist が先で、外の源は書いた順。
+    // castlist が先で、外の源は書いた順。castlist だけが表の一覧（初めが既定の表）を持つ。
     assert_eq!(
         got,
         json!({"sources": [
-            {"name": "castlist", "kind": "builtin"},
+            castlist(),
             {"name": "ci-runs", "kind": "external"},
             {"name": "b2", "kind": "external"},
         ]})
@@ -114,10 +126,7 @@ async fn 源の一覧は_castlist_と設定の源を_名と種類で返し_聞�
     let (status, _, body) = send(&common::app(), get("/api/sources")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let got: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(
-        got,
-        json!({"sources": [{"name": "castlist", "kind": "builtin"}]})
-    );
+    assert_eq!(got, json!({"sources": [castlist()]}));
 
     // 守りの層を通る: 外の Host は 403、書く method は 405。
     let (status, _, _) = send(

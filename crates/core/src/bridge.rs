@@ -150,6 +150,65 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
     }
 }
 
+/// castlist の表 1 つの名と見せる名（`/api/sources` の `tables` の項）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Table {
+    pub name: &'static str,
+    pub ja: &'static str,
+    pub en: &'static str,
+}
+
+/// 使用量の表の名（castlist の既定の表）。
+pub const USAGE: &str = "usage";
+
+/// 出来事の表の名。
+pub const EVENTS: &str = "events";
+
+/// castlist の表の一覧（初めが既定の表）。
+pub const TABLES: [Table; 2] = [
+    Table {
+        name: USAGE,
+        ja: "使用量",
+        en: "Usage",
+    },
+    Table {
+        name: EVENTS,
+        ja: "出来事",
+        en: "Events",
+    },
+];
+
+/// castlist の出来事（`ListEvents`）の 1 行のうち、表に要る欄。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Event {
+    /// castlist が受けた時刻（RFC 3339）。
+    pub t: String,
+    /// アクターの id。
+    pub actor_id: String,
+    /// アクターの名。
+    pub actor: String,
+    /// 出来事の種類。
+    pub kind: String,
+}
+
+/// castlist の出来事の行から組んだ答え（[`events_frame`] の元）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Events {
+    pub as_of: Option<String>,
+    pub from: String,
+    pub to: String,
+    /// 途中までで切ったなら、その訳。
+    pub cut: Option<Cut>,
+    /// castlist が返した順。
+    pub rows: Vec<Event>,
+}
+
+/// 出来事の答えを、castlist の出来事の frame（表 `events`）にする。
+pub fn events_frame(events: &Events) -> Frame {
+    let _ = events;
+    usage_frame(&Answer::default(), None)
+}
+
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
 /// 席は、id の列 `actorId`（鍵。画面には出さない）で束ね、名の列 `actor` は遅い行の名を見せる（出し手の違うアクターは
@@ -883,5 +942,197 @@ mod tests {
         assert_eq!(category(&m, "role").0, a.roles);
         assert_eq!(category(&m, "key").0, a.keys);
         assert_eq!(category(&m, "agent").0, a.agents);
+    }
+
+    /// 使用量の表と出来事の表を、席の id で結ぶ結び（どちらの frame にも、同じ中身で書く）。
+    fn usage_events() -> crate::frame::Joined {
+        use crate::frame::{JoinTable, Joined, Require};
+        let table = |name: &str| JoinTable {
+            source: "castlist".to_owned(),
+            table: Some(name.to_owned()),
+            within: None,
+        };
+        Joined {
+            id: "usage-events".to_owned(),
+            label: Text {
+                ja: Some("席ごとの使用量と出来事".to_owned()),
+                en: Some("Usage and events by seat".to_owned()),
+            },
+            tables: vec![table("usage"), table("events")],
+            on: "actor".to_owned(),
+            require: Require::Left(0),
+        }
+    }
+
+    fn event(actor_id: &str, actor: &str, kind: &str, t: &str) -> Event {
+        Event {
+            t: t.to_owned(),
+            actor_id: actor_id.to_owned(),
+            actor: actor.to_owned(),
+            kind: kind.to_owned(),
+        }
+    }
+
+    #[test]
+    fn 使用量の翻訳は_席の_id_の列に_entity_actor_を書き_出来事と結ぶ結びを書く() {
+        let frame = usage_frame(&Answer::default(), None);
+        let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
+        assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
+        assert!(at("actorId").hidden && at("actorId").key);
+        // 席の名には書かない（出し手の違うアクターは、同じ名を持ちうる）。
+        assert_eq!(at("actor").entity, None);
+        assert_eq!(frame.hints.joined, [usage_events()]);
+        // 書いた JSON を読み直しても、結びは残る（自分の表 usage を含む結び）。
+        let again = Frame::parse(&serde_json::to_string(&frame).unwrap()).unwrap();
+        assert_eq!(again.hints.joined, [usage_events()]);
+        assert_eq!(again.fields, frame.fields);
+    }
+
+    #[test]
+    fn 出来事の翻訳の列と手がかり() {
+        let frame = events_frame(&Events {
+            from: "2026-12-04T00:00:00.000Z".to_owned(),
+            to: "2026-12-05T00:00:00.000Z".to_owned(),
+            ..Events::default()
+        });
+        assert_eq!(frame.source, usage_frame(&Answer::default(), None).source);
+        assert_eq!(frame.table.as_deref(), Some("events"));
+        assert_eq!(frame.from, "2026-12-04T00:00:00.000Z");
+        assert_eq!(frame.to, "2026-12-05T00:00:00.000Z");
+        assert_eq!(frame.next, None);
+        assert_eq!(frame.rows(), 0);
+        assert_eq!(frame.columns.len(), frame.fields.len());
+        let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["time", "actor", "actorId", "type", "events"]);
+        let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
+        // 時刻は使用量と同じ 10 分の枠で束ねる。
+        assert_eq!(at("time").kind, FieldType::Datetime);
+        assert_eq!(at("time").role, Role::Time);
+        assert_eq!(at("time").bucket_ms, Some(BUCKET_MS));
+        // 席の名は遅い行の名、席の id は鍵（隠す。結びの entity actor）。
+        assert_eq!(at("actor").agg, Agg::Latest);
+        assert!(!at("actor").key);
+        assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
+        assert!(at("actorId").hidden && at("actorId").key);
+        // 種類は鍵で、見せる名と説明を持つ（画面の訳の file に無い列なので、源が名を書く）。
+        assert!(at("type").key && !at("type").hidden);
+        assert_eq!(at("type").label.ja.as_deref(), Some("出来事の種類"));
+        assert_eq!(at("type").label.en.as_deref(), Some("Event type"));
+        assert!(at("type").description.ja.is_some());
+        // 数は足す量で、主の量。
+        assert_eq!(at("events").kind, FieldType::Integer);
+        assert_eq!(at("events").role, Role::Measure);
+        assert_eq!(at("events").agg, Agg::Sum);
+        assert_eq!(at("events").unit.as_deref(), Some("{event}"));
+        assert_eq!(at("events").label.ja.as_deref(), Some("出来事の数"));
+        let index = |name: &str| frame.index(name);
+        assert_eq!(frame.hints.primary, index("events"));
+        assert_eq!(frame.hints.scatter.x, index("time"));
+        assert_eq!(frame.hints.scatter.y, index("actor"));
+        assert_eq!(frame.hints.scatter.color, index("type"));
+        assert_eq!(frame.hints.scatter.size, index("events"));
+        assert_eq!(frame.hints.explain, None);
+        assert_eq!(
+            frame.hints.views,
+            Some(vec![ViewName::Scatter, ViewName::Space])
+        );
+        // 使用量の frame と同じ結び（同じ id・同じ中身なので、画面は 1 つの結びとして読む）。
+        assert_eq!(frame.hints.joined, [usage_events()]);
+        assert_eq!(
+            frame.hints.joined,
+            usage_frame(&Answer::default(), None).hints.joined
+        );
+    }
+
+    #[test]
+    fn 出来事の翻訳の値は_時刻をミリ秒_名と種類を字_数を_1_にし_切れた訳を写す() {
+        let mut events = Events {
+            as_of: Some("2026-12-04T20:00:00.123Z".to_owned()),
+            from: "2026-12-04T00:00:00.000Z".to_owned(),
+            to: "2026-12-05T00:00:00.000Z".to_owned(),
+            cut: Some(Cut::Pages),
+            rows: vec![
+                event("id-1", "se.1", "entered", "2026-12-04T10:03:00Z"),
+                event("id-2", "se.1", "compacted", "2026-12-04T10:04:00.250Z"),
+            ],
+        };
+        let frame = events_frame(&events);
+        assert_eq!(frame.as_of, events.as_of);
+        assert!(frame.truncated);
+        assert_eq!(frame.truncated_by.as_deref(), Some("pages"));
+        assert_eq!(frame.rows(), 2);
+        let col = |name: &str| frame.columns[frame.index(name).unwrap()].clone();
+        assert_eq!(
+            col("time"),
+            Column::Time(vec![
+                timestamp("2026-12-04T10:03:00Z"),
+                timestamp("2026-12-04T10:04:00.250Z"),
+            ])
+        );
+        let texts = |v: [&str; 2]| Column::Text(v.map(|s| Some(s.to_owned())).to_vec());
+        assert_eq!(col("actorId"), texts(["id-1", "id-2"]));
+        assert_eq!(col("actor"), texts(["se.1", "se.1"]));
+        assert_eq!(col("type"), texts(["entered", "compacted"]));
+        assert_eq!(col("events"), Column::Number(vec![Some(1.0), Some(1.0)]));
+        // 書いた JSON を読み直すと、同じ frame。
+        let again = Frame::parse(&serde_json::to_string(&frame).unwrap()).unwrap();
+        assert_eq!(again, frame);
+
+        events.cut = Some(Cut::Time);
+        assert_eq!(events_frame(&events).truncated_by.as_deref(), Some("time"));
+        events.cut = None;
+        let frame = events_frame(&events);
+        assert!(!frame.truncated);
+        assert_eq!(frame.truncated_by, None);
+    }
+
+    #[test]
+    fn 使用量と出来事の_frame_は_席の_id_で結べ_使用量の席をみな残す() {
+        // 使用量: 席 A（2 行）と席 B。出来事: 席 A に 2 つ、使用量に無い席 C に 1 つ。
+        let mut a = answer(&[
+            R {
+                actor: "se.1",
+                cost: 1_000_000,
+                ..BASE
+            },
+            R {
+                actor: "se.1",
+                cost: 500_000,
+                ..BASE
+            },
+            R {
+                actor: "tpm.1",
+                cost: 250_000,
+                ..BASE
+            },
+        ]);
+        a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        let usage = usage_frame(&a, None);
+        let events = events_frame(&Events {
+            rows: vec![
+                event("id-a", "se.1", "entered", "2026-11-22T10:00:00Z"),
+                event("id-a", "se.1", "exited", "2026-11-22T10:30:00Z"),
+                event("id-c", "x.1", "entered", "2026-11-22T10:10:00Z"),
+            ],
+            ..Events::default()
+        });
+        let tables = ["usage".to_owned(), "events".to_owned()];
+        let tables_of = |source: &str| (source == "castlist").then_some(Some(tables.as_slice()));
+        let joined = &usage.hints.joined[0];
+        assert!(joined.known(tables_of));
+        let got = crate::join::join(joined, &[&usage, &events], tables_of).unwrap();
+        let frame = &got.frame;
+        let col = |name: &str| frame.columns[frame.index(name).unwrap()].clone();
+        // 点は、使用量の席ごとに 1 つ（席 C は使用量に無いので点にならない）。
+        assert_eq!(
+            col("actor"),
+            Column::Text(vec![Some("id-a".to_owned()), Some("id-b".to_owned())])
+        );
+        assert_eq!(col("0.cost"), Column::Number(vec![Some(1.5), Some(0.25)]));
+        // 出来事の数は、席ごとに足す（出来事の無い席 B は null）。
+        assert_eq!(col("1.events"), Column::Number(vec![Some(2.0), None]));
+        // 相手の無い鍵（席 C）の出来事の数は、出来事の表の主の量で数える。
+        assert_eq!(got.unmatched[1].partnerless, 1.0);
+        assert_eq!(got.unmatched[0].partnerless, 0.0);
     }
 }

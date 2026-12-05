@@ -30,7 +30,8 @@ use tower_http::compression::CompressionLayer;
 use crate::config::Settings;
 pub use crate::licenses::{DEFAULT_DIR as DEFAULT_LICENSES_DIR, HTML_CSP as LICENSES_HTML_CSP};
 pub use crate::rows::{
-    MAX_PAGES, MAX_RANGE_DAYS, MAX_WAITING, PAGE_SIZE, UPSTREAM_BUDGET, UPSTREAM_TIMEOUT,
+    EVENTS_BUDGET, EVENTS_MAX_PAGES, EVENTS_MAX_ROWS, EVENTS_PAGE_SIZE, MAX_PAGES, MAX_RANGE_DAYS,
+    MAX_WAITING, PAGE_SIZE, UPSTREAM_BUDGET, UPSTREAM_TIMEOUT,
 };
 
 /// 画面の応答に付ける Content-Security-Policy。script と style は、hexascope 自身が配る file だけを許す。
@@ -103,6 +104,12 @@ pub struct Config {
     pub source_budget: Duration,
     /// 外の源の答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
     pub source_max_bytes: usize,
+    /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。
+    pub events_budget: Duration,
+    /// 出来事の表で、1 つの問いで読む頁の上限（既定は [`EVENTS_MAX_PAGES`]）。
+    pub events_max_pages: usize,
+    /// 出来事の表の行の上限（既定は [`EVENTS_MAX_ROWS`]）。
+    pub events_max_rows: usize,
 }
 
 impl Default for Config {
@@ -116,6 +123,9 @@ impl Default for Config {
             licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
             source_budget: SOURCE_BUDGET,
             source_max_bytes: SOURCE_MAX_BYTES,
+            events_budget: EVENTS_BUDGET,
+            events_max_pages: EVENTS_MAX_PAGES,
+            events_max_rows: EVENTS_MAX_ROWS,
         }
     }
 }

@@ -3289,7 +3289,7 @@ mod tests {
         );
         assert_eq!(
             field("actorId"),
-            json!({"name": "actorId", "type": "string", "role": "dimension", "key": true, "hidden": true})
+            json!({"name": "actorId", "type": "string", "role": "dimension", "key": true, "entity": "actor", "hidden": true})
         );
         assert_eq!(
             field("role"),
@@ -3335,6 +3335,17 @@ mod tests {
                 "primary": "cost",
                 "explain": {"field": "agent", "docs": DOCS},
                 "views": ["scatter", "space"],
+                // 既定の require（all）でない結びは、require を書く。
+                "joined": [{
+                    "id": "usage-events",
+                    "label": {"ja": "席ごとの使用量と出来事", "en": "Usage and events by seat"},
+                    "tables": [
+                        {"source": "castlist", "table": "usage"},
+                        {"source": "castlist", "table": "events"},
+                    ],
+                    "on": "actor",
+                    "require": {"left": 0},
+                }],
             })
         );
     }
