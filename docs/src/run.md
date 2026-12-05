@@ -42,12 +42,13 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 
 ```sh
 container image pull ghcr.io/uraitakahito/hexascope:v<version>
-container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCOPE_CASTLIST_URL=http://castlist.box:8080 -e HEXASCOPE_AGENT_DOCS_URL=https://uraitakahito.github.io/roster/agents.json ghcr.io/uraitakahito/hexascope:v<version>
+container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCOPE_CASTLIST_URL=http://castlist.box:8080 -e HEXASCOPE_AGENT_DOCS_URL=https://uraitakahito.github.io/roster/agents.json -e HEXASCOPE_CASTLIST_GLOSSARY_URL=http://127.0.0.1:8808 ghcr.io/uraitakahito/hexascope:v<version>
 ```
 
 外の源も見せる時は、`-e HEXASCOPE_SOURCES=…` を足す（例 `-e HEXASCOPE_SOURCES=ci-runs=http://ci-frames.box:8080/frames/ci`。源の作り方は [源を作る](sources.md)）。書かなければ、源は castlist だけ（今までと同じ）。
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
+- `HEXASCOPE_CASTLIST_GLOSSARY_URL` は、用語集の道具（OpenMetadata）の口。開くのは見る人のブラウザなので、host の口（`127.0.0.1:8808`）で書く（container の名ではない）。OpenMetadata が起きていない機械では書かない（書くと、開けない link が出る）。
 - `HEXASCOPE_AGENT_DOCS_URL` は、手伝いの種類の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「手伝いの種類の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
 - **castlist は 2.3.0 から**（2.1.0 で足した `ListUsage` と、2.3.0 で足した行の額の内訳を使う。2.4.0 で足した行の `totalInputTokens` は、無ければ欄「total input tokens の和」と「1 リクエストあたりの total input tokens」が空になるだけ）。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/frame` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、frame の行は 0 で、画面は「この期間に、使用量の行は有りません。」と出す（[概要](index.md) の「額の内訳」）。
 

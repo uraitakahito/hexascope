@@ -111,7 +111,10 @@ pub fn parse_glossary_url(url: &str) -> Result<String, String> {
         && host
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'));
-    let port_ok = port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    // port は 1〜65535 の数（0 や範囲の外は、どの link も開けない URL になる）。
+    let port_ok = port.is_none_or(|p| {
+        p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|n| n > 0)
+    });
     if host_ok && port_ok {
         Ok(url.to_owned())
     } else {
@@ -354,6 +357,9 @@ mod tests {
             "http://user@127.0.0.1:8808",
             "http://127.0.0.1:",
             "http://127.0.0.1:80a",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:99999",
+            "http://127.0.0.1:+80",
             "http://",
             "http://Example.com",
             "http://exa mple.com",
