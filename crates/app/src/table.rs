@@ -1,7 +1,8 @@
 //! 表の枚: 点（まとめた行）の一覧。1 行 = 時の窓の内で、絞りに合う点 1 つ。欄は、frame の隠していない列（[`View::choices`]
 //! の順。使用量の frame なら 18）。
 //!
-//! - 初めの並びは主の量（使用量の frame なら金額）の大きい順。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
+//! - 初めの並びは主の量（frame の手がかりの `primary`。使用量の frame なら金額）の大きい順。主の量が無ければ並べ替えず、点の
+//!   並び。欄の名を押すと、その欄で並べ替える（もう 1 度押すと向きが替わる。▲ は小さい順、▼ は大きい順）。
 //! - 行を押すと、その点を選ぶ（空間と右の盤と同じ選び）。図で点を選ぶと、表はその行まで巻いて、行を明るくする。
 //! - 上に、「しまう」の button と、絞りの字の欄（[`hexascope_core::View::matcher`]）と、点の数。表をしまっている間は、同じ 1 行を
 //!   中央の下のしまった帯に出す（button は「表を出す」。[`filter_row`]）。
@@ -91,33 +92,24 @@ pub(crate) struct Sort {
     pub(crate) descending: bool,
 }
 
-impl Default for Sort {
-    /// 金額の大きい順（答えの frame に金額の列が無ければ、答えが届いた時に主の量の列にする。[`Sheet::refresh`]）。
-    fn default() -> Self {
-        Self {
-            column: "cost".to_owned(),
-            descending: true,
-        }
-    }
-}
-
 /// 行を拾い直す鍵（答え・窓・絞り・並び）。これが前と同じなら、行は替わらない。
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Key {
     generation: u64,
     window: Option<Window>,
     filtered: u64,
-    sort: Sort,
+    sort: Option<Sort>,
 }
 
 /// 表の状態。
 #[derive(Debug, Default)]
 pub(crate) struct Sheet {
-    pub(crate) sort: Sort,
+    /// 並べる欄と向き。無ければ並べ替えず、点の並び（主の量の無い frame）。
+    pub(crate) sort: Option<Sort>,
     /// 全部の点を、今の並びで並べた番号（答えか並びが替わった時だけ作り直す）。
     order: Vec<usize>,
     /// `order` を作った時の（答えの数, 並び）。
-    ordered: Option<(u64, Sort)>,
+    ordered: Option<(u64, Option<Sort>)>,
     /// 表の行（点の番号）。
     pub(crate) rows: Vec<usize>,
     /// `rows` を拾った時の鍵。
@@ -130,7 +122,8 @@ pub(crate) struct Sheet {
 
 impl Sheet {
     /// 行を、要る時だけ作り直す。`generation` は答えの数、`filtered` は絞りの版、`matched` は点ごとに絞りに合うか。
-    /// 並べる欄が答えの frame の選びに無ければ、主の量の列（無ければ初めの数の列・初めの列）の大きい順にする。
+    /// まだ並べていない時と、並べる欄が答えの frame の選びに無い時は、主の量の列（frame の手がかりの `primary`）の大きい順に
+    /// する。主の量が無ければ、並べ替えない（点の並び。主の量の無い frame は点の数を主の量とするので、どの点も同じ）。
     pub(crate) fn refresh(
         &mut self,
         view: &View,
@@ -140,25 +133,19 @@ impl Sheet {
         matched: &[bool],
     ) {
         let choices = view.choices();
-        let id = |c: usize| view.fields()[c].name.clone();
-        if !choices
-            .iter()
-            .any(|c| view.fields()[*c].name == self.sort.column)
-            && let Some(c) = view
+        let listed = |sort: &Sort| {
+            choices
+                .iter()
+                .any(|c| view.fields()[*c].name == sort.column)
+        };
+        if !self.sort.as_ref().is_some_and(listed) {
+            self.sort = view
                 .primary()
                 .filter(|c| choices.contains(c))
-                .or_else(|| {
-                    choices
-                        .iter()
-                        .copied()
-                        .find(|c| view.kind(*c) == Some(Kind::Number))
-                })
-                .or(choices.first().copied())
-        {
-            self.sort = Sort {
-                column: id(c),
-                descending: view.kind(c) != Some(Kind::Category),
-            };
+                .map(|c| Sort {
+                    column: view.fields()[c].name.clone(),
+                    descending: true,
+                });
         }
         let key = Key {
             generation,
@@ -170,7 +157,7 @@ impl Sheet {
             return;
         }
         if self.ordered.as_ref() != Some(&(generation, self.sort.clone())) {
-            self.order = sorted(view, &self.sort);
+            self.order = sorted(view, self.sort.as_ref());
             self.ordered = Some((generation, self.sort.clone()));
         }
         self.rows = self
@@ -188,17 +175,14 @@ impl Sheet {
     /// 欄の名を押した: その列で並べる（同じ列なら向きを替える。初めは、数と時刻は大きい順、名は名の順）。
     fn sort_by(&mut self, view: &View, column: usize) {
         let id = view.fields()[column].name.clone();
-        self.sort = if self.sort.column == id {
-            Sort {
-                column: id,
-                descending: !self.sort.descending,
-            }
-        } else {
-            Sort {
-                column: id,
-                descending: view.kind(column) != Some(Kind::Category),
-            }
+        let descending = match &self.sort {
+            Some(sort) if sort.column == id => !sort.descending,
+            _ => view.kind(column) != Some(Kind::Category),
         };
+        self.sort = Some(Sort {
+            column: id,
+            descending,
+        });
     }
 
     /// 表の枚を描く: 上に絞りの 1 行（「しまう」・絞りの字の欄・点の数）、その下に表。返すのは、「しまう」を押したかと、絞りの
@@ -239,13 +223,13 @@ impl Sheet {
                 self.scrolls += 1;
             }
         }
-        let sorted = view.index(&self.sort.column);
+        let sorted = self.sort.as_ref().and_then(|s| view.index(&s.column));
         let mut cells = Cells {
             view,
             columns: &columns,
             rows: &self.rows,
             sorted,
-            descending: self.sort.descending,
+            descending: self.sort.as_ref().is_some_and(|s| s.descending),
             chosen: now,
             pressed_header: None,
             pressed_row: None,
@@ -271,10 +255,10 @@ impl Sheet {
 }
 
 /// 全部の点を `sort` で並べた番号。数と時刻はその値、名は名の字で比べる。同じなら点の番号の順（並びが揺れない）。
-/// 並べる列が frame に無ければ、点の番号の順。
-fn sorted(view: &View, sort: &Sort) -> Vec<usize> {
+/// 並びが無いか、並べる列が frame に無ければ、点の番号の順。
+fn sorted(view: &View, sort: Option<&Sort>) -> Vec<usize> {
     let mut order: Vec<usize> = (0..view.len()).collect();
-    let Some(column) = view.index(&sort.column) else {
+    let Some((sort, column)) = sort.and_then(|s| Some((s, view.index(&s.column)?))) else {
         return order;
     };
     if view.kind(column) == Some(Kind::Category) {

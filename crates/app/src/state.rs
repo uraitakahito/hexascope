@@ -2,7 +2,7 @@
 //! 次に読む問い・読めなかった訳・`data-` の欄に書く今の状態。
 use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
-use hexascope_core::frame::Role;
+use hexascope_core::frame::{self, Role, ViewName};
 use hexascope_core::{AgentDocs, Answer, Axes, Axis, ColumnRef, Kind, Spacing, View, Window};
 use time::OffsetDateTime;
 
@@ -83,6 +83,28 @@ impl Screen {
         match self {
             Screen::Scatter => t("screen-scatter"),
             Screen::Space => t("screen-space"),
+        }
+    }
+
+    /// frame の手がかりの `views`（出してよい画面。無ければ両方）が許す画面（[`Screen::ALL`] の順）。1 つも許さない
+    /// `views`（frame を読む時に、書かれなかった物にしてある）も両方。
+    pub fn allowed(views: Option<&[ViewName]>) -> Vec<Screen> {
+        let allowed: Vec<Screen> = Self::ALL
+            .into_iter()
+            .filter(|screen| views.is_none_or(|views| views.contains(&screen.name())))
+            .collect();
+        if allowed.is_empty() {
+            Self::ALL.to_vec()
+        } else {
+            allowed
+        }
+    }
+
+    /// frame の手がかりの画面の名。
+    fn name(self) -> ViewName {
+        match self {
+            Screen::Scatter => ViewName::Scatter,
+            Screen::Space => ViewName::Space,
         }
     }
 }
@@ -232,6 +254,20 @@ fn chosen(view: &View, id: &str) -> bool {
     view.choices().iter().any(|c| view.fields()[*c].name == id)
 }
 
+/// 置き場の欄（列の id）を、手がかりの列 `hinted`（frame の列の番号）の id にする。`view` の選びに無い列（隠した列）と、
+/// 手がかりの無い置き場は替えない（後の [`fit`] が既定の決め方で埋める）。替えたら真。
+fn hint(view: &View, id: &mut String, hinted: Option<usize>) -> bool {
+    let Some(c) = hinted.filter(|c| view.choices().contains(c)) else {
+        return false;
+    };
+    let name = &view.fields()[c].name;
+    if id == name {
+        return false;
+    }
+    name.clone_into(id);
+    true
+}
+
 /// 散布図の欄の割り当て（X 軸・Y 軸・色・大きさの列の id と、X・Y 軸の刻み方と、そろえる軸のチェック）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slots {
@@ -297,18 +333,28 @@ impl Slots {
     /// 欄の id を `view` の列に合わせる（選びに無い id は、置き場の既定の決め方の id にする。[`fit`]）。軸の欄を替えたら、
     /// その軸の刻み方の選びと、そろえる軸のチェックを外す（人が欄を選び替えた時と同じ）。どれかを替えたら真。
     pub fn fit(&mut self, view: &View) -> bool {
-        let [x, y, color, size] = Self::DEFAULTS;
-        let axes = [fit(view, &mut self.x, x), fit(view, &mut self.y, y)];
+        self.each(|k, id| fit(view, id, Self::DEFAULTS[k]))
+    }
+
+    /// frame の手がかりの初めの割り当て `hint` を、入口の URL が決めていない置き場（`pinned` が偽。X・Y・色・大きさの順）に
+    /// 当てる（`view` の選びに無い列は当てない。[`hint`]）。軸の欄を替えたら、[`Slots::fit`] と同じく刻み方の選びとそろえを
+    /// 外す。どれかを替えたら真。
+    pub fn hint(&mut self, view: &View, hint: &frame::Slots, pinned: [bool; 4]) -> bool {
+        let hinted = [hint.x, hint.y, hint.color, hint.size];
+        self.each(|k, id| !pinned[k] && self::hint(view, id, hinted[k]))
+    }
+
+    /// 置き場ごと（X・Y・色・大きさの順）に `put` で欄の id を替え、替えた軸の刻み方の選びと、そろえる軸のチェックを外す。
+    /// どれかを替えたら真。
+    fn each(&mut self, mut put: impl FnMut(usize, &mut String) -> bool) -> bool {
+        let axes = [put(0, &mut self.x), put(1, &mut self.y)];
         for (k, moved) in axes.into_iter().enumerate() {
             if moved {
                 self.spacing.clear(k);
                 self.align.clear();
             }
         }
-        let others = [
-            fit(view, &mut self.color, color),
-            fit(view, &mut self.size, size),
-        ];
+        let others = [put(2, &mut self.color), put(3, &mut self.size)];
         axes.contains(&true) || others.contains(&true)
     }
 }
@@ -364,11 +410,23 @@ impl SpaceSlots {
 
     /// 欄の id を `view` の列に合わせる（[`Slots::fit`] と同じ決まり）。どれかを替えたら真。
     pub fn fit(&mut self, view: &View) -> bool {
-        let [x, y, z, color, size] = Self::DEFAULTS;
+        self.each(|k, id| fit(view, id, Self::DEFAULTS[k]))
+    }
+
+    /// frame の手がかりの初めの割り当て `hint` を、入口の URL が決めていない置き場（`pinned` が偽。X・Y・Z・色・大きさの順）に
+    /// 当てる（[`Slots::hint`] と同じ決まり）。どれかを替えたら真。
+    pub fn hint(&mut self, view: &View, hint: &frame::Slots, pinned: [bool; 5]) -> bool {
+        let hinted = [hint.x, hint.y, hint.z, hint.color, hint.size];
+        self.each(|k, id| !pinned[k] && self::hint(view, id, hinted[k]))
+    }
+
+    /// 置き場ごと（X・Y・Z・色・大きさの順）に `put` で欄の id を替え、替えた軸の刻み方の選びと、そろえる軸のチェックを
+    /// 外す（[`Slots`] の物と同じ）。どれかを替えたら真。
+    fn each(&mut self, mut put: impl FnMut(usize, &mut String) -> bool) -> bool {
         let axes = [
-            fit(view, &mut self.x, x),
-            fit(view, &mut self.y, y),
-            fit(view, &mut self.z, z),
+            put(0, &mut self.x),
+            put(1, &mut self.y),
+            put(2, &mut self.z),
         ];
         for (k, moved) in axes.into_iter().enumerate() {
             if moved {
@@ -376,12 +434,18 @@ impl SpaceSlots {
                 self.align.clear();
             }
         }
-        let others = [
-            fit(view, &mut self.color, color),
-            fit(view, &mut self.size, size),
-        ];
+        let others = [put(3, &mut self.color), put(4, &mut self.size)];
         axes.contains(&true) || others.contains(&true)
     }
+}
+
+/// 入口の URL が決めた置き場（frame の手がかりの初めの割り当てより強い。[`Slots::hint`]）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pinned {
+    /// 散布図の X・Y・色・大きさ。
+    pub scatter: [bool; 4],
+    /// 空間の X・Y・Z・色・大きさ。
+    pub space: [bool; 5],
 }
 
 /// 初めの状態（期間・画面・欄の割り当て）。入口の URL の `#` の引数で渡せる（その画面への link を渡せる）。
@@ -399,6 +463,8 @@ pub struct Start {
     pub play: bool,
     /// 絞りの字（`filter=<字>`。`%` の形の字は戻す）。
     pub filter: String,
+    /// 入口の URL が決めた置き場（欄の引数の在った置き場）。
+    pub pinned: Pinned,
 }
 
 impl Start {
@@ -413,7 +479,8 @@ impl Start {
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
     /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、使用量の frame の列 [`usage`]）。既定の欄の
-    /// id が答えの frame に無い時は、答えが届いた時に埋める（[`Slots::fit`]）。
+    /// id が答えの frame に無い時は、答えが届いた時に埋める（[`Slots::fit`]）。欄の引数の在った置き場は [`Start::pinned`] に
+    /// 控え、初めの答えの手がかりの割り当て（[`Slots::hint`]）を当てない（URL が手がかりに勝つ）。
     pub fn parse(hash: &str, view: &View) -> Self {
         let mut start = Self::default();
         // 欄の引数は、どちらの画面に効くかが終わりまで決まらないので、読めた値を控えておく（x・y・color・size・z の順）。
@@ -508,6 +575,7 @@ impl Start {
                 put(&mut slots.y, y);
                 put(&mut slots.color, color);
                 put(&mut slots.size, size);
+                start.pinned.scatter = [x, y, color, size].map(|id| id.is_some());
             }
             Screen::Space => {
                 let slots = &mut start.space;
@@ -515,9 +583,11 @@ impl Start {
                 put(&mut slots.y, y);
                 put(&mut slots.color, color);
                 put(&mut slots.size, size);
+                start.pinned.space = [x, y, None, color, size].map(|id| id.is_some());
             }
         }
         put(&mut start.space.z, z);
+        start.pinned.space[2] = z.is_some();
         // 刻み方とそろえは、欄の id を `view` の列に合わせてから当てる（既定の欄が `view` に無ければ、代わりの欄に効く。
         // 使用量の frame の列では、どの欄も在るので替わらない）。
         start.slots.fit(view);
@@ -955,6 +1025,10 @@ mod tests {
                 spacing: Spacings::default(),
                 align: Aligns::default(),
             },
+            pinned: Pinned {
+                scatter: [true; 4],
+                ..Pinned::default()
+            },
             ..Start::default()
         };
         assert_eq!(
@@ -980,6 +1054,10 @@ mod tests {
                 slots: Slots {
                     color: "actor".into(),
                     ..Slots::default()
+                },
+                pinned: Pinned {
+                    scatter: [false, false, true, false],
+                    ..Pinned::default()
                 },
                 ..Start::default()
             }
@@ -1051,6 +1129,10 @@ mod tests {
                     x: "model".into(),
                     size: "turns".into(),
                     ..Slots::default()
+                },
+                pinned: Pinned {
+                    scatter: [true, false, false, true],
+                    ..Pinned::default()
                 },
                 ..Start::default()
             }
@@ -1137,15 +1219,21 @@ mod tests {
             "散布図は既定の画面"
         );
         // 空間で開くなら、x などは空間の割り当てに効き、散布図の割り当ては既定のまま。並びは問わない。
-        let want = space(SpaceSlots {
-            x: "role".into(),
-            y: "actor".into(),
-            z: "turns".into(),
-            color: "model".into(),
-            size: "cost".into(),
-            spacing: Spacings::default(),
-            align: Aligns::default(),
-        });
+        let want = Start {
+            pinned: Pinned {
+                space: [true; 5],
+                ..Pinned::default()
+            },
+            ..space(SpaceSlots {
+                x: "role".into(),
+                y: "actor".into(),
+                z: "turns".into(),
+                color: "model".into(),
+                size: "cost".into(),
+                spacing: Spacings::default(),
+                align: Aligns::default(),
+            })
+        };
         for hash in [
             "#view=space&x=role&y=actor&z=turns&color=model&size=cost",
             "#x=role&y=actor&z=turns&color=model&size=cost&view=space",
@@ -1166,6 +1254,10 @@ mod tests {
                 space: SpaceSlots {
                     z: "turns".into(),
                     ..SpaceSlots::default()
+                },
+                pinned: Pinned {
+                    scatter: [true, false, false, false],
+                    space: [false, false, true, false, false],
                 },
                 ..Start::default()
             }
@@ -1678,5 +1770,38 @@ mod tests {
         assert_eq!(Docs::Ready(docs).id(), "ready");
         assert_eq!(Docs::default().id(), "off");
         assert!(Docs::Failed.table().is_none());
+    }
+
+    #[test]
+    fn 使用量の_frame_の手がかりの初めの割り当ては_今の既定の割り当てと同じ() {
+        // 使用量の答えでは、手がかりを当てても割り当ては替わらない（散布図も空間も）。
+        let hints = hexascope_core::frame_of(&Answer::default()).hints;
+        let mut slots = Slots::default();
+        assert!(!slots.hint(usage(), &hints.scatter, [false; 4]));
+        assert_eq!(slots, Slots::default());
+        let mut space = SpaceSlots::default();
+        assert!(!space.hint(usage(), &hints.space, [false; 5]));
+        assert_eq!(space, SpaceSlots::default());
+        // 当てる時は、決めていない置き場だけ（散布図の手がかりで、空間の既定を替えてみる）。
+        let mut slots = Slots::default();
+        assert!(slots.hint(usage(), &hints.space, [false, true, false, false]));
+        assert_eq!(
+            [slots.x, slots.y, slots.color, slots.size],
+            ["model", "cost", "cost", "turns"].map(str::to_owned)
+        );
+    }
+
+    #[test]
+    fn 軸の欄を手がかりで替えると_その軸の刻み方の選びとそろえを外す() {
+        let start = Start::parse("#yscale=linear&align=xy", usage());
+        let mut slots = start.slots;
+        assert_ne!(slots.spacing, Spacings::default());
+        assert!(slots.align.touched());
+        let hints = hexascope_core::frame_of(&Answer::default()).hints;
+        // 金額（y）を役割（role）に替える: y の刻み方の選びと、そろえのチェックを外す。
+        assert!(slots.hint(usage(), &hints.space, [true, false, true, true]));
+        assert_eq!(slots.y, "role");
+        assert_eq!(slots.spacing, Spacings::default());
+        assert!(!slots.align.touched());
     }
 }

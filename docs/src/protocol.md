@@ -122,8 +122,8 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 
 | 欄 | 中身 |
 |---|---|
-| `defaults` | 画面ごとの初めの割り当て（`scatter`: `x`・`y`・`color`・`size`。`space`: `x`・`y`・`z`・`color`・`size`）。値は列の `name`。無い列・役の合わない列は捨て、hexascope の一般の決め方（時刻の列・初めの `measure`・初めの `dimension`）で埋める |
-| `primary` | 主の量（`measure` の列）。時の帯の棒と、カテゴリの並び（大きい順）に使う。無ければ点の数 |
+| `defaults` | 画面ごとの初めの割り当て（`scatter`: `x`・`y`・`color`・`size`。`space`: `x`・`y`・`z`・`color`・`size`）。値は列の `name`。無い列・役の合わない列は捨て、hexascope の一般の決め方（時刻の列・初めの `measure`・初めの `dimension`）で埋める。画面の URL（`#`）で書いた欄が先で、初めの答えにだけ効く（読み直しでは人の選びを保つ） |
+| `primary` | 主の量（`measure` の列）。時の帯の棒と、カテゴリの並び（大きい順）に使う。無ければ点の数。表の初めの並べ替え（大きい順）にも使い、無ければ表は並べ替えない（frame の行の順） |
 | `explain` | 名の欄に解説を結ぶ: `field`（`dimension` の列）・`docs`（解説の JSON の URL。形は [画面](ui.md) の「手伝いの種類の解説」）。**hexascope の設定で許した URL（`HEXASCOPE_AGENT_DOCS_URL`）と同じ時だけ使い、違えば捨てる**（ブラウザが読む先を源に決めさせない。CSP は変わらない） |
 | `views` | 出してよい画面（`scatter`・`space`）。無ければ両方。時の帯と表は、どの画面にも付く部品なので、ここには書かない |
 
