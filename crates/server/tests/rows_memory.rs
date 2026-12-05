@@ -451,7 +451,7 @@ async fn 上限ちょうどの_castlist_と外の源を同時に読んだ時の_
     );
     println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
     println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
-    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33）。
+    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33。2026-12-05 に測った山は 104.5〜110.6 MiB）。
     assert!(
         mib(peak) < 150.0,
         "memory の山が 150 MiB を越えた: {:.1} MiB",
