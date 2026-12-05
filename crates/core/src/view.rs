@@ -2459,7 +2459,7 @@ mod tests {
             ]
         );
         assert_eq!(view.kind(5), None, "無い列");
-        // 使用量の frame の欄の選びは、今までの 18 の欄（段 1-4 までの欄の並び）。
+        // 使用量の frame の欄の選びは、20 の欄（段 1-4 までの 18 の欄の並びに、t-g663 の 2 つを足した物）。
         let usage = View::of_answer(&Answer::default());
         let ids: Vec<&str> = usage
             .choices()
