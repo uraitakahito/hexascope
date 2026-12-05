@@ -329,11 +329,11 @@ mod tests {
     fn 欄の説明は源の_description_を今の言語_ほかの言語の順に引き_無ければ無い() {
         let usage = crate::state::usage();
         assert!(description(usage, "maxContext").is_some_and(|text| {
-            text.contains("total input tokens") && text.contains("足した値ではない")
+            text.contains("total input tokens") && text.contains("足した値ではなく")
         }));
         assert_eq!(description(usage, "cost"), None);
         set(Lang::En);
-        assert!(description(usage, "maxContext").is_some_and(|text| text.ends_with("Not a sum")));
+        assert!(description(usage, "maxContext").is_some_and(|text| text.contains("Not a sum")));
         assert_eq!(label(usage, "maxContext"), "Max total input tokens");
         set(Lang::Ja);
     }

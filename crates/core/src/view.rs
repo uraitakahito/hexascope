@@ -1705,8 +1705,8 @@ mod tests {
     }
 
     #[test]
-    fn リクエストあたりの金額は_金額をリクエスト数で割り_log_の下の端は_0_0001_ドル_リクエストが無ければ字は線()
-     {
+    fn リクエストあたりの金額は_金額をリクエスト数で割り_log_の下の端は_0_0001_ドル_無ければ字は線()
+    {
         let a = answer(&[
             // $2 ÷ 10 リクエスト = $0.2。
             R {
@@ -2285,7 +2285,7 @@ mod tests {
     const MINIMAL: &str = include_str!("../../../docs/src/protocol/example-minimal.json");
 
     /// 手で組んだ frame（使用量でない源）: 時の枠 1 時間・鍵は repo と隠した走り手の id・金額（USD・下の端 $0.01・小数 2〜6 桁）・
-    /// リクエスト数（整数）・1 リクエストあたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
+    /// 走った回の数（整数）・1 回あたり（比・小数 3 桁）・分（小数 1 桁）・枝（latest）。主の量は金額。
     fn runs() -> Frame {
         let v = serde_json::json!({
             "protocol": "hexascope/1",

@@ -193,8 +193,8 @@
       "unit": "{token}",
       "agg": "max",
       "description": {
-        "ja": "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではない",
-        "en": "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum"
+        "ja": "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではなく、金額に沿うとは限らない（金額はリクエスト数にも依る）",
+        "en": "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum, and not necessarily in line with the cost (the cost also depends on the number of requests)"
       }
     }
   ],

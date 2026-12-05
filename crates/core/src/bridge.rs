@@ -208,7 +208,7 @@ fn fields() -> Vec<Field> {
             ..count("maxContext", "{token}")
         },
     ];
-    // 名だけでは読み違えやすい列の 1 行の説明（castlist の API の説明と、用語集の字に合わせる）。
+    // 名だけでは読み違えやすい列の 1 行の説明（castlist の用語集の字に合わせる）。
     let describe = |fields: &mut [Field], name: &str, ja: &str, en: &str| {
         if let Some(field) = fields.iter_mut().find(|field| field.name == name) {
             field.description = Text {
@@ -232,8 +232,8 @@ fn fields() -> Vec<Field> {
     describe(
         &mut fields,
         "maxContext",
-        "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではない",
-        "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum",
+        "点の中で最も大きい、1 つの API リクエストの total input tokens（入力 ＋ cache 読み ＋ cache 書き。そのリクエストで送った量）。足した値ではなく、金額に沿うとは限らない（金額はリクエスト数にも依る）",
+        "The largest total input tokens of a single API request in the point (input + cache read + cache write: what that request sent). Not a sum, and not necessarily in line with the cost (the cost also depends on the number of requests)",
     );
     // 1 リクエストあたりの金額は、金額 ÷ リクエスト数（比の列は、分子と分母の列を名で引く）。
     let at = |name: &str| fields.iter().position(|field| field.name == name);
