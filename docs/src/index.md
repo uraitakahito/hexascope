@@ -79,7 +79,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
   |---|---|---|
   | `time` | `datetime`（`time` の役。`bucket` は 10 分） | castlist が受けた時刻（UTC のミリ秒の字） |
   | `actor` | `string` | アクターの名（遅い行の名を見せる） |
-  | `actorId` | `string`（鍵・隠す・`entity: "actor"`） | アクターの id（castlist の id）。使用量の表と同じく、名の同じ別のアクターを分ける |
+  | `actorId` | `string`（鍵・隠す・`entity: "actor"`） | castlist のアクターの id。使用量の表と同じく、名の同じ別のアクターを分ける |
   | `type` | `string`（鍵） | 出来事の種類（`entered`・`compacted`・`cleared`・`exited`・`closed` など。castlist の字のまま） |
   | `events` | `integer`（`measure`・`sum`・単位 `{event}`） | 出来事の数。どの行も 1（束ねた点では出来事の数）。主の量 |
 
