@@ -24,7 +24,7 @@ use hexascope_core::{
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
 
-/// 行が 5 つの答え（初めの 2 行は、同じ席・同じ 10 分・同じモデル・同じ種類なので、1 つの点にまとまる → 点は 4 つ）。
+/// 行が 5 つの答え（初めの 2 行は、同じアクター・同じ 10 分・同じモデル・同じ種類なので、1 つの点にまとまる → 点は 4 つ）。
 fn sample() -> Value {
     json!({
         "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
@@ -60,8 +60,8 @@ fn sample() -> Value {
     })
 }
 
-/// 使用量の答えの JSON（`hexascope_core::Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする。席の id は
-/// 席の名（server は castlist のアクターの id を書く）、解説の結びは解説の見本の URL（[`DOCS_URL`]。server の設定の URL）。
+/// 使用量の答えの JSON（`hexascope_core::Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする。アクターの id は
+/// アクターの名（server は castlist のアクターの id を書く）、解説の結びは解説の見本の URL（[`DOCS_URL`]。server の設定の URL）。
 fn answer(json: Value) -> Frame {
     let mut answer: Answer = serde_json::from_value(json).unwrap();
     answer.actor_ids = answer.actors.clone();
@@ -377,7 +377,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events".to_owned(),
-            kinds_at: "53.2,84.0;142.2,84.0".to_owned(),
+            kinds_at: "53.2,84.0;158.5,84.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -834,7 +834,7 @@ fn turned(harness: &mut Harness<'_, App>) -> Eye {
     eye
 }
 
-/// 見本の答えの JSON の、前に行を 1 つ足す（新しい席 `new.1`。前から在った点の並びの番号が 1 つずれる）。
+/// 見本の答えの JSON の、前に行を 1 つ足す（新しいアクター `new.1`。前から在った点の並びの番号が 1 つずれる）。
 fn with_new_row_first() -> Frame {
     let mut json = sample();
     json["actors"].as_array_mut().unwrap().push(json!("new.1"));
@@ -947,9 +947,9 @@ fn 行き来しても_割り当ては画面ごとに残る() {
     press(&mut harness, "空間");
     // 空間は、空間の既定の割り当てで始まる（散布図で選んだ物は効かない）。
     assert!(shown(&harness, "X: モデル"));
-    choose(&mut harness, "X 軸", "席");
+    choose(&mut harness, "X 軸", "アクター");
     choose(&mut harness, "Z 軸", "最大の total input tokens");
-    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 最大の total input tokens"));
+    assert!(shown(&harness, "X: アクター") && shown(&harness, "Z: 最大の total input tokens"));
     press(&mut harness, "散布図");
     assert!(shown(&harness, "横: リクエスト数"));
     assert_eq!(
@@ -965,7 +965,7 @@ fn 行き来しても_割り当ては画面ごとに残る() {
         ("scatter", "apiRequestCount", "")
     );
     press(&mut harness, "空間");
-    assert!(shown(&harness, "X: 席") && shown(&harness, "Z: 最大の total input tokens"));
+    assert!(shown(&harness, "X: アクター") && shown(&harness, "Z: 最大の total input tokens"));
     assert_eq!(
         harness.state().space_slots(),
         SpaceSlots {
@@ -1033,7 +1033,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events".to_owned(),
-            kinds_at: "53.2,84.0;142.2,84.0".to_owned(),
+            kinds_at: "53.2,84.0;158.5,84.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -1078,7 +1078,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
     }
 }
 
-/// 席が `n` 人の答え（席ごとに 1 行。モデルは 2 つを回して当てる）。
+/// アクターが `n` 人の答え（アクターごとに 1 行。モデルは 2 つを回して当てる）。
 fn cast(n: usize) -> Frame {
     let mut json = sample();
     let ts: Vec<String> = (0..n)
@@ -1127,10 +1127,10 @@ fn 空間の名の多い軸には帯を描かないが_注は出す() {
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(40));
     let many = harness(app);
-    // 席 40 人の X は区画が細いので描かない。モデル 2 つの Y は描く。
+    // アクター 40 人の X は区画が細いので描かない。モデル 2 つの Y は描く。
     assert_eq!(many.state().status().bands, "y");
-    assert!(shown(&many, "X: 席（名の周りに散らす）"));
-    // 席が 3 人なら描く。
+    assert!(shown(&many, "X: アクター（名の周りに散らす）"));
+    // アクターが 3 人なら描く。
     let mut app = App::starting("#view=space&x=actor&y=model&z=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(3));
@@ -1172,18 +1172,18 @@ fn 散布図のカテゴリの軸は名の周りに散らし_帯を描き_軸の
 
 #[test]
 fn 散布図の名の字が出ない軸には帯を描かず_寄せて字が出ると描く() {
-    // 席 3 人は、区画が広く名の字が出るので描く。
+    // アクター 3 人は、区画が広く名の字が出るので描く。
     let mut app = App::starting("#x=actor&y=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(3));
     assert_eq!(harness(app).state().status().scatter_bands, "x");
-    // 席 40 人は、区画が横 60 点に満たず名の字が出ないので描かない（注は出す）。
+    // アクター 40 人は、区画が横 60 点に満たず名の字が出ないので描かない（注は出す）。
     let mut app = App::starting("#x=actor&y=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(40));
     let mut many = harness(app);
     assert_eq!(many.state().status().scatter_bands, "");
-    assert!(shown(&many, "横: 席（名の周りに散らす）"));
+    assert!(shown(&many, "横: アクター（名の周りに散らす）"));
     // 寄せると、区画が広がって字が出るので、帯も出る（今の範囲で量る。空間と違う）。
     let frame = many.state().scatter_frame().expect("散布図の枠");
     let before = many.state().bounds().expect("図の範囲");
@@ -2319,7 +2319,7 @@ fn tab_を開くと最後に触った図になり_左の盤はその図の割り
     harness.get_by_label(SPACE_TAB).click();
     harness.run();
     let opened = (harness.state().screen(), harness.state().status().panes);
-    choose(&mut harness, "X 軸", "席");
+    choose(&mut harness, "X 軸", "アクター");
     let space = harness.state().space_slots().x;
     let scatter = harness.state().slots().x;
     harness.get_by_label(SCATTER_TAB).click();
@@ -2600,7 +2600,7 @@ fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() 
     let newest = table_rows(&harness);
     press(&mut harness, "並べる: 時刻");
     let oldest = table_rows(&harness);
-    press(&mut harness, "並べる: 席");
+    press(&mut harness, "並べる: アクター");
     let actors = table_rows(&harness);
     assert_eq!(
         (newest, oldest, actors[..2].to_vec()),
@@ -3108,7 +3108,7 @@ fn docs() -> hexascope_core::AgentDocs {
         "agents": [{
             "name": "main",
             "url": "https://docs.example/roster/agents/#main",
-            "summary": "席の本体の会話。subagent でない回。"
+            "summary": "アクターの本体の会話。subagent でない回。"
         }]
     }))
     .unwrap();
@@ -3155,7 +3155,7 @@ fn 右の盤は_agent_type_の下に_docs_の要約と_link_を出し_無い名�
     // 読めた: 点 2 は main なので、要約と、節への link。
     harness.state_mut().docs_loaded(Docs::Ready(docs()));
     harness.run();
-    assert!(shown(&harness, "席の本体の会話。subagent でない回。"));
+    assert!(shown(&harness, "アクターの本体の会話。subagent でない回。"));
     let link = harness.get_by_label(DOCS_LINK);
     assert_eq!(link.accesskit_node().role(), Role::Link);
     assert!(!shown(&harness, DOCS_NONE));
@@ -3206,8 +3206,11 @@ fn 解説を読んでいる間に読み直すを押しても_新しい読みは�
 fn castlist_の使用量の_frame_は結び_usage_events_を述べるので_点の種類の段に出し_前の点の種類の課題は無い()
  {
     let harness = loaded(answer(sample()));
-    for label in ["点の種類", "データソースのまま", "席ごとの使用量と出来事"]
-    {
+    for label in [
+        "点の種類",
+        "データソースのまま",
+        "アクターごとの使用量と出来事の数",
+    ] {
         assert!(shown(&harness, label), "{label}");
     }
     assert_eq!(harness.state().status().kinds, "usage-events");
@@ -3573,7 +3576,7 @@ fn explained(frame: &str) -> Harness<'static, App> {
     harness
 }
 
-const MAIN_SUMMARY: &str = "席の本体の会話。subagent でない回。";
+const MAIN_SUMMARY: &str = "アクターの本体の会話。subagent でない回。";
 
 #[test]
 fn 解説は_explain_の列に結び_explain_の_url_が設定と違うか_explain_が無ければ出さない() {
@@ -4652,7 +4655,7 @@ fn 結びの表のどれかが途中までなら_どの表かを帯に出す() {
 
 // ---- review-48: castlist の結び usage-events・探しきれない結び・tables の替わり・一覧の後の集め直し・もう 1 度・表の一覧 ----
 
-/// castlist の出来事の表（席 se.1 に 2 つ・tpm.1 に 1 つ・使用量に無い席 qa.1 に 1 つ）。
+/// castlist の出来事の表（アクター se.1 に 2 つ・tpm.1 に 1 つ・使用量に無いアクター qa.1 に 1 つ）。
 fn events() -> Frame {
     let row = |t: &str, actor: &str, kind: &str| hexascope_core::Event {
         t: t.to_owned(),
@@ -4675,9 +4678,9 @@ fn events() -> Frame {
 }
 
 #[test]
-fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来事の表を読んで席で結ぶ() {
+fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来事の表を読んでアクターで結ぶ() {
     let mut harness = loaded(answer(sample()));
-    press(&mut harness, "席ごとの使用量と出来事");
+    press(&mut harness, "アクターごとの使用量と出来事の数");
     let status = harness.state().status();
     assert_eq!(
         (status.kind, status.joined.as_str()),
@@ -4701,7 +4704,7 @@ fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来�
     );
     harness.state_mut().loaded(&events());
     harness.run();
-    // 点は使用量の席ごと（se.1・tpm.1）。行は 5 + 4。出来事の表の qa.1 は相手の無い鍵（出来事の数 1）。
+    // 点は使用量のアクターごと（se.1・tpm.1）。行は 5 + 4。出来事の表の qa.1 は相手の無い鍵（出来事の数 1）。
     let status = harness.state().status();
     assert_eq!(
         (

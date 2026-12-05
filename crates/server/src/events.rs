@@ -1,5 +1,5 @@
 //! `GET /api/frame?table=events&from=<RFC 3339>&to=<RFC 3339>`: castlist の出来事（`ListEvents`）を、受け渡しの frame
-//! （`hexascope/1`。表 `events`）にして返す、castlist の翻訳の 2 つ目の表。使用量の表（`rows.rs`）と、席の id で結ぶ相手。
+//! （`hexascope/1`。表 `events`）にして返す、castlist の翻訳の 2 つ目の表。使用量の表（`rows.rs`）と、アクターの id で結ぶ相手。
 //!
 //! 聞かれるたびに castlist を読み、行を [`Events`] に移してから、翻訳（[`events_frame`]）に通して返す。何も覚えない。
 //!

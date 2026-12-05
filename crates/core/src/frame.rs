@@ -1881,7 +1881,7 @@ mod tests {
             assert!(at(name).key, "{name}");
             assert_eq!(at(name).role, Role::Dimension, "{name}");
         }
-        // 席は id で束ね（画面には出さない）、名は遅い行の物を見せる。
+        // アクターは id で束ね（画面には出さない）、名は遅い行の物を見せる。
         assert!(at("actorId").hidden);
         assert!(!at("actor").hidden);
         for name in ["role", "key", "actor"] {
@@ -3341,7 +3341,7 @@ mod tests {
                 // 既定の require（all）でない結びは、require を書く。
                 "joined": [{
                     "id": "usage-events",
-                    "label": {"ja": "席ごとの使用量と出来事", "en": "Usage and events by seat"},
+                    "label": {"ja": "アクターごとの使用量と出来事の数", "en": "Usage and event count by actor"},
                     "tables": [
                         {"source": "castlist", "table": "usage"},
                         {"source": "castlist", "table": "events"},

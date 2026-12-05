@@ -3,7 +3,7 @@
 //!
 //! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]・[`events_frame`]）。画面は、
 //! その frame を読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりと、castlist の表の一覧（[`TABLES`]）と、
-//! 2 つの表を席で結ぶ結び（`usage-events`）は、ここ 1 つが持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
+//! 2 つの表をアクターで結ぶ結び（`usage-events`）は、ここ 1 つが持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
     Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Require,
     Role, Slots, Source, Text, ViewName, timestamp,
@@ -45,8 +45,8 @@ const BUCKET_MS: i64 = 10 * 60 * 1000;
 /// 解説の結び（`hints.explain`）は、`agent_docs`（server の設定 `HEXASCOPE_AGENT_DOCS_URL`）が在る時だけ、列 `agent` に結ぶ。
 ///
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
-/// USD に、数は `f64` にする。席の id（`actorId`）は、答えが席の id の表（[`Answer::actor_ids`]。server が組んだ答え）を持てば
-/// castlist のアクターの id、持たなければ（試験の道具が組んだ答え）席の名の表の番号を字にした物（番号はアクターの id ごとに
+/// USD に、数は `f64` にする。アクターの id（`actorId`）は、答えがアクターの id の表（[`Answer::actor_ids`]。server が組んだ答え）を持てば
+/// castlist のアクターの id、持たなければ（試験の道具が組んだ答え）アクターの名の表の番号を字にした物（番号はアクターの id ごとに
 /// 振るので、同じ答えの中では id と 1 対 1）。1 リクエストあたりの金額（比の列）は値を持たない
 /// （束ねた点の比は、リクエスト数が 0 なら無い。画面は、その点を下の端に置き「—」と書く）。列の長さが足りない行は捨てる
 /// （どの列も、いちばん短い列の長さまで）。
@@ -187,10 +187,10 @@ fn source() -> Source {
     }
 }
 
-/// 使用量の表と出来事の表を、席の id（`entity: "actor"`）で結ぶ結び。使用量の席をみな残し（`{"left": 0}`）、出来事の数を
+/// 使用量の表と出来事の表を、アクターの id（`entity: "actor"`）で結ぶ結び。使用量のアクターをみな残し（`{"left": 0}`）、出来事の数を
 /// 付ける。どちらの表の frame の手がかりにも、同じ中身で書く（画面は、同じ `id`・同じ中身の結びを 1 つとして読む）。
 ///
-/// 席の名で結ばないのは、出し手の違うアクターが同じ名を持ちうるため（名で結ぶと、別の席を 1 つに束ねる）。
+/// アクターの名で結ばないのは、出し手の違うアクターが同じ名を持ちうるため（名で結ぶと、別のアクターを 1 つに束ねる）。
 fn usage_events() -> Joined {
     let table = |name: &str| JoinTable {
         source: "castlist".to_owned(),
@@ -200,8 +200,8 @@ fn usage_events() -> Joined {
     Joined {
         id: "usage-events".to_owned(),
         label: Text {
-            ja: Some("席ごとの使用量と出来事".to_owned()),
-            en: Some("Usage and events by seat".to_owned()),
+            ja: Some("アクターごとの使用量と出来事の数".to_owned()),
+            en: Some("Usage and event count by actor".to_owned()),
         },
         tables: vec![table(USAGE), table(EVENTS)],
         on: ACTOR.to_owned(),
@@ -223,7 +223,7 @@ pub const USAGE: &str = "usage";
 /// 出来事の表の名。
 pub const EVENTS: &str = "events";
 
-/// 席（アクター）の鍵の `entity` の名（使用量の表と出来事の表の、席の id の列）。
+/// アクターの鍵の `entity` の名（使用量の表と出来事の表の、アクターの id の列）。
 const ACTOR: &str = "actor";
 
 /// castlist の表の一覧（初めが既定の表）。
@@ -267,7 +267,7 @@ pub struct Events {
 
 /// 出来事の答えを、castlist の出来事の frame（表 `events`）にする。行は castlist が返した順のまま、1 行が出来事 1 つ。
 ///
-/// 列: 時刻（`time`。castlist が受けた時刻。使用量と同じ 10 分の枠）・席の名（`actor`。遅い行の名）・席の id（`actorId`。鍵。
+/// 列: 時刻（`time`。castlist が受けた時刻。使用量と同じ 10 分の枠）・アクターの名（`actor`。遅い行の名）・アクターの id（`actorId`。鍵。
 /// `entity: "actor"` で使用量の表と結ぶ。使用量と同じく画面には出さない）・種類（`type`。鍵）・数（`events`。どの行も 1 で、
 /// 束ねた点の値は出来事の数。主の量）。時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）。
 pub fn events_frame(events: &Events) -> Frame {
@@ -379,8 +379,8 @@ fn event_fields() -> Vec<Field> {
 
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
-/// 席は、id の列 `actorId`（鍵。画面には出さない。`entity: "actor"` で出来事の表と結ぶ）で束ね、名の列 `actor` は遅い行の名を
-/// 見せる（出し手の違うアクターは同じ名を持ちうるので、名で束ねると、別の席が 1 つの点になる）。
+/// アクターは、id の列 `actorId`（鍵。画面には出さない。`entity: "actor"` で出来事の表と結ぶ）で束ね、名の列 `actor` は遅い行の名を
+/// 見せる（出し手の違うアクターは同じ名を持ちうるので、名で束ねると、別のアクターが 1 つの点になる）。
 fn fields() -> Vec<Field> {
     let base = |name: &str, kind: FieldType, role: Role| Field {
         name: name.to_owned(),
@@ -726,7 +726,7 @@ mod tests {
             col("actor"),
             &Column::Text(vec![Some("se.1".to_owned()), Some("se.1".to_owned())])
         );
-        // 席の id は、答えの席の名の表の番号（答えは席の番号を id ごとに振る）を字にした物。
+        // アクターの id は、答えのアクターの名の表の番号（答えはアクターの番号を id ごとに振る）を字にした物。
         assert_eq!(
             frame.index("actorId").map(|i| &frame.columns[i]),
             Some(&Column::Text(vec![
@@ -798,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn 席_枠_モデル_agent_type_で束ねる() {
+    fn アクター_枠_モデル_agent_type_で束ねる() {
         // view.rs の試験と同じ行。
         let full = R {
             cost: 100,
@@ -850,12 +850,12 @@ mod tests {
                 ..full
             },
         ]);
-        // 席・枠・モデル・agent type で束ねた点の中身は、view.rs の同じ行の試験で見る。
+        // アクター・枠・モデル・agent type で束ねた点の中身は、view.rs の同じ行の試験で見る。
         assert_eq!(merge(&usage_frame(&a, None)).len(), 5);
     }
 
     #[test]
-    fn _1_つの枠に席_モデル_agent_type_がいくつも在れば別の点() {
+    fn _1_つの枠にアクター_モデル_agent_type_がいくつも在れば別の点() {
         let mut rows = Vec::new();
         let times = [
             "2026-11-22T10:00:00Z",
@@ -982,7 +982,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ名の別の席は別の点() {
+    fn 同じ名の別のアクターは別の点() {
         let mut a = answer(&[
             R { cost: 100, ..BASE },
             R {
@@ -1003,7 +1003,7 @@ mod tests {
         let m = merge(&usage_frame(&a, None));
         assert_eq!(m.len(), 2);
         assert_eq!(numbers(&m, "cost"), [Some(0.0005), Some(0.0002)]);
-        // 席の名の列は鍵でなく、遅い行の名を見せる。id の列は画面に出さない。
+        // アクターの名の列は鍵でなく、遅い行の名を見せる。id の列は画面に出さない。
         let frame = usage_frame(&a, None);
         let actor = &frame.fields[frame.index("actor").unwrap()];
         assert!(!actor.key && !actor.hidden);
@@ -1012,7 +1012,7 @@ mod tests {
     }
 
     #[test]
-    fn 席の_id_の表があれば_席の_id_の列は_castlist_の_id_無ければ番号() {
+    fn アクターの_id_の表があれば_アクターの_id_の列は_castlist_の_id_無ければ番号() {
         let mut a = answer(&[
             BASE,
             R {
@@ -1154,7 +1154,7 @@ mod tests {
         assert_eq!(category(&m, "agent").0, a.agents);
     }
 
-    /// 使用量の表と出来事の表を、席の id で結ぶ結び（どちらの frame にも、同じ中身で書く）。
+    /// 使用量の表と出来事の表を、アクターの id で結ぶ結び（どちらの frame にも、同じ中身で書く）。
     fn usage_events() -> crate::frame::Joined {
         use crate::frame::{JoinTable, Joined, Require};
         let table = |name: &str| JoinTable {
@@ -1165,8 +1165,8 @@ mod tests {
         Joined {
             id: "usage-events".to_owned(),
             label: Text {
-                ja: Some("席ごとの使用量と出来事".to_owned()),
-                en: Some("Usage and events by seat".to_owned()),
+                ja: Some("アクターごとの使用量と出来事の数".to_owned()),
+                en: Some("Usage and event count by actor".to_owned()),
             },
             tables: vec![table("usage"), table("events")],
             on: "actor".to_owned(),
@@ -1184,7 +1184,7 @@ mod tests {
     }
 
     #[test]
-    fn 使用量の翻訳は_席の_id_の列に_entity_actor_を書き_出来事と結ぶ結びを書く() {
+    fn 使用量の翻訳は_アクターの_id_の列に_entity_actor_を書き_出来事と結ぶ結びを書く() {
         let frame = usage_frame(
             &Answer {
                 from: "2026-12-04T00:00:00.000Z".to_owned(),
@@ -1196,7 +1196,7 @@ mod tests {
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
         assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
         assert!(at("actorId").hidden && at("actorId").key);
-        // 席の名には書かない（出し手の違うアクターは、同じ名を持ちうる）。
+        // アクターの名には書かない（出し手の違うアクターは、同じ名を持ちうる）。
         assert_eq!(at("actor").entity, None);
         assert_eq!(frame.hints.joined, [usage_events()]);
         // 書いた JSON を読み直しても、結びは残る（自分の表 usage を含む結び）。
@@ -1226,7 +1226,7 @@ mod tests {
         assert_eq!(at("time").kind, FieldType::Datetime);
         assert_eq!(at("time").role, Role::Time);
         assert_eq!(at("time").bucket_ms, Some(BUCKET_MS));
-        // 席の名は遅い行の名、席の id は鍵（隠す。結びの entity actor）。
+        // アクターの名は遅い行の名、アクターの id は鍵（隠す。結びの entity actor）。
         assert_eq!(at("actor").agg, Agg::Latest);
         assert!(!at("actor").key);
         assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
@@ -1304,8 +1304,8 @@ mod tests {
     }
 
     #[test]
-    fn 使用量と出来事の_frame_は_席の_id_で結べ_使用量の席をみな残す() {
-        // 使用量: 席 A（2 行）と席 B。出来事: 席 A に 2 つ、使用量に無い席 C に 1 つ。
+    fn 使用量と出来事の_frame_は_アクターの_id_で結べ_使用量のアクターをみな残す() {
+        // 使用量: アクター A（2 行）とアクター B。出来事: アクター A に 2 つ、使用量に無いアクター C に 1 つ。
         let mut a = answer(&[
             R {
                 actor: "se.1",
@@ -1340,15 +1340,15 @@ mod tests {
         let got = crate::join::join(joined, &[&usage, &events], tables_of).unwrap();
         let frame = &got.frame;
         let col = |name: &str| frame.columns[frame.index(name).unwrap()].clone();
-        // 点は、使用量の席ごとに 1 つ（席 C は使用量に無いので点にならない）。
+        // 点は、使用量のアクターごとに 1 つ（アクター C は使用量に無いので点にならない）。
         assert_eq!(
             col("actor"),
             Column::Text(vec![Some("id-a".to_owned()), Some("id-b".to_owned())])
         );
         assert_eq!(col("0.cost"), Column::Number(vec![Some(1.5), Some(0.25)]));
-        // 出来事の数は、席ごとに足す（出来事の無い席 B は null）。
+        // 出来事の数は、アクターごとに足す（出来事の無いアクター B は null）。
         assert_eq!(col("1.events"), Column::Number(vec![Some(2.0), None]));
-        // 相手の無い鍵（席 C）の出来事の数は、出来事の表の主の量で数える。
+        // 相手の無い鍵（アクター C）の出来事の数は、出来事の表の主の量で数える。
         assert_eq!(got.unmatched[1].partnerless, 1.0);
         assert_eq!(got.unmatched[0].partnerless, 0.0);
     }

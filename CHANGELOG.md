@@ -4,8 +4,9 @@
 
 ## 次の版
 
-呼ぶ先の castlist の client を 3.0.0 の定義で作り直した版（t-m4kv の段 5）。画面・欄の id・設定は 0.21.0 と同じ。
+呼ぶ先の castlist の client を 3.0.0 の定義で作り直し（t-m4kv の段 5）、呼び名「席」を「アクター」に替えた（t-65wy）版。欄の id・設定・URL・受け渡しの形は 0.21.0 と同じ。
 
+- **呼び名「席」を「アクター」に替えた**（t-65wy）: castlist（アクターの台帳）と callboard の呼び名にそろえた。画面の字は、欄の名「アクター」（英語の画面は `Actor`）・表の絞り込みの注・点の種類の名「アクターごとの使用量と出来事の数」（英語の画面は `Usage and event count by actor`。量と出来事を並べていたので、出来事の「数」と言う。名が入る知らせの字も同じ）。本・受け渡しの例・コードの注釈と試験の「席」も替えた。欄の id（`actor`・`actorId`）・結びの id（`usage-events`）・URL の `#points=usage-events` は替えない。字の見張り（`ci/check-wording.sh`）が、前の呼び方「席」を止める（CHANGELOG.md は見ない）。
 - **呼ぶ先の castlist**: castlist 3.0.0 の定義（`ci/gen.sh`・`ci/upstream.env`）で client を作り直した。答えの前の名（`turns`・`maxContext`）を読む道を外し、新しい名（`apiRequestCount`・`peakTotalInputTokens`）だけを読む。**castlist 2.5.0 から要る**（2.4.0 までの castlist の答えには新しい名が無く、この版は 0 で読む）。
 
 ## 0.21.0

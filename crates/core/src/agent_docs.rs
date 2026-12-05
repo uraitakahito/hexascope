@@ -198,7 +198,7 @@ mod tests {
         let docs = read(json!({
             "version": 1, "page": PAGE,
             "agents": [
-                entry("main", &format!("{PAGE}#main"), "席の本体の会話。"),
+                entry("main", &format!("{PAGE}#main"), "アクターの本体の会話。"),
                 entry("Explore", &format!("{PAGE}#explore"), "読むだけの探し役。"),
             ]
         }))

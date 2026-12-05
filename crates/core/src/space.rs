@@ -867,7 +867,7 @@ mod tests {
         a
     }
 
-    /// 席の名が違う点を `n` 個（モデルは 3 つ・役割は 2 つ・agent type は 2 つを回して当て、数はみな違う）。
+    /// アクターの名が違う点を `n` 個（モデルは 3 つ・役割は 2 つ・agent type は 2 つを回して当て、数はみな違う）。
     fn many(n: usize) -> Vec<R> {
         const ACTORS: [&str; 12] = [
             "a.1", "a.2", "a.3", "a.4", "a.5", "a.6", "a.7", "a.8", "a.9", "a.10", "a.11", "a.12",
@@ -1474,7 +1474,7 @@ mod tests {
     #[test]
     fn 散らしは点のまとめの鍵で決まり_行を足しても前から在った点は動かない() {
         let rows = many(12);
-        // 足す行: 前から在るモデル・役割・agent type で、新しい席。金額は 0（カテゴリの並びを変えない）。
+        // 足す行: 前から在るモデル・役割・agent type で、新しいアクター。金額は 0（カテゴリの並びを変えない）。
         let extra = R {
             actor: "new.1",
             model: "m-b",
@@ -2034,7 +2034,7 @@ mod tests {
         );
         assert!(narrow.iter().all(|t| !t.text.is_empty()), "{narrow:?}");
     }
-    /// 席の名が `n` 個の点（席ごとに 1 点。モデルは 2 つを回して当てる）。
+    /// アクターの名が `n` 個の点（アクターごとに 1 点。モデルは 2 つを回して当てる）。
     fn actors(n: usize) -> View {
         let rows: Vec<R> = (0..n)
             .map(|k| R {
@@ -2117,19 +2117,19 @@ mod tests {
             y: a("model"),
             z: a("cost"),
         };
-        // 名 40 の席は、既定の目と横 800 の枠で、区画 1 つが 6 点を割る。名 2 のモデルは描く。数の金額は描かない。
+        // 名 40 のアクターは、既定の目と横 800 の枠で、区画 1 つが 6 点を割る。名 2 のモデルは描く。数の金額は描かない。
         assert!(cell_length(EXTENT, 0, 40, WIDE) < BAND_MIN);
         assert!(cell_length(EXTENT, 1, 2, WIDE) >= BAND_MIN);
         assert_eq!(
             banded(&actors(40), axes, EXTENT, WIDE),
             [false, true, false]
         );
-        // 床で塗る軸は、カテゴリかでなく帯を描くかで選ぶ: 席の x は細いので、床はモデルの y で塗る。
+        // 床で塗る軸は、カテゴリかでなく帯を描くかで選ぶ: アクターの x は細いので、床はモデルの y で塗る。
         assert_eq!(
             painted(Plane::Floor, banded(&actors(40), axes, EXTENT, WIDE)),
             Some(1)
         );
-        // 名が 2 なら席も描く。
+        // 名が 2 ならアクターも描く。
         assert_eq!(banded(&actors(2), axes, EXTENT, WIDE), [true, true, false]);
         // 名が多いほど区画は短い（名の数で割る）。
         let l2 = cell_length(EXTENT, 0, 2, WIDE);

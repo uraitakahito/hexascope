@@ -97,7 +97,7 @@ pub(crate) enum Refusal {
 /// castlist（と、外のデータソースみなで 1 つ。`sources.rs`）を読む順（1 度に 1 つ）と、その並び。
 #[derive(Debug)]
 pub(crate) struct Queue {
-    /// 読んでいる 1 つと、並んで待つ物の席。
+    /// 読んでいる 1 つと、並んで待つ物の枠。
     seats: Semaphore,
     /// 読む順（1 つだけ。待つ物は、並んだ順に通る）。
     gate: Semaphore,
@@ -120,7 +120,7 @@ impl Queue {
     }
 
     /// 読む順を待つ。並びが一杯なら、待たずに断る。`deadline` までに順が来なければ、断る。
-    /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、席は空く。
+    /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、枠は空く。
     pub(crate) async fn enter(&self, deadline: Instant) -> Result<Turn<'_>, Refusal> {
         let seat = self.seats.try_acquire().map_err(|_| Refusal::Busy)?;
         match tokio::time::timeout_at(deadline, self.gate.acquire()).await {
@@ -511,7 +511,7 @@ mod tests {
             took >= Duration::from_millis(100) && took < Duration::from_millis(1000),
             "{took:?}"
         );
-        // 断られた物は、席も順も残さない: 読んでいた物が退けば、次の物がすぐ通る。
+        // 断られた物は、枠も順も残さない: 読んでいた物が退けば、次の物がすぐ通る。
         drop(first);
         let second = queue.enter(soon(100)).await.unwrap();
         drop(second);

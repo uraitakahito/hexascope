@@ -345,7 +345,7 @@ impl Room {
             .chosen
             .take()
             .and_then(|(key, _)| key.find(view))
-            // data-selected の字は、今の答えの点から作り直す（同じ id の席の名が替わっていれば、今の名）。
+            // data-selected の字は、今の答えの点から作り直す（同じ id のアクターの名が替わっていれば、今の名）。
             .and_then(|i| Chosen::of(view, i).map(|chosen| (chosen, i)));
     }
 
@@ -1200,7 +1200,7 @@ mod tests {
 
     #[test]
     fn 読み直しで選んだ点を引き直すと_data_selected_の字も今の答えの名にする() {
-        // 同じ席の id（actorId）のまま、席の名が替わった答え（review-27）。
+        // 同じアクターの id（actorId）のまま、アクターの名が替わった答え（review-27）。
         let mut before = answer();
         before.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
         let mut after = before.clone();

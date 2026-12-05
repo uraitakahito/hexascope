@@ -3440,11 +3440,11 @@ mod tests {
     #[test]
     fn 吹き出しは_2_行目の下に解説の行を足し_読めていなければ足さない() {
         crate::i18n::set(Lang::Ja);
-        let text = "時刻\nモデル ・ main\n席 ・ 役割\n金額";
+        let text = "時刻\nモデル ・ main\nアクター ・ 役割\n金額";
         let lines_of = tagged(text, 1);
         let doc = hexascope_core::AgentDoc {
             url: "https://docs.example/a/#main".to_owned(),
-            summary: "席の本体の会話。".to_owned(),
+            summary: "アクターの本体の会話。".to_owned(),
         };
         let lines = |job: &egui::text::LayoutJob| {
             job.text.split('\n').map(str::to_owned).collect::<Vec<_>>()
@@ -3465,12 +3465,12 @@ mod tests {
             [
                 "時刻",
                 "モデル ・ main",
-                "└ 席の本体の会話。",
-                "席 ・ 役割",
+                "└ アクターの本体の会話。",
+                "アクター ・ 役割",
                 "金額"
             ]
         );
-        assert_eq!(color_of(&job, "└ 席"), ACCENT);
+        assert_eq!(color_of(&job, "└ アクター"), ACCENT);
         assert_eq!(color_of(&job, "金額"), FG);
         // docs に無い名: 「└ docs に解説なし」（薄字）。
         let job = hover_job(&lines_of, Some((EXPLAINED, None)), 1000.0);
@@ -3535,7 +3535,7 @@ mod tests {
         let view = View::from_frame(&Frame::parse(&frame.to_string()).unwrap());
         let doc = hexascope_core::AgentDoc {
             url: "https://docs.example/a/#main".to_owned(),
-            summary: "席の本体の会話。".to_owned(),
+            summary: "アクターの本体の会話。".to_owned(),
         };
         let lane = view.index("lane").unwrap();
         let job = point_job(&view, 0, Some((lane, Some(&doc))), 1000.0);

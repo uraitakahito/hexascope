@@ -344,8 +344,8 @@
       {
         "id": "usage-events",
         "label": {
-          "ja": "席ごとの使用量と出来事",
-          "en": "Usage and events by seat"
+          "ja": "アクターごとの使用量と出来事の数",
+          "en": "Usage and event count by actor"
         },
         "tables": [
           {

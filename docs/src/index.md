@@ -29,24 +29,24 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - `from` が `to` より前でなければ、行の無い frame（castlist は呼ばない）。
 - 行をまとめない・並べ替えない（castlist が返した順: 窓の順で、窓の内は castlist が受けた順）。同じアクター・同じ時・同じ種類の行は、2 つ以上在りうる（束ねるのは読む側。画面の束ね方は [画面](ui.md) の「行のまとめ」）。
 - frame の頭: `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。行が期間の全部でない時は `truncated: true` と、その訳 `truncatedBy`（`"pages"`・`"time"`。下の「上限」）。全部なら `truncated: false`（`truncatedBy` は書かない）。
-- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、席の id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。`totalInputTokens` は castlist の行の物の写し（無い行は `null`）。1 リクエストあたりの金額（`costPerResponse`）と 1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`）は値を持たない（みな `null`。読む側が束ねた後に、比の宣言のとおりに出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
+- 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、アクターの id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。`totalInputTokens` は castlist の行の物の写し（無い行は `null`）。1 リクエストあたりの金額（`costPerResponse`）と 1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`）は値を持たない（みな `null`。読む側が束ねた後に、比の宣言のとおりに出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
 - `hints.explain`（agent type の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
 - 列の `term`（用語集の項の URL）は、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を設定した時だけ、表 `CASTLIST_TERMS` の列（`peakTotalInputTokens`・`totalInputTokens`・`totalInputTokensPerRequest` → `castlist.total-input-tokens`、`apiRequestCount` → `castlist.api-request`、`inputTokens`・`cacheReadTokens`・`cacheWriteTokens`・`outputTokens` → それぞれの項、手伝いの種類の `agent` → `castlist.agent-type`）に `<URL>/glossary/<項>` で書く。表に無い列（金額・1 リクエストあたりの金額・ほかの名の列）には書かない。castlist が自分で frame を返す日に、この表は castlist へ移す。
 - 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
-- 大きさ: 名を行ごとに書くので、同じ字が多く、gzip でよく縮む。見本の 1,000 行（席 12・model 3・agent type 4）で 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。
+- 大きさ: 名を行ごとに書くので、同じ字が多く、gzip でよく縮む。見本の 1,000 行（アクター 12・model 3・agent type 4）で 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。
 - 前の中継の道 `GET /api/rows`（castlist の行を、名の表への番号の形で返していた物）は無い（404）。
 
 - 引数 `table` は表を選ぶ。書かないか `usage` なら使用量の表（ここに書いた物）、`events` なら出来事の表（下の「出来事の表」）。ほかの名は 404 `NotFound`（`code` は `errors.table.unknown`）、英小文字・数字・`-` の名でなければ 400 `ValidationException`（`errors.source.table`）。どちらも castlist に聞かない。
-- 席の id の列 `actorId` は `entity: "actor"`（席の鍵）を持ち、手がかりの `joined` に、出来事の表と席で結ぶ結び `usage-events`（下の「出来事の表」）を書く。
+- アクターの id の列 `actorId` は `entity: "actor"`（アクターの鍵）を持ち、手がかりの `joined` に、出来事の表とアクターで結ぶ結び `usage-events`（下の「出来事の表」）を書く。
 
-名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。席（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、席は隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。agent type（`agent`）は行の `agent` で、`agent` の無い行（subagent でない、席の本体の回）は `main` と出す。
+名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。アクター（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、アクターは隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。agent type（`agent`）は行の `agent` で、`agent` の無い行（subagent でない、アクターの本体の回）は `main` と出す。
 
 ### 額の内訳
 
 額の内訳（cache 読み・cache 書き・出力・入力）は、castlist の行の物を写す。castlist は 2.3.0 から、行に額の内訳の 5 つ（`inputCostMicroUsd`・`outputCostMicroUsd`・`cacheReadCostMicroUsd`・`cacheWrite5mCostMicroUsd`・`cacheWrite1hCostMicroUsd`）を持つ。内訳は roster が送る物で、roster が回ごとに、自分の値段の表で計算する。5 つの和は、行の額（`cost`）に合う。hexascope は値段の表を持たず、計算もしない。
 
 - `cacheWriteCost` は、5 分の物と 1 時間の物の和。ほかの 3 つ（`cacheReadCost`・`outputCost`・`inputCost`）は、そのまま写す。
-- **内訳の無い行（castlist 2.3.0 より前に送った行）は、frame に入れない。** その行の名（モデル・席など）も出ない。数もどこにも書かない。
+- **内訳の無い行（castlist 2.3.0 より前に送った行）は、frame に入れない。** その行の名（モデル・アクターなど）も出ない。数もどこにも書かない。
 - castlist 2.3.0 より古い castlist に向けると、行はどれも内訳を持たないので、frame の行は 0。
 
 ### 上限
@@ -70,7 +70,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 
 ### 出来事の表
 
-`GET /api/frame?table=events&from=<RFC 3339>&to=<RFC 3339>`。castlist の出来事（`ListEvents`。`GET /api/events`。アクターの出来事を、アクターをまたいで探す道）を、聞かれるたびに読んで、受け渡しの frame（表 `events`）にして返す。使用量の表と、席（アクター）で結ぶ相手。覚えないのも、`GET` しか送らないのも、使用量の表と同じ。
+`GET /api/frame?table=events&from=<RFC 3339>&to=<RFC 3339>`。castlist の出来事（`ListEvents`。`GET /api/events`。アクターの出来事を、アクターをまたいで探す道）を、聞かれるたびに読んで、受け渡しの frame（表 `events`）にして返す。使用量の表と、アクターで結ぶ相手。覚えないのも、`GET` しか送らないのも、使用量の表と同じ。
 
 - 窓は、castlist が出来事を受けた時刻（`receivedAt`）の `[from, to)`。castlist の `ListEvents` の窓は両端を含むので、hexascope は終わりを `to` の 1 ms 前にして聞く（castlist はミリ秒で比べる）。窓の長さに上限は無いので、期間を分けずに 1 つの窓で、頁の印が無くなるまで頁を読む。種類・アクターなどの絞りは付けない。
 - 行は castlist が受けた順のまま、1 行が出来事 1 つ。列:
@@ -78,20 +78,20 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
   | 列 | 型 | 中身 |
   |---|---|---|
   | `time` | `datetime`（`time` の役。`bucket` は 10 分） | castlist が受けた時刻（UTC のミリ秒の字） |
-  | `actor` | `string` | 席の名（アクターの名。遅い行の名を見せる） |
-  | `actorId` | `string`（鍵・隠す・`entity: "actor"`） | 席の id（castlist のアクターの id）。使用量の表と同じく、名の同じ別の席を分ける |
+  | `actor` | `string` | アクターの名（遅い行の名を見せる） |
+  | `actorId` | `string`（鍵・隠す・`entity: "actor"`） | アクターの id（castlist の id）。使用量の表と同じく、名の同じ別のアクターを分ける |
   | `type` | `string`（鍵） | 出来事の種類（`entered`・`compacted`・`cleared`・`exited`・`closed` など。castlist の字のまま） |
   | `events` | `integer`（`measure`・`sum`・単位 `{event}`） | 出来事の数。どの行も 1（束ねた点では出来事の数）。主の量 |
 
-- 手がかり: 散布図は X = 時刻・Y = 席・色 = 種類・大きさ = 数、空間は X = 種類・Y = 席・Z = 数・色 = 種類・大きさ = 数。`joined` に、使用量の表と同じ結び `usage-events` を書く（同じ `id`・同じ中身なので、画面は 1 つの結びとして読む）:
+- 手がかり: 散布図は X = 時刻・Y = アクター・色 = 種類・大きさ = 数、空間は X = 種類・Y = アクター・Z = 数・色 = 種類・大きさ = 数。`joined` に、使用量の表と同じ結び `usage-events` を書く（同じ `id`・同じ中身なので、画面は 1 つの結びとして読む）:
 
   ```json
-  {"id": "usage-events", "label": {"ja": "席ごとの使用量と出来事", "en": "Usage and events by seat"},
+  {"id": "usage-events", "label": {"ja": "アクターごとの使用量と出来事の数", "en": "Usage and event count by actor"},
    "tables": [{"source": "castlist", "table": "usage"}, {"source": "castlist", "table": "events"}],
    "on": "actor", "require": {"left": 0}}
   ```
 
-  使用量の席をみな残し、席ごとの出来事の数を付ける。鍵は席の id（席の名は、出し手の違うアクターで重なりうるので、名では結ばない）。
+  使用量のアクターをみな残し、アクターごとの出来事の数を付ける。鍵はアクターの id（アクターの名は、出し手の違うアクターで重なりうるので、名では結ばない）。
 - `from` が `to` より前でなければ、行の無い frame（castlist は呼ばない）。引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、使用量の表と同じ 400。castlist に聞けない時は 502 `BadGateway`（途中まで読めていても行は返さない）。
 - 大きさ: 1 行が小さい（字の列 3 つと数）ので、上限の 2 万行でも、縮めずに 1.7 MB ほどの見込み。
 
@@ -107,7 +107,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 数を決めた訳:
 
 - **1 頁 1,000 行**: castlist は頁ごとに検索を 1 度走らせる（窓の中を、受けた順に `limit` で切る）。1 頁を大きくして、聞く回数を減らす。1,000 は `ListEvents` が受ける上限。
-- **20 頁・2 万行**: 出来事の表は、使用量の表に結ぶ相手（席ごとの出来事の数）で、行を 1 つずつ見る表ではない。1 つの問いで castlist に投げる検索を 20 までにし、答えと memory を、使用量の表（100 頁・10 万行）より 1 桁小さく抑える。行の上限は、castlist が頁をどう切っても効く守り（今は 20 頁 × 1,000 行と同じ数）。
+- **20 頁・2 万行**: 出来事の表は、使用量の表に結ぶ相手（アクターごとの出来事の数）で、行を 1 つずつ見る表ではない。1 つの問いで castlist に投げる検索を 20 までにし、答えと memory を、使用量の表（100 頁・10 万行）より 1 桁小さく抑える。行の上限は、castlist が頁をどう切っても効く守り（今は 20 頁 × 1,000 行と同じ数）。
 - **5 秒の枠**: castlist を読む順（1 度に 1 つ）を使用量の表と分け合うので、出来事の表が順を握る長さを短くする。出来事の表の後ろに並んだ使用量の問いにも、自分の枠（15 秒）の 2/3 が残る。
 - **上限ちょうど**: 頁の上限か行の上限にちょうど当たった時、castlist が次の頁の印を返していれば、次の頁が空でも切れたとみなす（`truncatedBy: "pages"`。使用量の表も同じ）。
 - 31 日・1 年の期間で、20 頁と 5 秒が足りるかは、出す前に、動いている castlist への重さを測って決める（下の「castlist を読んだ記録」）。足りなければ、切れた印の付いた答えになる（黙って欠けない）。

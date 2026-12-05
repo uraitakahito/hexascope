@@ -1,6 +1,6 @@
 //! `GET /api/frame?table=events&from=…&to=…`: castlist の `ListEvents`（`GET /api/events`）を、聞かれるたびに読んで、受け渡しの
 //! frame（`hexascope/1`。表 `events`）にして返す、castlist の翻訳の 2 つ目の表。使用量の表（`table` を書かないか `usage`）と、
-//! 席の id（`entity: "actor"`）で結ぶ結び `usage-events` も見る。偽の castlist（`common/castlist.rs`）に向けて Router を直に呼び、
+//! アクターの id（`entity: "actor"`）で結ぶ結び `usage-events` も見る。偽の castlist（`common/castlist.rs`）に向けて Router を直に呼び、
 //! 答えと、偽の castlist が受けた要求（`fake.seen()`）の両方を見る。
 mod common;
 
@@ -73,7 +73,7 @@ fn some(names: &[&str]) -> Vec<Option<String>> {
     names.iter().map(|n| Some((*n).to_owned())).collect()
 }
 
-/// 使用量の表と出来事の表を、席の id で結ぶ結び（どちらの frame の手がかりにも、同じ中身で書く）。
+/// 使用量の表と出来事の表を、アクターの id で結ぶ結び（どちらの frame の手がかりにも、同じ中身で書く）。
 fn usage_events() -> Joined {
     let table = |name: &str| JoinTable {
         source: "castlist".to_owned(),
@@ -83,8 +83,8 @@ fn usage_events() -> Joined {
     Joined {
         id: "usage-events".to_owned(),
         label: Text {
-            ja: Some("席ごとの使用量と出来事".to_owned()),
-            en: Some("Usage and events by seat".to_owned()),
+            ja: Some("アクターごとの使用量と出来事の数".to_owned()),
+            en: Some("Usage and event count by actor".to_owned()),
         },
         tables: vec![table("usage"), table("events")],
         on: "actor".to_owned(),
@@ -124,7 +124,7 @@ fn five() -> Ledger {
 }
 
 #[tokio::test]
-async fn 出来事の表は_list_events_を問いの窓で読み_席の_id_種類_数の_frame_にする() {
+async fn 出来事の表は_list_events_を問いの窓で読み_アクターの_id_種類_数の_frame_にする() {
     let fake = start(ledger()).await;
     let (_, json, got) = ok(&fake.app(), &events(DAY.0, DAY.1)).await;
     assert_eq!(json["protocol"], "hexascope/1");
@@ -155,7 +155,7 @@ async fn 出来事の表は_list_events_を問いの窓で読み_席の_id_種�
     // 数は、どの行も 1（束ねた点の数は、出来事の数）。
     assert_eq!(numbers(&got, "events"), [Some(1.0); 3]);
 
-    // 列: 時刻・席の名・席の id（鍵。結びの entity actor。画面には出さない）・種類（鍵）・数（主の量）。
+    // 列: 時刻・アクターの名・アクターの id（鍵。結びの entity actor。画面には出さない）・種類（鍵）・数（主の量）。
     let names: Vec<&str> = got.fields.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["time", "actor", "actorId", "type", "events"]);
     let field = |name: &str| &got.fields[got.index(name).unwrap()];
@@ -513,7 +513,7 @@ async fn 出来事の表も_castlist_に聞けなければ_502() {
 }
 
 #[tokio::test]
-async fn 使用量の_frame_の席の_id_は_entity_actor_で_手がかりに出来事と結ぶ結びを書く() {
+async fn 使用量の_frame_のアクターの_id_は_entity_actor_で_手がかりに出来事と結ぶ結びを書く() {
     let ledger = Ledger::new(vec![row_at("u-1", "2026-11-22T01:00:00Z")])
         .actors(vec![usage_actor(SE, "se.1", json!({}))]);
     let fake = start(ledger).await;
@@ -533,7 +533,7 @@ async fn 使用量の_frame_の席の_id_は_entity_actor_で_手がかりに出
         json["hints"]["joined"],
         json!([{
             "id": "usage-events",
-            "label": {"ja": "席ごとの使用量と出来事", "en": "Usage and events by seat"},
+            "label": {"ja": "アクターごとの使用量と出来事の数", "en": "Usage and event count by actor"},
             "tables": [
                 {"source": "castlist", "table": "usage"},
                 {"source": "castlist", "table": "events"},

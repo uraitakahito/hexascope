@@ -20,7 +20,7 @@ expect_hit() {
 }
 
 # bad-locale.ftl は、画面の訳の file（crates/app/locales）の英語の字の例。
-for name in bad-wording.md bad-home.md bad-label.md bad-usage.md bad-locale.ftl bad-source.md bad-source-locale.ftl; do
+for name in bad-wording.md bad-home.md bad-label.md bad-usage.md bad-locale.ftl bad-source.md bad-source-locale.ftl bad-actor.md; do
   expect_hit "$here/testdata/$name"
 done
 
@@ -34,10 +34,12 @@ expect_hit "$tmp/with space/bad.md"
 printf '# 見張りの試し\n\nmacOS でも動く。ラベルで絞り込む。データソースを選ぶ。\n' > "$tmp/good.md"
 "$here/check-wording.sh" "$tmp/good.md" >/dev/null 2>&1 || fail "当たらない file で落ちた"
 
-# CHANGELOG.md の「源」は当てない（出した版の記録）。ほかの前の呼び方は当てる。
+# CHANGELOG.md の「源」「席」は当てない（出した版の記録）。ほかの前の呼び方は当てる。
 mkdir "$tmp/log"
 printf '# 変えたこと\n\n外の源を足した版。\n' > "$tmp/log/CHANGELOG.md"
 "$here/check-wording.sh" "$tmp/log/CHANGELOG.md" >/dev/null 2>&1 || fail "CHANGELOG.md の「源」で落ちた"
+printf '# 変えたこと\n\n点の種類「席ごとの使用量と出来事」を足した版。\n' > "$tmp/log/CHANGELOG.md"
+"$here/check-wording.sh" "$tmp/log/CHANGELOG.md" >/dev/null 2>&1 || fail "CHANGELOG.md の「席」で落ちた"
 printf '# 変えたこと\n\n費えの画面を足した版。\n' > "$tmp/log/CHANGELOG.md"
 expect_hit "$tmp/log/CHANGELOG.md"
 
@@ -46,4 +48,4 @@ status=0
 "$here/check-wording.sh" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（$status）"
 
-echo "ok: 字の見張りは、悪い例 7 つと空白のある path を当て、当たらない file と CHANGELOG.md の「源」を通す"
+echo "ok: 字の見張りは、悪い例 8 つと空白のある path を当て、当たらない file と CHANGELOG.md の「源」「席」を通す"

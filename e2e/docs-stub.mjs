@@ -15,7 +15,7 @@ const server = createServer((request, response) => {
       version: 1,
       page,
       agents: [
-        { name: 'main', url: `${page}#main`, summary: '席の本体の会話（試験の見本）。' },
+        { name: 'main', url: `${page}#main`, summary: 'アクターの本体の会話（試験の見本）。' },
         { name: 'Explore', url: `${page}#explore`, summary: '読むだけの探し役（試験の見本）。' },
       ],
     };

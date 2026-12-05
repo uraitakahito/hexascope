@@ -1,6 +1,6 @@
 //! castlist の `ListUsage` の行から組んだ答え（server の `/api/frame` の翻訳の元）の形と、行をその形（列ごとの配列）に移す計算。
 //!
-//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。席（アクター）・model・役割・課題・
+//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。アクター・model・役割・課題・
 //! agent type は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
 use std::collections::HashMap;
@@ -56,10 +56,10 @@ pub struct Answer {
     pub truncated: bool,
     pub truncated_by: Option<Cut>,
     /// 名の表（行に初めて出た順）。[`Columns`] の同じ名の列が、ここへの番号を持つ。
-    /// `actors` は席（アクター）の名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
+    /// `actors` はアクターの名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
     /// 同じ名が 2 度出うる（出し手の違うアクター）。
     pub actors: Vec<String>,
-    /// 席（アクター）の id の表（[`Answer::actors`] と同じ並び。castlist のアクターの id。`/api/frame` の列 `actorId`）。
+    /// アクターの id の表（[`Answer::actors`] と同じ並び。castlist のアクターの id。`/api/frame` の列 `actorId`）。
     /// JSON からは読まない（読んだ答えでは空）。
     #[serde(skip)]
     pub actor_ids: Vec<String>,
@@ -189,16 +189,16 @@ impl Table {
     }
 }
 
-/// 席（アクター）の名の表。番号は、アクターの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
+/// アクターの名の表。番号は、アクターの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
 #[derive(Debug, Default)]
-struct Seats {
+struct ActorNames {
     names: Vec<String>,
     /// 番号ごとの id（`names` と同じ並び）。
     ids: Vec<String>,
     index: HashMap<String, u32>,
 }
 
-impl Seats {
+impl ActorNames {
     /// id の番号。初めての id なら、`name` で表に足す。
     fn number(&mut self, id: &str, name: &str) -> u32 {
         if let Some(n) = self.index.get(id) {
@@ -215,7 +215,7 @@ impl Seats {
 /// 行を足していく物。頁を受けるたびに、行を列に移す（元の行は持たない）。
 #[derive(Debug, Default)]
 pub struct Builder {
-    actors: Seats,
+    actors: ActorNames,
     models: Table,
     roles: Table,
     keys: Table,
@@ -238,12 +238,12 @@ impl Builder {
     }
 
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
-    /// アクターは頁をまたいで持たない（席の番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
-    /// 席の名も役割も課題も [`NO_NAME`]。ラベルの無い行は、役割も課題も [`NO_NAME`]。
+    /// アクターは頁をまたいで持たない（アクターの番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
+    /// アクターの名も役割も課題も [`NO_NAME`]。ラベルの無い行は、役割も課題も [`NO_NAME`]。
     /// 額の内訳の無い行（castlist 2.3.0 より前に送った行）は足さない。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
-        // この頁のアクター → （席の名, 役割, 課題）。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
-        let seats: HashMap<&str, (&str, &str, &str)> = actors
+        // この頁のアクター → （アクターの名, 役割, 課題）。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
+        let names: HashMap<&str, (&str, &str, &str)> = actors
             .iter()
             .map(|actor| {
                 (
@@ -260,15 +260,15 @@ impl Builder {
             let Some(costs) = row.costs else {
                 continue;
             };
-            let (name, role, key) = seats
+            let (name, role, key) = names
                 .get(row.actor_id)
                 .copied()
                 .unwrap_or((NO_NAME, NO_NAME, NO_NAME));
-            let seat = self.actors.number(row.actor_id, name);
+            let number = self.actors.number(row.actor_id, name);
             let (role, key) = (self.roles.number(role), self.keys.number(key));
             let columns = &mut self.rows;
             columns.t.push(row.t);
-            columns.actor.push(seat);
+            columns.actor.push(number);
             columns.model.push(self.models.number(row.model));
             columns.role.push(role);
             columns.key.push(key);
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(answer.roles, ["se", "tpm", "（無し）"]);
         assert_eq!(answer.keys, ["t-1", "t-2", "（無し）"]);
         assert_eq!(answer.agents, ["main", "Explore"]);
-        // 席の名。頁のアクターに無い行（z）は「（無し）」。
+        // アクターの名。頁のアクターに無い行（z）は「（無し）」。
         assert_eq!(answer.actors, ["se.1", "tpm.1", "x.1", "（無し）"]);
         let rows = &answer.rows;
         assert_eq!(rows.actor, [0, 1, 0, 2, 3]);
@@ -528,17 +528,17 @@ mod tests {
             &[
                 Actor {
                     id: "c",
-                    name: "seat-c",
+                    name: "actor-c",
                     labels: &idle,
                 },
                 Actor {
                     id: "b",
-                    name: "seat-b",
+                    name: "actor-b",
                     labels: &tpm,
                 },
                 Actor {
                     id: "a",
-                    name: "seat-a",
+                    name: "actor-a",
                     labels: &se,
                 },
             ],
@@ -548,8 +548,8 @@ mod tests {
         assert_eq!(answer.keys, ["t-1", "t-2"]);
         assert_eq!(answer.rows.role, [0, 1]);
         assert_eq!(answer.rows.key, [0, 1]);
-        // 席の表も同じ（行の無い席 c は入らない）。
-        assert_eq!(answer.actors, ["seat-a", "seat-b"]);
+        // アクターの表も同じ（行の無いアクター c は入らない）。
+        assert_eq!(answer.actors, ["actor-a", "actor-b"]);
         assert_eq!(answer.rows.actor, [0, 1]);
     }
 
@@ -607,7 +607,7 @@ mod tests {
     }
 
     #[test]
-    fn 席の番号は_アクターの_id_ごと_同じ名でも_id_が違えば別の番号() {
+    fn アクターの番号は_アクターの_id_ごと_同じ名でも_id_が違えば別の番号() {
         let none = labels(&[]);
         let mut builder = Builder::new();
         builder.page(
@@ -637,7 +637,7 @@ mod tests {
         let answer = builder.finish(Meta::default());
         assert_eq!(answer.actors, ["se.1", "se.1", "（無し）", "（無し）"]);
         assert_eq!(answer.rows.actor, [0, 1, 0, 2, 3, 2]);
-        // 席の id の表は、名の表と同じ並び（頁のアクターに無い行も、行の id）。
+        // アクターの id の表は、名の表と同じ並び（頁のアクターに無い行も、行の id）。
         assert_eq!(answer.actor_ids, ["a", "b", "y", "z"]);
     }
 

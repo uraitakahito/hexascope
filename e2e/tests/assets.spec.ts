@@ -49,7 +49,7 @@ test('画面の file と /api/frame は、gzip を受ける問いに gzip で返
   const column = (name: string): unknown[] => frame.values[frame.fields.findIndex((f: { name: string }) => f.name === name)];
   const names = (name: string) => [...new Set(column(name))].sort();
   expect(column('time')).toHaveLength(SAMPLE.month.rows);
-  // 名: 席は 3 つ・モデルは 2 つ。役割は tpm.role、課題は tpm.subject（無ければ tpm.key）、どちらも無ければ「（無し）」。
+  // 名: アクターは 3 つ・モデルは 2 つ。役割は tpm.role、課題は tpm.subject（無ければ tpm.key）、どちらも無ければ「（無し）」。
   expect(names('actor')).toEqual(['other.1', 'se.1', 'tpm.1']);
   expect(names('model')).toEqual(['claude-haiku-5', 'claude-opus-5-5']);
   expect(names('role')).toEqual(['software-engineer', 'tpm', '（無し）']);

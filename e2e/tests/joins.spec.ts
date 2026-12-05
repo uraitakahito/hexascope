@@ -1,5 +1,5 @@
 // 結びの点の種類（docs/src/ui.md の「点の種類」）。castlist だけの hexascope（baseURL）でも、castlist の使用量の表が出来事の表
-// との結び usage-events を述べるので、段が出る（相手の castlist は出した版の castlist-server。出来事は、見本の席を置いた時に
+// との結び usage-events を述べるので、段が出る（相手の castlist は出した版の castlist-server。出来事は、見本のアクターを置いた時に
 // castlist が残す物）。ほかの相手は、外のデータソースを 2 つ（e2e/frame-stub.mjs の e2e と tracker）設定した
 // hexascope（playwright.config.ts の 8 つ目）。tracker の既定の表（課題の見積もり）が、自分の表と e2e の usage の表（課題を
 // 持つ使用量）の結び issue-cost を述べる（データソースをまたぐ結び）。点の種類の button と右の盤の字は canvas の中なので、画面が
@@ -111,7 +111,7 @@ test('#points= の結びがどのデータソースにも無ければ、デー�
   expect(problems).toEqual([]);
 });
 
-test('castlist だけでも、点の種類に「席ごとの使用量と出来事」が出て、選ぶと使用量と出来事の表を読んで席で結ぶ', async ({ page }) => {
+test('castlist だけでも、点の種類に「アクターごとの使用量と出来事の数」が出て、選ぶと使用量と出来事の表を読んでアクターで結ぶ', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${HEXASCOPE}/`);
   await expect(body(page)).toHaveAttribute('data-sources', '');
@@ -129,7 +129,7 @@ test('castlist だけでも、点の種類に「席ごとの使用量と出来�
   await expect(body(page)).toHaveAttribute('data-joined', 'usage-events');
   await expect(body(page)).toHaveAttribute('data-state', 'ready');
   await expect(body(page)).toHaveAttribute('data-join-failure', '');
-  // 点は、31 日の内に使用量の在る席（se.1・tpm.1・other.1）ごと。結べなかった物は 2 つの表の分。
+  // 点は、31 日の内に使用量の在るアクター（se.1・tpm.1・other.1）ごと。結べなかった物は 2 つの表の分。
   await expect(body(page)).toHaveAttribute('data-points', '3');
   await expect(body(page)).toHaveAttribute('data-unmatched', /^[^,]+\/[^,]+,[^,]+\/[^,]+$/);
   await test.info().attach('joins-castlist', { body: await page.screenshot(), contentType: 'image/png' });

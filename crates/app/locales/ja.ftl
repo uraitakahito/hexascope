@@ -107,7 +107,7 @@ dim-time = 時刻
 dim-model = モデル
 dim-role = 役割
 dim-key = 課題
-dim-actor = 席
+dim-actor = アクター
 dim-agent = agent type
 dim-cost = 金額 (USD)
 dim-cost-per-response = 1 リクエストあたりの金額 (USD)
@@ -173,7 +173,7 @@ agent-docs-page = 解説の頁 ↗
 ## 表と、しまった帯
 
 table-filter = 絞り
-table-filter-hint = モデル・役割・課題・席・agent type の名で絞る
+table-filter-hint = モデル・役割・課題・アクター・agent type の名で絞る
 table-shut = ▼ しまう
 table-open = ▲ 表を出す
 table-count = { $count } 点

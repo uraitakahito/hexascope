@@ -204,7 +204,7 @@ mod tests {
         Axis::new(u().index(id).unwrap(), spacing)
     }
 
-    /// 入力・出力・cache 読み・最大の total input tokens・金額・リクエスト数を、点ごとに渡して答えを組む（席は点ごとに違う名）。
+    /// 入力・出力・cache 読み・最大の total input tokens・金額・リクエスト数を、点ごとに渡して答えを組む（アクターは点ごとに違う名）。
     /// 値は (入力, 出力, cache 読み, 最大の total input tokens, 金額（マイクロ USD）, リクエスト数)。
     fn view(points: &[(i64, i64, i64, i64, i64, i64)]) -> View {
         let mut a = Answer::default();

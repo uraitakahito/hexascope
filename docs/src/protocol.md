@@ -88,7 +88,7 @@ GET <データソースの道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][
 | `bucket` | 任意 | `time` の列だけ。点に束ねる時の枠（ISO 8601 の長さ。例 `PT10M`）。無ければ束ねない |
 | `key` | 任意 | `dimension` の列だけ。真なら、束ねる時の鍵（同じ鍵の行を 1 つの点にする）。画面が点を見分ける（読み直しで同じ点を選んだままにする）のにも使う。鍵の列も時刻の列の `bucket` も無い frame では、行ごとに 1 点で、同じ時刻の点（時刻の列も無ければ、どの点も）は見分けられない |
 | `entity` | 任意 | `dimension` の列だけ。その列の値が何の鍵か（英小文字で始まり、英小文字・数字・`-`。例 `actor`・`issue`）。手がかりの `joined` で名を付けた結びが、同じ `entity` の列どうしで等しい値をつなぐ（下の「表と結び」）。値は字か整数（`type` が `string`・`integer`）。`dimension` でない列・`type` の合わない列・字でない物なら `entity` だけを捨てる（列は読む）。1 つの frame で同じ `entity` を 2 つ以上の列に書けば、前の列だけを鍵にし、後の列の `entity` は捨てる。束ねの鍵（`key`）とは別で、点の束ね方は変えない |
-| `hidden` | 任意 | 真なら、束ねと結びの鍵には使うが、画面の欄の選び・絞り・表には出さない（無ければ偽）。名で重なりうる物の id など（例の `actorId`: 席の名は出し手の違うアクターで重なりうるので、席は id で束ね、名は `latest` で見せる） |
+| `hidden` | 任意 | 真なら、束ねと結びの鍵には使うが、画面の欄の選び・絞り・表には出さない（無ければ偽）。名で重なりうる物の id など（例の `actorId`: アクターの名は出し手の違うアクターで重なりうるので、アクターは id で束ね、名は `latest` で見せる） |
 | `agg` | 任意 | 束ねる時のまとめ方（下の「まとめ方」） |
 
 ### まとめ方
@@ -219,6 +219,6 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 
 castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` にして渡す。castlist の repo は変えない。
 
-server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外のデータソースの frame を、確かめてからそのまま返す。[概要](index.md) の「外のデータソース」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。席の id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
+server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外のデータソースの frame を、確かめてからそのまま返す。[概要](index.md) の「外のデータソース」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。アクターの id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
 
-castlist の 2 つの表は、席（アクター）で結べる本物の組: 使用量の表の席の id の列 `actorId` と、出来事の表の席の id の列 `actorId` は、どちらも `entity: "actor"` を持ち、どちらの frame の手がかりにも、同じ結び `usage-events`（`tables` は `castlist` の `usage` と `events`・`on` は `actor`・`require` は `{"left": 0}`。使用量の席をみな残し、席ごとの出来事の数を付ける）を書く。鍵は席の id で、席の名（`actor`）ではない（出し手の違うアクターは同じ名を持ちうるので、名で結ぶと別の席を 1 つに束ねる）。どちらも castlist の表なので、データソースをまたぐ結び（片方のデータソースが落ちる など）は、この組では起きない。出来事の表の列・上限・窓は、[概要](index.md) の「出来事の表」。`/api/sources` の castlist の項は、表の一覧 `tables`（`usage`・`events`。初めが既定の表）を持つ。
+castlist の 2 つの表は、アクターで結べる本物の組: 使用量の表のアクターの id の列 `actorId` と、出来事の表のアクターの id の列 `actorId` は、どちらも `entity: "actor"` を持ち、どちらの frame の手がかりにも、同じ結び `usage-events`（`tables` は `castlist` の `usage` と `events`・`on` は `actor`・`require` は `{"left": 0}`。使用量のアクターをみな残し、アクターごとの出来事の数を付ける）を書く。鍵はアクターの id で、アクターの名（`actor`）ではない（出し手の違うアクターは同じ名を持ちうるので、名で結ぶと別のアクターを 1 つに束ねる）。どちらも castlist の表なので、データソースをまたぐ結び（片方のデータソースが落ちる など）は、この組では起きない。出来事の表の列・上限・窓は、[概要](index.md) の「出来事の表」。`/api/sources` の castlist の項は、表の一覧 `tables`（`usage`・`events`。初めが既定の表）を持つ。
