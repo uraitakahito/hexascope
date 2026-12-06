@@ -12,9 +12,10 @@ use crate::rows::{Answer, Cut};
 
 /// castlist の列の id と、それを説明する用語集の項（`<用語集>.<項の name>`。用語集の道具 OpenMetadata の項の FQN）。
 /// 1 リクエストあたりの total input tokens（比の列）も、指す量は同じ total input tokens なので同じ項に結ぶ（比の列は値を
-/// 送らないが、`term` は持てる）。手伝いの種類の欄（`agent`。名の欄）も、用語集の項 agent type に結ぶ。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
+/// 送らないが、`term` は持てる）。agent type の欄（`agent`。名の欄）も、用語集の項 agent type に結ぶ。アクターの欄（`actor`。名の欄）は、
+/// 使用量の表と出来事の表の両方にあり、どちらも用語集の項 アクター に結ぶ（列の id で引くので、どの表の frame にも当てられる）。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
 /// この表ごと castlist へ移す（翻訳が castlist の列の名・説明を仮に持つのと同じ扱い）。
-pub const CASTLIST_TERMS: [(&str, &str); 9] = [
+pub const CASTLIST_TERMS: [(&str, &str); 10] = [
     ("peakTotalInputTokens", "castlist.total-input-tokens"),
     ("totalInputTokens", "castlist.total-input-tokens"),
     ("totalInputTokensPerRequest", "castlist.total-input-tokens"),
@@ -24,9 +25,10 @@ pub const CASTLIST_TERMS: [(&str, &str); 9] = [
     ("cacheWriteTokens", "castlist.cache-write"),
     ("outputTokens", "castlist.output-tokens"),
     ("agent", "castlist.agent-type"),
+    ("actor", "castlist.actor"),
 ];
 
-/// castlist の使用量の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
+/// castlist の使用量と出来事の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
 /// `glossary` は server の設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`（確かめた `http(s)://<host>[:<port>]`）。画面と芯の一般の所は、
 /// この表も設定も知らない（列の `term` を読むだけ）。
 pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
@@ -545,12 +547,32 @@ mod tests {
                 "{column}"
             );
         }
-        // 手伝いの種類（agent type）の欄は、用語集の項 castlist.agent-type に結ぶ（名の欄も term は持てる）。
+        // agent type の欄は、用語集の項 castlist.agent-type に結ぶ（名の欄も term は持てる）。
         assert_eq!(
             term("agent").map(|t| t.url).as_deref(),
             Some("http://127.0.0.1:8808/glossary/castlist.agent-type")
         );
+        // アクターの欄は、用語集の項 castlist.actor に結ぶ。
+        assert_eq!(
+            term("actor").map(|t| t.url).as_deref(),
+            Some("http://127.0.0.1:8808/glossary/castlist.actor")
+        );
         for column in ["cost", "costPerResponse", "model", "time"] {
+            assert_eq!(term(column), None, "{column}");
+        }
+    }
+
+    #[test]
+    fn 出来事の表にも同じ表を当て_アクターの欄だけに用語集の項の_url_を書く() {
+        let mut frame = events_frame(&Events::default());
+        castlist_terms(&mut frame, "http://127.0.0.1:8808");
+        let term = |name: &str| frame.fields[frame.index(name).unwrap()].term.clone();
+        assert_eq!(
+            term("actor").map(|t| t.url).as_deref(),
+            Some("http://127.0.0.1:8808/glossary/castlist.actor")
+        );
+        // 出来事の表のほかの列（時刻・アクターの id・種類・数）は、表に無いので書かない。
+        for column in ["time", "actorId", "type", "events"] {
             assert_eq!(term(column), None, "{column}");
         }
     }

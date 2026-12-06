@@ -2,6 +2,12 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 次の版
+
+欄「アクター」の ℹ を、castlist の用語集の項 アクター（`castlist.actor`）に結んだ版（t-a2h6）。呼ぶ先の castlist の要る版（2.5.0 から）・設定・口（8080）・URL・受け渡しの形は 0.22.0 と同じ。
+
+- **欄「アクター」を用語集の項に結んだ**（t-a2h6）: 設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL` が在る時、castlist の翻訳の表 `CASTLIST_TERMS` の列 `actor` に、項 `castlist.actor` の URL を `term` として書く。左の盤の欄の名の ℹ（と右の盤）に「用語集で読む ↗」が出る（前は「用語なし」）。出来事の表（`?table=events`）の frame にも同じ表を当てるようにしたので、出来事の表の欄「アクター」も同じ項に結ぶ（出来事の表のほかの列は表に無いので書かない）。
+
 ## 0.22.0
 
 呼ぶ先の castlist の client を 3.0.0 の定義で作り直し（t-m4kv の段 5）、呼び名「席」を「アクター」に替えた（t-65wy）版。**呼ぶ先の castlist は 2.5.0 から要る**（0.21.0 は 2.3.0 から）。欄の id・設定・口（8080）・URL・受け渡しの形は 0.21.0 と同じ。
