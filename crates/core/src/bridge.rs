@@ -28,7 +28,7 @@ pub const CASTLIST_TERMS: [(&str, &str); 10] = [
     ("actor", "castlist.actor"),
 ];
 
-/// castlist の使用量の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
+/// castlist の使用量と出来事の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
 /// `glossary` は server の設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`（確かめた `http(s)://<host>[:<port>]`）。画面と芯の一般の所は、
 /// この表も設定も知らない（列の `term` を読むだけ）。
 pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
