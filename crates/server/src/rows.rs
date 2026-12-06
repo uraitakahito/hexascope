@@ -151,7 +151,7 @@ pub(crate) struct Relay {
     /// agent type の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
     agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`）。列の `term` を書く。
-    castlist_glossary: Option<String>,
+    pub(crate) castlist_glossary: Option<String>,
     /// 外のデータソース（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
     sources: Sources,
 }

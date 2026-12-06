@@ -1072,6 +1072,10 @@ async fn 用語集の_url_を設定すると_castlist_の列に用語の項の_u
         term("peakTotalInputTokens").as_deref(),
         Some("http://127.0.0.1:8808/glossary/castlist.total-input-tokens")
     );
+    assert_eq!(
+        term("actor").as_deref(),
+        Some("http://127.0.0.1:8808/glossary/castlist.actor")
+    );
     assert_eq!(term("cost"), None);
     let turns = json["fields"]
         .as_array()

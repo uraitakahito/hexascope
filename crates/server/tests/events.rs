@@ -12,8 +12,9 @@ use axum::routing::get as route;
 use common::castlist::{
     BARE, Ledger, SE, TPM, as_of, error, event_row, row_at, token, usage_actor, usage_routes,
 };
-use common::{Fake, get, refused, send};
+use common::{Fake, get, refused, send, settings};
 use hexascope::Config;
+use hexascope::config::Settings;
 use hexascope_core::frame::{Agg, Column, JoinTable, Joined, Require, Role, Text};
 use hexascope_core::{Event, Events, Frame, events_frame};
 use serde_json::{Value, json};
@@ -541,5 +542,50 @@ async fn 使用量の_frame_のアクターの_id_は_entity_actor_で_手がか
             "on": "actor",
             "require": {"left": 0},
         }])
+    );
+}
+
+#[tokio::test]
+async fn 用語集の_url_を設定すると_出来事の表のアクターの欄にも用語の項の_url_を書き_無ければ書かない()
+ {
+    let fake = start(ledger()).await;
+    let app = hexascope::app(&Settings {
+        castlist_glossary: Some("http://127.0.0.1:8808".to_owned()),
+        ..settings(&fake.url())
+    });
+    let (_, json, got) = ok(&app, &events(DAY.0, DAY.1)).await;
+    let term = |name: &str| {
+        got.fields[got.index(name).unwrap()]
+            .term
+            .clone()
+            .map(|t| t.url)
+    };
+    assert_eq!(
+        term("actor").as_deref(),
+        Some("http://127.0.0.1:8808/glossary/castlist.actor")
+    );
+    for name in ["time", "actorId", "type", "events"] {
+        assert_eq!(term(name), None, "{name}");
+    }
+    let actor = json["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "actor")
+        .unwrap();
+    assert_eq!(
+        actor["term"],
+        "http://127.0.0.1:8808/glossary/castlist.actor"
+    );
+    // 設定が無ければ、どの列にも書かない。
+    let (_, json, got) = ok(&fake.app(), &events(DAY.0, DAY.1)).await;
+    assert!(got.fields.iter().all(|f| f.term.is_none()));
+    assert!(
+        json["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f.get("term").is_none()),
+        "{json}"
     );
 }
