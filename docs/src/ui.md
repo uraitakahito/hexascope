@@ -244,7 +244,7 @@ http://127.0.0.1:<port>/#source=ci-runs&days=7
 | `z` | 空間の Z 軸の欄の id（散布図には Z が無いので、`view` に依らず空間の割り当てに効く） | `outputTokens` |
 | `color` | 色の欄の id（同じく） | 散布図は `model`、空間は `cost` |
 | `size` | 大きさの欄の id（同じく） | 散布図は `outputTokens`、空間は `apiRequestCount` |
-| （名を替えた欄） | `x`・`y`・`z`・`color`・`size` に、castlist の名替え（castlist 2.5.0・hexascope の次の版。t-m4kv）の前の id を書いた URL（`turns`・`maxContext`）は、今の id（`apiRequestCount`・`peakTotalInputTokens`）で読む（前の URL の link を開けるよう、ずっと残す） | — |
+| （名を替えた欄） | `x`・`y`・`z`・`color`・`size` に、castlist の名替え（castlist 2.5.0・hexascope 0.20.0。t-m4kv）の前の id を書いた URL（`turns`・`maxContext`）は、今の id（`apiRequestCount`・`peakTotalInputTokens`）で読む（前の URL の link を開けるよう、ずっと残す） | — |
 | `xscale`・`yscale` | X・Y 軸の刻み方。`log`・`linear`（等間隔）。`x`・`y` と同じく、`view` で開く画面の割り当てに効く。欄が決まった後に当てるので、`x`・`y` の前に書いても効く。数でない欄の軸には効かない | 欄の既定（下の「軸の刻み方」） |
 | `zscale` | 空間の Z 軸の刻み方（同じく。`z` と同じく、`view` に依らず空間に効く） | 欄の既定 |
 | `align` | そろえる軸のチェック（上の「欄」の「そろえる軸」）。チェックする軸の字（`xy`・`xz`・`xyz` など。空の `align=` はどれもチェックしない）。`xscale` と同じく、`view` で開く画面に効く（`#view=space&align=xy` は空間に効く。散布図では `z` を読み飛ばす）。欄の前に書いても効く。知らない字は読み飛ばす。渡すと「人が選んだ」とみなし、答えで既定に戻さない（そろえられない軸の字は、印として持ち、灰で効かない） | 既定（そろえられる組の軸をみなチェックし、潰れる軸は外す） |
