@@ -2,7 +2,7 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
-## 次の版
+## 0.23.0
 
 欄「アクター」の ℹ を、castlist の用語集の項 アクター（`castlist.actor`）に結んだ版（t-a2h6）。呼ぶ先の castlist の要る版（2.5.0 から）・設定・口（8080）・URL・受け渡しの形は 0.22.0 と同じ。
 
