@@ -52,6 +52,8 @@ test('データソースが 2 つなら左の盤に切り替えを出し、押�
   await expect(body(page)).toHaveAttribute('data-state', 'ready');
   await expectCounts(page, STUB.counts);
   await expectSlots(page, STUB.slots.x, STUB.slots.y, STUB.slots.color, STUB.slots.size);
+  // データソースを替えると、落ち着いてから URL の # を今の条件に書き替える。
+  await expect(page).toHaveURL(new RegExp(`#source=${STUB.name}$`));
   await test.info().attach('sources-e2e', { body: await page.screenshot(), contentType: 'image/png' });
 
   // castlist に戻す: source を付けずに読み、使用量の既定の割り当てに戻る。
@@ -65,8 +67,9 @@ test('データソースが 2 つなら左の盤に切り替えを出し、押�
   await expect(body(page)).toHaveAttribute('data-source', 'castlist');
   await expectCounts(page, SAMPLE.month);
   await expectSlots(page, 'time', 'cost', 'model', 'outputTokens');
-  // 画面の URL は書き替えない（書き替えるのは言語の lang= だけ）。
-  expect(new URL(page.url()).hash).toBe('');
+  // castlist に戻すと、書く物が無いので、URL の # を消す。
+  await expect.poll(() => new URL(page.url()).hash).toBe('');
+  await expect(page).not.toHaveURL(/#/);
   expect(problems).toEqual([]);
 });
 

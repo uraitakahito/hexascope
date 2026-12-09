@@ -502,6 +502,9 @@ impl Start {
     /// 書いても効く）。数でない欄の軸には効かない。`align` はそろえる軸のチェックの字（`xy`・`xyz` など。空はどれも
     /// チェックしない）で、`view` で開く画面に効き（散布図では `z` を読み飛ばす）、人が選んだとみなす（答えで既定に戻さない）。
     /// 知らない字は読み飛ばす。欄の前に書いても効く。
+    /// 欄・刻み方・そろえの名の頭に画面の id を付けた物（`space.x`・`scatter.color`・`space.align` など）は、`view` に依らず
+    /// その画面に効く（開かない方の図の割り当て。[`Start::hash`] が書く）。頭の無い物と同じ置き場なら、後に書いた方。
+    /// `space.z` は `z` と同じ。`scatter.z` と知らない頭は読み飛ばす。
     /// `source` は入口のデータソースの名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在るデータソースかは、ここでは見ない（画面が
     /// `/api/sources` の一覧で見て、無い名なら castlist に落とす。[`crate::App::sources_loaded`]）。
     /// `points` は入口の点の種類の結びの id（英小文字で始まり、英小文字・数字・`-`）。在る結びかは、ここでは見ない（画面が
@@ -514,29 +517,55 @@ impl Start {
     /// 割り当て（[`Slots::hint`]）を当てない（URL が手がかりに勝つ）。
     pub fn parse(hash: &str, view: &View) -> Self {
         let mut start = Self::default();
-        // 欄の引数は、どちらの画面に効くかが終わりまで決まらないので、読めた値を控えておく（x・y・color・size・z の順）。
-        let mut dims: [Option<&str>; 5] = [None; 5];
-        // 刻み方の引数も、欄が決まるまで控える（xscale・yscale・zscale の順）。
-        let mut scales: [Option<Spacing>; 3] = [None; 3];
-        // そろえる軸のチェックも、画面が決まるまで控える。
-        let mut aligns: Option<[bool; 3]> = None;
-        for pair in hash.strip_prefix('#').unwrap_or(hash).split('&') {
+        // 欄・刻み方・そろえの引数は、どちらの画面に効くかが終わりまで決まらない（`view` が後ろに在りうる）ので、読めた値を
+        // 引数の並びの番号と一緒に控えておく。頭の無い物（`x` など）は開く画面に、頭の付いた物（`space.x` など）は
+        // その画面に効く。同じ置き場を 2 度書いたら、後の物（[`later`]）。
+        let mut plain = Marks::default();
+        let mut headed = [Marks::default(), Marks::default()];
+        for (seq, pair) in hash
+            .strip_prefix('#')
+            .unwrap_or(hash)
+            .split('&')
+            .enumerate()
+        {
             let Some((name, value)) = pair.split_once('=') else {
                 continue;
             };
-            let at = match name {
+            // 頭の付いた引数（`<画面の id>.<名>`）は、その画面の控えに入れる。`z`・`zscale` は、頭に依らず空間に効く。
+            let headed_name = name.contains('.');
+            let (marks, name) = match name.split_once('.') {
+                Some((head, rest)) => {
+                    let Some(screen) = Screen::ALL.into_iter().find(|s| s.id() == head) else {
+                        continue;
+                    };
+                    if screen == Screen::Scatter && matches!(rest, "z" | "zscale") {
+                        continue;
+                    }
+                    (&mut headed[screen as usize], rest)
+                }
+                None => match name {
+                    "z" | "zscale" => (&mut headed[Screen::Space as usize], name),
+                    _ => (&mut plain, name),
+                },
+            };
+            if marks.read(seq, name, value, view) {
+                continue;
+            }
+            if headed_name {
+                // 頭の付いた名で、欄・刻み方・そろえでない物は知らない名。
+                continue;
+            }
+            match name {
                 "days" => {
                     let period = Period::ALL
                         .into_iter()
                         .find(|period| period.days().to_string() == value);
                     start.period = period.unwrap_or(start.period);
-                    continue;
                 }
                 "window" => {
                     start.window = unescape(value)
                         .and_then(|v| Window::parse(&v))
                         .or(start.window);
-                    continue;
                 }
                 "play" => {
                     start.play = match value {
@@ -544,13 +573,11 @@ impl Start {
                         "0" => false,
                         _ => start.play,
                     };
-                    continue;
                 }
                 "filter" => {
                     if let Some(text) = unescape(value) {
                         start.filter = text;
                     }
-                    continue;
                 }
                 "source" => {
                     // データソースの名の形でない字は読み飛ばす。castlist（組み込みのデータソース）は無い（`source` を付けずに読む）。
@@ -559,109 +586,394 @@ impl Start {
                     } else if frame::slug(value) {
                         start.source = Some(value.to_owned());
                     }
-                    continue;
                 }
                 "points" => {
                     // 結びの id の形でない字は読み飛ばす。在る結びかは、ここでは見ない（画面がデータソースの frame の手がかりで探す）。
                     if joined_id(value) {
                         start.points = Some(value.to_owned());
                     }
-                    continue;
                 }
                 "view" => {
                     let screen = Screen::ALL.into_iter().find(|screen| screen.id() == value);
                     start.screen = screen.unwrap_or(start.screen);
-                    continue;
                 }
-                "align" => {
-                    let mut marks = [false; 3];
-                    for c in value.chars() {
-                        if let Some(k) = AXIS_LETTERS.iter().position(|l| *l == c) {
-                            marks[k] = true;
-                        }
-                    }
-                    aligns = Some(marks);
-                    continue;
-                }
-                "xscale" | "yscale" | "zscale" => {
-                    let k = match name {
-                        "xscale" => 0,
-                        "yscale" => 1,
-                        _ => 2,
-                    };
-                    scales[k] = Spacing::parse(value).or(scales[k]);
-                    continue;
-                }
-                "x" => 0,
-                "y" => 1,
-                "color" => 2,
-                "size" => 3,
-                "z" => 4,
-                _ => continue,
-            };
-            let value = renamed(value);
-            if chosen(view, value) {
-                dims[at] = Some(value);
+                _ => {}
             }
         }
-        let [x, y, color, size, z] = dims;
+        // 開く画面の控え: 頭の無い物と、その画面の頭の付いた物の、後に書いた方。
+        let open = start.screen as usize;
+        headed[open] = plain.merged(&headed[open]);
+        let [scatter, space] = headed;
         let put = |slot: &mut String, id: Option<&str>| {
             if let Some(id) = id {
                 *slot = id.to_owned();
             }
         };
-        // 刻み方は、決まった欄に当てる（数でない欄・欄の既定と同じ刻み方は、選びにならない）。
-        let space = |spacing: &mut Spacings, k: usize, id: &str| {
-            if let Some(s) = scales[k] {
-                spacing.set(k, view, id, s);
-            }
-        };
-        match start.screen {
-            Screen::Scatter => {
-                let slots = &mut start.slots;
-                put(&mut slots.x, x);
-                put(&mut slots.y, y);
-                put(&mut slots.color, color);
-                put(&mut slots.size, size);
-                start.pinned.scatter = [x, y, color, size].map(|id| id.is_some());
-            }
-            Screen::Space => {
-                let slots = &mut start.space;
-                put(&mut slots.x, x);
-                put(&mut slots.y, y);
-                put(&mut slots.color, color);
-                put(&mut slots.size, size);
-                start.pinned.space = [x, y, None, color, size].map(|id| id.is_some());
-            }
+        {
+            let [x, y, _, color, size] = scatter.dims();
+            let slots = &mut start.slots;
+            put(&mut slots.x, x);
+            put(&mut slots.y, y);
+            put(&mut slots.color, color);
+            put(&mut slots.size, size);
+            start.pinned.scatter = [x, y, color, size].map(|id| id.is_some());
         }
-        put(&mut start.space.z, z);
-        start.pinned.space[2] = z.is_some();
+        {
+            let [x, y, z, color, size] = space.dims();
+            let slots = &mut start.space;
+            put(&mut slots.x, x);
+            put(&mut slots.y, y);
+            put(&mut slots.z, z);
+            put(&mut slots.color, color);
+            put(&mut slots.size, size);
+            start.pinned.space = [x, y, z, color, size].map(|id| id.is_some());
+        }
         // 刻み方とそろえは、欄の id を `view` の列に合わせてから当てる（既定の欄が `view` に無ければ、代わりの欄に効く。
-        // 使用量の frame の列では、どの欄も在るので替わらない）。
+        // 使用量の frame の列では、どの欄も在るので替わらない）。数でない欄・欄の既定と同じ刻み方は、選びにならない。
         start.slots.fit(view);
         start.space.fit(view);
-        match start.screen {
-            Screen::Scatter => {
-                let slots = &mut start.slots;
-                space(&mut slots.spacing, 0, &slots.x);
-                space(&mut slots.spacing, 1, &slots.y);
-                if let Some([x, y, _]) = aligns {
-                    slots.align = Aligns::chosen([x, y, false]);
+        {
+            let slots = &mut start.slots;
+            for (k, id) in [&slots.x, &slots.y].into_iter().enumerate() {
+                if let Some(s) = scatter.scale(k) {
+                    slots.spacing.set(k, view, id.as_str(), s);
                 }
             }
-            Screen::Space => {
-                let slots = &mut start.space;
-                space(&mut slots.spacing, 0, &slots.x);
-                space(&mut slots.spacing, 1, &slots.y);
-                if let Some(marks) = aligns {
-                    slots.align = Aligns::chosen(marks);
-                }
+            if let Some([x, y, _]) = scatter.align() {
+                slots.align = Aligns::chosen([x, y, false]);
             }
         }
-        space(&mut start.space.spacing, 2, &start.space.z);
+        {
+            let slots = &mut start.space;
+            for (k, id) in [&slots.x, &slots.y, &slots.z].into_iter().enumerate() {
+                if let Some(s) = space.scale(k) {
+                    slots.spacing.set(k, view, id.as_str(), s);
+                }
+            }
+            if let Some(marks) = space.align() {
+                slots.align = Aligns::chosen(marks);
+            }
+        }
         start
     }
 }
+
+impl Start {
+    /// 今の状態を、URL の `#` から後ろの字にする（[`Start::parse`] の逆。頭に `#`。初めのままの物は書かず、書く物が無ければ
+    /// 空の字）。`lang` は書く言語の id（開いた URL に `lang=` が在ったか、見る人が言語を替えた時だけ渡す）。
+    ///
+    /// 欄は決めた置き場（[`Pinned`]）だけ、刻み方は選んだ軸だけ、そろえは人が触った画面だけを書く（書かない置き場は、読み直すと
+    /// 今どおり frame の手がかりか既定で埋まる）。開く画面の物は頭を付けず、もう片方の画面の物は画面の id を頭に付ける
+    /// （`space.x=model`）。`z`・`zscale` は、いつも頭を付けない（どの画面で開いても空間に効く）。点の種類が在れば `source` は
+    /// 書かない（読む時に読み飛ばす）。`play` は書かない（読み込み直すと止まって開く）。
+    pub fn hash(&self, lang: Option<&str>) -> String {
+        let mut pairs: Vec<String> = Vec::new();
+        if self.period != Period::default() {
+            pairs.push(format!("days={}", self.period.days()));
+        }
+        if self.screen != Screen::default() {
+            pairs.push(format!("view={}", self.screen.id()));
+        }
+        let other = match self.screen {
+            Screen::Scatter => Screen::Space,
+            Screen::Space => Screen::Scatter,
+        };
+        for screen in [self.screen, other] {
+            let head = if screen == self.screen {
+                String::new()
+            } else {
+                format!("{}.", screen.id())
+            };
+            let named = |name: &str| match name {
+                "z" | "zscale" => name.to_owned(),
+                _ => format!("{head}{name}"),
+            };
+            let (ids, pinned, spacing, align, axes) = match screen {
+                Screen::Scatter => {
+                    let (s, p) = (&self.slots, self.pinned.scatter);
+                    (
+                        [Some(&s.x), Some(&s.y), None, Some(&s.color), Some(&s.size)],
+                        [p[0], p[1], false, p[2], p[3]],
+                        &s.spacing,
+                        &s.align,
+                        2,
+                    )
+                }
+                Screen::Space => {
+                    let s = &self.space;
+                    (
+                        [
+                            Some(&s.x),
+                            Some(&s.y),
+                            Some(&s.z),
+                            Some(&s.color),
+                            Some(&s.size),
+                        ],
+                        self.pinned.space,
+                        &s.spacing,
+                        &s.align,
+                        3,
+                    )
+                }
+            };
+            for (k, name) in DIM_NAMES.iter().enumerate() {
+                if let (Some(id), true) = (ids[k], pinned[k]) {
+                    pairs.push(format!("{}={id}", named(name)));
+                }
+            }
+            for (k, name) in SCALE_NAMES.iter().enumerate().take(axes) {
+                if let Some(s) = spacing.0[k] {
+                    pairs.push(format!("{}={}", named(name), s.id()));
+                }
+            }
+            if align.touched {
+                pairs.push(format!(
+                    "{}={}",
+                    named("align"),
+                    letters(&align.marks[..axes])
+                ));
+            }
+        }
+        match (&self.points, &self.source) {
+            (Some(points), _) => pairs.push(format!("points={points}")),
+            (None, Some(source)) => pairs.push(format!("source={source}")),
+            (None, None) => {}
+        }
+        if let Some(window) = &self.window {
+            pairs.push(format!("window={}", escape(&window.text())));
+        }
+        if !self.filter.is_empty() {
+            pairs.push(format!("filter={}", escape(&self.filter)));
+        }
+        if let Some(lang) = lang {
+            pairs.push(format!("lang={lang}"));
+        }
+        if pairs.is_empty() {
+            String::new()
+        } else {
+            format!("#{}", pairs.join("&"))
+        }
+    }
+}
+
+impl Pinned {
+    /// 見る人が左の盤で散布図の割り当てを `before` から `after` に替えた: 欄を替えた置き場と、刻み方を選び替えた軸の置き場に
+    /// 印を付け、そろえのチェックを押したら軸の置き場（X・Y）にみな付ける（印の在る置き場を URL に書く。[`Start::hash`]）。
+    /// 印の無い軸の刻み方とそろえは、読み込み直すと frame の手がかりが欄を動かして外れるので、欄と一緒に書く。
+    pub fn touch_scatter(&mut self, before: &Slots, after: &Slots) {
+        let ids = |s: &Slots| [s.x.clone(), s.y.clone(), s.color.clone(), s.size.clone()];
+        touch(
+            &mut self.scatter,
+            (ids(before), ids(after)),
+            (&before.spacing, &after.spacing),
+            (&before.align, &after.align),
+            2,
+        );
+    }
+
+    /// 見る人が左の盤で空間の割り当てを替えた（[`Pinned::touch_scatter`] と同じ決まり。軸は X・Y・Z）。
+    pub fn touch_space(&mut self, before: &SpaceSlots, after: &SpaceSlots) {
+        let ids = |s: &SpaceSlots| {
+            [
+                s.x.clone(),
+                s.y.clone(),
+                s.z.clone(),
+                s.color.clone(),
+                s.size.clone(),
+            ]
+        };
+        touch(
+            &mut self.space,
+            (ids(before), ids(after)),
+            (&before.spacing, &after.spacing),
+            (&before.align, &after.align),
+            3,
+        );
+    }
+}
+
+/// [`Pinned::touch_scatter`] の中身（置き場の印 `pins`、前と後の欄の id・刻み方・そろえ、軸の数 `axes`）。そろえは、人が
+/// チェックを押した時だけ（欄を替えてそろえが外れた時は、人がそろえを選んだのではない）。
+fn touch<const N: usize>(
+    pins: &mut [bool; N],
+    (before, after): ([String; N], [String; N]),
+    (was, now): (&Spacings, &Spacings),
+    (aligned, aligns): (&Aligns, &Aligns),
+    axes: usize,
+) {
+    for (k, pin) in pins.iter_mut().enumerate() {
+        if before[k] != after[k] || (k < axes && was.0[k] != now.0[k]) {
+            *pin = true;
+        }
+    }
+    if aligns.touched && aligned != aligns {
+        for pin in pins.iter_mut().take(axes) {
+            *pin = true;
+        }
+    }
+}
+
+/// 欄の引数の名（X・Y・Z・色・大きさの順）。
+const DIM_NAMES: [&str; 5] = ["x", "y", "z", "color", "size"];
+
+/// 字を URL の `#` の値に書ける形にする（[`unescape`] の逆）。英数字と `-`・`.`・`_`・`~`・`:`・`/` のほかの byte は、
+/// `%` の形にする（UTF-8 の byte ごと。`&`・`=`・`#`・`%`・`+`・空白も）。
+fn escape(text: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~:/".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// 条件が替わってから、これだけ替わらなければ URL を書き替える（ミリ秒。3D を回す・時の窓を引く・字を打つ間に何十回も
+/// 書かない。ブラウザは書き替えの回数を絞る）。
+pub const SETTLE_MS: i64 = 300;
+
+/// URL の書き替えの決め（[`Rewrite::step`]）。
+#[derive(Debug, Default)]
+pub struct Rewrite {
+    /// 初めの字を見たか。
+    began: bool,
+    /// URL に出ていると知っている字（元が無ければ無い）。
+    shown: Option<String>,
+    /// 書く前の字と、それになった時刻（ミリ秒）。
+    pending: Option<(String, i64)>,
+}
+
+/// [`Rewrite::step`] の答え。
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    /// 書く物は無い。
+    Idle,
+    /// まだ落ち着いていない（この時間の後に、もう 1 度見る。ミリ秒）。
+    Wait(i64),
+    /// この字を、履歴を増やさずに URL に書く。
+    Write(String),
+}
+
+impl Rewrite {
+    /// 画面の今の字 `now`（[`crate::App::url`]。まだ初めの答えを出していなければ無い）を、URL に書くかを決める（ブラウザの
+    /// 入口が毎枚呼ぶ。`at` は今の時刻（ミリ秒））。初めて字が来た時、`base`（[`crate::App::url_base`]）を URL に出ている字と
+    /// みなす（開いただけでは書かない。元が無ければ、すぐ書く）。字が替わってから [`SETTLE_MS`] 替わらず、`still`（何も
+    /// 引いておらず、再生もしていない）なら書く。
+    pub fn step(&mut self, now: Option<String>, base: Option<&str>, still: bool, at: i64) -> Step {
+        let Some(now) = now else {
+            return Step::Idle;
+        };
+        if !self.began {
+            self.began = true;
+            self.shown = base.map(str::to_owned);
+        }
+        if self.shown.as_deref() == Some(now.as_str()) {
+            self.pending = None;
+            return Step::Idle;
+        }
+        let since = match &self.pending {
+            Some((text, since)) if *text == now => *since,
+            _ => {
+                self.pending = Some((now.clone(), at));
+                at
+            }
+        };
+        let left = since + SETTLE_MS - at;
+        if !still {
+            return Step::Wait(SETTLE_MS);
+        }
+        if left > 0 {
+            return Step::Wait(left);
+        }
+        self.pending = None;
+        self.shown = Some(now.clone());
+        Step::Write(now)
+    }
+}
+
+/// 1 つの画面の、欄・刻み方・そろえの引数の控え（[`Start::parse`]）。値は、引数の並びの番号と一緒に持つ（同じ置き場を
+/// 2 度書いたら、後に書いた方）。
+#[derive(Clone, Copy, Default)]
+struct Marks<'a> {
+    /// 欄の id（X・Y・Z・色・大きさの順）。`view` の選びに在る id だけ。
+    dims: [Option<(usize, &'a str)>; 5],
+    /// 刻み方（X・Y・Z の順）。
+    scales: [Option<(usize, Spacing)>; 3],
+    /// そろえる軸のチェック（X・Y・Z の順）。
+    align: Option<(usize, [bool; 3])>,
+}
+
+impl<'a> Marks<'a> {
+    /// 引数 `name=value`（並びの番号 `seq`）が欄・刻み方・そろえなら控えて真（知らない値は読み飛ばし、前の値のまま）。
+    fn read(&mut self, seq: usize, name: &str, value: &'a str, view: &View) -> bool {
+        if let Some(k) = ["x", "y", "z", "color", "size"]
+            .iter()
+            .position(|n| *n == name)
+        {
+            let value = renamed(value);
+            if chosen(view, value) {
+                self.dims[k] = Some((seq, value));
+            }
+            return true;
+        }
+        if let Some(k) = SCALE_NAMES.iter().position(|n| *n == name) {
+            if let Some(s) = Spacing::parse(value) {
+                self.scales[k] = Some((seq, s));
+            }
+            return true;
+        }
+        if name == "align" {
+            let mut marks = [false; 3];
+            for c in value.chars() {
+                if let Some(k) = AXIS_LETTERS.iter().position(|l| *l == c) {
+                    marks[k] = true;
+                }
+            }
+            self.align = Some((seq, marks));
+            return true;
+        }
+        false
+    }
+
+    /// `self` と `other` を重ねた控え（置き場ごとに、後に書いた方）。
+    fn merged(&self, other: &Self) -> Self {
+        Self {
+            dims: std::array::from_fn(|k| later(self.dims[k], other.dims[k])),
+            scales: std::array::from_fn(|k| later(self.scales[k], other.scales[k])),
+            align: later(self.align, other.align),
+        }
+    }
+
+    /// 欄の id（X・Y・Z・色・大きさの順）。
+    fn dims(&self) -> [Option<&'a str>; 5] {
+        self.dims.map(|d| d.map(|(_, id)| id))
+    }
+
+    /// 軸 `k` の刻み方。
+    fn scale(&self, k: usize) -> Option<Spacing> {
+        self.scales[k].map(|(_, s)| s)
+    }
+
+    /// そろえる軸のチェック。
+    fn align(&self) -> Option<[bool; 3]> {
+        self.align.map(|(_, marks)| marks)
+    }
+}
+
+/// 並びの番号の付いた 2 つの値のうち、後に書いた方（片方だけなら、それ）。
+fn later<T: Copy>(a: Option<(usize, T)>, b: Option<(usize, T)>) -> Option<(usize, T)> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
+        (a, None) => a,
+        (None, b) => b,
+    }
+}
+
+/// 刻み方の引数の名（X・Y・Z の順）。
+const SCALE_NAMES: [&str; 3] = ["xscale", "yscale", "zscale"];
 
 /// 結びの id の形（英小文字で始まり、英小文字・数字・`-`。受け渡しの定めの `joined` の `id`）か。
 fn joined_id(value: &str) -> bool {
@@ -1118,21 +1430,6 @@ pub struct Status {
     pub join_failure: &'static str,
 }
 
-/// URL の `#` から後ろの字 `hash` の `lang=` だけを、`lang` に書き替えた字（頭に `#`）。ほかの引数は、並びも
-/// 符号の形（`%` の形）もそのまま保つ（空の組 `&&` は消す。読み方は同じ）。`lang=` が無ければ終わりに足し、2 つ以上
-/// 在れば 1 つにする（名だけで `=` の無い `lang` も消す）。
-pub fn hash_with_lang(hash: &str, lang: crate::i18n::Lang) -> String {
-    let mut pairs: Vec<&str> = hash
-        .strip_prefix('#')
-        .unwrap_or(hash)
-        .split('&')
-        .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some("lang"))
-        .collect();
-    let lang = format!("lang={}", lang.id());
-    pairs.push(&lang);
-    format!("#{}", pairs.join("&"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1172,11 +1469,6 @@ mod tests {
         assert_eq!(source("#source=a&source=b"), Some("b".to_owned()));
         assert_eq!(source("#source=a&source=B"), Some("a".to_owned()));
         assert_eq!(source("#source=a&source=castlist"), None);
-        // 言語を替えて URL を書き替えても、source は残る。
-        assert_eq!(
-            source(&hash_with_lang("#source=e2e", crate::i18n::Lang::En)),
-            Some("e2e".to_owned())
-        );
     }
 
     #[test]
@@ -1250,40 +1542,6 @@ mod tests {
                 listed("odd", None),
             ])
         );
-    }
-
-    #[test]
-    fn 言語を替えると_url_の_lang_だけを書き替える() {
-        assert_eq!(hash_with_lang("", Lang::En), "#lang=en");
-        assert_eq!(hash_with_lang("#", Lang::En), "#lang=en");
-        assert_eq!(hash_with_lang("#lang=ja", Lang::En), "#lang=en");
-        // ほかの引数は、並びも % の形もそのまま。
-        assert_eq!(
-            hash_with_lang(
-                "#view=space&filter=%E7%84%A1%E3%81%97&lang=ja&x=model",
-                Lang::En
-            ),
-            "#view=space&filter=%E7%84%A1%E3%81%97&x=model&lang=en"
-        );
-        // % の形にしていない字も、そのまま。
-        assert_eq!(
-            hash_with_lang("#filter=無し", Lang::Ja),
-            "#filter=無し&lang=ja"
-        );
-        // 2 つ以上在れば 1 つに。名だけ（= の無い）の lang も消す。
-        assert_eq!(
-            hash_with_lang("#lang=xx&days=7&lang", Lang::Ja),
-            "#days=7&lang=ja"
-        );
-        // 名が lang で始まるだけの引数は残す。
-        assert_eq!(
-            hash_with_lang("#language=1", Lang::Ja),
-            "#language=1&lang=ja"
-        );
-        // 書き替えた字を読んでも、ほかの引数は同じに読める。
-        let hash = hash_with_lang("#days=7&view=space&x=model", Lang::En);
-        let start = Start::parse(&hash, usage());
-        assert_eq!((start.period, start.screen), (Period::Week, Screen::Space));
     }
 
     /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
@@ -2307,5 +2565,236 @@ mod tests {
         assert_eq!(slots.y, "role");
         assert_eq!(slots.spacing, Spacings::default());
         assert!(!slots.align.touched());
+    }
+
+    #[test]
+    fn 今の条件を_url_の字にし_読むと同じ条件になる() {
+        // 初めのままなら、何も書かない。
+        assert_eq!(Start::default().hash(None), "");
+        // 読んで書くと同じ字（書く並びの字）。読み直すと同じ条件。
+        for hash in [
+            "#days=7",
+            "#view=space",
+            "#x=model&y=role&color=role&size=apiRequestCount",
+            "#y=cost&yscale=linear",
+            "#x=inputTokens&y=outputTokens&xscale=linear&yscale=linear&align=xy",
+            "#align=",
+            "#view=space&x=role&z=cost&align=xz",
+            "#view=space&z=cost&zscale=linear",
+            "#color=role&space.x=role&space.size=cost&space.align=xyz",
+            "#view=space&y=actor&scatter.x=model&scatter.yscale=linear&scatter.align=y",
+            "#z=cost",
+            "#source=ci-runs",
+            "#points=usage-events",
+            "#window=2026-11-27T00:00:00Z/2026-11-28T00:00:00Z",
+            "#filter=%E7%84%A1%E3%81%97%20a%26b%3Dc%23d%25e%2Bf",
+            "#days=365&view=space&x=model&scatter.color=role&source=e2e&filter=opus",
+        ] {
+            let start = Start::parse(hash, usage());
+            assert_eq!(start.hash(None), hash, "{hash}");
+            assert_eq!(Start::parse(&start.hash(None), usage()), start, "{hash}");
+        }
+        // 点の種類が在れば source は書かない（読む時に読み飛ばす）。play は書かない。知らない名は消える。
+        let mut start = Start::parse("#source=e2e&play=1&bogus=1", usage());
+        start.points = Some("usage-events".into());
+        assert_eq!(start.hash(None), "#points=usage-events");
+        // 言語は、渡した時だけ終わりに書く。
+        assert_eq!(Start::default().hash(Some("en")), "#lang=en");
+        assert_eq!(
+            Start::parse("#days=7", usage()).hash(Some(Lang::Ja.id())),
+            "#days=7&lang=ja"
+        );
+    }
+
+    #[test]
+    fn url_の字は_英数字と_一部の記号のほかを_percent_の形にし_戻すと同じ() {
+        for text in ["opus", "無し", "a b&c=d#e%f+g", "a/b:c.d-e_f~g", "?\"'<>\\"] {
+            let escaped = escape(text);
+            assert!(
+                escaped
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-._~:/%".contains(&b)),
+                "{escaped}"
+            );
+            assert_eq!(unescape(&escaped).as_deref(), Some(text), "{text}");
+        }
+        assert_eq!(escape("a b"), "a%20b");
+        assert_eq!(escape("+"), "%2B");
+    }
+
+    #[test]
+    fn 頭の付いた欄の引数は_開く画面に依らず_その画面に効き_同じ置き場は後の物() {
+        let space_x = |hash: &str| {
+            let start = Start::parse(hash, usage());
+            (start.space.x, start.pinned.space[0])
+        };
+        // 散布図で開いても、space. の付いた欄は空間に効く（散布図は既定のまま）。
+        let start = Start::parse("#space.x=role&scatter.color=role", usage());
+        assert_eq!(
+            (start.space.x.as_str(), start.pinned.space[0]),
+            ("role", true)
+        );
+        assert_eq!(
+            (start.slots.color.as_str(), start.pinned.scatter[2]),
+            ("role", true)
+        );
+        assert_eq!(start.slots.x, Slots::default().x);
+        // 開く画面と同じ頭も効く。頭の無い物と同じ置き場なら、後に書いた物。
+        assert_eq!(space_x("#view=space&space.x=role"), ("role".into(), true));
+        assert_eq!(
+            space_x("#view=space&x=model&space.x=role"),
+            ("role".into(), true)
+        );
+        assert_eq!(
+            space_x("#view=space&space.x=role&x=actor"),
+            ("actor".into(), true)
+        );
+        assert_eq!(
+            space_x("#space.x=role&x=actor"),
+            ("role".into(), true),
+            "x は散布図"
+        );
+        // space.z は z と同じ。scatter.z・scatter.zscale と、知らない頭・欄でない名は読み飛ばす。
+        assert_eq!(
+            Start::parse("#space.z=cost", usage()),
+            Start::parse("#z=cost", usage())
+        );
+        assert_eq!(
+            Start::parse("#z=cost&space.z=role", usage()).space.z,
+            "role"
+        );
+        for hash in [
+            "#scatter.z=cost",
+            "#scatter.zscale=linear",
+            "#plot.x=role",
+            "#space.days=7",
+            "#space.view=space",
+            "#space.lang=en",
+            "#space.x=nothing",
+        ] {
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
+        }
+        // 頭の付いた刻み方とそろえは、その画面の欄が決まった後に当てる。
+        let start = Start::parse("#space.yscale=linear&space.y=cost&space.align=", usage());
+        assert_eq!(start.space.y, "cost");
+        assert_eq!(start.space.spacing.0[1], Some(Spacing::Linear));
+        assert!(start.space.align.touched());
+        assert_eq!(start.slots.spacing, Spacings::default());
+    }
+
+    #[test]
+    fn 見る人が替えた欄と_刻み方を選んだ軸と_そろえを押した画面の軸に印を付ける() {
+        let view = usage();
+        let before = Slots::default();
+        // 欄を替えた置き場。
+        let mut pinned = Pinned::default();
+        let after = Slots {
+            color: "role".into(),
+            ..before.clone()
+        };
+        pinned.touch_scatter(&before, &after);
+        assert_eq!(pinned.scatter, [false, false, true, false]);
+        // 刻み方を選んだ軸（欄は替えていない）。
+        let mut pinned = Pinned::default();
+        let mut after = before.clone();
+        after.spacing.set(1, view, "cost", Spacing::Linear);
+        pinned.touch_scatter(&before, &after);
+        assert_eq!(pinned.scatter, [false, true, false, false]);
+        // そろえを押したら、軸の置き場にみな。
+        let mut pinned = Pinned::default();
+        let mut after = before.clone();
+        after.align.set(&[false, false], 0, true);
+        pinned.touch_scatter(&before, &after);
+        assert_eq!(pinned.scatter, [true, true, false, false]);
+        // 欄を替えてそろえが外れただけなら、そろえは見る人の選びでない（替えた置き場だけ）。
+        let touched = Slots {
+            align: Aligns::chosen([true, true, false]),
+            ..before.clone()
+        };
+        let mut pinned = Pinned::default();
+        let after = Slots {
+            x: "model".into(),
+            align: Aligns::default(),
+            ..touched.clone()
+        };
+        pinned.touch_scatter(&touched, &after);
+        assert_eq!(pinned.scatter, [true, false, false, false]);
+        // 空間: Z の刻み方と、そろえ（X・Y・Z）。
+        let before = SpaceSlots::default();
+        let mut pinned = Pinned::default();
+        let mut after = before.clone();
+        after.spacing.set(2, view, "outputTokens", Spacing::Linear);
+        pinned.touch_space(&before, &after);
+        assert_eq!(pinned.space, [false, false, true, false, false]);
+        let spaced = after.clone();
+        let mut after = spaced.clone();
+        after.align.set(&[false, false, false], 2, true);
+        pinned.touch_space(&spaced, &after);
+        assert_eq!(pinned.space, [true, true, true, false, false]);
+        // 印の在る欄と刻み方とそろえは書かれ、読むと同じ。
+        let start = Start {
+            space: after,
+            pinned,
+            ..Start::default()
+        };
+        let hash = start.hash(None);
+        assert_eq!(
+            hash,
+            "#space.x=model&space.y=role&z=outputTokens&zscale=linear&space.align=z"
+        );
+        assert_eq!(Start::parse(&hash, view).space, start.space);
+    }
+
+    #[test]
+    fn url_は_元と違う字が落ち着いて_何も引いていない時だけ書く() {
+        let s = |text: &str| Some(text.to_owned());
+        // 初めの答えの前は、書かない。
+        let mut rewrite = Rewrite::default();
+        assert_eq!(rewrite.step(None, None, true, 0), Step::Idle);
+        // 元と同じなら書かない（開いただけでは書かない）。
+        assert_eq!(
+            rewrite.step(s("#days=7"), Some("#days=7"), true, 10),
+            Step::Idle
+        );
+        // 替わったら、落ち着くまで待つ。
+        assert_eq!(
+            rewrite.step(s("#days=90"), None, true, 100),
+            Step::Wait(SETTLE_MS)
+        );
+        assert_eq!(
+            rewrite.step(s("#days=90"), None, true, 300),
+            Step::Wait(100)
+        );
+        // 待つ間にまた替われば、そこから数え直す。
+        assert_eq!(
+            rewrite.step(s("#days=365"), None, true, 350),
+            Step::Wait(SETTLE_MS)
+        );
+        // 引いている間・再生している間は書かない。離せば、落ち着いていれば書く。
+        assert_eq!(
+            rewrite.step(s("#days=365"), None, false, 700),
+            Step::Wait(SETTLE_MS)
+        );
+        assert_eq!(
+            rewrite.step(s("#days=365"), None, true, 700),
+            Step::Write("#days=365".into())
+        );
+        assert_eq!(rewrite.step(s("#days=365"), None, true, 800), Step::Idle);
+        // 元に戻しても、書いた字と違うので書く（空の字は # ごと消す）。
+        assert_eq!(rewrite.step(s(""), None, true, 900), Step::Wait(SETTLE_MS));
+        assert_eq!(
+            rewrite.step(s(""), None, true, 1200),
+            Step::Write(String::new())
+        );
+        // 元が無ければ（答えの前に見る人が替えた）、初めの字もすぐ書く。
+        let mut rewrite = Rewrite::default();
+        assert_eq!(
+            rewrite.step(s("#days=7"), None, true, 0),
+            Step::Wait(SETTLE_MS)
+        );
+        assert_eq!(
+            rewrite.step(s("#days=7"), None, true, SETTLE_MS),
+            Step::Write("#days=7".into())
+        );
     }
 }

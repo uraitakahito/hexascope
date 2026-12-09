@@ -47,6 +47,8 @@ test('結びを述べるデータソースなら点の種類の段を出し、�
   await expect(body(page)).toHaveAttribute('data-join-failure', '');
   // 結びはデータソースをまたぐので、データソースの切り替えは出さない。
   await expect(body(page)).toHaveAttribute('data-sources', '');
+  // 点の種類を替えると、落ち着いてから URL の # を今の条件に書き替える（結びはデータソースをまたぐので source は書かない）。
+  await expect(page).toHaveURL(new RegExp(`#view=space&points=${JOINED.id}$`));
   await test.info().attach('joins-space', { body: await page.screenshot(), contentType: 'image/png' });
 
   // 点を選ぶ: 右の盤に、表ごとの素の行（課題の表は、どの点も 1 行）。
@@ -68,8 +70,8 @@ test('結びを述べるデータソースなら点の種類の段を出し、�
   await expect(body(page)).toHaveAttribute('data-sources', 'castlist,e2e,tracker');
   await expect(body(page)).toHaveAttribute('data-unmatched', '');
   await expect(body(page)).toHaveAttribute('data-raw-rows', '');
-  // 画面の URL は書き替えない（書き替えるのは言語の lang= だけ）。
-  expect(new URL(page.url()).hash).toBe('#source=tracker&view=space');
+  // データソースのままに戻すと、URL の # も戻る（書く並びの字）。
+  await expect(page).toHaveURL(/#view=space&source=tracker$/);
   expect(problems).toEqual([]);
 });
 

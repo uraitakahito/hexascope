@@ -4893,3 +4893,135 @@ fn データソースの一覧の表の一覧で_表の名の無い結びの項�
     app.loaded(&stub_frame(named));
     assert_eq!(app.status().kinds, JOIN);
 }
+
+/// 外のデータソースの一覧を渡して `hash` で開き、castlist の初めの答えを出した画面。
+fn sourced(hash: &str) -> Harness<'static, App> {
+    let mut app = App::starting(hash);
+    app.sources_loaded(two());
+    let request = app.poll(NOW).expect("初めの読み");
+    match request.source {
+        Some(_) => app.loaded(&stub_frame(runs())),
+        None => app.loaded(&answer(sample())),
+    }
+    harness(app)
+}
+
+/// 今のデータソースの答えを渡す（castlist か外のデータソース）。
+fn answer_now(harness: &mut Harness<'_, App>, at: i64) {
+    let request = harness.state_mut().poll(at).expect("読み直す");
+    match request.source {
+        Some(_) => harness.state_mut().loaded(&stub_frame(runs())),
+        None => harness.state_mut().loaded(&answer(sample())),
+    }
+    harness.run();
+}
+
+fn url(harness: &Harness<'_, App>) -> String {
+    harness.state().url().expect("初めの答えを出した")
+}
+
+#[test]
+fn url_の字は_初めの答えの後に決まり_開いた字を元にし_見る人が替えた条件を書く() {
+    // 初めの答えの前は無い（欄がまだ決まっていない）。
+    let mut app = App::starting("#view=space&days=7");
+    assert_eq!(app.url(), None);
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    // 開いた字は、書く並びに直した字が元（開いただけでは書かない）。
+    assert_eq!(app.url().as_deref(), Some("#days=7&view=space"));
+    assert_eq!(app.url_base(), app.url().as_deref());
+    let mut harness = started("");
+    assert_eq!(url(&harness), "");
+    assert_eq!(harness.state().url_base(), Some(""));
+    // 期間・欄・図・絞り・言語を替えると、字が替わる（もう片方の図の欄は、頭を付ける）。
+    press(&mut harness, "90 日");
+    assert_eq!(url(&harness), "#days=90");
+    answer_now(&mut harness, NOW + 1000);
+    choose(&mut harness, "Y 軸", "リクエスト数");
+    assert_eq!(url(&harness), "#days=90&y=apiRequestCount");
+    press(&mut harness, "空間");
+    assert_eq!(
+        url(&harness),
+        "#days=90&view=space&scatter.y=apiRequestCount"
+    );
+    press(&mut harness, "English");
+    assert_eq!(
+        url(&harness),
+        "#days=90&view=space&scatter.y=apiRequestCount&lang=en"
+    );
+    // 元は替わらない。
+    assert_eq!(harness.state().url_base(), Some(""));
+}
+
+#[test]
+fn 答えの前に見る人が条件を替えたら_元を持たない() {
+    let mut app = App::starting("#days=7");
+    assert!(app.poll(NOW).is_some());
+    let mut harness = harness(app);
+    press(&mut harness, "90 日");
+    // 開いた時の読みの答えは出さず（期間を替えたので）、新しい期間で読み直す。
+    harness.state_mut().loaded(&answer(sample()));
+    answer_now(&mut harness, NOW + 1000);
+    assert_eq!(url(&harness), "#days=90");
+    assert_eq!(harness.state().url_base(), None);
+}
+
+#[test]
+fn url_の_lang_は_開いた_url_に在ったか_言語を替えた時だけ書く() {
+    let lang = |hash: &str| {
+        let mut app = App::starting(hash).with_lang(Lang::En);
+        assert!(app.poll(NOW).is_some());
+        app.loaded(&answer(sample()));
+        let mut harness = harness(app);
+        press(&mut harness, "90d");
+        url(&harness)
+    };
+    assert_eq!(lang("#lang=en"), "#days=90&lang=en");
+    assert_eq!(lang(""), "#days=90");
+}
+
+#[test]
+fn 見る人が選んだ欄と刻み方は_読み込み直すと_手がかりより強い() {
+    // 外のデータソース（手がかりで Y = 分・log）で、Y の刻み方を等間隔にする: Y の置き場に印が付き、欄と一緒に書く。
+    let mut harness = sourced("#source=e2e");
+    assert_eq!(harness.state().status().y, "minutes");
+    press(&mut harness, "等間隔");
+    assert_eq!(harness.state().status().y_scale, "linear");
+    assert_eq!(url(&harness), "#y=minutes&yscale=linear&source=e2e");
+    choose(&mut harness, "色", "分");
+    let written = url(&harness);
+    assert_eq!(written, "#y=minutes&color=minutes&yscale=linear&source=e2e");
+    // 読み込み直すと同じ（手がかりは、印の在る置き場に当たらない）。
+    let reopened = sourced(&written);
+    let status = reopened.state().status();
+    assert_eq!(
+        (status.y.as_str(), status.y_scale, status.color.as_str()),
+        ("minutes", "linear", "minutes")
+    );
+    assert_eq!(url(&reopened), written);
+    assert_eq!(reopened.state().url_base(), Some(written.as_str()));
+}
+
+#[test]
+fn データソースを替えると見る人の選んだ欄の印は外れ_読み込み直した後は開いた_url_の欄として残る() {
+    // 読み込み直さずに替える: 選んだ欄の印は外れ、戻すと手がかりで初めから。
+    let mut harness = sourced("#source=e2e");
+    choose(&mut harness, "Y 軸", "回");
+    assert_eq!(url(&harness), "#y=runs&source=e2e");
+    press(&mut harness, "castlist");
+    answer_now(&mut harness, NOW + 1000);
+    assert_eq!(url(&harness), "");
+    press(&mut harness, STUB);
+    answer_now(&mut harness, NOW + 2000);
+    assert_eq!(harness.state().status().y, "minutes");
+    assert_eq!(url(&harness), "#source=e2e");
+    // 読み込み直した後に替える: 選んだ欄は開いた URL の欄なので、戻しても残る（受け入れた違い）。
+    let mut harness = sourced("#y=runs&source=e2e");
+    assert_eq!(harness.state().status().y, "runs");
+    press(&mut harness, "castlist");
+    answer_now(&mut harness, NOW + 1000);
+    press(&mut harness, STUB);
+    answer_now(&mut harness, NOW + 2000);
+    assert_eq!(harness.state().status().y, "runs");
+    assert_eq!(url(&harness), "#y=runs&source=e2e");
+}
