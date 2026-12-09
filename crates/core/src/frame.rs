@@ -3011,6 +3011,18 @@ mod tests {
     }
 
     #[test]
+    fn 埋めた_url_の_host_が型の_host_と違えば出さない() {
+        // 読む道からは作れない Link（欄は pub）でも、fill の 2 度目の照らしが止める。
+        let odd = Link {
+            url: "https://tracker.example/{repo}".into(),
+            host: "other.example".into(),
+            label: Text::default(),
+            except: Vec::new(),
+        };
+        assert_eq!(odd.fill(|_| Some("a".into())), None);
+    }
+
+    #[test]
     fn 置き字の無い型は_そのまま開く() {
         let l = link("https://tracker.example/help", &[]);
         assert_eq!(
@@ -3059,6 +3071,7 @@ mod tests {
         .unwrap();
         let links = &schema["properties"]["fields"]["items"]["properties"]["links"];
         assert_eq!(links["type"], "array", "Schema の links が配列でない");
+        assert_eq!(links["maxItems"], MAX_LINKS);
         let item = &links["items"];
         assert_eq!(item["required"], json!(["url"]));
         let pattern = item["properties"]["url"]["pattern"]

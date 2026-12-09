@@ -378,6 +378,11 @@ pub fn join<'a>(
         }
     }
 
+    // 値からの link（列の `links`）は、結んだ表では出さない。結んだ列の名（`0.status`）と鍵の列の名（`on`）は表の列の名と違い、
+    // 型の置き字（表の列の名）を引けないため（本の「受け渡し」の `links`）。
+    for field in &mut fields {
+        field.links.clear();
+    }
     let truncated = frames.iter().position(|f| f.truncated);
     // 結んだ表の答えた時刻は、結ぶ表のいちばん古い時刻（どれかの表に無ければ無い）。字は、その表の字のまま。
     let as_of = frames
@@ -677,6 +682,35 @@ mod tests {
 
     fn ms(t: &str) -> i64 {
         crate::frame::timestamp(t).unwrap()
+    }
+
+    #[test]
+    fn 結んだ表の列は_鍵の列も鍵でない列も_link_を持たない() {
+        let a = table(
+            "a",
+            json!([
+                {"name": "issue", "type": "string", "role": "dimension", "entity": "issue",
+                 "links": [{"url": "https://tracker.example/issues/{issue}"}]},
+                {"name": "status", "type": "string", "role": "dimension",
+                 "links": [{"url": "https://tracker.example/status/{status}"}]},
+                {"name": "a", "type": "number", "role": "measure"}
+            ]),
+            json!([["x"], ["open"], [1.0]]),
+            json!({}),
+        );
+        assert_eq!(a.fields[0].links.len(), 1);
+        assert_eq!(a.fields[1].links.len(), 1);
+        let b = simple("b", json!(["x"]), json!([2.0]), false);
+        let j = join(&spec(&["a", "b"], Require::All), &[&a, &b], open).unwrap();
+        for field in &j.frame.fields {
+            assert!(field.links.is_empty(), "{}", field.name);
+        }
+        // 結びの例（課題の表の鍵の列は link を持つ）でも、結んだ表には載らない。
+        let issues = Frame::parse(ISSUES).unwrap();
+        let events = Frame::parse(EVENTS).unwrap();
+        let spec = issues.hints.joined[0].clone();
+        let j = join(&spec, &[&issues, &events], open).unwrap();
+        assert!(j.frame.fields.iter().all(|f| f.links.is_empty()));
     }
 
     #[test]

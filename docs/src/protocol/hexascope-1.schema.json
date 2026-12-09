@@ -116,6 +116,7 @@
           },
           "links": {
             "type": "array",
+            "maxItems": 4,
             "items": {
               "type": "object",
               "required": [
