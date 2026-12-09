@@ -64,7 +64,7 @@ test('再生している間は書かず、止めると時の窓を書き、読�
   expect(problems).toEqual([]);
 });
 
-test('時の窓を引いている間は書かず、離すと窓を書く（3D を引く間は段 2 の eye の試験）', async ({ page }) => {
+test('時の窓を引いている間は書かず、離すと窓を書く（3D を引く間は下の eye の試験）', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/');
   await expect(body(page)).toHaveAttribute('data-window', '');
@@ -82,5 +82,49 @@ test('時の窓を引いている間は書かず、離すと窓を書く（3D �
   await expect(page).toHaveURL(/#window=[^&]+$/);
   const window = await body(page).getAttribute('data-window');
   expect(decodeURIComponent(hash(page).replace('#window=', ''))).toBe(window);
+  expect(problems).toEqual([]);
+});
+
+test('空間を引いている間は書かず、離すと目と選んだ点を書き、読み込み直すと同じ目と点で開く', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#view=space');
+  await expect(body(page)).toHaveAttribute('data-renderer', 'gpu');
+  // 点を選ぶ（いちばん手前の点）。
+  await expect(body(page)).toHaveAttribute('data-probe', /^\d+(\.\d+)?,\d+(\.\d+)?$/);
+  const [x, y] = (await body(page).getAttribute('data-probe'))!.split(',').map(Number);
+  await page.mouse.click(x, y);
+  await expect(body(page)).not.toHaveAttribute('data-selected', '');
+  await expect(page).toHaveURL(/#view=space&pick=[^&]+$/);
+  const eye = await body(page).getAttribute('data-eye');
+
+  // 引いて回し、押したまま待つ: 目は替わるが、URL は書かない。
+  const box = (await page.locator('#screen').boundingBox())!;
+  const from = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.35 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(from.x + 15 * k, from.y + 3 * k);
+  await expect(body(page)).not.toHaveAttribute('data-eye', eye!);
+  await page.waitForTimeout(SETTLED);
+  expect(hash(page)).not.toContain('eye=');
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#view=space&pick=[^&]+&eye=-?\d+\.\d\d,-?\d+\.\d\d,\d+\.\d\d$/);
+  const turned = await body(page).getAttribute('data-eye');
+  const selected = await body(page).getAttribute('data-selected');
+  expect(hash(page)).toContain(`eye=${turned}`);
+
+  await page.reload();
+  await expect(body(page)).toHaveAttribute('data-state', 'ready');
+  await expect(body(page)).toHaveAttribute('data-eye', turned!);
+  await expect(body(page)).toHaveAttribute('data-selected', selected!);
+  expect(problems).toEqual([]);
+});
+
+test('#sheet=open&sort=model で開くと表を出してモデルの順に並べ、URL はそのまま', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/#sheet=open&sort=model');
+  await expect(body(page)).toHaveAttribute('data-sheet', 'open');
+  await expect(body(page)).toHaveAttribute('data-sort', 'model');
+  await page.waitForTimeout(SETTLED);
+  expect(hash(page)).toBe('#sheet=open&sort=model');
   expect(problems).toEqual([]);
 });

@@ -341,6 +341,8 @@ fn write(status: &Status) {
         ("inside", status.inside.to_string()),
         ("panes", status.panes.clone()),
         ("sheet", status.sheet.to_owned()),
+        ("sort", status.sort.clone()),
+        ("eye", status.eye.clone()),
         ("listed", status.listed.to_string()),
         ("filter", status.filter.clone()),
         ("truncated", status.truncated.to_owned()),

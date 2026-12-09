@@ -4,7 +4,8 @@ use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
 use hexascope_core::frame::{self, Role, ViewName};
 use hexascope_core::{
-    AgentDocs, Answer, Axes, Axis, ColumnRef, Frame, Key, Kind, Spacing, View, Window, usage_frame,
+    AgentDocs, Answer, Axes, Axis, ColumnRef, Eye, Frame, Key, Kind, Spacing, View, Window,
+    usage_frame,
 };
 use time::OffsetDateTime;
 
@@ -490,6 +491,14 @@ pub struct Start {
     pub source: Option<String>,
     /// 入口の点の種類（`points=<結びの id>`）。無ければデータソースのまま。
     pub points: Option<String>,
+    /// 表を出しているか（`sheet=open`）。
+    pub sheet: bool,
+    /// 表の並べ（`sort=<列の id>`。頭に `-` で大きい順）。無ければ初めの並べ（主の量の大きい順）。
+    pub sort: Option<(String, bool)>,
+    /// 選んだ点の鍵（`pick=<時の枠の番号>/<値>/…`。[`pick_text`]）。
+    pub pick: Option<Key>,
+    /// 空間の目（`eye=<横の回り>,<縦の傾き>,<遠さ>`）。小数 2 桁に丸め、100 倍した整数で持つ。無ければ初めの目。
+    pub eye: Option<[i32; 3]>,
 }
 
 impl Start {
@@ -596,6 +605,30 @@ impl Start {
                 "view" => {
                     let screen = Screen::ALL.into_iter().find(|screen| screen.id() == value);
                     start.screen = screen.unwrap_or(start.screen);
+                }
+                "sheet" => match value {
+                    "open" => start.sheet = true,
+                    "shut" => start.sheet = false,
+                    _ => {}
+                },
+                "sort" => {
+                    let (column, descending) = match value.strip_prefix('-') {
+                        Some(column) => (column, true),
+                        None => (value, false),
+                    };
+                    if sort_id(column) {
+                        start.sort = Some((column.to_owned(), descending));
+                    }
+                }
+                "pick" => {
+                    if let Some(key) = read_pick(value) {
+                        start.pick = Some(key);
+                    }
+                }
+                "eye" => {
+                    if let Some(eye) = read_eye(value) {
+                        start.eye = Some(eye);
+                    }
                 }
                 _ => {}
             }
@@ -745,6 +778,22 @@ impl Start {
         if !self.filter.is_empty() {
             pairs.push(format!("filter={}", escape(&self.filter)));
         }
+        if self.sheet {
+            pairs.push("sheet=open".to_owned());
+        }
+        if let Some((column, descending)) = &self.sort {
+            pairs.push(format!(
+                "sort={}{column}",
+                if *descending { "-" } else { "" }
+            ));
+        }
+        if let Some(key) = &self.pick {
+            pairs.push(format!("pick={}", pick_text(key)));
+        }
+        if let Some(eye) = self.eye {
+            let [yaw, pitch, distance] = eye.map(|v| format!("{:.2}", f64::from(v) / 100.0));
+            pairs.push(format!("eye={yaw},{pitch},{distance}"));
+        }
         if let Some(lang) = lang {
             pairs.push(format!("lang={lang}"));
         }
@@ -813,16 +862,85 @@ fn touch<const N: usize>(
     }
 }
 
+/// 表の並べの列の id の形か（列の名 `^[A-Za-z][A-Za-z0-9_]*$` と、結んだ点の `<表の番号>.<列の名>`）。在る列かは、表が並べる時に
+/// 見る（無い列なら初めの並べ）。
+fn sort_id(column: &str) -> bool {
+    // 列の名（英字で始まり、英数字・`_`）か、結んだ点の鍵の列の名（結びの `on`。英小文字で始まり、英小文字・数字・`-`）。
+    let name = |s: &str| {
+        let field = s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let entity = s
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        s.starts_with(|c: char| c.is_ascii_alphabetic()) && (field || entity)
+    };
+    match column.split_once('.') {
+        Some((table, rest)) => {
+            !table.is_empty() && table.chars().all(|c| c.is_ascii_digit()) && name(rest)
+        }
+        None => name(column),
+    }
+}
+
+/// 選んだ点の鍵の字（`pick=` の値）: 時の枠の番号（無ければ空）に、鍵の値を 1 つずつ `/` を付けて続ける（値は、英数字と
+/// `-`・`.`・`_`・`~`・`:` のほかを `%` の形にする。`/` も）。値が 0 個なら `/` を付けず、空の値 1 個なら終わりが `/`。
+pub fn pick_text(key: &Key) -> String {
+    let mut text = key.slot.map(|s| s.to_string()).unwrap_or_default();
+    for name in &key.names {
+        text.push('/');
+        text.push_str(&escape_but(name, b"-._~:"));
+    }
+    text
+}
+
+/// `pick=` の値を鍵にする（[`pick_text`] の逆）。時の枠の番号が数でない・値の `%` の形が壊れていれば無い。
+fn read_pick(text: &str) -> Option<Key> {
+    let mut parts = text.split('/');
+    let slot = match parts.next()? {
+        "" => None,
+        slot => Some(slot.parse().ok()?),
+    };
+    let names = parts.map(unescape).collect::<Option<Vec<_>>>()?;
+    Some(Key { slot, names })
+}
+
+/// `eye=` の値（`,` でつないだ 3 つの数）を、小数 2 桁に丸めて 100 倍した整数にする。数でない・3 つでなければ無い。
+/// 限りの外の値は、当てる時に目が限りに入れる（[`Eye::new`]）。
+fn read_eye(text: &str) -> Option<[i32; 3]> {
+    let parts: Vec<f64> = text
+        .split(',')
+        .map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite()))
+        .collect::<Option<_>>()?;
+    let [yaw, pitch, distance] = <[f64; 3]>::try_from(parts).ok()?;
+    let round = |v: f64| (v * 100.0).round().clamp(-1e6, 1e6) as i32;
+    Some([round(yaw), round(pitch), round(distance)])
+}
+
+/// 目を `eye=` の値の形（小数 2 桁に丸めて 100 倍した整数）にする。
+pub fn eye_marks(eye: &Eye) -> [i32; 3] {
+    [eye.yaw(), eye.pitch(), eye.distance()].map(|v| (f64::from(v) * 100.0).round() as i32)
+}
+
+/// `eye=` の値（[`eye_marks`]）の目（限りの外は、限りに入れる）。
+pub fn eye_of(marks: [i32; 3]) -> Eye {
+    let [yaw, pitch, distance] = marks.map(|v| (f64::from(v) / 100.0) as f32);
+    Eye::new(yaw, pitch, distance)
+}
+
 /// 欄の引数の名（X・Y・Z・色・大きさの順）。
 const DIM_NAMES: [&str; 5] = ["x", "y", "z", "color", "size"];
 
 /// 字を URL の `#` の値に書ける形にする（[`unescape`] の逆）。英数字と `-`・`.`・`_`・`~`・`:`・`/` のほかの byte は、
 /// `%` の形にする（UTF-8 の byte ごと。`&`・`=`・`#`・`%`・`+`・空白も）。
 fn escape(text: &str) -> String {
+    escape_but(text, b"-._~:/")
+}
+
+/// 英数字と `keep` の記号のほかの byte を `%` の形にする。
+fn escape_but(text: &str, keep: &[u8]) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~:/".contains(&b) {
+        if b.is_ascii_alphanumeric() || keep.contains(&b) {
             out.push(char::from(b));
         } else {
             let _ = write!(out, "%{b:02X}");
@@ -1038,6 +1156,19 @@ impl Chosen {
             view.text("agent", i)
         );
         Some(Self { key, text })
+    }
+
+    /// 入口の URL の `pick=` の鍵（字は、答えが届いて引き直す時に作る。[`crate::space::Room`] の `answered`）。
+    pub fn waiting(key: Key) -> Self {
+        Self {
+            key,
+            text: String::new(),
+        }
+    }
+
+    /// 鍵。
+    pub fn key(&self) -> &Key {
+        &self.key
     }
 
     /// この鍵の点の番号。無ければ無い（答えが替わって、その点が無くなった）。点を 1 つずつ見る（答えが届いた時だけ呼ぶ）。
@@ -1397,6 +1528,10 @@ pub struct Status {
     pub truncated: &'static str,
     /// 見えている枚（`scatter`・`space`・`table` の順で、見えている物を `,` でつなぐ）。
     pub panes: String,
+    /// 表の並べ（`data-sort`。`-<列の id>` は大きい順、`<列の id>` は小さい順。並べていなければ空）。
+    pub sort: String,
+    /// 空間の目（`data-eye`。横の回り・縦の傾き・遠さを小数 2 桁で `,` につなぐ。URL の `eye=` と同じ形）。
+    pub eye: String,
     /// 表が出ているか（`open`）、しまってあるか（`shut`）。
     pub sheet: &'static str,
     /// 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空。
@@ -2796,5 +2931,80 @@ mod tests {
             rewrite.step(s("#days=7"), None, true, SETTLE_MS),
             Step::Write("#days=7".into())
         );
+    }
+
+    #[test]
+    fn 表の並べと表の開け閉めと選んだ点と空間の目を_url_に書き_読むと同じ() {
+        for hash in [
+            "#sheet=open",
+            "#sort=-cost",
+            "#sort=model",
+            "#sort=-0.points",
+            "#sort=agent-type",
+            "#sort=-1.agent-type",
+            "#pick=2952031/se.1/claude-opus-5-5/main",
+            "#pick=/a",
+            "#pick=5",
+            "#pick=5/",
+            "#pick=5/a%2Fb/%E7%84%A1%E3%81%97",
+            "#pick=-3/n1024/t1700000000000",
+            "#eye=-1.10,0.60,5.20",
+            "#days=7&view=space&x=model&sheet=open&sort=-cost&pick=7/a&eye=0.00,1.45,16.00&lang=en",
+        ] {
+            let start = Start::parse(hash, usage());
+            let lang = hash.ends_with("lang=en").then_some("en");
+            assert_eq!(start.hash(lang), hash, "{hash}");
+            assert_eq!(Start::parse(&start.hash(lang), usage()), start, "{hash}");
+        }
+        // 読めない値は読み飛ばす（前の値のまま）。
+        for hash in [
+            "#sheet=yes",
+            "#sort=-",
+            "#sort=",
+            "#sort=1abc",
+            "#sort=a.b",
+            "#sort=cost%20x",
+            "#sort=Agent-type",
+            "#pick=x/a",
+            "#pick=5/%ZZ",
+            "#eye=1,2",
+            "#eye=a,b,c",
+            "#eye=1,2,3,4",
+            "#eye=NaN,0,1",
+        ] {
+            assert_eq!(Start::parse(hash, usage()), Start::default(), "{hash}");
+        }
+        assert!(
+            !Start::parse("#sheet=open&sheet=shut", usage()).sheet,
+            "後の物"
+        );
+        // 目は小数 2 桁に丸める。限りの外は、当てる時に限りに入れる。
+        let start = Start::parse("#eye=1.234,0.5,3", usage());
+        assert_eq!(start.eye, Some([123, 50, 300]));
+        assert_eq!(start.hash(None), "#eye=1.23,0.50,3.00");
+        let eye = eye_of([0, 500, 10_000]);
+        assert_eq!(eye_marks(&eye), [0, 145, 1600]);
+        assert_eq!(eye_of(eye_marks(&Eye::default())), Eye::default());
+    }
+
+    #[test]
+    fn 選んだ点の鍵の字は_時の枠の番号と値を_スラッシュでつなぎ_無い所も見分けられる() {
+        let key = |slot: Option<i64>, names: &[&str]| Key {
+            slot,
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+        };
+        let table = [
+            (key(None, &[]), ""),
+            (key(Some(5), &[]), "5"),
+            (key(Some(5), &[""]), "5/"),
+            (key(None, &[""]), "/"),
+            (key(None, &["a/b"]), "/a%2Fb"),
+            (key(Some(1), &["", ""]), "1//"),
+            (key(Some(2), &["x y", "無"]), "2/x%20y/%E7%84%A1"),
+        ];
+        for (key, text) in table {
+            assert_eq!(pick_text(&key), text, "{key:?}");
+            assert_eq!(read_pick(text), Some(key), "{text}");
+        }
     }
 }
