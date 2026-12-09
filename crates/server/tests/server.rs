@@ -371,6 +371,20 @@ fn 外のデータソースを書けば_起きた時の行に_書いた順の名
         server.line
     );
     assert!(!server.line.contains("/frames/ci"), "{}", server.line);
+    // 送る Host を替えたデータソースだけ、名に host を添える（聞く先は出さない）。
+    let hosts = Server::start_with(&[
+        (
+            "HEXASCOPE_SOURCES",
+            "ci-runs=http://ci-frames.box:9/frames/ci,b2=http://localhost:9",
+        ),
+        ("HEXASCOPE_SOURCE_HOSTS", "ci-runs=127.0.0.1"),
+    ]);
+    assert!(
+        hosts.line.ends_with(" sources=ci-runs(host=127.0.0.1),b2"),
+        "{}",
+        hosts.line
+    );
+    assert!(!hosts.line.contains("ci-frames.box"), "{}", hosts.line);
     let (status, answer) = server.get("/api/sources", "127.0.0.1");
     assert_eq!(status, 200, "{answer}");
     let (_, body) = answer.split_once("\r\n\r\n").expect("頭と本文");

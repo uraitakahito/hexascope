@@ -181,7 +181,7 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 
 設定 `HEXASCOPE_SOURCES` に書いたデータソース（受け渡しの frame をそのまま返す物。作り方は [データソースを作る](sources.md)、設定の書き方は [動かす](run.md) の「設定」）を、`GET /api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>[&table=<表の名>][&next=<頁の印>]` で中継する。`source` が無いか `castlist` なら、今までどおり castlist の翻訳（上の「`/api/frame`」）。
 
-- hexascope は、聞かれるたびにデータソースへ 1 度 `GET <データソースの道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
+- hexascope は、聞かれるたびにデータソースへ 1 度 `GET <データソースの道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま。設定 `HEXASCOPE_SOURCE_HOSTS` にそのデータソースの字があれば、その字）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
 - 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。何も覚えない（控えも cache も持たない）。
 - 引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、castlist の翻訳と同じ 400 `ValidationException`。`table` が英小文字・数字・`-` の名でなければ 400。どちらもデータソースには聞かない。
 - 知らないデータソースの名は 404 `NotFound`（データソースに聞かない）。

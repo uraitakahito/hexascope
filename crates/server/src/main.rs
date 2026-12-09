@@ -46,8 +46,18 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             )
         })?;
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
-    // 外のデータソースは、名だけを書いた順に出す（無ければ -）。
-    let sources: Vec<&str> = settings.sources.iter().map(|s| s.name.as_str()).collect();
+    // 外のデータソースは、名を書いた順に出す（無ければ -。聞く先は出さない）。送る Host を替えた物だけ、`名(host=<字>)` と添える。
+    let sources: Vec<String> = settings
+        .sources
+        .iter()
+        .map(|s| {
+            if s.host == s.authority {
+                s.name.clone()
+            } else {
+                format!("{}(host={})", s.name, s.host)
+            }
+        })
+        .collect();
     // 値からの link は、列の id だけを出す（型の URL は出さない。無ければ -）。
     let links: Vec<&str> = settings
         .castlist_links
