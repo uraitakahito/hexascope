@@ -24,6 +24,7 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（必ず書く） |
 | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL。画面（ブラウザ）が直に読む | 無い（解説を出さない） |
 | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`。例 8804 では `http://127.0.0.1:8808`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書き、画面の欄の ℹ と右の盤に用語集への link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない | 無い（`term` を書かない） |
+| `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object。例 `{"key":[{"url":"https://tracker.example/tasks/{key}","label":{"ja":"課題の記録","en":"Task history"}}]}`）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書き、選んだ点の右の盤の、その欄の値の下に link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない。形が違えば起きない | 無い（`links` を書かない） |
 | `HEXASCOPE_SOURCES` | 外のデータソース（受け渡しの frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（例 `ci-runs=http://ci-frames.box:8080/frames/ci,deploys=http://deploys.box:9000`）。server が読み、`/api/frame?source=<名>` で中継する | 無い（データソースは castlist だけ） |
 
 - 聞く先は `http://<host>:<port>` の形だけを受ける（path・`https://` は受けない）。
@@ -50,6 +51,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 
 - castlist は container の名 `castlist.box` で届く（既定の network では、Apple Container の DNS が domain `box` の名を答える。domain の付かない名では届かない）。
 - `HEXASCOPE_CASTLIST_GLOSSARY_URL` は、用語集の道具（OpenMetadata）の口。開くのは見る人のブラウザなので、host の口（`127.0.0.1:8808`）で書く（container の名ではない）。OpenMetadata が起きていない機械では書かない（書くと、開けない link が出る）。
+- `HEXASCOPE_CASTLIST_LINKS` は、値から、その値の記録の画面（課題のやりとりなど）へ結ぶ link の型。開くのは見る人のブラウザなので、型の host は host の口で書く（container の名ではない）。値は JSON なので、起こす行では `'…'` で囲む（`-e 'HEXASCOPE_CASTLIST_LINKS={"key":[…]}'`）。行き先の画面が起きていない機械では書かない（書くと、開けない link が出る）。
 - `HEXASCOPE_AGENT_DOCS_URL` は、agent type の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「agent type の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
 - **castlist は 2.5.0 から**（2.1.0 で足した `ListUsage`・2.3.0 で足した行の額の内訳・2.4.0 で足した行の `totalInputTokens`・2.5.0 で足した欄の新しい名 `apiRequestCount`・`peakTotalInputTokens` を使う。t-m4kv。0.21.0 までは 2.3.0 から）。2.3.0〜2.4.0 の castlist に向けると、リクエスト数と最大の total input tokens が 0 で出る。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/frame` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、frame の行は 0 で、画面は「この期間に、使用量の行は有りません。」と出す（[概要](index.md) の「額の内訳」）。仕事の表（点の種類「アクターごとの使用量と仕事」）は castlist 3.1.0 から（3.0.x までの castlist では、その結びだけが「表を読めません」になる）。
 
@@ -106,4 +108,4 @@ container start hexascope
 3. `lsof -nP -iTCP:8804 -sTCP:LISTEN` が `127.0.0.1:8804` だけを出す（`*:` で始まる行があれば LAN に開いている）。
 4. ブラウザで `http://127.0.0.1:8804/` を開き、散布図の画面が出る（[画面](ui.md)）。「castlist に届きません」と出た時は、 `container logs hexascope` の `呼ぶ先に聞けない` の行（`upstream=` 呼ぶ先・`api=` 聞く先・`error=` 詳しい訳。名が引けないのか、port が違うのか、castlist が古い（404）のかは、ここで分かる）を読む。外のデータソースを書いた時は、`curl -s 'http://127.0.0.1:8804/api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>'` が frame を返すかを見る。502 なら、`container logs hexascope` の `データソースに聞けない`・`データソースの答えを frame として読めない`・`データソースの答えが問いと合わない` の行（`source=` データソースの名・`api=` 聞く先・`error=` 詳しい訳）を読む。
 5. 画面が 403 になる時は、`container logs hexascope` の `refused` の行（`reason="host"` は `Host` が `127.0.0.1`・`localhost` でない、`reason="origin"` は `Origin` の付いた書く要求、`reason="method"` は `GET`・`HEAD` のほかの method）を読む。
-6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL> castlist_glossary=<用語集の道具の URL> sources=<外のデータソースの名>` で終わる（`HEXASCOPE_AGENT_DOCS_URL` を書かなければ `agent_docs=-`、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を書かなければ `castlist_glossary=-`。`sources=` は外のデータソースの名を書いた順に `,` でつないだ物で、聞く先は出さない。`HEXASCOPE_SOURCES` を書かなければ `sources=-`）。
+6. `container logs hexascope` の頭の行が `hexascope <version> listen=0.0.0.0:8080 castlist=<聞く先> agent_docs=<解説の JSON の URL> castlist_glossary=<用語集の道具の URL> castlist_links=<link を書いた列の id> sources=<外のデータソースの名>` で終わる（`HEXASCOPE_AGENT_DOCS_URL` を書かなければ `agent_docs=-`、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を書かなければ `castlist_glossary=-`。`castlist_links=` は `HEXASCOPE_CASTLIST_LINKS` に書いた列の id を書いた順に `,` でつないだ物で、型の URL は出さない。書かなければ `castlist_links=-`。`sources=` は外のデータソースの名を書いた順に `,` でつないだ物で、聞く先は出さない。`HEXASCOPE_SOURCES` を書かなければ `sources=-`）。

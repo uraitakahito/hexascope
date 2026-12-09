@@ -1120,3 +1120,42 @@ async fn 期間_1_時間の問いも受け_その_1_時間を_castlist_に聞く
     assert_eq!(seen[0].query()["from"], "2026-11-22T01:30:00Z");
     assert_eq!(seen[0].query()["to"], "2026-11-22T02:30:00Z");
 }
+
+#[tokio::test]
+async fn link_の設定を書くと_使用量の課題の列に_link_の型を書き_名の無い印には出さず_無ければ書かない()
+ {
+    let fake = start(ledger()).await;
+    let app = hexascope::app(&Settings {
+        castlist_links: hexascope_core::parse_castlist_links(
+            r#"{"key": [{"url": "https://tracker.example/tasks/{key}", "label": {"ja": "課題の記録"}}]}"#,
+        )
+        .unwrap(),
+        ..settings(&fake.url())
+    });
+    let (_, json, got) = ok(&app, &frame(DAY.0, DAY.1)).await;
+    let key = &got.fields[got.index("key").unwrap()];
+    assert_eq!(key.links.len(), 1);
+    assert_eq!(key.links[0].url, "https://tracker.example/tasks/{key}");
+    assert_eq!(key.links[0].except, [hexascope_core::NO_NAME]);
+    let field = json["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "key")
+        .unwrap();
+    assert_eq!(
+        field["links"],
+        json!([{"url": "https://tracker.example/tasks/{key}", "label": {"ja": "課題の記録"}, "except": ["（無し）"]}])
+    );
+    for field in &got.fields {
+        assert_eq!(
+            field.links.is_empty(),
+            field.name != "key",
+            "{}",
+            field.name
+        );
+    }
+    // 設定が無ければ、どの列にも書かない。
+    let (_, _, got) = ok(&fake.app(), &frame(DAY.0, DAY.1)).await;
+    assert!(got.fields.iter().all(|f| f.links.is_empty()));
+}

@@ -166,7 +166,7 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- sources=-"),
+            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=- sources=-"),
         "{}",
         server.line
     );
@@ -342,6 +342,22 @@ fn castlist_に聞く先が読めない値なら_訳を出して起きない() {
 }
 
 #[test]
+fn link_の設定を書けば_起きた時の行に_列の_id_が出て_url_は出さない() {
+    let server = Server::start_with(&[(
+        "HEXASCOPE_CASTLIST_LINKS",
+        r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}], "actor": [{"url": "https://tracker.example/people/{actorId}"}]}"#,
+    )]);
+    assert!(
+        server.line.ends_with(
+            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=key,actor sources=-"
+        ),
+        "{}",
+        server.line
+    );
+    assert!(!server.line.contains("tracker.example"), "{}", server.line);
+}
+
+#[test]
 fn 外のデータソースを書けば_起きた時の行に_書いた順の名が出て_聞く先は出さない() {
     let server = Server::start_with(&[(
         "HEXASCOPE_SOURCES",
@@ -349,7 +365,7 @@ fn 外のデータソースを書けば_起きた時の行に_書いた順の名
     )]);
     assert!(
         server.line.ends_with(
-            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- sources=ci-runs,b2"
+            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=- sources=ci-runs,b2"
         ),
         "{}",
         server.line

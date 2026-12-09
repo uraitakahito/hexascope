@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use hexascope_core::bridge::WORK;
 use hexascope_core::{
-    Cut, NO_NAME, Work, Works, castlist_terms, compact_window, windows, work_frame,
+    Cut, NO_NAME, Work, Works, castlist_links, castlist_terms, compact_window, windows, work_frame,
 };
 use time::OffsetDateTime;
 use tokio::time::Instant;
@@ -74,12 +74,13 @@ pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Res
     response
 }
 
-/// 仕事の frame を JSON で返す。用語集の設定があれば、ほかの表と同じく、列の `term` を書く（欄 `actor`。[`castlist_terms`]）。
+/// 仕事の frame を JSON で返す。用語集の設定があれば、ほかの表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `actor`。[`castlist_terms`]）。
 fn answer(relay: &Relay, works: &Works) -> axum::response::Response {
     let mut frame = work_frame(works);
     if let Some(glossary) = relay.castlist_glossary.as_deref() {
         castlist_terms(&mut frame, glossary);
     }
+    castlist_links(&mut frame, &relay.castlist_links);
     json(serde_json::to_vec(&frame).expect("frame は JSON にできる"))
 }
 

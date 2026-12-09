@@ -7,8 +7,8 @@
 //! castlist の表の一覧（[`TABLES`]）と、使用量の表とほかの表をアクターで結ぶ結び（`usage-events`・`usage-work`）は、ここ 1 つが
 //! 持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
-    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Require,
-    Role, Slots, Source, Text, ViewName, timestamp,
+    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Link,
+    MAX_EXCEPT, MAX_LINKS, Require, Role, Slots, Source, Text, ViewName, timestamp,
 };
 use crate::rows::{Answer, Cut, NO_NAME};
 
@@ -38,6 +38,147 @@ pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
         if let Some(i) = frame.index(column) {
             // 受ける形でない URL（設定の字を確かめているので、起きない見込み）は、芯の決まりどおり term を書かない。
             frame.fields[i].term = crate::frame::term(&format!("{glossary}/glossary/{item}"));
+        }
+    }
+}
+
+/// castlist の列の id ごとの、値からの link の並び（設定 `HEXASCOPE_CASTLIST_LINKS` を読んだ物）。
+pub type CastlistLinks = Vec<(String, Vec<Link>)>;
+
+/// 設定 `HEXASCOPE_CASTLIST_LINKS` の値（列の id → 受け渡しの `links` の項の配列、の JSON の object）を読み、確かめる。
+///
+/// castlist はまだ frame を返さないので、castlist の列の link の型は、用語集の URL と同じく hexascope を起こす行の設定から、この翻訳が
+/// 書く（castlist が自分で frame を返す日に、castlist へ移す）。hexascope は行き先を知らない: 型も名も設定の値のまま。
+/// 書き違いに起きる時に気づくため、受け渡しの芯が捨てる形（項の形が悪い・5 つ目から）は捨てずに誤りにし、列の id は使用量・出来事・仕事の
+/// frame の列の id のどれかだけ、置き字の列は、その列を持つどの表でも字か整数の列だけを受ける。`except` は 15 まで（翻訳が名の無い印
+/// [`NO_NAME`] を足すので、受け渡しの上限 16 に収める）。設定は人が 1 か所で書く物なので、受け渡しの芯より狭く読む: 項の知らない鍵・
+/// 同じ列の id の 2 度書き・空の並びも誤り。並びは書いた順。
+pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
+    if !text.trim_start().starts_with('{') {
+        return Err("列の id を鍵にした JSON の object で書く".to_owned());
+    }
+    let Entries(map) =
+        serde_json::from_str(text).map_err(|e| format!("JSON として読めない（{e}）"))?;
+    let mut seen = std::collections::HashSet::new();
+    if let Some((column, _)) = map.iter().find(|(column, _)| !seen.insert(column.clone())) {
+        return Err(format!("列 {column} を 2 度書いている（1 つにまとめる）"));
+    }
+    let tables = [fields(), event_fields(), work_fields()];
+    let mut out = Vec::with_capacity(map.len());
+    for (column, items) in map {
+        let having: Vec<&Vec<Field>> = tables
+            .iter()
+            .filter(|table| table.iter().any(|f| f.name == column))
+            .collect();
+        if having.is_empty() {
+            return Err(format!(
+                "castlist の表に無い列 {column} を書いている（使用量・出来事・仕事の列の id で書く）"
+            ));
+        }
+        let serde_json::Value::Array(items) = items else {
+            return Err(format!("{column} の値を links の項の配列で書く"));
+        };
+        if items.is_empty() || items.len() > MAX_LINKS {
+            return Err(format!("{column} の link は 1 つから {MAX_LINKS} つまで"));
+        }
+        let mut links = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            let n = i + 1;
+            // 設定は人が 1 か所で書く物なので、受け渡しの芯が読み飛ばす知らない鍵（綴りの誤り）も誤りにする。
+            if let Some(word) = unknown_key(item) {
+                return Err(format!(
+                    "{column} の {n} つ目の項に知らない鍵 {word} がある（項は url・label・except、label は ja・en）"
+                ));
+            }
+            let link = crate::frame::link(item).ok_or_else(|| {
+                format!(
+                    "{column} の {n} つ目の項が links の形でない（url は小文字の http(s) の絶対 URL で、置き字 {{列の id}} は path・query・fragment にだけ置く。label は ja・en の字、except は字の配列）"
+                )
+            })?;
+            if link.except.len() >= MAX_EXCEPT && !link.except.iter().any(|e| e == NO_NAME) {
+                return Err(format!(
+                    "{column} の {n} つ目の項の except は {} まで（翻訳が「{NO_NAME}」を足す）",
+                    MAX_EXCEPT - 1
+                ));
+            }
+            for name in link.slots() {
+                let fits = having.iter().all(|table| {
+                    table.iter().any(|f| {
+                        f.name == name && matches!(f.kind, FieldType::String | FieldType::Integer)
+                    })
+                });
+                if !fits {
+                    return Err(format!(
+                        "{column} の {n} つ目の項の置き字 {name} が、{column} を持つ表の字か整数の列でない"
+                    ));
+                }
+            }
+            links.push(link);
+        }
+        out.push((column, links));
+    }
+    Ok(out)
+}
+
+/// 設定の値の頭の object を、鍵の重なりも見えるように、書いた順の (鍵, 値) の並びで読む（serde_json の object は、重なった鍵の
+/// 後の方だけを残す）。
+struct Entries(Vec<(String, serde_json::Value)>);
+
+impl<'de> serde::Deserialize<'de> for Entries {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Entries;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("列の id を鍵にした object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Entries, A::Error> {
+                let mut out = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    out.push(entry);
+                }
+                Ok(Entries(out))
+            }
+        }
+        deserializer.deserialize_map(Visit)
+    }
+}
+
+/// 設定の link の項の、知らない鍵（項は `url`・`label`・`except`、`label` は `ja`・`en`）。無ければ無い。
+fn unknown_key(item: &serde_json::Value) -> Option<String> {
+    let item = item.as_object()?;
+    if let Some(word) = item
+        .keys()
+        .find(|k| !matches!(k.as_str(), "url" | "label" | "except"))
+    {
+        return Some(word.clone());
+    }
+    let label = item.get("label")?.as_object()?;
+    label
+        .keys()
+        .find(|k| !matches!(k.as_str(), "ja" | "en"))
+        .map(|k| format!("label.{k}"))
+}
+
+/// castlist の frame の列に、設定の link（[`parse_castlist_links`]）を書く（列の id で引くので、どの表の frame にも当てられる）。
+/// 置き字の値が名の無い印 [`NO_NAME`]（課題のラベルの無い行の「（無し）」など）なら link を出さないよう、各項の `except` に足す（設定に書いた
+/// `except` の並びの後ろに。同じ字は 2 度足さない）。画面と芯の一般の所は、この設定を知らない（列の `links` を読むだけ）。
+pub fn castlist_links(frame: &mut Frame, links: &[(String, Vec<Link>)]) {
+    for (column, items) in links {
+        if let Some(i) = frame.index(column) {
+            frame.fields[i].links = items
+                .iter()
+                .cloned()
+                .map(|mut link| {
+                    if !link.except.iter().any(|e| e == NO_NAME) {
+                        link.except.push(NO_NAME.to_owned());
+                    }
+                    link
+                })
+                .collect();
         }
     }
 }
@@ -904,6 +1045,138 @@ mod tests {
     use crate::rows::{Cut, NO_NAME};
 
     const EXAMPLE: &str = include_str!("../../../docs/src/protocol/example-usage.json");
+
+    /// 課題の列に、行き先でない host の型を 1 つ書いた設定の値。
+    const TASK_LINKS: &str = r#"{"key": [{"url": "https://tracker.example/tasks/{key}", "label": {"ja": "課題の記録", "en": "Task history"}}]}"#;
+
+    #[test]
+    fn link_の設定を読み_列の_id_ごとの並びにする() {
+        let links = parse_castlist_links(TASK_LINKS).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].0, "key");
+        assert_eq!(links[0].1.len(), 1);
+        assert_eq!(links[0].1[0].url, "https://tracker.example/tasks/{key}");
+        assert_eq!(links[0].1[0].host, "tracker.example");
+        assert_eq!(links[0].1[0].label.ja.as_deref(), Some("課題の記録"));
+        // アクターの名の欄に、隠した id の列を置き字にした型も受ける（使用量・出来事・仕事のどの表にも actorId が在る）。
+        let links = parse_castlist_links(
+            r#"{"actor": [{"url": "https://tracker.example/people/{actorId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            links.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+            ["actor", "key"]
+        );
+        assert_eq!(parse_castlist_links("{}").unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn 形の違う_link_の設定は訳を返す() {
+        let five: Vec<String> = (0..5)
+            .map(|i| format!(r#"{{"url": "https://tracker.example/{i}/{{key}}"}}"#))
+            .collect();
+        let except16: Vec<String> = (0..16).map(|i| format!(r#""{i}""#)).collect();
+        for (value, want) in [
+            ("{", "JSON"),
+            ("[]", "object"),
+            (
+                r#"{"key": {"url": "https://tracker.example/{key}"}}"#,
+                "key",
+            ),
+            (
+                r#"{"nothing": [{"url": "https://tracker.example/{nothing}"}]}"#,
+                "nothing",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example{key}/"}]}"#,
+                "key の 1 つ目",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}"}, {"url": 3}]}"#,
+                "key の 2 つ目",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{nothing}"}]}"#,
+                "nothing",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{cost}"}]}"#,
+                "cost",
+            ),
+            (&format!(r#"{{"key": [{}]}}"#, five.join(",")), "4"),
+            (r#"{"key": []}"#, "1 つから"),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}"}], "key": [{"url": "https://tracker.example/b/{key}"}]}"#,
+                "2 度",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}", "exept": ["-"]}]}"#,
+                "exept",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}", "label": {"jp": "名"}}]}"#,
+                "label.jp",
+            ),
+            (
+                &format!(
+                    r#"{{"key": [{{"url": "https://tracker.example/{{key}}", "except": [{}]}}]}}"#,
+                    except16.join(",")
+                ),
+                "15",
+            ),
+        ] {
+            let err = parse_castlist_links(value).unwrap_err();
+            assert!(err.contains(want), "{value}: {err}");
+        }
+    }
+
+    #[test]
+    fn 設定の_link_を_その列を持つ_frame_に書き_名の無い印には出さない() {
+        let links = parse_castlist_links(TASK_LINKS).unwrap();
+        let mut frame = usage_frame(&answer(&[BASE]), None);
+        castlist_links(&mut frame, &links);
+        let key = &frame.fields[frame.index("key").unwrap()];
+        assert_eq!(key.links.len(), 1);
+        assert_eq!(key.links[0].url, "https://tracker.example/tasks/{key}");
+        // 課題のラベルの無い行は「（無し）」の字なので、その値には link を出さない。
+        assert_eq!(key.links[0].except, [NO_NAME]);
+        assert_eq!(key.links[0].fill(|_| Some(NO_NAME.to_owned())), None);
+        assert_eq!(
+            key.links[0].fill(|_| Some("t-ytmq".to_owned())).as_deref(),
+            Some("https://tracker.example/tasks/t-ytmq")
+        );
+        // ほかの列には書かない。
+        for field in &frame.fields {
+            assert_eq!(
+                field.links.is_empty(),
+                field.name != "key",
+                "{}",
+                field.name
+            );
+        }
+        // JSON にも書く（読み戻しは server の試験が /api/frame の答えで見る）。
+        let json = frame.to_json();
+        let i = frame.index("key").unwrap();
+        assert_eq!(
+            json["fields"][i]["links"][0]["except"],
+            serde_json::json!([NO_NAME])
+        );
+        // 設定に except が在れば、その並びに足す（上書きしない。同じ字は 2 度足さない）。
+        let links = parse_castlist_links(
+            r#"{"key": [{"url": "https://tracker.example/{key}", "except": ["-", "（無し）"]}]}"#,
+        )
+        .unwrap();
+        let mut frame = usage_frame(&answer(&[BASE]), None);
+        castlist_links(&mut frame, &links);
+        assert_eq!(
+            frame.fields[frame.index("key").unwrap()].links[0].except,
+            ["-", NO_NAME]
+        );
+        // 列の無い frame（出来事の表に課題の列は無い）には何も書かない。
+        let mut events = events_frame(&Events::default());
+        castlist_links(&mut events, &parse_castlist_links(TASK_LINKS).unwrap());
+        assert!(events.fields.iter().all(|f| f.links.is_empty()));
+    }
 
     #[test]
     fn castlist_の列に用語集の項の_url_を書き_表に無い列には書かない() {

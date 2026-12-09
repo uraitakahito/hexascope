@@ -6,6 +6,7 @@
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //! | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
 //! | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書く | 無い（`term` を書かない） |
+//! | `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書く（置き字の値が名の無い印「（無し）」なら出さない）。形が違えば起きない | 無い（`links` を書かない） |
 //! | `HEXASCOPE_SOURCES` | 外のデータソース（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（データソースは castlist だけ） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。
@@ -32,6 +33,8 @@ pub struct Settings {
     pub agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（[`parse_glossary_url`] で確かめた字）。無ければ、翻訳は `term` を書かない。
     pub castlist_glossary: Option<String>,
+    /// castlist の列の値からの link（`HEXASCOPE_CASTLIST_LINKS`。列の id ごと）。無ければ、翻訳は `links` を書かない。
+    pub castlist_links: hexascope_core::CastlistLinks,
     /// 外のデータソース（`HEXASCOPE_SOURCES`。書いた順）。無ければ、データソースは castlist だけ。
     pub sources: Vec<Source>,
 }
@@ -78,11 +81,20 @@ impl Settings {
         let castlist_glossary = get(name)
             .map(|value| parse_glossary_url(&value).map_err(|rule| format!("{name} は {rule}")))
             .transpose()?;
+        let name = "HEXASCOPE_CASTLIST_LINKS";
+        let castlist_links = get(name)
+            .map(|value| {
+                hexascope_core::parse_castlist_links(&value)
+                    .map_err(|rule| format!("{name} は {rule}"))
+            })
+            .transpose()?
+            .unwrap_or_default();
         Ok(Self {
             listen: get("HEXASCOPE_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned()),
             castlist,
             agent_docs,
             castlist_glossary,
+            castlist_links,
             sources: get("HEXASCOPE_SOURCES")
                 .map(|value| parse_sources(&value))
                 .transpose()?
@@ -324,6 +336,38 @@ mod tests {
             assert_eq!(
                 read(&[("HEXASCOPE_CASTLIST_URL", value)]).unwrap_err(),
                 format!("HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
+            );
+        }
+    }
+
+    #[test]
+    fn link_の設定は_書かなければ無く_書けば列の_id_ごとの並び() {
+        assert!(read(&[CASTLIST]).unwrap().castlist_links.is_empty());
+        let links = read(&[
+            CASTLIST,
+            (
+                "HEXASCOPE_CASTLIST_LINKS",
+                r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+            ),
+        ])
+        .unwrap()
+        .castlist_links;
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].0, "key");
+        assert_eq!(links[0].1[0].url, "https://tracker.example/tasks/{key}");
+    }
+
+    #[test]
+    fn link_の設定の形が違えば起きない() {
+        for value in [
+            "{",
+            r#"{"nothing": [{"url": "https://tracker.example/{nothing}"}]}"#,
+            r#"{"key": [{"url": "https://{key}.tracker.example/"}]}"#,
+        ] {
+            let err = read(&[CASTLIST, ("HEXASCOPE_CASTLIST_LINKS", value)]).unwrap_err();
+            assert!(
+                err.starts_with("HEXASCOPE_CASTLIST_LINKS は "),
+                "{value}: {err}"
             );
         }
     }
