@@ -4,6 +4,7 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 
 > [!WARNING]
 > hexascope の container を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer 担当だけ**がする（repo の `.claude/roles/config.jsonc` の `infra.hexascope` は `tpm`で、`--name hexascope`・`container start hexascope`・`container stop hexascope` などに当たる命令は、ほかの担当には断られる）。ほかの担当は `roster ask devops` で頼む。
+> 機械を起こし直した後は、Product Manager の `roster setup` も、止まっている hexascope を起こす（`infra.hexascope` の `start`・`healthz` の宣言。roster の docs の運用の「[設定が宣言した container（段 8）](https://uraitakahito.github.io/roster/operations/#設定が宣言した-container段-8)」）。
 
 | 物 | 値 |
 |---|---|
@@ -62,7 +63,7 @@ container stop hexascope
 container start hexascope
 ```
 
-- host の機械を起こし直すと止まったままになる。`container system start` の後に `container start hexascope` を打ち、「確かめる」をする。castlist より先に起こしてもよい（castlist が答えなくても起き、画面は「castlist に届きません」と出す。castlist が起きた後に「読み直す」（初めて開いた画面なら「もう 1 度」）を押すか、10 分おきの読み直しを待てば、行が出る）。
+- host の機械を起こし直すと止まったままになる。`container system start` の後に `container start hexascope` を打ち、「確かめる」をする（roster を使う機械では、Product Manager が roster の project の folder で `roster setup` を打てば、ほかの container と一緒に起こし、`/healthz` も確かめる）。castlist より先に起こしてもよい（castlist が答えなくても起き、画面は「castlist に届きません」と出す。castlist が起きた後に「読み直す」（初めて開いた画面なら「もう 1 度」）を押すか、10 分おきの読み直しを待てば、行が出る）。
 
 ## 版を上げる
 
