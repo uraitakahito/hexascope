@@ -179,16 +179,79 @@ pub struct Link {
     pub except: Vec<String>,
 }
 
+/// 1 つの列の link の数の上限（越えた分は、並びの後ろから捨てる）。
+pub const MAX_LINKS: usize = 4;
+
+/// 1 つの link の、出さない値の字の数の上限（越えれば、その項を捨てる）。
+pub const MAX_EXCEPT: usize = 16;
+
 impl Link {
-    /// 型の置き字に値を埋めた URL（stub）。
-    pub fn fill(&self, _value: impl Fn(&str) -> Option<String>) -> Option<String> {
-        None
+    /// 型の置き字の列の名（型の並びの順。同じ名が 2 度出ることもある）。
+    pub fn slots(&self) -> impl Iterator<Item = &str> {
+        slots(&self.url).unwrap_or_default().into_iter()
+    }
+
+    /// 型の置き字に、点の値（`value` が列の名から返す字。整数の列は [`link_number`] の字）を埋めた URL。
+    ///
+    /// 値は URL の 1 段として逃がす（英数字と `-` `.` `_` `~` のほかは、UTF-8 の % の形。`/`・`?`・`#`・`%` も）。
+    /// 置き字の値が 1 つでも無い・空の字・`.`・`..`（ブラウザが path を詰めて別の所を開く）・`except` の字（逃がす前の字で照らす）なら、
+    /// link を出さない（`None`）。埋めた URL にも [`term`] の確かめを掛け、host が型の host と同じ時だけ返す（置き字は host に
+    /// 置けないので、値で開く host は替わらない。二重の守り）。
+    pub fn fill(&self, value: impl Fn(&str) -> Option<String>) -> Option<String> {
+        let mut out = String::with_capacity(self.url.len());
+        let mut rest = self.url.as_str();
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            let close = after.find('}')?;
+            let v = value(&after[..close])?;
+            if v.is_empty() || v == "." || v == ".." || self.except.contains(&v) {
+                return None;
+            }
+            escape(&v, &mut out);
+            rest = &after[close + 1..];
+        }
+        out.push_str(rest);
+        (term(&out)?.host == self.host).then_some(out)
     }
 }
 
-/// 整数の列の値を、置き字に埋める字にする（stub）。
-pub fn link_number(_n: f64) -> Option<String> {
-    None
+/// 整数の列の値を、置き字に埋める字にする（小数の無い字。整数でない値・2^53 を越える値は `None`）。
+pub fn link_number(n: f64) -> Option<String> {
+    const LIMIT: f64 = 9_007_199_254_740_992.0;
+    (n.is_finite() && n.fract() == 0.0 && n.abs() <= LIMIT).then(|| format!("{}", n as i64))
+}
+
+/// 値を URL の 1 段として逃がす（英数字と `-` `.` `_` `~` のほかは、UTF-8 の % の形）。
+fn escape(value: &str, out: &mut String) {
+    use fmt::Write as _;
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+}
+
+/// 型の置き字（`{列の名}`）の名を、型の並びの順に取り出す。`{`・`}` が置き字の形でなければ `None`。
+fn slots(url: &str) -> Option<Vec<&str>> {
+    let mut names = Vec::new();
+    let mut rest = url;
+    while let Some(i) = rest.find(['{', '}']) {
+        if rest[i..].starts_with('}') {
+            return None;
+        }
+        let after = &rest[i + 1..];
+        let close = after.find('}')?;
+        let name = &after[..close];
+        if !field_name(name) {
+            return None;
+        }
+        names.push(name);
+        rest = &after[close + 1..];
+    }
+    Some(names)
 }
 
 /// 小数の桁（0 から 12）。
@@ -643,6 +706,22 @@ impl Frame {
                 field.entity = None;
             }
         }
+        // link の置き字は、残した列のうち字か整数の列だけ（隠した列も）。ほかの列を置き字にした項は捨て、4 つまで残す。
+        let kinds: HashMap<String, FieldType> = fields
+            .iter()
+            .map(|field| (field.name.clone(), field.kind))
+            .collect();
+        for field in &mut fields {
+            field.links.retain(|link| {
+                link.slots().all(|name| {
+                    matches!(
+                        kinds.get(name),
+                        Some(FieldType::String | FieldType::Integer)
+                    )
+                })
+            });
+            field.links.truncate(MAX_LINKS);
+        }
         let columns = fields
             .iter()
             .zip(kept.iter().map(|&i| lists[i]))
@@ -796,6 +875,26 @@ impl Serialize for FieldOut<'_> {
         }
         if let Some(term) = &field.term {
             map.serialize_entry("term", &term.url)?;
+        }
+        if !field.links.is_empty() {
+            let links: Vec<Value> = field
+                .links
+                .iter()
+                .map(|link| {
+                    let mut item = Map::new();
+                    item.insert("url".into(), Value::String(link.url.clone()));
+                    if !link.label.is_empty() {
+                        let label =
+                            serde_json::to_value(TextOut(&link.label)).unwrap_or(Value::Null);
+                        item.insert("label".into(), label);
+                    }
+                    if !link.except.is_empty() {
+                        item.insert("except".into(), serde_json::json!(link.except));
+                    }
+                    Value::Object(item)
+                })
+                .collect();
+            map.serialize_entry("links", &links)?;
         }
         if let Some(unit) = &field.unit {
             map.serialize_entry("unit", unit)?;
@@ -1232,6 +1331,17 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
         let label = text(obj, "label", &format!("{at}.label"))?;
         let description = text(obj, "description", &format!("{at}.description"))?;
         let term = string(obj, "term", &format!("{at}.term"))?.and_then(|url| term(&url));
+        // 値からの link。形の悪い項は、その項だけを捨てる（置き字の列は、列をみな読んだ後に [`Frame::parse`] が照らす）。
+        let links = match get(obj, "links") {
+            None => Vec::new(),
+            Some(Value::Array(items)) => items.iter().filter_map(link).collect(),
+            Some(_) => {
+                return Err(FrameError::Type {
+                    at: format!("{at}.links"),
+                    want: "配列",
+                });
+            }
+        };
         // 何の鍵か。名の欄で、字か整数の列の、形の合う名だけ（ほかは entity だけを捨てる）。
         let entity = match get(obj, "entity") {
             Some(Value::String(e))
@@ -1294,7 +1404,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 label,
                 description,
                 term,
-                links: Vec::new(),
+                links,
                 unit,
                 currency,
                 log,
@@ -1720,6 +1830,51 @@ fn array<'a>(obj: &'a Object, key: &str) -> Result<&'a Vec<Value>, FrameError> {
             want: "配列",
         }),
     }
+}
+
+/// 列の `links` の項 1 つを、受ける形の時だけ読む（受けなければ `None`。その項だけを捨てる）。
+///
+/// 型（`url`）は、置き字（`{列の名}`）の形を確かめ、**置き字を除かずに素の型**へ [`term`] を掛ける。[`term`] は最初の `/`・`?`・`#`
+/// までを host と読み、host の字の組は `{` を受けないので、host の中・直後・port の置き字は落ちる（置き字は path・query・fragment
+/// だけに置ける）。名（`label`）は `ja`・`en` の字、出さない値（`except`）は字の配列で [`MAX_EXCEPT`] まで。
+fn link(value: &Value) -> Option<Link> {
+    let Value::Object(obj) = value else {
+        return None;
+    };
+    let Some(Value::String(url)) = get(obj, "url") else {
+        return None;
+    };
+    slots(url)?;
+    let host = term(url)?.host;
+    let label = match get(obj, "label") {
+        None => Text::default(),
+        Some(Value::Object(text)) => {
+            let part = |key: &str| match get(text, key) {
+                None => Some(None),
+                Some(Value::String(s)) => Some(Some(s.clone())),
+                Some(_) => None,
+            };
+            Text {
+                ja: part("ja")?,
+                en: part("en")?,
+            }
+        }
+        Some(_) => return None,
+    };
+    let except = match get(obj, "except") {
+        None => Vec::new(),
+        Some(Value::Array(list)) if list.len() <= MAX_EXCEPT => list
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?,
+        Some(_) => return None,
+    };
+    Some(Link {
+        url: url.clone(),
+        host,
+        label,
+        except,
+    })
 }
 
 /// 見せる字の欄（任意。`ja`・`en`）。
@@ -2843,7 +2998,12 @@ mod tests {
             Some("https://tracker.example/repos/%EF%BC%88%E7%84%A1%E3%81%97%EF%BC%89x")
         );
         // 置き字が 2 つなら、どれか 1 つでも無ければ出さない。
-        let two = link("https://tracker.example/{repo}/{repoId}", &[]);
+        let two = Link {
+            url: "https://tracker.example/{repo}/{repoId}".into(),
+            host: "tracker.example".into(),
+            label: Text::default(),
+            except: Vec::new(),
+        };
         assert_eq!(
             two.fill(|name| (name == "repo").then(|| "a".to_owned())),
             None

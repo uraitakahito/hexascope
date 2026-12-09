@@ -14,7 +14,7 @@ fail() {
 expect_hit() {
   local file=$1 err status=0
   err=$("$here/check-wording.sh" "$file" 2>&1 >/dev/null) || status=$?
-  [ "$status" -eq 1 ] || fail "$file: exit 1 でない（$status）"
+  [ "$status" -eq 1 ] || fail "$file: exit 1 でない（${status}）"
   printf '%s\n' "$err" | grep -qF "$file:3:" || fail "$file: 当たった file と行が出ない: $err"
   printf '%s\n' "$err" | grep -q '^NG: 公開する字に' || fail "$file: NG の行が出ない: $err"
 }
@@ -45,12 +45,12 @@ printf '# 変えたこと\n\n費えの画面を足した版。\n' > "$tmp/log/CH
 expect_hit "$tmp/log/CHANGELOG.md"
 
 # CHANGELOG.md の行き先の path は当てない（0.16.0 の節に、前に外した link の path が残る。出した版の記録）。
-printf '# 変えたこと\n\nlink（`<callboardLink>/messages/tasks/<Key>`）を足した版。\n' > "$tmp/log/CHANGELOG.md"
+printf '# 変えたこと\n\n課題の筋への link（<callboardLink>/messages/tasks/<Key>）を足した版。\n' > "$tmp/log/CHANGELOG.md"
 "$here/check-wording.sh" "$tmp/log/CHANGELOG.md" >/dev/null 2>&1 || fail "CHANGELOG.md の行き先の path で落ちた"
 
 # 見る file が無ければ exit 1。
 status=0
 "$here/check-wording.sh" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
-[ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（$status）"
+[ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（${status}）"
 
 echo "ok: 字の見張りは、悪い例 11 個と空白のある path を当て、当たらない file と CHANGELOG.md の「源」「席」・行き先の path を通す"
