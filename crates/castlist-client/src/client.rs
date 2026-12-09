@@ -155,6 +155,8 @@ mod list_settings;
 
 mod list_usage;
 
+mod list_work;
+
 mod put_event;
 
 mod put_link;
@@ -162,6 +164,8 @@ mod put_link;
 mod put_setting;
 
 mod put_usage;
+
+mod put_work;
 
 mod register_actor;
 

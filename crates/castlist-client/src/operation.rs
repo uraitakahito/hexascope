@@ -33,6 +33,9 @@ pub mod list_settings;
 /// Types for the `ListUsage` operation.
 pub mod list_usage;
 
+/// Types for the `ListWork` operation.
+pub mod list_work;
+
 /// Types for the `PutEvent` operation.
 pub mod put_event;
 
@@ -44,6 +47,9 @@ pub mod put_setting;
 
 /// Types for the `PutUsage` operation.
 pub mod put_usage;
+
+/// Types for the `PutWork` operation.
+pub mod put_work;
 
 /// Types for the `RegisterActor` operation.
 pub mod register_actor;

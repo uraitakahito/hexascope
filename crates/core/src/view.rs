@@ -969,7 +969,7 @@ impl View {
     }
 
     /// 絞りの字 `needle` に合う名を、列ごとに 1 度だけ引いておく。点が合うのは、隠していない名の列（使用量の frame なら
-    /// モデル・役割・課題・アクター・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
+    /// モデル・役割・課題・圧縮の窓・アクター・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
     /// 空の字は、みな合う。名の無い印 [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点を
     /// みな拾わない）。隠した列（`hidden`。アクターの id など）の名には合わない。
     pub fn matcher(&self, needle: &str) -> Matcher {
@@ -2610,6 +2610,7 @@ mod tests {
                 "model",
                 "role",
                 "key",
+                "compactWindow",
                 "actor",
                 "agent",
                 "cost",
@@ -2674,6 +2675,7 @@ mod tests {
             ("model", Kind::Category, false, None),
             ("role", Kind::Category, false, None),
             ("key", Kind::Category, false, None),
+            ("compactWindow", Kind::Category, false, None),
             ("actor", Kind::Category, false, None),
             ("agent", Kind::Category, false, None),
             ("cost", Kind::Number, true, usd),

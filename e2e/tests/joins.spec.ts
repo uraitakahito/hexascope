@@ -118,7 +118,8 @@ test('castlist だけでも、点の種類に「アクターごとの使用量�
   await openReady(page, `${HEXASCOPE}/`);
   await expect(body(page)).toHaveAttribute('data-sources', '');
   await expect(body(page)).toHaveAttribute('data-kind', 'source');
-  await expect(body(page)).toHaveAttribute('data-kinds', 'usage-events');
+  // 仕事の表との結び usage-work（castlist 3.1.0 から）も並ぶ。段の 1 つ目の結びが usage-events。
+  await expect(body(page)).toHaveAttribute('data-kinds', 'usage-events,usage-work');
   await expectCounts(page, SAMPLE.month);
 
   // castlist には source を付けず、表の名（usage・events）を付けて読む。

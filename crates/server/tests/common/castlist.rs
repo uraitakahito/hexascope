@@ -1,6 +1,7 @@
-//! 偽の castlist の `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）。形は castlist の API（restJson1。
-//! 欄は camelCase）の答えと同じで、窓（使用量は `from <= toAt < to`、出来事は `from <= receivedAt <= to`）・頁（`maxResults`・
-//! `nextToken`）・頁ごとのアクターも、castlist と同じ決まりで答える。2 つの道は、同時に捌く数を 1 つの [`Gauge`] で数える。
+//! 偽の castlist の `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）と `ListWork`（`GET /api/work`）。形は
+//! castlist の API（restJson1。欄は camelCase）の答えと同じで、窓（使用量は `from <= toAt < to`、出来事は `from <= receivedAt <= to`、
+//! 仕事は `from <= occurredAt < to`）・頁（`maxResults`・`nextToken`）・頁ごとのアクターも、castlist と同じ決まりで答える。
+//! 3 つの道は、同時に捌く数を 1 つの [`Gauge`] で数える。
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -71,7 +72,19 @@ pub fn event_row(id: &str, actor: &str, name: &str, kind: &str, received_at: &st
     })
 }
 
-/// 行に出てきたアクター（UsageActor）。
+/// 仕事の出来事の 1 行（Work）。`occurred_at` は起きた時刻。`more` は、種類ごとの欄（`verdict`・`round` など）。
+pub fn work_row(id: &str, actor: &str, kind: &str, occurred_at: &str, more: Value) -> Value {
+    let mut row = json!({
+        "id": id, "actorId": actor, "issuer": "tpm", "kind": kind, "occurredAt": occurred_at, "key": "t-ytmq",
+        "sentAt": occurred_at, "receivedAt": occurred_at, "clockSkew": false,
+    });
+    for (name, value) in more.as_object().expect("more は JSON の object") {
+        row[name] = value.clone();
+    }
+    row
+}
+
+/// 行に出てきたアクター（UsageActor・WorkActor）。
 pub fn usage_actor(id: &str, name: &str, labels: Value) -> Value {
     json!({"id": id, "name": name, "labels": labels})
 }
@@ -92,6 +105,8 @@ pub struct Ledger {
     pub actors: Vec<Value>,
     /// 受けた順の出来事（`ListEvents` の行）。
     pub events: Vec<Value>,
+    /// 受けた順の仕事の出来事（`ListWork` の行）。
+    pub work: Vec<Value>,
     /// 1 頁の行の上限（`maxResults` とこれの小さい方で頁を切る。少ない行で頁をまたがせる）。
     pub cap: usize,
     /// `slow_from` 回目（0 から数える）より後の問いには、答える前に `delay` 待つ。
@@ -105,6 +120,7 @@ impl Ledger {
             rows,
             actors: Vec::new(),
             events: Vec::new(),
+            work: Vec::new(),
             cap: 1000,
             delay: Duration::ZERO,
             slow_from: 0,
@@ -118,6 +134,11 @@ impl Ledger {
 
     pub fn events(mut self, events: Vec<Value>) -> Self {
         self.events = events;
+        self
+    }
+
+    pub fn work(mut self, work: Vec<Value>) -> Self {
+        self.work = work;
         self
     }
 
@@ -169,8 +190,8 @@ fn at(text: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(text, &Rfc3339).ok()
 }
 
-/// `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）を返す偽の castlist の道。遅らせ方と数え方は、
-/// 2 つの道で 1 つ（何度目の問いかも、2 つの道を合わせて数える）。
+/// `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）と `ListWork`（`GET /api/work`）を返す偽の castlist の道。
+/// 遅らせ方と数え方は、3 つの道で 1 つ（何度目の問いかも、3 つの道を合わせて数える）。
 pub fn usage_routes(ledger: Ledger) -> (Router, Arc<Gauge>) {
     let gauge = Arc::new(Gauge::default());
     let ledger = Arc::new(ledger);
@@ -193,7 +214,8 @@ pub fn usage_routes(ledger: Ledger) -> (Router, Arc<Gauge>) {
     };
     let routes = Router::new()
         .route("/api/usage", route(page))
-        .route("/api/events", route(events_page));
+        .route("/api/events", route(events_page))
+        .route("/api/work", route(work_page));
     (routes, gauge)
 }
 
@@ -250,6 +272,23 @@ fn events_page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Re
 }
 
 fn page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response {
+    windowed(ledger, &ledger.rows, "toAt", "usage", query, n)
+}
+
+/// `ListWork` の 1 頁。窓は起きた時刻の `from <= occurredAt < to` で、31 日まで（使用量と同じ決まり）。
+fn work_page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response {
+    windowed(ledger, &ledger.work, "occurredAt", "work", query, n)
+}
+
+/// 窓が `from <= <at> < to`（31 日まで）で、頁に行のアクターを付ける表（使用量と仕事）の 1 頁。行は `items` の欄に置く。
+fn windowed(
+    ledger: &Ledger,
+    all: &[Value],
+    at_field: &str,
+    items: &str,
+    query: &HashMap<String, String>,
+    n: usize,
+) -> Response {
     let invalid = |why: &str| error(StatusCode::BAD_REQUEST, "ValidationException", why);
     let (Some(from_text), Some(to_text)) = (query.get("from"), query.get("to")) else {
         return invalid("from と to が要る");
@@ -269,11 +308,10 @@ fn page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response 
         .and_then(|n| n.parse::<usize>().ok())
         .unwrap_or(100)
         .min(ledger.cap);
-    let inside: Vec<&Value> = ledger
-        .rows
+    let inside: Vec<&Value> = all
         .iter()
         .filter(|row| {
-            let t = at(row["toAt"].as_str().unwrap()).unwrap();
+            let t = at(row[at_field].as_str().unwrap()).unwrap();
             from <= t && t < to
         })
         .collect();
@@ -287,7 +325,7 @@ fn page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Response 
             actors.push(actor);
         }
     }
-    let mut body = json!({"asOf": as_of(n), "usage": rows, "actors": actors});
+    let mut body = json!({"asOf": as_of(n), items: rows, "actors": actors});
     if offset + rows.len() < inside.len() {
         body["nextToken"] = json!(token(from_text, offset + rows.len()));
     }

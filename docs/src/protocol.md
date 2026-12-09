@@ -141,7 +141,7 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 
   ```json
   {"sources": [
-    {"name": "castlist", "kind": "builtin", "tables": [{"name": "usage", "label": {"ja": "使用量", "en": "Usage"}}, {"name": "events", "label": {"ja": "出来事", "en": "Events"}}]},
+    {"name": "castlist", "kind": "builtin", "tables": [{"name": "usage", "label": {"ja": "使用量", "en": "Usage"}}, {"name": "events", "label": {"ja": "出来事", "en": "Events"}}, {"name": "work", "label": {"ja": "仕事", "en": "Work"}}]},
     {"name": "tracker", "kind": "external"}
   ]}
   ```
@@ -213,12 +213,12 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 - `hexascope/1` の中では、**任意の欄と、決まった欄の語を足すだけ**にする。hexascope は知らない欄を捨て、列の `type`・`role`・`agg` に知らない語があれば**その列だけを捨てる**（frame は読む。`agg` の比が捨てた列を指せば、比の列も捨てる）。捨てる列も、`name`（字と重なり）と `values` の長さ（ほかの列と同じか）は確かめ、合わなければ誤り（frame を読めない）。ほかの欄は見ない。手がかりの知らない語も捨てる。だから、古い hexascope も新しいデータソースを読め、新しい hexascope も古いデータソースを読める。
 - JSON Schema は、今の版の語で閉じてある（データソースの作り手が、今の hexascope が読む形かを確かめるため）。語を足した時は、Schema も一緒に足す。
 - 欄の意味を替える・欄を要る物にする・答えの頭の形を替える（1 つの答えに frame をいくつも入れる など）時は、`hexascope/2` にする。hexascope は受ける版の一覧を持ち、受けない版のデータソースだけを「読めない」にする。
-- 列の `entity` と手がかりの `joined`（上の「表と結び」）は、`hexascope/1` に足した語。今の版の hexascope の画面は、読んだ frame が述べた結びを左の盤の点の種類に出し、選ぶと結びの表を読んで結ぶ（[画面](ui.md) の「点の種類」）。画面が手がかりを読むのはデータソースの既定の表の frame と結びの表の frame だけ。表は、データソースの表の一覧（`/api/sources` の `tables`）で照らす（上の「だれが述べるか・捨てる結び」。`tables` の無いデータソースは、表の一覧を知らないデータソース）。hexascope の中の castlist の翻訳は、使用量の表と出来事の表の frame に書く（下の「hexascope の中の翻訳」）。後の版で足す見込みの物: 時の枠（ISO の週など）で結ぶ形・表をまたぐ比・結んだ点の初めの割り当て（今は、画面の一般の決め方で埋める）。
+- 列の `entity` と手がかりの `joined`（上の「表と結び」）は、`hexascope/1` に足した語。今の版の hexascope の画面は、読んだ frame が述べた結びを左の盤の点の種類に出し、選ぶと結びの表を読んで結ぶ（[画面](ui.md) の「点の種類」）。画面が手がかりを読むのはデータソースの既定の表の frame と結びの表の frame だけ。表は、データソースの表の一覧（`/api/sources` の `tables`）で照らす（上の「だれが述べるか・捨てる結び」。`tables` の無いデータソースは、表の一覧を知らないデータソース）。hexascope の中の castlist の翻訳は、使用量の表・出来事の表・仕事の表の frame に書く（下の「hexascope の中の翻訳」）。後の版で足す見込みの物: 時の枠（ISO の週など）で結ぶ形・表をまたぐ比・結んだ点の初めの割り当て（今は、画面の一般の決め方で埋める）。
 
 ## hexascope の中の翻訳
 
-castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` にして渡す。castlist の repo は変えない。
+castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` に、`?table=work` なら、castlist の `ListWork` の仕事の出来事を表 `work` にして渡す。castlist の repo は変えない。
 
 server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外のデータソースの frame を、確かめてからそのまま返す。[概要](index.md) の「外のデータソース」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。アクターの id（`actorId`）は castlist のアクターの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
 
-castlist の 2 つの表は、アクターで結べる本物の組: 使用量の表のアクターの id の列 `actorId` と、出来事の表のアクターの id の列 `actorId` は、どちらも `entity: "actor"` を持ち、どちらの frame の手がかりにも、同じ結び `usage-events`（`tables` は `castlist` の `usage` と `events`・`on` は `actor`・`require` は `{"left": 0}`。使用量のアクターをみな残し、アクターごとの出来事の数を付ける）を書く。鍵はアクターの id で、アクターの名（`actor`）ではない（出し手の違うアクターは同じ名を持ちうるので、名で結ぶと別のアクターを 1 つに束ねる）。どちらも castlist の表なので、データソースをまたぐ結び（片方のデータソースが落ちる など）は、この組では起きない。出来事の表の列・上限・窓は、[概要](index.md) の「出来事の表」。`/api/sources` の castlist の項は、表の一覧 `tables`（`usage`・`events`。初めが既定の表）を持つ。
+castlist の 2 つの表は、アクターで結べる本物の組: 使用量の表のアクターの id の列 `actorId` と、出来事の表のアクターの id の列 `actorId` は、どちらも `entity: "actor"` を持ち、どちらの frame の手がかりにも、同じ結び `usage-events`（`tables` は `castlist` の `usage` と `events`・`on` は `actor`・`require` は `{"left": 0}`。使用量のアクターをみな残し、アクターごとの出来事の数を付ける）を書く。鍵はアクターの id で、アクターの名（`actor`）ではない（出し手の違うアクターは同じ名を持ちうるので、名で結ぶと別のアクターを 1 つに束ねる）。どちらも castlist の表なので、データソースをまたぐ結び（片方のデータソースが落ちる など）は、この組では起きない。出来事の表の列・上限・窓は、[概要](index.md) の「出来事の表」。仕事の表（`work`）も同じ形で、使用量の表と結び `usage-work`（`tables` は `castlist` の `usage` と `work`・`on` は `actor`・`require` は `{"left": 0}`）で結ぶ（列・上限・窓は [概要](index.md) の「仕事の表」）。`/api/sources` の castlist の項は、表の一覧 `tables`（`usage`・`events`・`work`。初めが既定の表）を持つ。

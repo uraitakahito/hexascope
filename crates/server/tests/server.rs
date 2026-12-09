@@ -365,6 +365,7 @@ fn 外のデータソースを書けば_起きた時の行に_書いた順の名
             {"name": "castlist", "kind": "builtin", "tables": [
                 {"name": "usage", "label": {"ja": "使用量", "en": "Usage"}},
                 {"name": "events", "label": {"ja": "出来事", "en": "Events"}},
+                {"name": "work", "label": {"ja": "仕事", "en": "Work"}},
             ]},
             {"name": "ci-runs", "kind": "external"},
             {"name": "b2", "kind": "external"},

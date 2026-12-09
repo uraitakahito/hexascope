@@ -529,10 +529,11 @@ async fn 使用量の_frame_のアクターの_id_は_entity_actor_で_手がか
     // 名の列には書かない（名は、出し手の違うアクターで重なりうる）。
     assert_eq!(got.fields[got.index("actor").unwrap()].entity, None);
     assert_eq!(json["fields"][at]["entity"], "actor");
-    assert_eq!(got.hints.joined, [usage_events()]);
+    // 出来事と結ぶ結びが初め（仕事と結ぶ結びは tests/work.rs で見る）。
+    assert_eq!(got.hints.joined[0], usage_events());
     assert_eq!(
-        json["hints"]["joined"],
-        json!([{
+        json["hints"]["joined"][0],
+        json!({
             "id": "usage-events",
             "label": {"ja": "アクターごとの使用量と出来事の数", "en": "Usage and event count by actor"},
             "tables": [
@@ -541,7 +542,7 @@ async fn 使用量の_frame_のアクターの_id_は_entity_actor_で_手がか
             ],
             "on": "actor",
             "require": {"left": 0},
-        }])
+        })
     );
 }
 

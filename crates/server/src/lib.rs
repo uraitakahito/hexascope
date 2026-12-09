@@ -3,7 +3,7 @@
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
 //! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:
 //! `/api/frame`（castlist の使用量の行を受け渡しの frame（`hexascope/1`）にして返す castlist の翻訳。画面が読む。`rows.rs`。
-//! `?table=events` なら castlist の出来事の表。`events.rs`。castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外のデータソースの frame の中継。`sources.rs`）と、`/api/sources`（データソースの一覧。
+//! `?table=events` なら castlist の出来事の表。`events.rs`。`?table=work` なら castlist の仕事の表。`work.rs`。castlist を呼ぶ所は `upstream.rs`。`?source=<名>` なら外のデータソースの frame の中継。`sources.rs`）と、`/api/sources`（データソースの一覧。
 //! `sources.rs`）と、`/api/config`（画面に渡す設定。agent type の解説の JSON の URL。[`config_answer`]）。
 //! data は持たない（控えも cache も無い）。解説の文も持たない（画面が roster の docs から直に読む）。
 pub mod config;
@@ -15,6 +15,7 @@ mod rows;
 mod sources;
 mod upstream;
 mod web;
+mod work;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -105,11 +106,11 @@ pub struct Config {
     pub source_budget: Duration,
     /// 外のデータソースの答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
     pub source_max_bytes: usize,
-    /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。
+    /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。仕事の表も同じ値で読む。
     pub events_budget: Duration,
-    /// 出来事の表で、1 つの問いで読む頁の上限（既定は [`EVENTS_MAX_PAGES`]）。
+    /// 出来事の表で、1 つの問いで読む頁の上限（既定は [`EVENTS_MAX_PAGES`]）。仕事の表も同じ値（窓をまたいで合わせた数）。
     pub events_max_pages: usize,
-    /// 出来事の表の行の上限（既定は [`EVENTS_MAX_ROWS`]）。
+    /// 出来事の表の行の上限（既定は [`EVENTS_MAX_ROWS`]）。仕事の表も同じ値。
     pub events_max_rows: usize,
 }
 

@@ -13,13 +13,13 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
-- `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。`?table=events` を付ければ、castlist の出来事の表（下の「出来事の表」）。`?source=<名>` を付ければ、外のデータソースの frame の中継（下の「外のデータソース」）。
+- `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。`?table=events` を付ければ、castlist の出来事の表（下の「出来事の表」）、`?table=work` なら仕事の表（下の「仕事の表」）。`?source=<名>` を付ければ、外のデータソースの frame の中継（下の「外のデータソース」）。
 - `GET /api/sources`（データソースの一覧と、castlist の表の一覧。画面が開いた時に読み、データソースが 2 つ以上なら左の盤でデータソースを切り替えられる。下の「`/api/sources`」）。
 - `GET /api/config`（画面に渡す設定。下の「`/api/config`」）。
 - agent type の解説（点の吹き出しと右の盤。[画面](ui.md) の「agent type の解説」）。解説の文は roster の docs の頁「[agent type](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
-要る castlist の版は 2.5.0 から（`ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の新しい名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv））。欄「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
+要る castlist の版は 2.5.0 から（`ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の新しい名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv））。欄「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`）。仕事の表（`?table=work`）は castlist 3.1.0 から（`ListWork`。3.0.x までの castlist では、仕事の表だけが 502 になり、使用量と出来事の表は今までどおり読める）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
 
 ## `/api/frame`
 
@@ -31,15 +31,15 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - frame の頭: `from`・`to` は、UTC のミリ秒にそろえた期間。`asOf` は、castlist が答えた時刻（最後に読んだ頁の物。castlist を 1 度も読まなかった答えでは書かない）。`next` は `null`（hexascope は 1 度の答えで読み切る）。行が期間の全部でない時は `truncated: true` と、その訳 `truncatedBy`（`"pages"`・`"time"`。下の「上限」）。全部なら `truncated: false`（`truncatedBy` は書かない）。
 - 値は、castlist の行の写し: 時刻（`time`）は行の `toAt` を UTC のミリ秒の字に、名は字に、アクターの id（`actorId`。隠した列）は castlist のアクターの id、額は USD（100 万分の 1 ドルを 1 ドルに）、`cacheWriteTokens`・`cacheWriteCost` は 5 分の物と 1 時間の物の和。`totalInputTokens` は castlist の行の物の写し（無い行は `null`）。1 リクエストあたりの金額（`costPerResponse`）と 1 リクエストあたりの total input tokens（`totalInputTokensPerRequest`）は値を持たない（みな `null`。読む側が束ねた後に、比の宣言のとおりに出す）。額の内訳の無い行は入れない（下の「額の内訳」）。
 - `hints.explain`（agent type の解説を、列 `agent` に結ぶ）は、`HEXASCOPE_AGENT_DOCS_URL` を設定した時だけ、その URL で書く。
-- 列の `term`（用語集の項の URL）は、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を設定した時だけ、表 `CASTLIST_TERMS` の列（`peakTotalInputTokens`・`totalInputTokens`・`totalInputTokensPerRequest` → `castlist.total-input-tokens`、`apiRequestCount` → `castlist.api-request`、`inputTokens`・`cacheReadTokens`・`cacheWriteTokens`・`outputTokens` → それぞれの項、agent type の `agent` → `castlist.agent-type`、アクターの名の `actor` → `castlist.actor`）に `<URL>/glossary/<項>` で書く（出来事の表にも同じ表を当てる。下の「出来事の表」）。表に無い列（金額・1 リクエストあたりの金額・ほかの名の列）には書かない。castlist が自分で frame を返す日に、この表は castlist へ移す。
+- 列の `term`（用語集の項の URL）は、`HEXASCOPE_CASTLIST_GLOSSARY_URL` を設定した時だけ、表 `CASTLIST_TERMS` の列（`peakTotalInputTokens`・`totalInputTokens`・`totalInputTokensPerRequest` → `castlist.total-input-tokens`、`apiRequestCount` → `castlist.api-request`、`inputTokens`・`cacheReadTokens`・`cacheWriteTokens`・`outputTokens` → それぞれの項、agent type の `agent` → `castlist.agent-type`、アクターの名の `actor` → `castlist.actor`）に `<URL>/glossary/<項>` で書く（出来事の表・仕事の表にも同じ表を当てる。下の「出来事の表」・「仕事の表」）。表に無い列（金額・1 リクエストあたりの金額・ほかの名の列）には書かない。castlist が自分で frame を返す日に、この表は castlist へ移す。
 - 答えは `application/json` で、`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには、gzip で返す。
 - 大きさ: 名を行ごとに書くので、同じ字が多く、gzip でよく縮む。見本の 1,000 行（アクター 12・model 3・agent type 4）で 216 KB（gzip 37 KB）。上限の 10 万行なら、縮めずに 22 MB ほど、gzip で 4 MB ほど（`crates/server/tests/frame.rs` の大きさの試験）。
 - 前の中継の道 `GET /api/rows`（castlist の行を、名の表への番号の形で返していた物）は無い（404）。
 
-- 引数 `table` は表を選ぶ。書かないか `usage` なら使用量の表（ここに書いた物）、`events` なら出来事の表（下の「出来事の表」）。ほかの名は 404 `NotFound`（`code` は `errors.table.unknown`）、英小文字・数字・`-` の名でなければ 400 `ValidationException`（`errors.source.table`）。どちらも castlist に聞かない。
-- アクターの id の列 `actorId` は `entity: "actor"`（アクターの鍵）を持ち、手がかりの `joined` に、出来事の表とアクターで結ぶ結び `usage-events`（下の「出来事の表」）を書く。
+- 引数 `table` は表を選ぶ。書かないか `usage` なら使用量の表（ここに書いた物）、`events` なら出来事の表（下の「出来事の表」）、`work` なら仕事の表（下の「仕事の表」）。ほかの名は 404 `NotFound`（`code` は `errors.table.unknown`）、英小文字・数字・`-` の名でなければ 400 `ValidationException`（`errors.source.table`）。どちらも castlist に聞かない。
+- アクターの id の列 `actorId` は `entity: "actor"`（アクターの鍵）を持ち、手がかりの `joined` に、出来事の表とアクターで結ぶ結び `usage-events`（下の「出来事の表」）と、仕事の表とアクターで結ぶ結び `usage-work`（下の「仕事の表」）を書く。
 
-名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。どれも無ければ「（無し）」。アクター（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、アクターは隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。agent type（`agent`）は行の `agent` で、`agent` の無い行（subagent でない、アクターの本体の回）は `main` と出す。
+名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。圧縮の窓（`compactWindow`。欄の名「圧縮の窓」）はラベル `tpm.compact-window` の字のまま（読み解かない）。どれも無ければ「（無し）」。アクター（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、アクターは隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。agent type（`agent`）は行の `agent` で、`agent` の無い行（subagent でない、アクターの本体の回）は `main` と出す。
 
 ### 額の内訳
 
@@ -112,15 +112,55 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - **上限ちょうど**: 頁の上限か行の上限にちょうど当たった時、castlist が次の頁の印を返していれば、次の頁が空でも切れたとみなす（`truncatedBy: "pages"`。使用量の表も同じ）。
 - 31 日・1 年の期間で、20 頁と 5 秒が足りるかは、出す前に、動いている castlist への重さを測って決める（下の「castlist を読んだ記録」）。足りなければ、切れた印の付いた答えになる（黙って欠けない）。
 
+### 仕事の表
+
+`GET /api/frame?table=work&from=<RFC 3339>&to=<RFC 3339>`。castlist の仕事の出来事（`ListWork`。`GET /api/work`。castlist 3.1.0 から。roster がアクターの仕事（レビュー・終えた・merge・台帳の件）を送る道）を、聞かれるたびに読んで、受け渡しの frame（表 `work`）にして返す。使用量の表と、アクターで結ぶ相手。覚えないのも、`GET` しか送らないのも、使用量の表と同じ。数の列は、castlist の行の種類と答えを 1 と 0 に書き換えただけで、hexascope は値を持たない（比は読む側が束ねた後に出す）。
+
+- 窓は、出来事の起きた時刻（`occurredAt`。送り手の時計）の `[from, to)`。castlist の `ListWork` の窓も同じ形で、1 度に 31 日までなので、使用量の表と同じく、期間を 31 日までの窓に分け、窓ごとに頁の印が無くなるまで頁を読む。ラベル・アクター・種類の絞りは付けない。
+- 行は castlist が返した順のまま（窓の順、窓の内は受けた順）、1 行が仕事の出来事 1 つ。アクターの名と圧縮の窓は、頁に付いてきたアクター（名とラベル）から引く（頁に無いアクターは名も圧縮の窓も「（無し）」、ラベルの無いアクターの圧縮の窓も「（無し）」）。列:
+
+  | 列 | 型 | 中身 |
+  |---|---|---|
+  | `time` | `datetime`（`time` の役。`bucket` は 10 分） | 出来事の起きた時刻（UTC のミリ秒の字） |
+  | `actor` | `string` | アクターの名（遅い行の名を見せる）。用語集の設定が在れば、使用量の表と同じく `term` を書く |
+  | `actorId` | `string`（鍵・隠す・`entity: "actor"`） | castlist のアクターの id |
+  | `compactWindow` | `string` | 圧縮の窓（アクターのラベル `tpm.compact-window`。使用量の表と同じ列） |
+  | `key` | `string` | 課題（行の `key`。課題の Key） |
+  | `kind` | `string`（鍵） | 仕事の種類（`review`・`done`・`merged`・`incident`。castlist の字のまま） |
+  | `verdict` | `string` | レビューの答え（`approve`・`concerns`・`reject`・`not-assessed`）。レビューでない行は `null` |
+  | `targetKind` | `string` | レビューや merge の先の種類（`page`・`pr`）。送られた時だけ（無ければ `null`） |
+  | `work` | `integer`（`measure`・`sum`・単位 `{event}`） | 仕事の数。どの行も 1。主の量 |
+  | `reviews` | `integer`（`sum`・`{review}`） | 種類が `review` なら 1、ほかは 0 |
+  | `rejects` | `integer`（`sum`・`{review}`） | 答えが `reject` なら 1、ほかは 0 |
+  | `concerns` | `integer`（`sum`・`{review}`） | 答えが `concerns` なら 1、ほかは 0 |
+  | `dones` | `integer`（`sum`・`{event}`） | 種類が `done` なら 1、ほかは 0 |
+  | `merges` | `integer`（`sum`・`{event}`） | 種類が `merged` なら 1、ほかは 0 |
+  | `incidents` | `integer`（`sum`・`{incident}`） | 種類が `incident` なら 1、ほかは 0 |
+  | `rounds` | `integer`（`sum`・`{round}`） | レビューの行の `round`（何回目のレビューか）。`round` の無いレビューと、レビューでない行は 0 |
+  | `rejectRate` | `number`（比 `rejects ÷ reviews`・小数 2 桁） | 差し戻しの率。値は送らない（`null`）。レビューの無い点では無い |
+  | `roundsPerReview` | `number`（比 `rounds ÷ reviews`・`{round}`・小数 2 桁） | レビュー 1 つあたりの回。値は送らない（`null`） |
+
+- 手がかり: 散布図は X = 時刻・Y = アクター・色 = 種類・大きさ = 仕事の数、空間は X = 種類・Y = アクター・Z = 仕事の数・色 = レビューの答え・大きさ = 仕事の数。`joined` に、使用量の表と同じ結び `usage-work` を書く（同じ `id`・同じ中身なので、画面は 1 つの結びとして読む）:
+
+  ```json
+  {"id": "usage-work", "label": {"ja": "アクターごとの使用量と仕事", "en": "Usage and work by actor"},
+   "tables": [{"source": "castlist", "table": "usage"}, {"source": "castlist", "table": "work"}],
+   "on": "actor", "require": {"left": 0}}
+  ```
+
+  使用量のアクターをみな残し、アクターごとの仕事の数と比を付ける。結んだ点では、使用量の列（例 `0.cost`）と仕事の比（例 `1.rejectRate`）を、同じ点の横と縦に置ける（比は、点の分子と分母の和から出す。仕事の無いアクターの比は無く、画面は下の端に置き「—」と書く）。
+- `from` が `to` より前でなければ、行の無い frame（castlist は呼ばない）。引数の誤りは、使用量の表と同じ 400。castlist に聞けない時（3.1.0 より前の castlist の 404 も）は 502 `BadGateway`（途中まで読めていても行は返さない）。
+- 上限は、出来事の表と同じ値（どちらも使用量の表に結ぶ相手の表）: 1 頁 1,000 行・20 頁（窓をまたいで合わせた数）・2 万行・読む全体 5 秒・castlist への 1 回の問い 3 秒。読む順と並びは、使用量の表・出来事の表と分け合う。切れた時の印と 503 も、出来事の表と同じ。
+
 ### castlist を読んだ記録
 
-`/api/frame` が castlist を読み終えるたびに（使用量の表も出来事の表も）、記録（stdout）に 1 行残す:
+`/api/frame` が castlist を読み終えるたびに（使用量の表も出来事の表も仕事の表も）、記録（stdout）に 1 行残す:
 
 ```text
 INFO hexascope::rows: castlist を読んだ table=events pages=12 rows=11873 wait_ms=0 read_ms=2140 from=2026-11-04T00:00:00Z to=2026-12-05T00:00:00Z truncated_by=- path="/api/frame"
 ```
 
-`table` は表（`usage`・`events`）、`pages` は答えの返った頁の数（castlist に投げた検索の数）、`rows` は frame の行の数、`wait_ms` は読む順を並んで待った長さ、`read_ms` は castlist を読んだ長さ（どの頁も合わせて）、`truncated_by` は切れた訳（`pages`・`time`。切れていなければ `-`）。castlist を呼ばない答え（`from >= to`・引数の誤り）と、並びで断った答えでは出さない。`pages=0 rows=0 truncated_by=time` の行は、1 頁も読めずに枠が尽きて 503 で返した答え（200 の空の途中までではない）。castlist に聞けなかった時は、この行でなく `呼ぶ先に聞けない` の行が出る。
+`table` は表（`usage`・`events`・`work`）、`pages` は答えの返った頁の数（castlist に投げた検索の数）、`rows` は frame の行の数、`wait_ms` は読む順を並んで待った長さ、`read_ms` は castlist を読んだ長さ（どの頁も合わせて）、`truncated_by` は切れた訳（`pages`・`time`。切れていなければ `-`）。castlist を呼ばない答え（`from >= to`・引数の誤り）と、並びで断った答えでは出さない。`pages=0 rows=0 truncated_by=time` の行は、1 頁も読めずに枠が尽きて 503 で返した答え（200 の空の途中までではない）。castlist に聞けなかった時は、この行でなく `呼ぶ先に聞けない` の行が出る。
 
 castlist への重さの測り方（出す前に 1 度）: hexascope を動かしている所で、画面を開かずに（並ぶ問いが無い時に）、期間を替えて出来事の表を 1 度ずつ読み、記録の行を読む。
 
@@ -166,13 +206,14 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 {"sources": [
   {"name": "castlist", "kind": "builtin", "tables": [
     {"name": "usage", "label": {"ja": "使用量", "en": "Usage"}},
-    {"name": "events", "label": {"ja": "出来事", "en": "Events"}}
+    {"name": "events", "label": {"ja": "出来事", "en": "Events"}},
+    {"name": "work", "label": {"ja": "仕事", "en": "Work"}}
   ]},
   {"name": "<名>", "kind": "external"}
 ]}
 ```
 
-castlist（組み込みのデータソース。`kind` は `builtin`）が先で、外のデータソース（`external`）は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` はデータソースの表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist だけが持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目）。外のデータソースの表は hexascope が知らないので書かない。
+castlist（組み込みのデータソース。`kind` は `builtin`）が先で、外のデータソース（`external`）は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` はデータソースの表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist だけが持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目、仕事の表 `work` が 3 つ目）。外のデータソースの表は hexascope が知らないので書かない。
 
 ## `/api/config`
 

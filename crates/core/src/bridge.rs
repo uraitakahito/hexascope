@@ -1,19 +1,21 @@
 //! 今の答え（[`Answer`]）を、受け渡しの frame（castlist の使用量の表 `usage`）にする翻訳と、castlist の出来事の答え
-//! （[`Events`]）を、出来事の表 `events` の frame にする翻訳。
+//! （[`Events`]）を、出来事の表 `events` の frame にする翻訳と、castlist の仕事の出来事の答え（[`Works`]）を、仕事の表 `work`
+//! の frame にする翻訳。
 //!
-//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]・[`events_frame`]）。画面は、
-//! その frame を読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりと、castlist の表の一覧（[`TABLES`]）と、
-//! 2 つの表をアクターで結ぶ結び（`usage-events`）は、ここ 1 つが持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
+//! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]・[`events_frame`]・
+//! [`work_frame`]）。画面は、その frame を読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりと、
+//! castlist の表の一覧（[`TABLES`]）と、使用量の表とほかの表をアクターで結ぶ結び（`usage-events`・`usage-work`）は、ここ 1 つが
+//! 持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
     Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Require,
     Role, Slots, Source, Text, ViewName, timestamp,
 };
-use crate::rows::{Answer, Cut};
+use crate::rows::{Answer, Cut, NO_NAME};
 
 /// castlist の列の id と、それを説明する用語集の項（`<用語集>.<項の name>`。用語集の道具 OpenMetadata の項の FQN）。
 /// 1 リクエストあたりの total input tokens（比の列）も、指す量は同じ total input tokens なので同じ項に結ぶ（比の列は値を
 /// 送らないが、`term` は持てる）。agent type の欄（`agent`。名の欄）も、用語集の項 agent type に結ぶ。アクターの欄（`actor`。名の欄）は、
-/// 使用量の表と出来事の表の両方にあり、どちらも用語集の項 アクター に結ぶ（列の id で引くので、どの表の frame にも当てられる）。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
+/// 使用量の表・出来事の表・仕事の表のどれにもあり、どれも用語集の項 アクター に結ぶ（列の id で引くので、どの表の frame にも当てられる）。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
 /// この表ごと castlist へ移す（翻訳が castlist の列の名・説明を仮に持つのと同じ扱い）。
 pub const CASTLIST_TERMS: [(&str, &str); 10] = [
     ("peakTotalInputTokens", "castlist.total-input-tokens"),
@@ -28,7 +30,7 @@ pub const CASTLIST_TERMS: [(&str, &str); 10] = [
     ("actor", "castlist.actor"),
 ];
 
-/// castlist の使用量と出来事の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
+/// castlist の使用量・出来事・仕事の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
 /// `glossary` は server の設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`（確かめた `http(s)://<host>[:<port>]`）。画面と芯の一般の所は、
 /// この表も設定も知らない（列の `term` を読むだけ）。
 pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
@@ -95,6 +97,16 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
         names(&answer.models, &r.model),
         names(&answer.roles, &r.role),
         names(&answer.keys, &r.key),
+        // 圧縮の窓の列の無い答え（試験の道具が組んだ答え・この列の無い JSON）は、足りない所を値の無い所にする。
+        Column::Text(
+            (0..n)
+                .map(|i| {
+                    r.compact_window
+                        .get(i)
+                        .and_then(|w| answer.compact_windows.get(*w as usize).cloned())
+                })
+                .collect(),
+        ),
         names(&answer.actors, &r.actor),
         if answer.actor_ids.is_empty() {
             Column::Text(r.actor[..n].iter().map(|i| Some(i.to_string())).collect())
@@ -152,7 +164,7 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
             })
         }),
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
-        joined: vec![usage_events()],
+        joined: vec![usage_events(), usage_work()],
     };
     Frame {
         source: source(),
@@ -194,18 +206,39 @@ fn source() -> Source {
 ///
 /// アクターの名で結ばないのは、出し手の違うアクターが同じ名を持ちうるため（名で結ぶと、別のアクターを 1 つに束ねる）。
 fn usage_events() -> Joined {
+    by_actor(
+        "usage-events",
+        "アクターごとの使用量と出来事の数",
+        "Usage and event count by actor",
+        EVENTS,
+    )
+}
+
+/// 使用量の表と仕事の表を、アクターの id で結ぶ結び（[`usage_events`] と同じ形）。使用量のアクターをみな残し、仕事の数と比
+/// （差し戻しの率など）を付ける。どちらの表の frame の手がかりにも、同じ中身で書く。
+fn usage_work() -> Joined {
+    by_actor(
+        "usage-work",
+        "アクターごとの使用量と仕事",
+        "Usage and work by actor",
+        WORK,
+    )
+}
+
+/// 使用量の表と表 `other` を、アクターの id で結び、使用量のアクターをみな残す結び。
+fn by_actor(id: &str, ja: &str, en: &str, other: &str) -> Joined {
     let table = |name: &str| JoinTable {
         source: "castlist".to_owned(),
         table: Some(name.to_owned()),
         within: None,
     };
     Joined {
-        id: "usage-events".to_owned(),
+        id: id.to_owned(),
         label: Text {
-            ja: Some("アクターごとの使用量と出来事の数".to_owned()),
-            en: Some("Usage and event count by actor".to_owned()),
+            ja: Some(ja.to_owned()),
+            en: Some(en.to_owned()),
         },
-        tables: vec![table(USAGE), table(EVENTS)],
+        tables: vec![table(USAGE), table(other)],
         on: ACTOR.to_owned(),
         require: Require::Left(0),
     }
@@ -225,11 +258,14 @@ pub const USAGE: &str = "usage";
 /// 出来事の表の名。
 pub const EVENTS: &str = "events";
 
-/// アクターの鍵の `entity` の名（使用量の表と出来事の表の、アクターの id の列）。
+/// 仕事の表の名（castlist 3.1.0 の `ListWork`）。
+pub const WORK: &str = "work";
+
+/// アクターの鍵の `entity` の名（使用量の表・出来事の表・仕事の表の、アクターの id の列）。
 const ACTOR: &str = "actor";
 
 /// castlist の表の一覧（初めが既定の表）。
-pub const TABLES: [Table; 2] = [
+pub const TABLES: [Table; 3] = [
     Table {
         name: USAGE,
         ja: "使用量",
@@ -239,6 +275,11 @@ pub const TABLES: [Table; 2] = [
         name: EVENTS,
         ja: "出来事",
         en: "Events",
+    },
+    Table {
+        name: WORK,
+        ja: "仕事",
+        en: "Work",
     },
 ];
 
@@ -379,6 +420,337 @@ fn event_fields() -> Vec<Field> {
     ]
 }
 
+/// 圧縮の窓の列（`compactWindow`。アクターのラベル `tpm.compact-window` の字。使用量の表と仕事の表で同じ記述）。ラベルの無い
+/// アクターは [`NO_NAME`]（役割・課題と同じ）。束ねの鍵にはしない（アクターの値で、点ごとに 1 つ）。
+fn compact_window() -> Field {
+    Field {
+        name: "compactWindow".to_owned(),
+        kind: FieldType::String,
+        role: Role::Dimension,
+        label: Text {
+            ja: Some("圧縮の窓".to_owned()),
+            en: Some("Compact window".to_owned()),
+        },
+        description: Text {
+            ja: Some(
+                "アクターのラベル tpm.compact-window の字（文脈を圧縮する窓の設定）。ラベルの無いアクターは（無し）".to_owned(),
+            ),
+            en: Some(
+                "The actor's label tpm.compact-window (the window setting for context compaction). （無し） when the actor has no such label".to_owned(),
+            ),
+        },
+        term: None,
+        unit: None,
+        currency: None,
+        log: false,
+        floor: 1.0,
+        decimals: None,
+        bucket_ms: None,
+        key: false,
+        entity: None,
+        hidden: false,
+        agg: Agg::Latest,
+    }
+}
+
+/// castlist の仕事の出来事（`ListWork`）の 1 行のうち、表に要る欄。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    /// 出来事の起きた時刻（`occurredAt`。RFC 3339）。
+    pub t: String,
+    /// アクターの id。
+    pub actor_id: String,
+    /// アクターの名（頁のアクターに無ければ [`NO_NAME`]）。
+    pub actor: String,
+    /// アクターのラベル `tpm.compact-window` の字。無ければ無い（frame では [`NO_NAME`]）。
+    pub compact_window: Option<String>,
+    /// 課題の Key。
+    pub key: String,
+    /// 種類（`review`・`done`・`merged`・`incident`）。
+    pub kind: String,
+    /// レビューの答え（`review` の行だけ。`approve`・`concerns`・`reject`・`not-assessed`）。
+    pub verdict: Option<String>,
+    /// 何回目のレビューか（`review` の行で、送られた時だけ）。
+    pub round: Option<i32>,
+    /// 出来事の先の種類（`page`・`pr`。送られた時だけ）。
+    pub target_kind: Option<String>,
+}
+
+/// castlist の仕事の出来事の行から組んだ答え（[`work_frame`] の元）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Works {
+    pub as_of: Option<String>,
+    pub from: String,
+    pub to: String,
+    /// 途中までで切ったなら、その訳。
+    pub cut: Option<Cut>,
+    /// castlist が返した順（窓の順、窓の内は受けた順）。
+    pub rows: Vec<Work>,
+}
+
+/// 仕事の答えを、castlist の仕事の frame（表 `work`）にする。行は castlist が返した順のまま、1 行が仕事の出来事 1 つ。
+///
+/// 列: 時刻（`time`。起きた時刻。出来事の表と同じ 10 分の枠）・アクターの名（`actor`）・アクターの id（`actorId`。鍵。
+/// `entity: "actor"` で使用量の表と結ぶ。画面には出さない）・圧縮の窓（`compactWindow`）・課題（`key`）・種類（`kind`。鍵）・
+/// レビューの答え（`verdict`）・先の種類（`targetKind`）と、数の列（どれも足す）: 仕事（`work`。どの行も 1。主の量）・
+/// レビュー（`reviews`）・差し戻し（`rejects`）・懸念（`concerns`）・終えた（`dones`）・merge（`merges`）・件（`incidents`）は、
+/// 行が当たれば 1・ほかは 0、回の和（`rounds`）はレビューの行の `round`（無ければ 0）・ほかは 0。比の列（値を持たない）は、
+/// 差し戻しの率（`rejectRate` ＝ 差し戻し ÷ レビュー）と、レビュー 1 つあたりの回（`roundsPerReview` ＝ 回の和 ÷ レビュー）。
+/// 数を足すのは翻訳の書き換えで、hexascope は値を持たない（castlist の行を、聞かれるたびに読み直す）。
+pub fn work_frame(works: &Works) -> Frame {
+    let fields = work_fields();
+    let rows = &works.rows;
+    let n = rows.len();
+    let text = |pick: fn(&Work) -> Option<String>| Column::Text(rows.iter().map(pick).collect());
+    let count =
+        |hit: fn(&Work) -> f64| Column::Number(rows.iter().map(|row| Some(hit(row))).collect());
+    fn one(yes: bool) -> f64 {
+        if yes { 1.0 } else { 0.0 }
+    }
+    // `work_fields` と同じ並び。
+    let columns = vec![
+        Column::Time(rows.iter().map(|row| timestamp(&row.t)).collect()),
+        text(|row| Some(row.actor.clone())),
+        text(|row| Some(row.actor_id.clone())),
+        text(|row| {
+            Some(
+                row.compact_window
+                    .clone()
+                    .unwrap_or_else(|| NO_NAME.to_owned()),
+            )
+        }),
+        text(|row| Some(row.key.clone())),
+        text(|row| Some(row.kind.clone())),
+        text(|row| row.verdict.clone()),
+        text(|row| row.target_kind.clone()),
+        Column::Number(vec![Some(1.0); n]),
+        count(|row| one(row.kind == REVIEW)),
+        count(|row| one(row.verdict.as_deref() == Some("reject"))),
+        count(|row| one(row.verdict.as_deref() == Some("concerns"))),
+        count(|row| one(row.kind == "done")),
+        count(|row| one(row.kind == "merged")),
+        count(|row| one(row.kind == "incident")),
+        count(|row| {
+            if row.kind == REVIEW {
+                f64::from(row.round.unwrap_or(0))
+            } else {
+                0.0
+            }
+        }),
+        Column::Number(vec![None; n]),
+        Column::Number(vec![None; n]),
+    ];
+    let at = |name: &str| fields.iter().position(|field| field.name == name);
+    let hints = Hints {
+        scatter: Slots {
+            x: at("time"),
+            y: at("actor"),
+            z: None,
+            color: at("kind"),
+            size: at("work"),
+        },
+        space: Slots {
+            x: at("kind"),
+            y: at("actor"),
+            z: at("work"),
+            color: at("verdict"),
+            size: at("work"),
+        },
+        primary: at("work"),
+        explain: None,
+        views: Some(vec![ViewName::Scatter, ViewName::Space]),
+        joined: vec![usage_work()],
+    };
+    Frame {
+        source: source(),
+        table: Some(WORK.to_owned()),
+        from: works.from.clone(),
+        to: works.to.clone(),
+        as_of: works.as_of.clone(),
+        fields,
+        columns,
+        next: None,
+        truncated: works.cut.is_some(),
+        truncated_by: works.cut.map(cut_name),
+        hints,
+    }
+}
+
+/// 仕事の種類のうち、レビュー（`verdict`・`round` を持つ行）。
+const REVIEW: &str = "review";
+
+/// 仕事の表の列。どの列にも名を書く（`time`・`actor`・`key` のほかは、画面の訳の file に名の無い列）。
+fn work_fields() -> Vec<Field> {
+    let text = |ja: &str, en: &str| Text {
+        ja: Some(ja.to_owned()),
+        en: Some(en.to_owned()),
+    };
+    let base = |name: &str, kind: FieldType, role: Role| Field {
+        name: name.to_owned(),
+        kind,
+        role,
+        label: Text::default(),
+        description: Text::default(),
+        term: None,
+        unit: None,
+        currency: None,
+        log: false,
+        floor: 1.0,
+        decimals: None,
+        bucket_ms: None,
+        key: false,
+        entity: None,
+        hidden: false,
+        agg: if role == Role::Measure {
+            Agg::Sum
+        } else {
+            Agg::Latest
+        },
+    };
+    let dimension = |name: &str, ja: &str, en: &str| Field {
+        label: text(ja, en),
+        ..base(name, FieldType::String, Role::Dimension)
+    };
+    let count = |name: &str, unit: &str, (ja, en): (&str, &str), (dja, den): (&str, &str)| Field {
+        unit: Some(unit.to_owned()),
+        label: text(ja, en),
+        description: text(dja, den),
+        ..base(name, FieldType::Integer, Role::Measure)
+    };
+    let mut fields = vec![
+        Field {
+            bucket_ms: Some(BUCKET_MS),
+            ..base("time", FieldType::Datetime, Role::Time)
+        },
+        base("actor", FieldType::String, Role::Dimension),
+        Field {
+            key: true,
+            entity: Some(ACTOR.to_owned()),
+            hidden: true,
+            ..base("actorId", FieldType::String, Role::Dimension)
+        },
+        compact_window(),
+        base("key", FieldType::String, Role::Dimension),
+        Field {
+            key: true,
+            description: text(
+                "castlist が受けた仕事の出来事の種類（review・done・merged・incident）",
+                "Kind of work event castlist received (review, done, merged, incident)",
+            ),
+            ..dimension("kind", "仕事の種類", "Work kind")
+        },
+        Field {
+            description: text(
+                "レビューの答え（approve・concerns・reject・not-assessed）。レビューでない行は値が無い",
+                "Review verdict (approve, concerns, reject, not-assessed). Empty for rows that are not reviews",
+            ),
+            ..dimension("verdict", "レビューの答え", "Verdict")
+        },
+        Field {
+            description: text(
+                "レビューや merge の先の種類（page・pr）。送られた時だけ",
+                "Kind of the reviewed or merged target (page, pr). Only when sent",
+            ),
+            ..dimension("targetKind", "先の種類", "Target kind")
+        },
+        count(
+            "work",
+            "{event}",
+            ("仕事の数", "Work"),
+            (
+                "仕事の出来事の数（どの種類も 1 つ）",
+                "Number of work events (any kind)",
+            ),
+        ),
+        count(
+            "reviews",
+            "{review}",
+            ("レビューの数", "Reviews"),
+            ("種類が review の行の数", "Number of rows of kind review"),
+        ),
+        count(
+            "rejects",
+            "{review}",
+            ("差し戻しの数", "Rejects"),
+            (
+                "答えが reject のレビューの数",
+                "Number of reviews with verdict reject",
+            ),
+        ),
+        count(
+            "concerns",
+            "{review}",
+            ("懸念の数", "Concerns"),
+            (
+                "答えが concerns のレビューの数",
+                "Number of reviews with verdict concerns",
+            ),
+        ),
+        count(
+            "dones",
+            "{event}",
+            ("終えた数", "Done"),
+            ("種類が done の行の数", "Number of rows of kind done"),
+        ),
+        count(
+            "merges",
+            "{event}",
+            ("merge の数", "Merges"),
+            ("種類が merged の行の数", "Number of rows of kind merged"),
+        ),
+        count(
+            "incidents",
+            "{incident}",
+            ("件の数", "Incidents"),
+            (
+                "種類が incident の行の数（台帳の件）",
+                "Number of rows of kind incident (ledger incidents)",
+            ),
+        ),
+        count(
+            "rounds",
+            "{round}",
+            ("レビューの回の和", "Review rounds"),
+            (
+                "レビューの行の round（何回目のレビューか）の和。round の無いレビューは 0",
+                "Sum of round (which review round) over review rows. 0 for reviews without round",
+            ),
+        ),
+        Field {
+            decimals: Some(Decimals::Fixed(2)),
+            label: text("差し戻しの率", "Reject rate"),
+            description: text(
+                "差し戻しの数 ÷ レビューの数（レビューが 0 なら無い）",
+                "Rejects ÷ reviews (empty when there are no reviews)",
+            ),
+            ..base("rejectRate", FieldType::Number, Role::Measure)
+        },
+        Field {
+            unit: Some("{round}".to_owned()),
+            decimals: Some(Decimals::Fixed(2)),
+            label: text("レビュー 1 つあたりの回", "Rounds per review"),
+            description: text(
+                "レビューの回の和 ÷ レビューの数（レビューが 0 なら無い）",
+                "Review rounds ÷ reviews (empty when there are no reviews)",
+            ),
+            ..base("roundsPerReview", FieldType::Number, Role::Measure)
+        },
+    ];
+    // 比の列は、分子と分母の列を名で引く（比の列は値を持たない）。
+    for (per, numerator) in [("rejectRate", "rejects"), ("roundsPerReview", "rounds")] {
+        let at = |name: &str| fields.iter().position(|field| field.name == name);
+        if let (Some(per), Some(numerator), Some(denominator)) =
+            (at(per), at(numerator), at("reviews"))
+        {
+            fields[per].agg = Agg::Ratio {
+                numerator,
+                denominator,
+            };
+        }
+    }
+    fields
+}
+
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
 /// アクターは、id の列 `actorId`（鍵。画面には出さない。`entity: "actor"` で出来事の表と結ぶ）で束ね、名の列 `actor` は遅い行の名を
@@ -430,6 +802,7 @@ fn fields() -> Vec<Field> {
         key("model"),
         base("role", FieldType::String, Role::Dimension),
         base("key", FieldType::String, Role::Dimension),
+        compact_window(),
         base("actor", FieldType::String, Role::Dimension),
         Field {
             entity: Some(ACTOR.to_owned()),
@@ -1138,10 +1511,12 @@ mod tests {
             serde_json::json!(["2026-12-04T10:03:00.500Z", null])
         );
         assert_eq!(json["values"][2], serde_json::json!(["se", null]));
-        assert_eq!(json["values"][5], serde_json::json!(["id-1", "id-2"]));
-        assert_eq!(json["values"][7], serde_json::json!([1.25, 0.000007]));
-        assert_eq!(json["values"][13], serde_json::json!([1200, 0]));
-        assert_eq!(json["values"][8], serde_json::json!([null, null]));
+        assert_eq!(json["values"][6], serde_json::json!(["id-1", "id-2"]));
+        assert_eq!(json["values"][8], serde_json::json!([1.25, 0.000007]));
+        assert_eq!(json["values"][14], serde_json::json!([1200, 0]));
+        assert_eq!(json["values"][9], serde_json::json!([null, null]));
+        // 圧縮の窓の列の無い答え（試験の道具が組んだ答え）は、値の無い所。
+        assert_eq!(json["values"][4], serde_json::json!([null, null]));
     }
 
     #[test]
@@ -1178,6 +1553,25 @@ mod tests {
 
     /// 使用量の表と出来事の表を、アクターの id で結ぶ結び（どちらの frame にも、同じ中身で書く）。
     fn usage_events() -> crate::frame::Joined {
+        by(
+            "usage-events",
+            "アクターごとの使用量と出来事の数",
+            "Usage and event count by actor",
+            "events",
+        )
+    }
+
+    fn usage_work() -> crate::frame::Joined {
+        by(
+            "usage-work",
+            "アクターごとの使用量と仕事",
+            "Usage and work by actor",
+            "work",
+        )
+    }
+
+    /// 使用量の表と表 `other` を、アクターで結ぶ結び（試験の側で、字で書き直した物）。
+    fn by(id: &str, ja: &str, en: &str, other: &str) -> crate::frame::Joined {
         use crate::frame::{JoinTable, Joined, Require};
         let table = |name: &str| JoinTable {
             source: "castlist".to_owned(),
@@ -1185,12 +1579,12 @@ mod tests {
             within: None,
         };
         Joined {
-            id: "usage-events".to_owned(),
+            id: id.to_owned(),
             label: Text {
-                ja: Some("アクターごとの使用量と出来事の数".to_owned()),
-                en: Some("Usage and event count by actor".to_owned()),
+                ja: Some(ja.to_owned()),
+                en: Some(en.to_owned()),
             },
-            tables: vec![table("usage"), table("events")],
+            tables: vec![table("usage"), table(other)],
             on: "actor".to_owned(),
             require: Require::Left(0),
         }
@@ -1220,10 +1614,10 @@ mod tests {
         assert!(at("actorId").hidden && at("actorId").key);
         // アクターの名には書かない（出し手の違うアクターは、同じ名を持ちうる）。
         assert_eq!(at("actor").entity, None);
-        assert_eq!(frame.hints.joined, [usage_events()]);
+        assert_eq!(frame.hints.joined, [usage_events(), usage_work()]);
         // 書いた JSON を読み直しても、結びは残る（自分の表 usage を含む結び）。
         let again = Frame::parse(&serde_json::to_string(&frame).unwrap()).unwrap();
-        assert_eq!(again.hints.joined, [usage_events()]);
+        assert_eq!(again.hints.joined, [usage_events(), usage_work()]);
         assert_eq!(again.fields, frame.fields);
     }
 
@@ -1278,8 +1672,8 @@ mod tests {
         // 使用量の frame と同じ結び（同じ id・同じ中身なので、画面は 1 つの結びとして読む）。
         assert_eq!(frame.hints.joined, [usage_events()]);
         assert_eq!(
-            frame.hints.joined,
-            usage_frame(&Answer::default(), None).hints.joined
+            frame.hints.joined[..],
+            usage_frame(&Answer::default(), None).hints.joined[..1]
         );
     }
 
@@ -1373,5 +1767,258 @@ mod tests {
         // 相手の無い鍵（アクター C）の出来事の数は、出来事の表の主の量で数える。
         assert_eq!(got.unmatched[1].partnerless, 1.0);
         assert_eq!(got.unmatched[0].partnerless, 0.0);
+    }
+
+    /// 仕事の 1 行（試験の行。種類と答えと回のほかは、既定の値）。
+    fn work(actor_id: &str, kind: &str, verdict: Option<&str>, round: Option<i32>) -> Work {
+        Work {
+            t: "2026-11-22T10:05:00Z".to_owned(),
+            actor_id: actor_id.to_owned(),
+            actor: "se.1".to_owned(),
+            compact_window: None,
+            key: "t-ytmq".to_owned(),
+            kind: kind.to_owned(),
+            verdict: verdict.map(str::to_owned),
+            round,
+            target_kind: None,
+        }
+    }
+
+    #[test]
+    fn 仕事の翻訳の列と手がかり() {
+        let frame = work_frame(&Works {
+            from: "2026-12-04T00:00:00.000Z".to_owned(),
+            to: "2026-12-05T00:00:00.000Z".to_owned(),
+            ..Works::default()
+        });
+        assert_eq!(frame.source, usage_frame(&Answer::default(), None).source);
+        assert_eq!(frame.table.as_deref(), Some("work"));
+        assert_eq!(frame.rows(), 0);
+        assert_eq!(frame.columns.len(), frame.fields.len());
+        let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "time",
+                "actor",
+                "actorId",
+                "compactWindow",
+                "key",
+                "kind",
+                "verdict",
+                "targetKind",
+                "work",
+                "reviews",
+                "rejects",
+                "concerns",
+                "dones",
+                "merges",
+                "incidents",
+                "rounds",
+                "rejectRate",
+                "roundsPerReview",
+            ]
+        );
+        let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
+        assert_eq!(at("time").role, Role::Time);
+        assert_eq!(at("time").bucket_ms, Some(BUCKET_MS));
+        assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
+        assert!(at("actorId").hidden && at("actorId").key);
+        // 束ねの鍵は、アクターの id と種類だけ（時の枠と合わせて）。
+        let keys: Vec<&str> = frame
+            .fields
+            .iter()
+            .filter(|f| f.key)
+            .map(|f| f.name.as_str())
+            .collect();
+        assert_eq!(keys, ["actorId", "kind"]);
+        for name in [
+            "actor",
+            "compactWindow",
+            "key",
+            "kind",
+            "verdict",
+            "targetKind",
+        ] {
+            assert_eq!(at(name).role, Role::Dimension, "{name}");
+            assert_eq!(at(name).kind, FieldType::String, "{name}");
+        }
+        // 数の列はみな足す整数。単位は数える物ごと。
+        for (name, unit) in [
+            ("work", "{event}"),
+            ("reviews", "{review}"),
+            ("rejects", "{review}"),
+            ("concerns", "{review}"),
+            ("dones", "{event}"),
+            ("merges", "{event}"),
+            ("incidents", "{incident}"),
+            ("rounds", "{round}"),
+        ] {
+            assert_eq!(at(name).role, Role::Measure, "{name}");
+            assert_eq!(at(name).kind, FieldType::Integer, "{name}");
+            assert_eq!(at(name).agg, Agg::Sum, "{name}");
+            assert_eq!(at(name).unit.as_deref(), Some(unit), "{name}");
+        }
+        // 比の列は、分子と分母の列を指す（値は持たない）。
+        let index = |name: &str| frame.index(name).unwrap();
+        assert_eq!(
+            at("rejectRate").agg,
+            Agg::Ratio {
+                numerator: index("rejects"),
+                denominator: index("reviews"),
+            }
+        );
+        assert_eq!(
+            at("roundsPerReview").agg,
+            Agg::Ratio {
+                numerator: index("rounds"),
+                denominator: index("reviews"),
+            }
+        );
+        // 画面の訳の file に名の無い列は、みな日本語と英語の名を持つ。
+        for field in &frame.fields {
+            if ["time", "actor", "actorId", "key"].contains(&field.name.as_str()) {
+                continue;
+            }
+            assert!(
+                field.label.ja.is_some() && field.label.en.is_some(),
+                "{}",
+                field.name
+            );
+        }
+        assert_eq!(at("compactWindow").label.ja.as_deref(), Some("圧縮の窓"));
+        assert_eq!(frame.hints.primary, frame.index("work"));
+        assert_eq!(frame.hints.scatter.color, frame.index("kind"));
+        // 使用量の frame の 2 つ目の結びと同じ中身。
+        assert_eq!(frame.hints.joined, [usage_work()]);
+        assert_eq!(
+            frame.hints.joined[..],
+            usage_frame(&Answer::default(), None).hints.joined[1..]
+        );
+        // 書いて読み戻しても同じ。
+        let again = Frame::parse(&serde_json::to_string(&frame).unwrap()).unwrap();
+        assert_eq!(again, frame);
+    }
+
+    #[test]
+    fn 仕事の翻訳の値は_種類と答えで_1_か_0_回はレビューの行だけ_ラベルの無い窓は無しの字() {
+        let mut rows = vec![
+            work("a", "review", Some("reject"), Some(2)),
+            work("a", "review", Some("concerns"), None),
+            work("a", "done", None, None),
+            work("b", "merged", None, None),
+            work("b", "incident", None, None),
+            work("b", "review", Some("approve"), Some(1)),
+        ];
+        rows[0].compact_window = Some("200k".to_owned());
+        rows[3].target_kind = Some("pr".to_owned());
+        rows[5].t = "読めない".to_owned();
+        let frame = work_frame(&Works {
+            as_of: Some("2026-11-23T00:00:00Z".to_owned()),
+            cut: Some(Cut::Time),
+            rows,
+            ..Works::default()
+        });
+        assert!(frame.truncated);
+        assert_eq!(frame.truncated_by.as_deref(), Some("time"));
+        let col = |name: &str| frame.columns[frame.index(name).unwrap()].clone();
+        let n = |v: [f64; 6]| Column::Number(v.map(Some).to_vec());
+        assert_eq!(col("work"), n([1.0; 6]));
+        assert_eq!(col("reviews"), n([1.0, 1.0, 0.0, 0.0, 0.0, 1.0]));
+        assert_eq!(col("rejects"), n([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+        assert_eq!(col("concerns"), n([0.0, 1.0, 0.0, 0.0, 0.0, 0.0]));
+        assert_eq!(col("dones"), n([0.0, 0.0, 1.0, 0.0, 0.0, 0.0]));
+        assert_eq!(col("merges"), n([0.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
+        assert_eq!(col("incidents"), n([0.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+        // 回の無いレビューは 0。
+        assert_eq!(col("rounds"), n([2.0, 0.0, 0.0, 0.0, 0.0, 1.0]));
+        assert_eq!(col("rejectRate"), Column::Number(vec![None; 6]));
+        let text = |v: [Option<&str>; 6]| Column::Text(v.map(|t| t.map(str::to_owned)).to_vec());
+        assert_eq!(
+            col("compactWindow"),
+            text([
+                Some("200k"),
+                Some(NO_NAME),
+                Some(NO_NAME),
+                Some(NO_NAME),
+                Some(NO_NAME),
+                Some(NO_NAME)
+            ])
+        );
+        assert_eq!(
+            col("verdict"),
+            text([
+                Some("reject"),
+                Some("concerns"),
+                None,
+                None,
+                None,
+                Some("approve")
+            ])
+        );
+        assert_eq!(
+            col("targetKind"),
+            text([None, None, None, Some("pr"), None, None])
+        );
+        // 読めない時刻は無い値。
+        assert!(matches!(col("time"), Column::Time(t) if t[0].is_some() && t[5].is_none()));
+    }
+
+    #[test]
+    fn 使用量と仕事を結ぶと_使用量の列を横に_仕事の比を縦に置ける() {
+        // 使用量: アクター A・B。仕事: A のレビュー 4 つ（差し戻し 1）、B は仕事が無い。
+        let mut a = answer(&[
+            R {
+                actor: "se.1",
+                cost: 2_000_000,
+                ..BASE
+            },
+            R {
+                actor: "tpm.1",
+                cost: 500_000,
+                ..BASE
+            },
+        ]);
+        a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        let usage = usage_frame(&a, None);
+        let work = work_frame(&Works {
+            rows: vec![
+                work("id-a", "review", Some("reject"), Some(1)),
+                work("id-a", "review", Some("approve"), Some(2)),
+                work("id-a", "review", Some("approve"), Some(1)),
+                work("id-a", "review", Some("concerns"), Some(2)),
+                work("id-a", "done", None, None),
+            ],
+            ..Works::default()
+        });
+        let tables = ["usage".to_owned(), "events".to_owned(), "work".to_owned()];
+        let tables_of = |source: &str| (source == "castlist").then_some(Some(tables.as_slice()));
+        let joined = crate::join::gather([&usage, &work], tables_of);
+        let usage_work = joined.iter().find(|j| j.id == "usage-work").unwrap();
+        let got = crate::join::join(usage_work, &[&usage, &work], tables_of).unwrap();
+        let view = crate::View::from_join(&got);
+        // 点はアクターごと（使用量のアクターをみな残す）。
+        assert_eq!(view.len(), 2);
+        let point = |id: &str| {
+            (0..view.len())
+                .find(|i| view.text("actor", *i) == id)
+                .unwrap()
+        };
+        let (pa, pb) = (point("id-a"), point("id-b"));
+        // 横（使用量の金額）も縦（仕事の比）も、どちらも数の欄で、同じ点の上に在る。
+        for column in ["0.cost", "1.rejectRate", "1.roundsPerReview"] {
+            assert_eq!(view.kind(column), Some(crate::Kind::Number), "{column}");
+            assert!(
+                view.choices().contains(&view.index(column).unwrap()),
+                "{column}"
+            );
+        }
+        assert_eq!(view.number("0.cost", pa), Some(2.0));
+        // 比は、点の分子と分母の和から: 差し戻し 1 ÷ レビュー 4、回 6 ÷ レビュー 4。
+        assert_eq!(view.number("1.rejectRate", pa), Some(0.25));
+        assert_eq!(view.number("1.roundsPerReview", pa), Some(1.5));
+        // 仕事の無いアクターの比は無い（画面は下の端に置き「—」と書く）。
+        assert_eq!(view.number("0.cost", pb), Some(0.5));
+        assert_eq!(view.number("1.rejectRate", pb), None);
     }
 }

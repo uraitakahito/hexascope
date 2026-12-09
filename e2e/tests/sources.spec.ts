@@ -14,7 +14,7 @@ async function sourceAt(page: Page, k: number): Promise<{ x: number; y: number }
 
 test('データソースが castlist だけなら、切り替えを出さず、data-source は castlist', async ({ page, request }) => {
   const problems = collectProblems(page);
-  // castlist の項は、表の一覧（使用量と出来事。初めが既定の表）も持つ。
+  // castlist の項は、表の一覧（使用量・出来事・仕事。初めが既定の表）も持つ。
   expect((await (await request.get(`${HEXASCOPE}/api/sources`)).json()).sources).toEqual([
     {
       name: 'castlist',
@@ -22,6 +22,7 @@ test('データソースが castlist だけなら、切り替えを出さず、d
       tables: [
         { name: 'usage', label: { ja: '使用量', en: 'Usage' } },
         { name: 'events', label: { ja: '出来事', en: 'Events' } },
+        { name: 'work', label: { ja: '仕事', en: 'Work' } },
       ],
     },
   ]);
