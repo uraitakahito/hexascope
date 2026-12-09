@@ -63,3 +63,24 @@ test('再生している間は書かず、止めると時の窓を書き、読�
   await expect(body(page)).toHaveAttribute('data-window', stopped!);
   expect(problems).toEqual([]);
 });
+
+test('時の窓を引いている間は書かず、離すと窓を書く（3D を引く間は段 2 の eye の試験）', async ({ page }) => {
+  const problems = collectProblems(page);
+  await openReady(page, '/');
+  await expect(body(page)).toHaveAttribute('data-window', '');
+  // 時の帯（中央の下、高さ 72）の棒の所を、窓の無い所から右へ引く。
+  const box = (await page.locator('#screen').boundingBox())!;
+  const y = box.y + box.height - 20;
+  const from = box.x + 400;
+  await page.mouse.move(from, y);
+  await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(from + 20 * k, y);
+  await expect(body(page)).not.toHaveAttribute('data-window', '');
+  await page.waitForTimeout(SETTLED);
+  expect(page.url()).not.toContain('#');
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#window=[^&]+$/);
+  const window = await body(page).getAttribute('data-window');
+  expect(decodeURIComponent(hash(page).replace('#window=', ''))).toBe(window);
+  expect(problems).toEqual([]);
+});

@@ -1490,9 +1490,11 @@ impl App {
                         .selectable_label(self.screen == screen, screen.label())
                         .clicked()
                     {
-                        // その図にして、その tab を開く（tab の箱の中に在れば）。
-                        self.mark();
-                        self.screen = screen;
+                        // その図にして、その tab を開く（tab の箱の中に在れば）。押し直しは tab を開くだけ（条件は替わらない）。
+                        if self.screen != screen {
+                            self.mark();
+                            self.screen = screen;
+                        }
                         self.layout.activate(Pane::of(screen));
                     }
                 }
@@ -1593,6 +1595,7 @@ impl App {
             if ui
                 .selectable_label(self.lang == lang, lang.name())
                 .clicked()
+                && self.lang != lang
             {
                 self.mark();
                 self.lang = lang;

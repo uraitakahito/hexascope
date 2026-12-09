@@ -5025,3 +5025,21 @@ fn データソースを替えると見る人の選んだ欄の印は外れ_読�
     assert_eq!(harness.state().status().y, "runs");
     assert_eq!(url(&harness), "#y=runs&source=e2e");
 }
+
+#[test]
+fn 今の言語と今の図を押し直しても_url_の字は替わらず_答えの前なら元も保つ() {
+    let mut opened = started("");
+    press(&mut opened, "日本語");
+    press(&mut opened, "散布図");
+    assert_eq!(url(&opened), "");
+    // 答えの前に押し直しても、見る人が替えたとはみなさない（開いた字を元にする）。
+    let mut app = App::starting("#x=model&play=0");
+    assert!(app.poll(NOW).is_some());
+    let mut harness = harness(app);
+    press(&mut harness, "日本語");
+    press(&mut harness, "散布図");
+    harness.state_mut().loaded(&answer(sample()));
+    harness.run();
+    assert_eq!(harness.state().url_base(), Some("#x=model"));
+    assert_eq!(url(&harness), "#x=model");
+}
