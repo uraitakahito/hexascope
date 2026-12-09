@@ -2,6 +2,14 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.27.0
+
+外のデータソースに送る Host を、データソースごとに書けるようにした版（AI-75）。入口の守りが Host を `127.0.0.1`・`localhost` に限るデータソース（castlist 3.2.0 の取り置きの間の frame `castlist-cache` など）を、container の名（`castlist.box`）で聞けるようにするため。呼ぶ先の castlist の要る版・口（8080）・URL・受け渡しの形（`hexascope/1`）は 0.26.0 と同じ。
+
+- **設定 `HEXASCOPE_SOURCE_HOSTS` を足した**（任意）: `名=<host>[:<port>]` を `,` で並べた字（例 `castlist-cache=127.0.0.1`）。名は `HEXASCOPE_SOURCES` に書いたデータソースの名で、そのデータソースに送る `Host` だけを替える（つなぐ先は `HEXASCOPE_SOURCES` の URL のまま）。書かなければ、今までどおり聞く先の `<host>:<port>` を送る。形の違う項・名の字の誤り・同じ名の 2 度書き・`HEXASCOPE_SOURCES` に無い名・形の違う host は、訳を出して起きない。
+- **起きた時の行**: `sources=` に、送る Host を替えたデータソースだけ `名(host=<字>)` と添える（聞く先は今までどおり出さない）。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.27.0`。本の「動かす」の「版を上げる」）。`HEXASCOPE_SOURCES` に `castlist-cache=http://castlist.box:8080/api/frames/cache-gaps` を足すなら、`-e HEXASCOPE_SOURCE_HOSTS=castlist-cache=127.0.0.1` も足す。data が無いので、写しも移行も要らない。
+
 ## 0.26.0
 
 選んだ点の値から、その値の記録の画面へ結ぶ link を足した版（t-qppj）。hexascope は行き先を知らない: link の型はデータソースが受け渡しの列に書き、castlist の分は起こす行の設定から翻訳が書く。呼ぶ先の castlist の要る版・口（8080）・URL・受け渡しの版（`hexascope/1`）は 0.25.0 と同じ（受け渡しに任意の欄を 1 つ足しただけで、今のデータソースは変えなくてよい）。
