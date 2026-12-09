@@ -34,3 +34,7 @@ pub use crate::types::_usage_bucket::UsageBucketBuilder;
 pub use crate::types::_usage::UsageBuilder;
 
 pub use crate::types::_usage_actor::UsageActorBuilder;
+
+pub use crate::types::_work::WorkBuilder;
+
+pub use crate::types::_work_actor::WorkActorBuilder;

@@ -632,6 +632,53 @@ impl From<crate::operation::list_usage::ListUsageError> for Error {
 impl<R>
     From<
         ::aws_smithy_runtime_api::client::result::SdkError<
+            crate::operation::list_work::ListWorkError,
+            R,
+        >,
+    > for Error
+where
+    R: Send + Sync + std::fmt::Debug + 'static,
+{
+    fn from(
+        err: ::aws_smithy_runtime_api::client::result::SdkError<
+            crate::operation::list_work::ListWorkError,
+            R,
+        >,
+    ) -> Self {
+        match err {
+            ::aws_smithy_runtime_api::client::result::SdkError::ServiceError(context) => {
+                Self::from(context.into_err())
+            }
+            _ => Error::Unhandled(crate::error::sealed_unhandled::Unhandled {
+                meta: ::aws_smithy_types::error::metadata::ProvideErrorMetadata::meta(&err).clone(),
+                source: err.into(),
+            }),
+        }
+    }
+}
+impl From<crate::operation::list_work::ListWorkError> for Error {
+    fn from(err: crate::operation::list_work::ListWorkError) -> Self {
+        match err {
+            crate::operation::list_work::ListWorkError::ValidationError(inner) => {
+                Error::ValidationError(inner)
+            }
+            crate::operation::list_work::ListWorkError::Unavailable(inner) => {
+                Error::Unavailable(inner)
+            }
+            crate::operation::list_work::ListWorkError::InternalError(inner) => {
+                Error::InternalError(inner)
+            }
+            crate::operation::list_work::ListWorkError::Forbidden(inner) => Error::Forbidden(inner),
+            crate::operation::list_work::ListWorkError::PayloadTooLarge(inner) => {
+                Error::PayloadTooLarge(inner)
+            }
+            crate::operation::list_work::ListWorkError::Unhandled(inner) => Error::Unhandled(inner),
+        }
+    }
+}
+impl<R>
+    From<
+        ::aws_smithy_runtime_api::client::result::SdkError<
             crate::operation::put_event::PutEventError,
             R,
         >,
@@ -824,6 +871,54 @@ impl From<crate::operation::put_usage::PutUsageError> for Error {
                 Error::PayloadTooLarge(inner)
             }
             crate::operation::put_usage::PutUsageError::Unhandled(inner) => Error::Unhandled(inner),
+        }
+    }
+}
+impl<R>
+    From<
+        ::aws_smithy_runtime_api::client::result::SdkError<
+            crate::operation::put_work::PutWorkError,
+            R,
+        >,
+    > for Error
+where
+    R: Send + Sync + std::fmt::Debug + 'static,
+{
+    fn from(
+        err: ::aws_smithy_runtime_api::client::result::SdkError<
+            crate::operation::put_work::PutWorkError,
+            R,
+        >,
+    ) -> Self {
+        match err {
+            ::aws_smithy_runtime_api::client::result::SdkError::ServiceError(context) => {
+                Self::from(context.into_err())
+            }
+            _ => Error::Unhandled(crate::error::sealed_unhandled::Unhandled {
+                meta: ::aws_smithy_types::error::metadata::ProvideErrorMetadata::meta(&err).clone(),
+                source: err.into(),
+            }),
+        }
+    }
+}
+impl From<crate::operation::put_work::PutWorkError> for Error {
+    fn from(err: crate::operation::put_work::PutWorkError) -> Self {
+        match err {
+            crate::operation::put_work::PutWorkError::ValidationError(inner) => {
+                Error::ValidationError(inner)
+            }
+            crate::operation::put_work::PutWorkError::Conflict(inner) => Error::Conflict(inner),
+            crate::operation::put_work::PutWorkError::Unavailable(inner) => {
+                Error::Unavailable(inner)
+            }
+            crate::operation::put_work::PutWorkError::InternalError(inner) => {
+                Error::InternalError(inner)
+            }
+            crate::operation::put_work::PutWorkError::Forbidden(inner) => Error::Forbidden(inner),
+            crate::operation::put_work::PutWorkError::PayloadTooLarge(inner) => {
+                Error::PayloadTooLarge(inner)
+            }
+            crate::operation::put_work::PutWorkError::Unhandled(inner) => Error::Unhandled(inner),
         }
     }
 }

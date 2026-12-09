@@ -35,6 +35,10 @@ pub use crate::types::_usage::Usage;
 
 pub use crate::types::_usage_actor::UsageActor;
 
+pub use crate::types::_work::Work;
+
+pub use crate::types::_work_actor::WorkActor;
+
 mod _actor_binding;
 
 mod _actor_row;
@@ -70,6 +74,10 @@ mod _usage_actor;
 mod _usage_bucket;
 
 mod _validation_exception_field;
+
+mod _work;
+
+mod _work_actor;
 
 /// Builders
 pub mod builders;

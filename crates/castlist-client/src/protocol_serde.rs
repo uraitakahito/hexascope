@@ -54,6 +54,8 @@ pub(crate) mod shape_list_settings;
 
 pub(crate) mod shape_list_usage;
 
+pub(crate) mod shape_list_work;
+
 pub(crate) mod shape_put_event;
 
 pub(crate) mod shape_put_link;
@@ -61,6 +63,8 @@ pub(crate) mod shape_put_link;
 pub(crate) mod shape_put_setting;
 
 pub(crate) mod shape_put_usage;
+
+pub(crate) mod shape_put_work;
 
 pub(crate) mod shape_register_actor;
 
@@ -91,6 +95,8 @@ pub(crate) mod shape_put_link_input;
 pub(crate) mod shape_put_setting_input;
 
 pub(crate) mod shape_put_usage_input;
+
+pub(crate) mod shape_put_work_input;
 
 pub(crate) mod shape_register_actor_input;
 
@@ -142,6 +148,12 @@ pub(crate) mod shape_usage_rows;
 
 pub(crate) mod shape_validation_exception_field_list;
 
+pub(crate) mod shape_work_actors;
+
+pub(crate) mod shape_work_rows;
+
+pub(crate) mod shape_work_tags;
+
 pub(crate) mod shape_actor_binding;
 
 pub(crate) mod shape_actor_row;
@@ -165,3 +177,7 @@ pub(crate) mod shape_usage;
 pub(crate) mod shape_usage_actor;
 
 pub(crate) mod shape_validation_exception_field;
+
+pub(crate) mod shape_work;
+
+pub(crate) mod shape_work_actor;

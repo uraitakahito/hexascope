@@ -262,6 +262,21 @@ pub(crate) fn list_usage_output_output_correct_errors(
     builder
 }
 
+pub(crate) fn list_work_output_output_correct_errors(
+    mut builder: crate::operation::list_work::builders::ListWorkOutputBuilder,
+) -> crate::operation::list_work::builders::ListWorkOutputBuilder {
+    if builder.as_of.is_none() {
+        builder.as_of = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.work.is_none() {
+        builder.work = Some(Default::default())
+    }
+    if builder.actors.is_none() {
+        builder.actors = Some(Default::default())
+    }
+    builder
+}
+
 pub(crate) fn conflict_correct_errors(
     mut builder: crate::types::error::builders::ConflictBuilder,
 ) -> crate::types::error::builders::ConflictBuilder {
@@ -417,6 +432,42 @@ pub(crate) fn put_usage_output_output_correct_errors(
     }
     if builder.buckets.is_none() {
         builder.buckets = Some(Default::default())
+    }
+    if builder.sent_at.is_none() {
+        builder.sent_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.received_at.is_none() {
+        builder.received_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.clock_skew.is_none() {
+        builder.clock_skew = Some(Default::default())
+    }
+    if builder.status.is_none() {
+        builder.status = Some(Default::default())
+    }
+    builder
+}
+
+pub(crate) fn put_work_output_output_correct_errors(
+    mut builder: crate::operation::put_work::builders::PutWorkOutputBuilder,
+) -> crate::operation::put_work::builders::PutWorkOutputBuilder {
+    if builder.id.is_none() {
+        builder.id = Some(Default::default())
+    }
+    if builder.actor_id.is_none() {
+        builder.actor_id = Some(Default::default())
+    }
+    if builder.issuer.is_none() {
+        builder.issuer = Some(Default::default())
+    }
+    if builder.kind.is_none() {
+        builder.kind = Some(Default::default())
+    }
+    if builder.occurred_at.is_none() {
+        builder.occurred_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.key.is_none() {
+        builder.key = Some(Default::default())
     }
     if builder.sent_at.is_none() {
         builder.sent_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
@@ -865,6 +916,54 @@ pub(crate) fn validation_exception_field_correct_errors(
     }
     if builder.message.is_none() {
         builder.message = Some(Default::default())
+    }
+    builder
+}
+
+pub(crate) fn work_correct_errors(
+    mut builder: crate::types::builders::WorkBuilder,
+) -> crate::types::builders::WorkBuilder {
+    if builder.id.is_none() {
+        builder.id = Some(Default::default())
+    }
+    if builder.actor_id.is_none() {
+        builder.actor_id = Some(Default::default())
+    }
+    if builder.issuer.is_none() {
+        builder.issuer = Some(Default::default())
+    }
+    if builder.kind.is_none() {
+        builder.kind = Some(Default::default())
+    }
+    if builder.occurred_at.is_none() {
+        builder.occurred_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.key.is_none() {
+        builder.key = Some(Default::default())
+    }
+    if builder.sent_at.is_none() {
+        builder.sent_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.received_at.is_none() {
+        builder.received_at = Some(::aws_smithy_types::DateTime::from_fractional_secs(0, 0_f64))
+    }
+    if builder.clock_skew.is_none() {
+        builder.clock_skew = Some(Default::default())
+    }
+    builder
+}
+
+pub(crate) fn work_actor_correct_errors(
+    mut builder: crate::types::builders::WorkActorBuilder,
+) -> crate::types::builders::WorkActorBuilder {
+    if builder.id.is_none() {
+        builder.id = Some(Default::default())
+    }
+    if builder.name.is_none() {
+        builder.name = Some(Default::default())
+    }
+    if builder.labels.is_none() {
+        builder.labels = Some(Default::default())
     }
     builder
 }

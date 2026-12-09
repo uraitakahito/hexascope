@@ -34,9 +34,9 @@ sha_for() {
 # 取る定義を固める所。ここだけに書く。上げる時は tag と digest を一緒に替え（ci/upstream.env の image の digest と版も）、
 # ci/gen.sh を流して、取った定義と crate を作り直し、同じ commit に入れる。
 # 並びは「置く folder:file:digest」。
-CASTLIST_TAG=v3.0.0
+CASTLIST_TAG=v3.1.0
 PINS="castlist:common.smithy:6425614b79d58d7149f17396cebc3eb30e0e6c511516957d82004eb329fb66d0
-castlist:castlist.smithy:baeb35528fd9278707fee101c3c8b5c2d379e81e4c83a57b7021603221ce2a69"
+castlist:castlist.smithy:d2b59182e5e49542969e20633cb0f78d0b641234835429334a5676bed3bbc9ff"
 # 取る所（folder の名 → その repo の、tag の model/model/）。
 raw_for() {
   case "$1" in
