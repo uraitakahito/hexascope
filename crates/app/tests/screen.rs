@@ -230,6 +230,8 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             truncated: "false",
             panes: "scatter".to_owned(),
             sheet: "shut",
+            sort: String::new(),
+            eye: "-0.62,0.42,6.60".to_owned(),
             as_of: String::new(),
             lang: "ja",
             docs: "off",
@@ -367,6 +369,8 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             truncated: "false",
             panes: "scatter".to_owned(),
             sheet: "shut",
+            sort: "-cost".to_owned(),
+            eye: "-0.62,0.42,6.60".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
             lang: "ja",
             docs: "off",
@@ -1023,6 +1027,8 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             truncated: "false",
             panes: "space".to_owned(),
             sheet: "shut",
+            sort: "-cost".to_owned(),
+            eye: "-0.62,0.42,6.60".to_owned(),
             as_of: "2026-11-28T12:34:56.789Z".to_owned(),
             lang: "ja",
             docs: "off",
@@ -5042,4 +5048,72 @@ fn 今の言語と今の図を押し直しても_url_の字は替わらず_答�
     harness.run();
     assert_eq!(harness.state().url_base(), Some("#x=model"));
     assert_eq!(url(&harness), "#x=model");
+}
+
+#[test]
+fn 表の開け閉めと並べと選んだ点と空間の目を替えると_url_の字が替わり_その字で開くと同じになる() {
+    let mut harness = started("#view=space");
+    open_sheet(&mut harness);
+    assert_eq!(url(&harness), "#view=space&sheet=open");
+    press(&mut harness, "並べる: モデル");
+    // 名の欄は、初めは名の順（小さい順）。
+    assert_eq!(url(&harness), "#view=space&sheet=open&sort=model");
+    let at = spot(&harness, 0);
+    click_at(&mut harness, at);
+    assert_ne!(harness.state().status().selected, "");
+    drag(&mut harness, MIDDLE, vec2(120.0, 40.0));
+    let written = url(&harness);
+    assert!(written.contains("&pick="), "{written}");
+    assert!(written.contains("&eye="), "{written}");
+    let before = harness.state().status();
+
+    // 読み込み直す: 同じ字で開き、初めの答えの後に同じ表・並べ・選んだ点・目になる（字も元も同じ）。
+    let reopened = started(&written);
+    let after = reopened.state().status();
+    assert_eq!(
+        (after.sheet, after.sort, after.selected, after.eye),
+        (before.sheet, before.sort, before.selected, before.eye)
+    );
+    assert_eq!(url(&reopened), written);
+    assert_eq!(reopened.state().url_base(), Some(written.as_str()));
+
+    // 目を初めに戻す（2 度押す）と、eye を消す。
+    let mut harness = reopened;
+    double_click_at(&mut harness, MIDDLE);
+    assert!(!url(&harness).contains("eye="), "{}", url(&harness));
+}
+
+#[test]
+fn 選んだ点が答えに無ければ選ばずに開き_url_の_pick_は元に入らない() {
+    let harness = started("#pick=1/nobody");
+    assert_eq!(harness.state().status().selected, "");
+    assert_eq!(url(&harness), "");
+    assert_eq!(harness.state().url_base(), Some(""));
+}
+
+#[test]
+fn 入口の_url_の目と選んだ点と並べは_データソースを替えたら当てずに捨てる() {
+    // 答えの前にデータソースを替える: 外のデータソースの初めの答えに、開いた URL の目を当てない。
+    let mut app = App::starting("#view=space&eye=-1.10,0.60,5.20&sort=runs");
+    app.sources_loaded(two());
+    assert!(app.poll(NOW).is_some());
+    let mut harness = harness(app);
+    press(&mut harness, STUB);
+    // 読んでいた castlist の答えは出さず、外のデータソースで読み直す。
+    harness.state_mut().loaded(&answer(sample()));
+    answer_now(&mut harness, NOW + 1000);
+    let status = harness.state().status();
+    assert_eq!(status.source, STUB);
+    assert_eq!(status.eye, "-0.62,0.42,6.60");
+    assert_eq!(status.sort, "-minutes");
+    // 開いて初めの答えに当てた値も、データソースを替えて戻しても、当て直さない。
+    let mut harness = started("#view=space&eye=-1.10,0.60,5.20");
+    assert_eq!(harness.state().status().eye, "-1.10,0.60,5.20");
+    harness.state_mut().sources_loaded(two());
+    harness.run();
+    press(&mut harness, STUB);
+    answer_now(&mut harness, NOW + 1000);
+    press(&mut harness, "castlist");
+    answer_now(&mut harness, NOW + 2000);
+    assert_eq!(harness.state().status().eye, "-0.62,0.42,6.60");
 }

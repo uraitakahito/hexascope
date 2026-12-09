@@ -29,7 +29,8 @@ use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Raw, Renderer, Room};
 use crate::state::{
     Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Listed, Period, Pinned, REFRESH_MS, Request,
-    Screen, Slots, SpaceSlots, Spacings, Start, Status, letters, scale_id, usage,
+    Screen, Slots, SpaceSlots, Spacings, Start, Status, eye_marks, eye_of, letters, scale_id,
+    usage,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -328,6 +329,8 @@ pub struct App {
     early: bool,
     /// 開いて初めの答えを出した直後の URL の字（それより後の替わりだけを書く。[`App::url_base`]）。
     url_base: Option<String>,
+    /// 入口の URL の、開いて初めの答えで当てる値（表の並べ・選んだ点・空間の目）。
+    waiting: Waiting,
     /// 空間の画面の状態。
     room: Room,
     /// 前に読めた答え（届かなくなっても、出したままにする）。
@@ -413,6 +416,14 @@ pub struct App {
     docs_loading: bool,
 }
 
+/// 入口の URL の、開いて初めの答えで 1 度だけ当てる値（[`App::present`]）。データソースを替えたら捨てる。
+#[derive(Debug, Default)]
+struct Waiting {
+    sort: Option<(String, bool)>,
+    pick: Option<hexascope_core::Key>,
+    eye: Option<[i32; 3]>,
+}
+
 impl App {
     /// 初めの画面（期間は 31 日・既定の割り当て・まだ何も読んでいない）。
     pub fn new() -> Self {
@@ -436,6 +447,10 @@ impl App {
         if start.points.is_some() {
             start.source = None;
         }
+        let mut layout = Layout::new(start.screen);
+        if start.sheet {
+            layout.show_sheet();
+        }
         let lang_named = hash
             .strip_prefix('#')
             .unwrap_or(hash)
@@ -446,7 +461,12 @@ impl App {
             lang_named,
             period: start.period,
             screen: start.screen,
-            layout: Layout::new(start.screen),
+            layout,
+            waiting: Waiting {
+                sort: start.sort,
+                pick: start.pick,
+                eye: start.eye,
+            },
             slots: start.slots,
             pinned: start.pinned,
             room: Room::new(start.space),
@@ -669,6 +689,20 @@ impl App {
         if self.room.slots.fit(&view) || hinted || reread {
             self.room.reassigned();
         }
+        // 入口の URL の表の並べ・選んだ点・空間の目は、開いて初めの答えで 1 度だけ当てる（割り当てが決まり、目が初めに
+        // 戻った後。選んだ点は、下の引き直しの道で探し、無ければ選ばない。並べは、表が並べる時に列が無ければ初めの並べ）。
+        if !self.opened {
+            let waiting = std::mem::take(&mut self.waiting);
+            if let Some(eye) = waiting.eye {
+                self.room.eye = eye_of(eye);
+            }
+            if let Some(key) = waiting.pick {
+                self.room.chosen = Some((Chosen::waiting(key), 0));
+            }
+            if let Some((column, descending)) = waiting.sort {
+                self.sheet.sort = Some(table::Sort { column, descending });
+            }
+        }
         let screens = Screen::allowed(hints.views.as_deref());
         self.layout.allow(&screens);
         if !screens.contains(&self.screen) {
@@ -737,7 +771,30 @@ impl App {
             pinned: self.pinned,
             source: self.source.clone(),
             points: self.points.clone(),
+            sheet: self.layout.sheet_open(),
+            sort: self.sorted().filter(|_| !self.sorted_first()),
+            pick: self.room.chosen.as_ref().map(|(c, _)| c.key().clone()),
+            eye: Some(eye_marks(&self.room.eye)).filter(|e| *e != eye_marks(&Eye::default())),
         }
+    }
+
+    /// 表の今の並べ（列の id と、大きい順か）。
+    fn sorted(&self) -> Option<(String, bool)> {
+        self.sheet
+            .sort
+            .as_ref()
+            .map(|s| (s.column.clone(), s.descending))
+    }
+
+    /// 表の今の並べが、初めの並べ（主の量の大きい順。主の量が無ければ並べない）か。
+    fn sorted_first(&self) -> bool {
+        let first = self.loaded.as_ref().and_then(|l| {
+            let view = &l.view;
+            view.primary()
+                .filter(|c| view.choices().contains(c))
+                .map(|c| (view.fields()[c].name.clone(), true))
+        });
+        self.sorted() == first
     }
 
     /// 入口の URL の欄の引数（割り当て・刻み方・そろえ）を、初めの答えの frame の列 `view` で読み直す（入口では、行の無い
@@ -982,6 +1039,8 @@ impl App {
         self.matcher = None;
         self.sheet.sort = None;
         self.strip.clear();
+        // 入口の URL の待っている値は、データソースを替えたら捨てる（替えるたびに開いた時の点や目に戻らない）。
+        self.waiting = Waiting::default();
     }
 
     /// 解説の読みの結果を渡す（設定が無ければ [`Docs::Off`]、読めなければ [`Docs::Failed`]。読み直しで読めなかった時は、
@@ -1341,6 +1400,17 @@ impl App {
             listed: self.sheet.rows.len(),
             filter: self.filter.clone(),
             panes: self.layout.text(),
+            sort: self
+                .sorted()
+                .map(|(column, descending)| {
+                    format!("{}{column}", if descending { "-" } else { "" })
+                })
+                .unwrap_or_default(),
+            eye: {
+                let [yaw, pitch, distance] =
+                    eye_marks(&self.room.eye).map(|v| format!("{:.2}", f64::from(v) / 100.0));
+                format!("{yaw},{pitch},{distance}")
+            },
             sheet: if self.layout.sheet_open() {
                 "open"
             } else {
