@@ -963,6 +963,11 @@ impl View {
         }
     }
 
+    /// 点 `i` の、列の link（列の `links`）の型に点の値を埋めた物（stub）。
+    pub fn links(&self, _column: impl ColumnRef, _i: usize) -> Vec<(&crate::frame::Link, String)> {
+        Vec::new()
+    }
+
     /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。
     pub fn matches(&self, i: usize, needle: &str) -> bool {
         i < self.len() && self.matcher(needle).hit(self, i)
@@ -1093,6 +1098,62 @@ impl View {
 mod tests {
     use super::*;
     use crate::rows::{Answer, Columns};
+
+    /// 課題の列（link の型を持つ）・整数の名の列・数の列の frame。2 行目の課題は無い値。
+    fn linked() -> View {
+        let frame = Frame::parse(
+            &serde_json::json!({
+                "protocol": "hexascope/1",
+                "source": {"name": "tracker"},
+                "from": "2026-12-01T00:00:00Z",
+                "to": "2026-12-08T00:00:00Z",
+                "fields": [
+                    {"name": "time", "type": "datetime", "role": "time"},
+                    {"name": "issue", "type": "string", "role": "dimension", "key": true,
+                     "links": [
+                        {"url": "https://tracker.example/issues/{issue}?run={run}", "label": {"ja": "課題の記録"}},
+                        {"url": "https://tracker.example/runs/{run}", "except": ["9"]}
+                     ]},
+                    {"name": "run", "type": "integer", "role": "dimension", "key": true},
+                    {"name": "cost", "type": "number", "role": "measure"}
+                ],
+                "values": [
+                    ["2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"],
+                    ["t-1/a", null, "t-3"],
+                    [7, 8, 9],
+                    [1.5, 2.5, 3.5]
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        View::from_frame(&frame)
+    }
+
+    #[test]
+    fn 点の値で列の_link_の型を埋め_値が無い点と出さない値の点には出さない() {
+        let view = linked();
+        let urls = |i: usize| -> Vec<String> {
+            view.links("issue", i).into_iter().map(|(_, u)| u).collect()
+        };
+        assert_eq!(
+            urls(0),
+            [
+                "https://tracker.example/issues/t-1%2Fa?run=7",
+                "https://tracker.example/runs/7"
+            ]
+        );
+        let first = view.links("issue", 0);
+        assert_eq!(first[0].0.label.ja.as_deref(), Some("課題の記録"));
+        // 課題の無い点（名の列は「（無し）」の名にまとまる）は、課題を置き字にした link を出さない。整数の置き字だけの型は出す。
+        assert_eq!(urls(1), ["https://tracker.example/runs/8"]);
+        // except の字（整数は小数の無い字で照らす）。
+        assert_eq!(urls(2), ["https://tracker.example/issues/t-3?run=9"]);
+        // link の無い列・無い点は空。
+        assert!(view.links("run", 0).is_empty());
+        assert!(view.links("issue", 99).is_empty());
+        assert!(view.links("nothing", 0).is_empty());
+    }
 
     #[test]
     fn 素の行の値の字は_点の字と同じ書き方() {

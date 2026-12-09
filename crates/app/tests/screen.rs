@@ -15,7 +15,7 @@ use hexascope_app::{
     Aligns, App, Docs, Failure, Lang, Listed, Period, REFRESH_MS, Renderer, Request, Scene, Screen,
     Slots, SpaceSlots, Spacings, Status, usage,
 };
-use hexascope_core::frame::{JoinTable, Joined, Require, Text};
+use hexascope_core::frame::{JoinTable, Joined, Link, Require, Text};
 use hexascope_core::{
     Answer, Events, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, Window, events_frame, project,
     usage_frame,
@@ -217,6 +217,7 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             align_note: "none",
             selected: String::new(),
             terms: String::new(),
+            links: String::new(),
             renderer: "",
             drawn: 0,
             probe: String::new(),
@@ -377,6 +378,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             align_note: "none",
             selected: String::new(),
             terms: String::new(),
+            links: String::new(),
             renderer: "",
             drawn: 0,
             probe: String::new(),
@@ -1041,6 +1043,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             align_note: "none",
             selected: String::new(),
             terms: String::new(),
+            links: String::new(),
             renderer: "painter",
             drawn: 4,
             probe: opened.state().status().probe.clone(),
@@ -5149,4 +5152,85 @@ fn 入口の_url_の目と選んだ点と並べは_データソースを替え�
     press(&mut harness, "castlist");
     answer_now(&mut harness, NOW + 2000);
     assert_eq!(harness.state().status().eye, "-0.62,0.42,6.60");
+}
+
+/// 見本の答えの欄 `field` に、値からの link の型 `url`（host は `tracker.example`、名は `label`）を結んだ物（使用量の翻訳は、設定が
+/// 無いと links を書かないので、試験が足す）。
+fn with_link(mut frame: Frame, field: &str, url: &str, label: Option<&str>) -> Frame {
+    let i = frame
+        .index(field)
+        .unwrap_or_else(|| panic!("欄 {field} が在る"));
+    frame.fields[i].links = vec![Link {
+        url: url.into(),
+        host: "tracker.example".into(),
+        label: Text {
+            ja: label.map(Into::into),
+            en: label.map(|l| format!("{l} (en)")),
+        },
+        except: Vec::new(),
+    }];
+    frame
+}
+
+const LINK_URL: &str = "https://tracker.example/tasks/{key}";
+/// 値からの link の読み上げの名（見える字は「課題の記録 ↗」。名には欄の名と link の名が入る）。課題の欄の物。
+const LINK_OPEN: &str = "課題 の 課題の記録 を開く";
+
+#[test]
+fn 右の盤は_link_の在る欄の値の下に_点の値を埋めた_link_と_host_を出し_押すと開く_url_を積む() {
+    let mut harness = space(with_link(
+        answer(sample()),
+        "key",
+        LINK_URL,
+        Some("課題の記録"),
+    ));
+    assert!(!shown(&harness, LINK_OPEN), "選ぶ前は出さない");
+    assert_eq!(harness.state().status().links, "");
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    // link の在る欄（課題）の 1 つだけに出る。
+    assert_eq!(harness.query_all_by_label(LINK_OPEN).count(), 1);
+    assert!(shown(&harness, "課題の記録 ↗"));
+    assert!(
+        shown(&harness, "tracker.example"),
+        "開く前に host を字で見せる"
+    );
+    let link = harness.get_by_label(LINK_OPEN);
+    assert_eq!(link.accesskit_node().role(), Role::Link);
+    assert_eq!(
+        harness.state().status().links,
+        "key=https://tracker.example/tasks/t-2"
+    );
+    assert!(
+        harness.state_mut().take_opens().is_empty(),
+        "押すまでは積まない"
+    );
+    press(&mut harness, LINK_OPEN);
+    assert_eq!(
+        harness.state_mut().take_opens(),
+        vec!["https://tracker.example/tasks/t-2".to_owned()]
+    );
+}
+
+#[test]
+fn 名の無い_link_は_開く_と出す() {
+    let mut harness = space(with_link(answer(sample()), "key", LINK_URL, None));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert!(shown(&harness, "開く ↗"));
+    assert_eq!(harness.query_all_by_label("課題 の link を開く").count(), 1);
+}
+
+#[test]
+fn 課題の無い点には_link_を出さない() {
+    // 点 2 の行（行 3・4）の課題を、名の表に無い番号にする（翻訳は無い値にし、画面は「（無し）」の名にまとめる）。
+    let mut json = sample();
+    json["rows"]["key"] = json!([0, 0, 0, 9, 9]);
+    let mut harness = space(with_link(answer(json), "key", LINK_URL, Some("課題の記録")));
+    let at = spot(&harness, 2);
+    click_at(&mut harness, at);
+    assert_eq!(harness.state().status().selected, KEY_2);
+    assert_eq!(harness.query_all_by_label(LINK_OPEN).count(), 0);
+    assert_eq!(harness.state().status().links, "");
 }

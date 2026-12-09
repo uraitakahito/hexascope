@@ -1374,6 +1374,7 @@ impl App {
             align_note: aligned.note.id(),
             selected: self.room.selected(),
             terms,
+            links: String::new(),
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
             probe: match (seen, self.room.probe) {
