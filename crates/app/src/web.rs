@@ -8,7 +8,9 @@
 //! （hexascope は解説を持たない。読めなければ解説を出さないだけで、図は妨げない）。
 //! 画面の今の状態は、`document.body` の `data-` の欄に書く（状態が変わった時だけ）。
 //! 言語は、入口の `boot.js` が決めて `<html lang>` に書いた物を、起きた時に読む（決めは `boot.js` の 1 か所だけ）。
-//! 画面で言語を替えたら、`<html lang>` と、URL の `#` の `lang=` を書き替える（読み直さない・戻るの履歴を増やさない）。
+//! 画面で言語を替えたら、`<html lang>` を書き替える。
+//! 画面で条件（期間・図・欄・データソース・時の窓・絞り・言語など）を替えたら、落ち着いてから URL の `#` を今の条件に
+//! 書き替える（[`Rewrite`]。読み直さない・戻るの履歴を増やさない）。読み込み直すと、その `#` を読んで同じ条件で開く。
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,7 +20,7 @@ use wasm_bindgen::prelude::*;
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
 use crate::state::{
-    Docs, Failure, Listed, Request, Status, hash_with_lang, read, read_config, read_docs,
+    Docs, Failure, Listed, Request, Rewrite, Status, Step, read, read_config, read_docs,
     read_sources,
 };
 use crate::{App, theme};
@@ -103,23 +105,33 @@ fn lang() -> Lang {
         .unwrap_or_default()
 }
 
-/// 言語を替えた: `<html lang>` と、URL の `#` の `lang=` を書き替える。
+/// 言語を替えた: `<html lang>` を書き替える（URL の `lang=` は、ほかの条件と一緒に [`rewrite`] が書く）。
 fn relang(lang: Lang) {
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    if let Some(html) = window.document().and_then(|d| d.document_element())
+    if let Some(html) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|d| d.document_element())
         && let Err(error) = html.set_attribute("lang", lang.id())
     {
         log::warn!("<html lang> を書けない: {error:?}");
     }
-    let hash = window.location().hash().unwrap_or_default();
-    let url = hash_with_lang(&hash, lang);
+}
+
+/// URL の `#` から後ろを `hash`（頭に `#`。空なら `#` ごと消す）に書き替える。履歴を増やさない（「戻る」は今のまま）。
+fn rewrite(hash: &str) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let location = window.location();
+    let url = format!(
+        "{}{}{hash}",
+        location.pathname().unwrap_or_default(),
+        location.search().unwrap_or_default()
+    );
     if let Err(error) = window
         .history()
         .and_then(|history| history.replace_state_with_url(&JsValue::NULL, "", Some(&url)))
     {
-        log::warn!("URL の #lang を書けない: {error:?}");
+        log::warn!("URL の # を書けない: {error:?}");
     }
 }
 
@@ -132,6 +144,8 @@ struct Shell {
     sources: SourcesInbox,
     /// `data-` の欄に書いてある状態。
     written: Option<Status>,
+    /// URL の `#` の書き替えの決め。
+    rewrite: Rewrite,
 }
 
 impl eframe::App for Shell {
@@ -165,8 +179,21 @@ impl eframe::App for Shell {
         for url in self.app.take_opens() {
             open(&url);
         }
+        // URL の `#`: 何も引いておらず（3D・時の窓・散布図・割りの境）、再生もしていない時に、落ち着いた条件を書く。
+        let ctx = ui.ctx().clone();
+        let still = !self.app.playing()
+            && ctx.dragged_id().is_none()
+            && !ctx.input(|i| i.pointer.any_down());
+        match self
+            .rewrite
+            .step(self.app.url(), self.app.url_base(), still, now_ms)
+        {
+            Step::Write(hash) => rewrite(&hash),
+            Step::Wait(ms) => ctx.request_repaint_after(Duration::from_millis(ms.max(1) as u64)),
+            Step::Idle => {}
+        }
         let status = self.app.status();
-        // 言語を替えた時だけ（初めの言語は boot.js が書いてある。開いた時に URL へ #lang を足さない）。
+        // 言語を替えた時だけ（初めの言語は boot.js が書いてある）。
         if let Some(written) = &self.written
             && written.lang != status.lang
         {

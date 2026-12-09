@@ -320,6 +320,14 @@ pub struct App {
     pinned: Pinned,
     /// 入口の URL の `#` から後ろの字（初めの答えが届いたら、その frame の列で欄の引数を読み直す）。
     hash: String,
+    /// URL に `lang=` を書くか（開いた URL に `lang=` が在ったか、見る人が言語を替えた）。
+    lang_named: bool,
+    /// 開いて初めの答えを出したか（それまでは、URL を書き替えない。[`App::url`]）。
+    opened: bool,
+    /// 開いて初めの答えを出す前に、見る人が条件を替えた（期間・図・言語・データソース・点の種類）。
+    early: bool,
+    /// 開いて初めの答えを出した直後の URL の字（それより後の替わりだけを書く。[`App::url_base`]）。
+    url_base: Option<String>,
     /// 空間の画面の状態。
     room: Room,
     /// 前に読めた答え（届かなくなっても、出したままにする）。
@@ -428,8 +436,14 @@ impl App {
         if start.points.is_some() {
             start.source = None;
         }
+        let lang_named = hash
+            .strip_prefix('#')
+            .unwrap_or(hash)
+            .split('&')
+            .any(|pair| pair.split_once('=').is_some_and(|(name, _)| name == "lang"));
         Self {
             hash: hash.to_owned(),
+            lang_named,
             period: start.period,
             screen: start.screen,
             layout: Layout::new(start.screen),
@@ -680,6 +694,50 @@ impl App {
         // 新しい答え: 点が替わったので、決まりが同じでも引き直す。
         self.matcher = None;
         self.refilter();
+        // 開いて初めの答え: ここまでの替わり（無い欄を外す・窓を期間に収める）は画面が自らした物なので、この字を元にし、
+        // それより後の替わりだけを URL に書く。答えの前に見る人が替えていれば、元を持たない（すぐ書く）。
+        if !self.opened {
+            self.opened = true;
+            self.url_base = (!self.early).then(|| self.url()).flatten();
+        }
+    }
+
+    /// 開いて初めの答えを出す前に、見る人が条件を替えた（[`App::url_base`] を持たない）。
+    fn mark(&mut self) {
+        if !self.opened {
+            self.early = true;
+        }
+    }
+
+    /// 今の条件の URL の `#` から後ろの字（[`Start::hash`]。書く物が無ければ空の字）。開いて初めの答えを出すまでは無い
+    /// （欄がまだ決まっていない）。ブラウザの入口が毎枚呼び、替わったら履歴を増やさずに書き替える（[`crate::Rewrite`]）。
+    pub fn url(&self) -> Option<String> {
+        self.opened.then(|| {
+            self.conditions()
+                .hash(self.lang_named.then(|| self.lang.id()))
+        })
+    }
+
+    /// 開いて初めの答えを出した直後の [`App::url`]（URL に出ている字とみなす。開いただけでは書かない）。答えの前に見る人が
+    /// 条件を替えていれば無い。
+    pub fn url_base(&self) -> Option<&str> {
+        self.url_base.as_deref()
+    }
+
+    /// 今の条件（URL に書く物。[`Start::hash`]）。
+    fn conditions(&self) -> Start {
+        Start {
+            period: self.period,
+            screen: self.screen,
+            slots: self.slots.clone(),
+            space: self.room.slots.clone(),
+            window: self.strip.window,
+            play: false,
+            filter: self.filter.clone(),
+            pinned: self.pinned,
+            source: self.source.clone(),
+            points: self.points.clone(),
+        }
     }
 
     /// 入口の URL の欄の引数（割り当て・刻み方・そろえ）を、初めの答えの frame の列 `view` で読み直す（入口では、行の無い
@@ -1432,8 +1490,11 @@ impl App {
                         .selectable_label(self.screen == screen, screen.label())
                         .clicked()
                     {
-                        // その図にして、その tab を開く（tab の箱の中に在れば）。
-                        self.screen = screen;
+                        // その図にして、その tab を開く（tab の箱の中に在れば）。押し直しは tab を開くだけ（条件は替わらない）。
+                        if self.screen != screen {
+                            self.mark();
+                            self.screen = screen;
+                        }
                         self.layout.activate(Pane::of(screen));
                     }
                 }
@@ -1445,6 +1506,7 @@ impl App {
                         .clicked()
                         && self.period != period
                     {
+                        self.mark();
                         self.period = period;
                         self.wanted = true;
                         // 期間を替えたら、時の窓を外し、再生を止める。
@@ -1533,8 +1595,11 @@ impl App {
             if ui
                 .selectable_label(self.lang == lang, lang.name())
                 .clicked()
+                && self.lang != lang
             {
+                self.mark();
                 self.lang = lang;
+                self.lang_named = true;
                 i18n::set(lang);
             }
         }
@@ -1665,6 +1730,7 @@ impl App {
                     align_box(ui, &mut s.align, view, &axes);
                     slot(ui, screen, view, ("color", &t("slot-color")), &mut s.color);
                     slot(ui, screen, view, ("size", &t("slot-size")), &mut s.size);
+                    self.pinned.touch_scatter(&before, &self.slots);
                     // 点の値は、そろえには依らない。
                     if (Slots {
                         align: before.align,
@@ -1713,6 +1779,7 @@ impl App {
                     slot(ui, screen, view, ("color", &t("slot-color")), &mut s.color);
                     slot(ui, screen, view, ("size", &t("slot-size")), &mut s.size);
                     let after = self.room.slots.clone();
+                    self.pinned.touch_space(&before, &after);
                     // 刻み方とそろえを前のままにした割り当て（これが前と違えば、欄が替わった）。
                     let same_spacing = SpaceSlots {
                         spacing: before.spacing,
@@ -1761,6 +1828,7 @@ impl App {
         });
         ui.add_space(4.0);
         if let Some(name) = picked {
+            self.mark();
             self.reselect((name != CASTLIST).then_some(name));
             ui.ctx().request_repaint();
         }
@@ -1792,6 +1860,7 @@ impl App {
         });
         ui.add_space(4.0);
         if let Some(points) = picked {
+            self.mark();
             let spec = points
                 .as_ref()
                 .and_then(|id| self.joins.iter().find(|j| &j.id == id).cloned());
