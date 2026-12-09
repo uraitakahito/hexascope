@@ -640,9 +640,9 @@ fn raw_ticks(view: &View, axis: Axis, scale: Scale, step: Option<f64>) -> Vec<Ti
     if kind == Some(Kind::Category) || !(lo.is_finite() && hi.is_finite() && lo < hi) {
         return Vec::new();
     }
-    // 暦の切りに置けない狭い時刻の幅（1 時間より狭い。点が 1 つの時など）は、真ん中に 1 つだけ（5 つに割ると、
-    // 分の境をまたいで 10:04 と 10:05 のように、幅より細かい違いの字が並ぶ）。
-    if kind == Some(Kind::Time) && hi - lo < 3600.0 {
+    // 暦の切りに置けない狭い時刻の幅（5 分より狭い。[`View::marks`] が答えない。点が 1 つの時など）は、真ん中に
+    // 1 つだけ（5 つに割ると、分の境をまたいで 10:04 と 10:05 のように、幅より細かい違いの字が並ぶ）。
+    if kind == Some(Kind::Time) && hi - lo < 5.0 * 60.0 {
         return vec![tick(lo + (hi - lo) / 2.0, 1.0, f64::NAN)];
     }
     let chosen = step.filter(|s| s.is_finite() && *s > 0.0);

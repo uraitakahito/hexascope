@@ -152,6 +152,8 @@ unit-month = 1 mo
 unit-week = 1 wk
 unit-day = 1 d
 unit-six-hours = 6 h
+unit-hour = 1 h
+unit-ten-minutes = 10 min
 unit-tenfold = ×10
 point-hover =
     { $time }

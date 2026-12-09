@@ -297,7 +297,7 @@ impl Lane {
     }
 }
 
-/// 棒の幅の字（`1 時間`・`3 時間`・`1 日`）。
+/// 棒の幅の字（`10 分`・`1 時間`・`3 時間`・`1 日`）。
 fn width_text(ms: i64) -> String {
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;

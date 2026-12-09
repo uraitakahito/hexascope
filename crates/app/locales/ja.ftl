@@ -141,6 +141,8 @@ unit-month = 1 か月
 unit-week = 1 週
 unit-day = 1 日
 unit-six-hours = 6 時間
+unit-hour = 1 時間
+unit-ten-minutes = 10 分
 unit-tenfold = 10 倍
 point-hover =
     { $time }

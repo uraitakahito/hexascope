@@ -2813,7 +2813,7 @@ fn grid(
 
 /// 軸の「1 マス」の値の字（`lo`・`hi` は見えている座標の幅、`even` は等間隔の数の軸の刻み）。等間隔の数は刻みの値
 /// （金額は `$0.5` の形）、log の数は、見えている幅が 1 桁以上で 10 倍ごとに目盛りを置く時だけ「10 倍」、時刻は太い線の
-/// 暦の刻み（6 時間・1 日・1 週・1 か月）。カテゴリと、上に当たらない幅は無い。
+/// 暦の刻み（10 分・1 時間・6 時間・1 日・1 週・1 か月）。カテゴリと、上に当たらない幅は無い。
 pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>) -> Option<String> {
     match view.kind(axis.column) {
         None | Some(Kind::Category) => None,
@@ -2832,6 +2832,10 @@ pub(crate) fn unit(view: &View, axis: Axis, lo: f64, hi: f64, even: Option<f64>)
                 t("unit-day")
             } else if step >= 6.0 * HOUR {
                 t("unit-six-hours")
+            } else if step >= HOUR {
+                t("unit-hour")
+            } else if step >= HOUR / 6.0 {
+                t("unit-ten-minutes")
             } else {
                 return None;
             };
@@ -3516,6 +3520,9 @@ mod tests {
         assert_eq!(unit(&view, view.axis("cost"), 0.0, 0.8, None), None);
         let day = 24.0 * 3600.0;
         for (days, text) in [
+            (1.0 / 48.0, "10 分"),
+            (1.0 / 24.0, "1 時間"),
+            (2.0 / 24.0, "1 時間"),
             (2.0, "6 時間"),
             (10.0, "1 日"),
             (60.0, "1 週"),
