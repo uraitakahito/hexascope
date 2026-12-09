@@ -37,6 +37,20 @@
       "agg": "latest"
     },
     {
+      "name": "compactWindow",
+      "type": "string",
+      "role": "dimension",
+      "label": {
+        "ja": "圧縮の窓",
+        "en": "Compact window"
+      },
+      "description": {
+        "ja": "アクターのラベル tpm.compact-window の字（文脈を圧縮する窓の設定）。ラベルの無いアクターは（無し）",
+        "en": "The actor's label tpm.compact-window (the window setting for context compaction). （無し） when the actor has no such label"
+      },
+      "agg": "latest"
+    },
+    {
       "name": "actor",
       "type": "string",
       "role": "dimension",
@@ -245,6 +259,10 @@
       "t-uh32"
     ],
     [
+      "200k",
+      "200k"
+    ],
+    [
       "t-uh32-swe.1",
       "t-uh32-swe.1"
     ],
@@ -355,6 +373,27 @@
           {
             "source": "castlist",
             "table": "events"
+          }
+        ],
+        "on": "actor",
+        "require": {
+          "left": 0
+        }
+      },
+      {
+        "id": "usage-work",
+        "label": {
+          "ja": "アクターごとの使用量と仕事",
+          "en": "Usage and work by actor"
+        },
+        "tables": [
+          {
+            "source": "castlist",
+            "table": "usage"
+          },
+          {
+            "source": "castlist",
+            "table": "work"
           }
         ],
         "on": "actor",

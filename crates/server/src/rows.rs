@@ -1,6 +1,6 @@
 //! `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`: castlist の使用量の行（`ListUsage`）を、受け渡しの frame（`hexascope/1`。
 //! 表 `usage`）にして返す、castlist の翻訳。`&table=events` なら、castlist の出来事（`ListEvents`）を表 `events` にして返す
-//! （`events.rs`）。
+//! （`events.rs`）。`&table=work` なら、castlist の仕事の出来事（`ListWork`）を表 `work` にして返す（`work.rs`）。
 //!
 //! 聞かれるたびに castlist を読み（[`collect`]）、小さな形（列ごとの配列。[`hexascope_core::Answer`]）にしてから、翻訳
 //! （[`hexascope_core::usage_frame`]）に通して返す。何も覚えない（控えも cache も持たない）。
@@ -8,7 +8,7 @@
 //! - 期間 `[from, to)` を、castlist が 1 度に受ける長さ（31 日）までの窓に分け、窓ごとに、頁の印が無くなるまで頁を読む。
 //!   頁を受けたら、その場で列に移し、元の行は持たない。
 //! - 額の内訳（castlist 2.3.0 から）の無い行は、列に移さない（frame に入らない）。
-//! - castlist を読むのは 1 度に 1 つ（[`Queue`]。使用量の表と出来事の表で 1 つ）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を
+//! - castlist を読むのは 1 度に 1 つ（[`Queue`]。使用量の表・出来事の表・仕事の表で 1 つ）。後の問いは並んで待ち、待ちが [`MAX_WAITING`] を
 //!   超えたら、すぐ断る。
 //! - 読む量と時間に上限を置く（下の定数）。上限で切れた時は、そこまでの行に、切れた印を付けて返す（黙って欠けない）。
 //!   1 頁も読めずに期限が来た時は、503（行が無いのでなく、読めなかった）。
@@ -27,7 +27,7 @@ use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use castlist_client::types::Usage;
-use hexascope_core::bridge::{EVENTS, USAGE};
+use hexascope_core::bridge::{EVENTS, USAGE, WORK};
 use hexascope_core::frame::slug;
 use hexascope_core::{
     Actor, Answer, Builder, Costs, Cut, Meta, Row, castlist_terms, usage_frame, windows,
@@ -138,15 +138,15 @@ impl Queue {
 #[derive(Debug)]
 pub(crate) struct Relay {
     pub(crate) castlist: Castlist,
-    /// castlist を読む順（使用量の表と出来事の表で 1 つ）。
+    /// castlist を読む順（使用量の表・出来事の表・仕事の表で 1 つ）。
     pub(crate) queue: Queue,
     budget: Duration,
     max_pages: usize,
-    /// 出来事の表を読む全体にかけてよい長さ（[`EVENTS_BUDGET`]）。
+    /// 出来事の表（と仕事の表）を読む全体にかけてよい長さ（[`EVENTS_BUDGET`]）。
     pub(crate) events_budget: Duration,
-    /// 出来事の表の頁の上限（[`EVENTS_MAX_PAGES`]）。
+    /// 出来事の表（と仕事の表）の頁の上限（[`EVENTS_MAX_PAGES`]）。
     pub(crate) events_max_pages: usize,
-    /// 出来事の表の行の上限（[`EVENTS_MAX_ROWS`]）。
+    /// 出来事の表（と仕事の表）の行の上限（[`EVENTS_MAX_ROWS`]）。
     pub(crate) events_max_rows: usize,
     /// agent type の解説の JSON の URL（設定 `HEXASCOPE_AGENT_DOCS_URL`）。frame の `hints.explain` に書く。
     agent_docs: Option<String>,
@@ -256,6 +256,7 @@ pub(crate) async fn frame(
     match params.table.as_deref() {
         None | Some(USAGE) => usage(&relay, &params).await,
         Some(EVENTS) => crate::events::frame(&relay, &params).await,
+        Some(WORK) => crate::work::frame(&relay, &params).await,
         // 形の悪い名は、外のデータソースの中継と同じ 400。
         Some(table) if !slug(table) => invalid(&Text::new("errors.source.table")),
         // 知らない表は、知らないデータソースと同じ形の 404（castlist に聞かない）。

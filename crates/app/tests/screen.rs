@@ -401,8 +401,8 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             kind: "source",
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
-            kinds: "usage-events".to_owned(),
-            kinds_at: "53.2,84.0;158.5,84.0".to_owned(),
+            kinds: "usage-events,usage-work".to_owned(),
+            kinds_at: "53.2,84.0;158.5,84.0;66.2,107.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -807,6 +807,12 @@ fn click_at(harness: &mut Harness<'_, App>, at: Pos2) {
     harness.run();
 }
 
+/// 表の行 `key` を押す。行の真ん中でなく左の端の近くを押す（行の真ん中は、欄の境の幅を替える取っ手に当たりうる）。
+fn click_row(harness: &mut Harness<'_, App>, key: &str) {
+    let row = harness.get_by_label(key).rect();
+    click_at(harness, pos2(row.left() + 20.0, row.center().y));
+}
+
 /// 指を `at` に乗せて、2 度続けて押す（同じ枠の内で押すので、間は 2 度押しの限りより短い）。
 fn double_click_at(harness: &mut Harness<'_, App>, at: Pos2) {
     harness.hover_at(at);
@@ -1059,8 +1065,8 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             kind: "source",
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
-            kinds: "usage-events".to_owned(),
-            kinds_at: "53.2,84.0;158.5,84.0".to_owned(),
+            kinds: "usage-events,usage-work".to_owned(),
+            kinds_at: "53.2,84.0;158.5,84.0;66.2,107.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -2646,8 +2652,7 @@ fn 行を押すと_その点を選び_右の盤に出す() {
     app.loaded(&answer(sample()));
     let mut harness = harness(app);
     open_sheet(&mut harness);
-    harness.get_by_label(KEY_2).click();
-    harness.run();
+    click_row(&mut harness, KEY_2);
     assert_eq!(
         (
             harness.state().status().selected,
@@ -2740,8 +2745,7 @@ fn 表を出して行を押すと_右の盤に中身を出し_散布図に枠を
     let mut harness = loaded(answer(sample()));
     open_sheet(&mut harness);
     let before = (shown(&harness, CHOSEN), harness.state().scatter_ring());
-    harness.get_by_label(KEY_2).click();
-    harness.run();
+    click_row(&mut harness, KEY_2);
     let at = scatter_spot(&harness, 2);
     assert_eq!(
         (
@@ -2812,8 +2816,7 @@ fn 行を押しても表は巻かず_図で選ぶと巻き_読み直しで同じ
     open_sheet(&mut harness);
     let start = harness.state().table_scrolls();
     // 表の行を押す: その行は指の下に在るので、巻かない。
-    harness.get_by_label(KEY_0).click();
-    harness.run();
+    click_row(&mut harness, KEY_0);
     let row = harness.state().table_scrolls() - start;
     // 空間で点を選ぶ: 表をその行まで巻く。
     let at = spot(&harness, 2);
@@ -3237,10 +3240,11 @@ fn castlist_の使用量の_frame_は結び_usage_events_を述べるので_点�
         "点の種類",
         "データソースのまま",
         "アクターごとの使用量と出来事の数",
+        "アクターごとの使用量と仕事",
     ] {
         assert!(shown(&harness, label), "{label}");
     }
-    assert_eq!(harness.state().status().kinds, "usage-events");
+    assert_eq!(harness.state().status().kinds, "usage-events,usage-work");
     // 0.16.1 までの点の種類（使用量・課題）の切り替えは無い。
     for label in ["使用量", "課題"] {
         assert!(
@@ -4874,9 +4878,9 @@ fn データソースの一覧が届いたら_出している_frame_の手がか
     let mut app = App::new();
     assert!(app.poll(NOW).is_some());
     app.loaded(&frame);
-    assert_eq!(app.status().kinds, "usage-events");
+    assert_eq!(app.status().kinds, "usage-events,usage-work");
     app.sources_loaded(two());
-    assert_eq!(app.status().kinds, "usage-events,cost-runs");
+    assert_eq!(app.status().kinds, "usage-events,usage-work,cost-runs");
 }
 
 #[test]

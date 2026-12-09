@@ -130,7 +130,7 @@ fn ledger() -> Ledger {
         usage_actor(
             SE,
             "se.1",
-            json!({"tpm.role": "software-engineer", "tpm.subject": "t-new", "tpm.key": "t-old", "project": "x"}),
+            json!({"tpm.role": "software-engineer", "tpm.subject": "t-new", "tpm.key": "t-old", "tpm.compact-window": "200k", "project": "x"}),
         ),
         // tpm.subject が無い時: tpm.key。出し手の違うアクターが、同じ名を持つ（id で分ける）。
         usage_actor(TPM, "se.1", json!({"tpm.role": "tpm", "tpm.key": "t-key"})),
@@ -215,6 +215,8 @@ async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_t
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "tpm", "（無し）"],
         "keys": ["t-new", "t-key", "（無し）"],
+        // 圧縮の窓（ラベル tpm.compact-window）。無いアクターは「（無し）」。
+        "compactWindows": ["200k", "（無し）"],
         "agents": ["main", "Explore", "general-purpose"],
         "rows": {
             "t": [
@@ -225,6 +227,7 @@ async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_t
             "model": [0, 1, 0, 0, 0],
             "role": [0, 0, 1, 2, 1],
             "key": [0, 0, 1, 2, 1],
+            "compactWindow": [0, 0, 1, 1, 1],
             "agent": [0, 1, 0, 0, 2],
             "costMicroUsd": [250000, 7, 0, 0, 0],
             "inputTokens": [30, 10, 10, 10, 10],
@@ -372,7 +375,7 @@ async fn 行の無い窓は飛ばさずに聞き_空のまま次へ進む() {
     // どの窓にも行が無い: 行の無い frame（castlist には聞いている）。
     let (_, _, got) = ok(&app, &frame("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")).await;
     assert_eq!(got.rows(), 0);
-    assert_eq!(got.fields.len(), 21);
+    assert_eq!(got.fields.len(), 22);
     assert!(!got.truncated);
     assert!(got.as_of.is_some());
     assert!(texts(&got, "model").is_empty());
@@ -386,8 +389,8 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
     for (from, to) in [(DAY.0, DAY.0), (DAY.1, DAY.0)] {
         let (headers, json, got) = ok(&app, &frame(from, to)).await;
         assert_eq!(got.rows(), 0);
-        assert_eq!(got.fields.len(), 21);
-        assert_eq!(json["values"], json!(vec![json!([]); 21]));
+        assert_eq!(got.fields.len(), 22);
+        assert_eq!(json["values"], json!(vec![json!([]); 22]));
         assert_eq!((got.from.as_str(), got.to.as_str()), (from, to));
         assert_eq!(json.get("asOf"), None, "{json}");
         assert_eq!(json["truncated"], false);

@@ -79,7 +79,7 @@ fn bad_gateway(
     message
 }
 
-/// データソースの一覧の castlist の項: 表の一覧 `tables`（使用量が既定の表、出来事が 2 つ目）を持つ。
+/// データソースの一覧の castlist の項: 表の一覧 `tables`（使用量が既定の表、出来事が 2 つ目、仕事が 3 つ目）を持つ。
 fn castlist() -> Value {
     json!({
         "name": "castlist",
@@ -87,6 +87,7 @@ fn castlist() -> Value {
         "tables": [
             {"name": "usage", "label": {"ja": "使用量", "en": "Usage"}},
             {"name": "events", "label": {"ja": "出来事", "en": "Events"}},
+            {"name": "work", "label": {"ja": "仕事", "en": "Work"}},
         ],
     })
 }

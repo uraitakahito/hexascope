@@ -6,9 +6,10 @@
 //! - [`join`]: 名を付けた結び（手がかりの `joined`）で、いくつかの表の frame を、鍵ごとに束ねてから結ぶ（[`join::join`]）。
 //!   結んだ表は 1 つの [`Frame`] で、画面の計算は [`View::from_join`] で作る。
 //! - [`points`]: frame の行を、列の印（`bucket`・`key`・`agg`）のとおりに束ねて点にする、一般のまとめ方（[`points::merge`]・[`Merged`]）。
-//! - [`bridge`]: 答え（[`Answer`]）を、castlist の使用量の frame にする翻訳（[`usage_frame`]。server の `/api/frame` が使う）。
+//! - [`bridge`]: 答え（[`Answer`]）を、castlist の使用量の frame にする翻訳（[`usage_frame`]。server の `/api/frame` が使う）と、
+//!   出来事の表・仕事の表の翻訳（[`events_frame`]・[`work_frame`]）。
 //!   frame は [`Frame`] の `Serialize` で受け渡しの JSON に書く。
-//! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]）。
+//! - [`rows`]: 答えの形（[`Answer`]）と、行を列に移していく [`Builder`]、ラベルの引き方（[`role`]・[`key`]・[`compact_window`]）。
 //! - [`window`]: 期間を、castlist が 1 度に受ける長さ（31 日）までの窓に分ける（[`windows`]）。
 //! - [`dim`] は、欄（frame の列）の画面の上の扱いの決まり: 種類（[`Kind`]）・単位（[`Unit`]）・軸の刻み方（[`Spacing`]）と、
 //!   軸 1 本（[`Axis`]）。
@@ -33,11 +34,17 @@ pub mod view;
 pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
-pub use bridge::{CASTLIST_TERMS, Event, Events, castlist_terms, events_frame, usage_frame};
+pub use bridge::{
+    CASTLIST_TERMS, Event, Events, Work, Works, castlist_terms, events_frame, usage_frame,
+    work_frame,
+};
 pub use dim::{Axis, Kind, Spacing, Unit};
 pub use frame::{Frame, FrameError};
 pub use points::{Merged, MergedColumn};
-pub use rows::{Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, key, role};
+pub use rows::{
+    Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, compact_window, key,
+    role,
+};
 pub use space::{
     Axes, EDGE_MIN, Eye, Label, Matrix, ORIGIN, Rect, Scale, Spot, Tick, edges, even_step, labels,
     origin, pick, pick_by, positions, positions_in, project, scales, scales_in, spread, ticks,

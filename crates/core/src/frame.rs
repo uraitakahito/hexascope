@@ -1851,6 +1851,7 @@ mod tests {
                 "model",
                 "role",
                 "key",
+                "compactWindow",
                 "actor",
                 "actorId",
                 "agent",
@@ -1870,7 +1871,7 @@ mod tests {
                 "totalInputTokensPerRequest",
             ]
         );
-        assert_eq!(frame.columns.len(), 21);
+        assert_eq!(frame.columns.len(), 22);
         assert_eq!(frame.rows(), 2);
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
 
@@ -3345,6 +3346,15 @@ mod tests {
                     "tables": [
                         {"source": "castlist", "table": "usage"},
                         {"source": "castlist", "table": "events"},
+                    ],
+                    "on": "actor",
+                    "require": {"left": 0},
+                }, {
+                    "id": "usage-work",
+                    "label": {"ja": "アクターごとの使用量と仕事", "en": "Usage and work by actor"},
+                    "tables": [
+                        {"source": "castlist", "table": "usage"},
+                        {"source": "castlist", "table": "work"},
                     ],
                     "on": "actor",
                     "require": {"left": 0},

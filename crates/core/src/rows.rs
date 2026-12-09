@@ -1,8 +1,9 @@
 //! castlist の `ListUsage` の行から組んだ答え（server の `/api/frame` の翻訳の元）の形と、行をその形（列ごとの配列）に移す計算。
 //!
 //! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。アクター・model・役割・課題・
-//! agent type は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
+//! 圧縮の窓・agent type は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
+//! 圧縮の窓は `tpm.compact-window`（値の字のまま。読み解かない）。
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -12,7 +13,10 @@ const ROLE: &str = "tpm.role";
 const SUBJECT: &str = "tpm.subject";
 const KEY: &str = "tpm.key";
 
-/// 役割・課題のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
+/// 圧縮の窓を読むラベルの鍵（roster がアクターに付ける、文脈を圧縮する窓の設定）。
+const COMPACT_WINDOW: &str = "tpm.compact-window";
+
+/// 役割・課題・圧縮の窓のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
 pub const NO_NAME: &str = "（無し）";
 
 /// main の API リクエスト（行に `agent` の欄が無い）の、agent type の表の字。
@@ -29,6 +33,11 @@ pub fn key(labels: &HashMap<String, String>) -> Option<&str> {
         .get(SUBJECT)
         .or_else(|| labels.get(KEY))
         .map(String::as_str)
+}
+
+/// 圧縮の窓（ラベル `tpm.compact-window`）。無ければ無い。
+pub fn compact_window(labels: &HashMap<String, String>) -> Option<&str> {
+    labels.get(COMPACT_WINDOW).map(String::as_str)
 }
 
 /// 行を、途中までで切った訳。
@@ -66,6 +75,9 @@ pub struct Answer {
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub keys: Vec<String>,
+    /// 圧縮の窓の名の表（ラベル `tpm.compact-window` の字。無いアクターは [`NO_NAME`]）。JSON に無ければ空。
+    #[serde(default)]
+    pub compact_windows: Vec<String>,
     pub agents: Vec<String>,
     pub rows: Columns,
 }
@@ -81,6 +93,10 @@ pub struct Columns {
     pub model: Vec<u32>,
     pub role: Vec<u32>,
     pub key: Vec<u32>,
+    /// 圧縮の窓の名の表（[`Answer::compact_windows`]）への番号。JSON に無ければ空（[`crate::bridge::usage_frame`] は、足りない所を
+    /// 値の無い所として読む）。
+    #[serde(default)]
+    pub compact_window: Vec<u32>,
     pub agent: Vec<u32>,
     /// 額（100 万分の 1 ドル）。
     pub cost_micro_usd: Vec<i64>,
@@ -149,7 +165,7 @@ pub struct Costs {
     pub cache_write_1h: i64,
 }
 
-/// 頁に付いてきたアクター（役割と課題を、ラベルから引く）。
+/// 頁に付いてきたアクター（役割・課題・圧縮の窓を、ラベルから引く）。
 #[derive(Clone, Copy, Debug)]
 pub struct Actor<'a> {
     pub id: &'a str,
@@ -219,6 +235,7 @@ pub struct Builder {
     models: Table,
     roles: Table,
     keys: Table,
+    compact_windows: Table,
     agents: Table,
     rows: Columns,
 }
@@ -239,11 +256,12 @@ impl Builder {
 
     /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
     /// アクターは頁をまたいで持たない（アクターの番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
-    /// アクターの名も役割も課題も [`NO_NAME`]。ラベルの無い行は、役割も課題も [`NO_NAME`]。
+    /// アクターの名も役割も課題も圧縮の窓も [`NO_NAME`]。ラベルの無い行は、役割も課題も圧縮の窓も [`NO_NAME`]。
     /// 額の内訳の無い行（castlist 2.3.0 より前に送った行）は足さない。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
-        // この頁のアクター → （アクターの名, 役割, 課題）。番号は、行が初めて指した時に振る（行の無いアクターの名を、表に入れない）。
-        let names: HashMap<&str, (&str, &str, &str)> = actors
+        // この頁のアクター → （アクターの名, 役割, 課題, 圧縮の窓）。番号は、行が初めて指した時に振る（行の無いアクターの名を、
+        // 表に入れない）。
+        let names: HashMap<&str, (&str, &str, &str, &str)> = actors
             .iter()
             .map(|actor| {
                 (
@@ -252,6 +270,7 @@ impl Builder {
                         actor.name,
                         role(actor.labels).unwrap_or(NO_NAME),
                         key(actor.labels).unwrap_or(NO_NAME),
+                        compact_window(actor.labels).unwrap_or(NO_NAME),
                     ),
                 )
             })
@@ -260,18 +279,20 @@ impl Builder {
             let Some(costs) = row.costs else {
                 continue;
             };
-            let (name, role, key) = names
+            let (name, role, key, window) = names
                 .get(row.actor_id)
                 .copied()
-                .unwrap_or((NO_NAME, NO_NAME, NO_NAME));
+                .unwrap_or((NO_NAME, NO_NAME, NO_NAME, NO_NAME));
             let number = self.actors.number(row.actor_id, name);
             let (role, key) = (self.roles.number(role), self.keys.number(key));
+            let window = self.compact_windows.number(window);
             let columns = &mut self.rows;
             columns.t.push(row.t);
             columns.actor.push(number);
             columns.model.push(self.models.number(row.model));
             columns.role.push(role);
             columns.key.push(key);
+            columns.compact_window.push(window);
             columns
                 .agent
                 .push(self.agents.number(row.agent.unwrap_or(MAIN)));
@@ -310,6 +331,7 @@ impl Builder {
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,
+            compact_windows: self.compact_windows.names,
             agents: self.agents.names,
             rows: self.rows,
         }
@@ -369,6 +391,16 @@ mod tests {
     }
 
     #[test]
+    fn 圧縮の窓は_tpm_compact_window_無ければ無い() {
+        assert_eq!(
+            compact_window(&labels(&[("tpm.compact-window", "200k")])),
+            Some("200k")
+        );
+        assert_eq!(compact_window(&labels(&[("tpm.role", "se")])), None);
+        assert_eq!(compact_window(&labels(&[])), None);
+    }
+
+    #[test]
     fn 行の無い答えは_空の列と空の表() {
         let answer = Builder::new().finish(Meta {
             from: "2026-11-29T00:00:00Z".to_owned(),
@@ -390,7 +422,12 @@ mod tests {
 
     #[test]
     fn 行を列に移す_名は表への番号_agent_の無い行は_main_cache_に書いた数は和() {
-        let se = labels(&[("tpm.role", "se"), ("tpm.subject", "t-1"), ("tpm.key", "x")]);
+        let se = labels(&[
+            ("tpm.role", "se"),
+            ("tpm.subject", "t-1"),
+            ("tpm.key", "x"),
+            ("tpm.compact-window", "200k"),
+        ]);
         let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
         let bare = labels(&[("project", "castlist")]);
         let actors = [
@@ -447,6 +484,8 @@ mod tests {
         );
         assert_eq!(answer.roles, ["se", "tpm", "（無し）"]);
         assert_eq!(answer.keys, ["t-1", "t-2", "（無し）"]);
+        // 圧縮の窓のラベルが無いアクター・頁のアクターに無い行は「（無し）」（役割と同じ）。
+        assert_eq!(answer.compact_windows, ["200k", "（無し）"]);
         assert_eq!(answer.agents, ["main", "Explore"]);
         // アクターの名。頁のアクターに無い行（z）は「（無し）」。
         assert_eq!(answer.actors, ["se.1", "tpm.1", "x.1", "（無し）"]);
@@ -465,6 +504,7 @@ mod tests {
         assert_eq!(rows.model, [0, 1, 0, 0, 2]);
         assert_eq!(rows.role, [0, 1, 0, 2, 2]);
         assert_eq!(rows.key, [0, 1, 0, 2, 2]);
+        assert_eq!(rows.compact_window, [0, 1, 0, 1, 1]);
         assert_eq!(rows.agent, [0, 1, 1, 0, 0]);
         assert_eq!(rows.cost_micro_usd, [1; 5]);
         assert_eq!(rows.input_tokens, [2; 5]);
