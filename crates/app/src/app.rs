@@ -1374,7 +1374,7 @@ impl App {
             align_note: aligned.note.id(),
             selected: self.room.selected(),
             terms,
-            links: String::new(),
+            links: chosen_links(view, self.room.chosen.as_ref().map(|(_, i)| *i)),
             renderer: if seen { self.room.renderer() } else { "" },
             drawn: if seen { self.room.drawn } else { 0 },
             probe: match (seen, self.room.probe) {
@@ -2464,6 +2464,51 @@ pub(crate) fn term_link(
             ui.label(mute(&t("term-none")));
         }
     }
+}
+
+/// 右の盤の欄の値の下の、値からの link（列の `links` の型に点 `i` の値を埋めた物。[`View::links`]）と、開く前に見せる host。
+/// 見える字は link の名（無ければ「開く」）に ↗。押すと、用語集の link と同じく URL を積み、入口が新しい tab で開く
+/// （画面は先を読まない）。読み上げの名には欄の名と link の名を入れる（link がいくつもあっても見分けられるように）。
+pub(crate) fn value_links(ui: &mut egui::Ui, view: &View, column: usize, i: usize) {
+    for (link, url) in view.links(column, i) {
+        let dim = i18n::label(view, column);
+        let (text, name) = match i18n::pick(&link.label) {
+            Some(label) => (
+                t_args("link-named", &[("name", label.clone().into())]),
+                t_args(
+                    "link-open-for",
+                    &[("dim", dim.into()), ("name", label.into())],
+                ),
+            ),
+            None => (
+                t("link-open"),
+                t_args("link-open-unnamed-for", &[("dim", dim.into())]),
+            ),
+        };
+        let shown = ui.add(egui::Link::new(RichText::new(text).size(11.5)));
+        shown.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &name));
+        if shown.clicked() {
+            queue_open(ui.ctx(), url);
+        }
+        ui.label(mute(&link.host));
+    }
+}
+
+/// 選んだ点の、右の盤に出す欄の値からの link を `<列の id>=<URL>` で空白に並べた物（`data-links`。欄は右の盤の並び）。
+fn chosen_links(view: &View, chosen: Option<usize>) -> String {
+    let Some(i) = chosen else {
+        return String::new();
+    };
+    listed(view)
+        .into_iter()
+        .flat_map(|c| {
+            let name = view.fields()[c].name.clone();
+            view.links(c, i)
+                .into_iter()
+                .map(move |(_, url)| format!("{name}={url}"))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// 欄の一覧の列（列の種類と単位で分ける）: 時刻と名（数でない列）・金額（通貨の列）・量（ほかの数の列。使用量の frame

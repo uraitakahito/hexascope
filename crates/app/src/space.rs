@@ -438,6 +438,8 @@ impl Room {
                                             i18n::label(view, column),
                                         );
                                     }
+                                    // 値からの link（列の links の型に点の値を埋めた物）。出さない値の点には何も出さない。
+                                    crate::app::value_links(ui, view, column, i);
                                 });
                             });
                         });

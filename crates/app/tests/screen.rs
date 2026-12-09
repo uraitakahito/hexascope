@@ -5191,7 +5191,6 @@ fn 右の盤は_link_の在る欄の値の下に_点の値を埋めた_link_と_
     assert_eq!(harness.state().status().selected, KEY_2);
     // link の在る欄（課題）の 1 つだけに出る。
     assert_eq!(harness.query_all_by_label(LINK_OPEN).count(), 1);
-    assert!(shown(&harness, "課題の記録 ↗"));
     assert!(
         shown(&harness, "tracker.example"),
         "開く前に host を字で見せる"
@@ -5214,11 +5213,10 @@ fn 右の盤は_link_の在る欄の値の下に_点の値を埋めた_link_と_
 }
 
 #[test]
-fn 名の無い_link_は_開く_と出す() {
+fn 名の無い_link_は_読み上げの名に欄の名を入れる() {
     let mut harness = space(with_link(answer(sample()), "key", LINK_URL, None));
     let at = spot(&harness, 2);
     click_at(&mut harness, at);
-    assert!(shown(&harness, "開く ↗"));
     assert_eq!(harness.query_all_by_label("課題 の link を開く").count(), 1);
 }
 

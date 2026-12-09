@@ -963,9 +963,36 @@ impl View {
         }
     }
 
-    /// 点 `i` の、列の link（列の `links`）の型に点の値を埋めた物（stub）。
-    pub fn links(&self, _column: impl ColumnRef, _i: usize) -> Vec<(&crate::frame::Link, String)> {
-        Vec::new()
+    /// 点 `i` の、列の link（列の `links`）の型に点の値を埋めた物と、その URL（書かれた順。出さない link は除く。
+    /// [`crate::frame::Link::fill`]）。置き字の値は [`View::link_value`]。無い列・無い点は空。
+    pub fn links(&self, column: impl ColumnRef, i: usize) -> Vec<(&crate::frame::Link, String)> {
+        let Some(field) = self.field(column) else {
+            return Vec::new();
+        };
+        if i >= self.len() {
+            return Vec::new();
+        }
+        field
+            .links
+            .iter()
+            .filter_map(|link| Some((link, link.fill(|name| self.link_value(name, i))?)))
+            .collect()
+    }
+
+    /// 点 `i` の、link の置き字に埋める値の字（束ねた点の値。右の盤に出す値と同じ）。字の列は名（名の無い印 [`NO_NAME`] は
+    /// 値の無い行をまとめた名なので、無い値）、整数の列は小数の無い字（[`crate::frame::link_number`]）。ほかの列・無い点は無い。
+    fn link_value(&self, column: &str, i: usize) -> Option<String> {
+        let c = self.index(column)?;
+        if let Some((order, index)) = self.order(c) {
+            let name = order.names.get(order.of(*index.get(i)?) as usize)?;
+            return (name != NO_NAME).then(|| name.clone());
+        }
+        match (self.fields.get(c)?.kind, self.merged.columns.get(c)?) {
+            (FieldType::Integer, MergedColumn::Number(values)) => {
+                crate::frame::link_number(values.get(i).copied().flatten()?)
+            }
+            _ => None,
+        }
     }
 
     /// 点 `i` が絞りの字 `needle` に合うか（[`View::matcher`] の決まり）。多くの点を見る時は、[`View::matcher`] を 1 度作って使う。

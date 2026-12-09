@@ -1530,7 +1530,7 @@ pub struct Status {
     /// `x`・`y`・`z`・`color`・`size` の順）。無ければ空。
     pub terms: String,
     /// 選んだ点の、右の盤に出す欄の値からの link（列の `links` の型に点の値を埋めた物）を `<列の id>=<URL>` で空白に並べた物
-    /// （欄は右の盤の並び、同じ欄の link は書かれた順）。選んでいない時と、link が無い時は空（stub）。
+    /// （欄は右の盤の並び、同じ欄の link は書かれた順）。選んでいない時と、link が無い時は空。
     pub links: String,
     /// 空間の点を描いた道（`painter`）。散布図の時は空。
     pub renderer: &'static str,
