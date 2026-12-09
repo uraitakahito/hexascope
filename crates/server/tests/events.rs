@@ -590,3 +590,25 @@ async fn 用語集の_url_を設定すると_出来事の表のアクターの�
         "{json}"
     );
 }
+
+#[tokio::test]
+async fn link_の設定を書くと_出来事の表のアクターの欄にも_隠した_id_を置き字にした型を書く() {
+    let fake = start(ledger()).await;
+    let app = hexascope::app(&Settings {
+        castlist_links: hexascope_core::parse_castlist_links(
+            r#"{"actor": [{"url": "https://tracker.example/actors/{actorId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+        )
+        .unwrap(),
+        ..settings(&fake.url())
+    });
+    let (_, _, got) = ok(&app, &events(DAY.0, DAY.1)).await;
+    for field in &got.fields {
+        let want = usize::from(field.name == "actor");
+        assert_eq!(field.links.len(), want, "{}", field.name);
+    }
+    let actor = &got.fields[got.index("actor").unwrap()];
+    assert_eq!(
+        actor.links[0].url,
+        "https://tracker.example/actors/{actorId}"
+    );
+}

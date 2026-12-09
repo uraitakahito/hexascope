@@ -32,6 +32,8 @@ pub struct Settings {
     pub agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（[`parse_glossary_url`] で確かめた字）。無ければ、翻訳は `term` を書かない。
     pub castlist_glossary: Option<String>,
+    /// castlist の列の値からの link（`HEXASCOPE_CASTLIST_LINKS`。列の id ごと）。無ければ、翻訳は `links` を書かない。
+    pub castlist_links: hexascope_core::CastlistLinks,
     /// 外のデータソース（`HEXASCOPE_SOURCES`。書いた順）。無ければ、データソースは castlist だけ。
     pub sources: Vec<Source>,
 }
@@ -83,6 +85,7 @@ impl Settings {
             castlist,
             agent_docs,
             castlist_glossary,
+            castlist_links: Vec::new(),
             sources: get("HEXASCOPE_SOURCES")
                 .map(|value| parse_sources(&value))
                 .transpose()?
@@ -324,6 +327,38 @@ mod tests {
             assert_eq!(
                 read(&[("HEXASCOPE_CASTLIST_URL", value)]).unwrap_err(),
                 format!("HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{value}）")
+            );
+        }
+    }
+
+    #[test]
+    fn link_の設定は_書かなければ無く_書けば列の_id_ごとの並び() {
+        assert!(read(&[CASTLIST]).unwrap().castlist_links.is_empty());
+        let links = read(&[
+            CASTLIST,
+            (
+                "HEXASCOPE_CASTLIST_LINKS",
+                r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+            ),
+        ])
+        .unwrap()
+        .castlist_links;
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].0, "key");
+        assert_eq!(links[0].1[0].url, "https://tracker.example/tasks/{key}");
+    }
+
+    #[test]
+    fn link_の設定の形が違えば起きない() {
+        for value in [
+            "{",
+            r#"{"nothing": [{"url": "https://tracker.example/{nothing}"}]}"#,
+            r#"{"key": [{"url": "https://{key}.tracker.example/"}]}"#,
+        ] {
+            let err = read(&[CASTLIST, ("HEXASCOPE_CASTLIST_LINKS", value)]).unwrap_err();
+            assert!(
+                err.starts_with("HEXASCOPE_CASTLIST_LINKS は "),
+                "{value}: {err}"
             );
         }
     }

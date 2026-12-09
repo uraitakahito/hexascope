@@ -35,8 +35,8 @@ pub mod window;
 
 pub use agent_docs::{AgentDoc, AgentDocs};
 pub use bridge::{
-    CASTLIST_TERMS, Event, Events, Work, Works, castlist_terms, events_frame, usage_frame,
-    work_frame,
+    CASTLIST_TERMS, CastlistLinks, Event, Events, Work, Works, castlist_links, castlist_terms,
+    events_frame, parse_castlist_links, usage_frame, work_frame,
 };
 pub use dim::{Axis, Kind, Spacing, Unit};
 pub use frame::{Frame, FrameError};

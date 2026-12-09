@@ -400,3 +400,22 @@ async fn 使用量の_frame_は_圧縮の窓の欄を持ち_手がかりに仕�
     assert_eq!(view.number("1.roundsPerReview", se), Some(2.0));
     assert_eq!(view.number("0.cost", tpm), Some(0.5));
 }
+
+#[tokio::test]
+async fn link_の設定を書くと_仕事の表の課題の列にも_link_の型を書く() {
+    let fake = start(Ledger::new(Vec::new())).await;
+    let app = hexascope::app(&hexascope::config::Settings {
+        castlist_links: hexascope_core::parse_castlist_links(
+            r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+        )
+        .unwrap(),
+        ..common::settings(&fake.url())
+    });
+    let (_, got) = ok(&app, &work(DAY.0, DAY.1)).await;
+    let key = &got.fields[got.index("key").unwrap()];
+    assert_eq!(key.links.len(), 1);
+    assert_eq!(key.links[0].except, [NO_NAME]);
+    // 設定が無ければ書かない。
+    let (_, got) = ok(&fake.app(), &work(DAY.0, DAY.1)).await;
+    assert!(got.fields.iter().all(|f| f.links.is_empty()));
+}

@@ -7,8 +7,8 @@
 //! castlist の表の一覧（[`TABLES`]）と、使用量の表とほかの表をアクターで結ぶ結び（`usage-events`・`usage-work`）は、ここ 1 つが
 //! 持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
-    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Require,
-    Role, Slots, Source, Text, ViewName, timestamp,
+    Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Link,
+    Require, Role, Slots, Source, Text, ViewName, timestamp,
 };
 use crate::rows::{Answer, Cut, NO_NAME};
 
@@ -41,6 +41,17 @@ pub fn castlist_terms(frame: &mut Frame, glossary: &str) {
         }
     }
 }
+
+/// castlist の列の id ごとの、値からの link の並び（設定 `HEXASCOPE_CASTLIST_LINKS` を読んだ物）。
+pub type CastlistLinks = Vec<(String, Vec<Link>)>;
+
+/// 設定 `HEXASCOPE_CASTLIST_LINKS` の値を読み、確かめる（stub）。
+pub fn parse_castlist_links(_text: &str) -> Result<CastlistLinks, String> {
+    Ok(Vec::new())
+}
+
+/// castlist の frame の列に、設定の link を書く（stub）。
+pub fn castlist_links(_frame: &mut Frame, _links: &[(String, Vec<Link>)]) {}
 
 /// 時の枠の長さ（10 分。ミリ秒）。
 const BUCKET_MS: i64 = 10 * 60 * 1000;
@@ -904,6 +915,121 @@ mod tests {
     use crate::rows::{Cut, NO_NAME};
 
     const EXAMPLE: &str = include_str!("../../../docs/src/protocol/example-usage.json");
+
+    /// 課題の列に、行き先でない host の型を 1 つ書いた設定の値。
+    const TASK_LINKS: &str = r#"{"key": [{"url": "https://tracker.example/tasks/{key}", "label": {"ja": "課題の記録", "en": "Task history"}}]}"#;
+
+    #[test]
+    fn link_の設定を読み_列の_id_ごとの並びにする() {
+        let links = parse_castlist_links(TASK_LINKS).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].0, "key");
+        assert_eq!(links[0].1.len(), 1);
+        assert_eq!(links[0].1[0].url, "https://tracker.example/tasks/{key}");
+        assert_eq!(links[0].1[0].host, "tracker.example");
+        assert_eq!(links[0].1[0].label.ja.as_deref(), Some("課題の記録"));
+        // アクターの名の欄に、隠した id の列を置き字にした型も受ける（使用量・出来事・仕事のどの表にも actorId が在る）。
+        let links = parse_castlist_links(
+            r#"{"actor": [{"url": "https://tracker.example/actors/{actorId}"}], "key": []}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            links.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
+            ["actor", "key"]
+        );
+        assert_eq!(parse_castlist_links("{}").unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn 形の違う_link_の設定は訳を返す() {
+        let five: Vec<String> = (0..5)
+            .map(|i| format!(r#"{{"url": "https://tracker.example/{i}/{{key}}"}}"#))
+            .collect();
+        let except16: Vec<String> = (0..16).map(|i| format!(r#""{i}""#)).collect();
+        for (value, want) in [
+            ("{", "JSON"),
+            ("[]", "object"),
+            (
+                r#"{"key": {"url": "https://tracker.example/{key}"}}"#,
+                "key",
+            ),
+            (
+                r#"{"nothing": [{"url": "https://tracker.example/{nothing}"}]}"#,
+                "nothing",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example{key}/"}]}"#,
+                "key の 1 つ目",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}"}, {"url": 3}]}"#,
+                "key の 2 つ目",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{nothing}"}]}"#,
+                "nothing",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{cost}"}]}"#,
+                "cost",
+            ),
+            (&format!(r#"{{"key": [{}]}}"#, five.join(",")), "4"),
+            (
+                &format!(
+                    r#"{{"key": [{{"url": "https://tracker.example/{{key}}", "except": [{}]}}]}}"#,
+                    except16.join(",")
+                ),
+                "15",
+            ),
+        ] {
+            let err = parse_castlist_links(value).unwrap_err();
+            assert!(err.contains(want), "{value}: {err}");
+        }
+    }
+
+    #[test]
+    fn 設定の_link_を_その列を持つ_frame_に書き_名の無い印には出さない() {
+        let links = parse_castlist_links(TASK_LINKS).unwrap();
+        let mut frame = usage_frame(&answer(&[BASE]), None);
+        castlist_links(&mut frame, &links);
+        let key = &frame.fields[frame.index("key").unwrap()];
+        assert_eq!(key.links.len(), 1);
+        assert_eq!(key.links[0].url, "https://tracker.example/tasks/{key}");
+        // 課題のラベルの無い行は「（無し）」の字なので、その値には link を出さない。
+        assert_eq!(key.links[0].except, [NO_NAME]);
+        assert_eq!(key.links[0].fill(|_| Some(NO_NAME.to_owned())), None);
+        assert_eq!(
+            key.links[0].fill(|_| Some("t-ytmq".to_owned())).as_deref(),
+            Some("https://tracker.example/tasks/t-ytmq")
+        );
+        // ほかの列には書かない。
+        for field in &frame.fields {
+            assert_eq!(
+                field.links.is_empty(),
+                field.name != "key",
+                "{}",
+                field.name
+            );
+        }
+        // 書いた frame は、JSON にして読み戻しても link を持つ。
+        let back = Frame::parse(&serde_json::to_string(&frame).unwrap()).unwrap();
+        assert_eq!(back.fields[back.index("key").unwrap()].links, key.links);
+        // 設定に except が在れば、その並びに足す（上書きしない。同じ字は 2 度足さない）。
+        let links = parse_castlist_links(
+            r#"{"key": [{"url": "https://tracker.example/{key}", "except": ["-", "（無し）"]}]}"#,
+        )
+        .unwrap();
+        let mut frame = usage_frame(&answer(&[BASE]), None);
+        castlist_links(&mut frame, &links);
+        assert_eq!(
+            frame.fields[frame.index("key").unwrap()].links[0].except,
+            ["-", NO_NAME]
+        );
+        // 列の無い frame（出来事の表に課題の列は無い）には何も書かない。
+        let mut events = events_frame(&Events::default());
+        castlist_links(&mut events, &parse_castlist_links(TASK_LINKS).unwrap());
+        assert!(events.fields.iter().all(|f| f.links.is_empty()));
+    }
 
     #[test]
     fn castlist_の列に用語集の項の_url_を書き_表に無い列には書かない() {
