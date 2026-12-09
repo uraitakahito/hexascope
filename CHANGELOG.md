@@ -2,6 +2,16 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.26.0
+
+選んだ点の値から、その値の記録の画面へ結ぶ link を足した版（t-qppj）。hexascope は行き先を知らない: link の型はデータソースが受け渡しの列に書き、castlist の分は起こす行の設定から翻訳が書く。呼ぶ先の castlist の要る版・口（8080）・URL・受け渡しの版（`hexascope/1`）は 0.25.0 と同じ（受け渡しに任意の欄を 1 つ足しただけで、今のデータソースは変えなくてよい）。
+
+- **受け渡しの列に `links` を足した**: 値を埋める URL の型（`url`。`{列の名}` が置き字）・link の名（`label`）・出さない値（`except`）の配列（列に 4 つまで）。置き字は path・query・fragment にだけ置け、同じ frame の名の欄（`dimension`）の字か整数の列だけを受ける（隠した列も）。芯は、置き字を除かずに素の型へ `term` と同じ確かめを掛け、埋めた URL にも掛けて host が型の host と同じ時だけ出す（値に依らず、開く host は型の host のまま）。値は URL の 1 段として逃がし、無い値・空・`.`・`..`・`except` の値・名の無い印「（無し）」には出さない。形の悪い項は、その項だけを捨てる。名を付けた結び（`joined`）の結んだ表の列は `links` を持たない。JSON Schema も同じ決まり（本の「受け渡し」の「列」・「データソースを作る」の「値から記録へ結ぶ」）。
+- **設定 `HEXASCOPE_CASTLIST_LINKS` を足した**（任意）: castlist の列の id → `links` の項の配列、の JSON の object（例 `{"key":[{"url":"https://tracker.example/tasks/{key}","label":{"ja":"課題の記録"}}]}`）。castlist の翻訳が、その列を持つ表（使用量・出来事・仕事）の frame の列に `links` を書き、`except` に「（無し）」を足す。設定は狭く読み、形の悪い項・知らない鍵・同じ列の 2 度書き・空の並び・castlist の表に無い列は、訳を出して起きない。起きた時の行に `castlist_links=<書いた列の id>`（`castlist_glossary=` の後・`sources=` の前。型の URL は出さない。書かなければ `castlist_links=-`）。
+- **画面**: 右の盤（選んだ点）の、`links` の在る欄の値の下に、項ごとに「<名> ↗」（名が無ければ「開く ↗」）と開く先の host。押すと、用語集の link と同じく新しい tab で開く（opener と referrer を渡さない。画面は先を読まない。CSP は変わらない）。指を乗せた時の枠・表・結んだ点には出さない。`data-` の欄に `data-links`（選んだ点の link を `<列の id>=<URL>` で並べた物）。
+- **字の見張り**: `ci/check-wording.sh` が、値からの link の行き先の path と名を、公開する字と code に書いていないかを見る（CHANGELOG.md のほか）。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.26.0`。本の「動かす」の「版を上げる」）。link を出すなら、起こす行に `-e 'HEXASCOPE_CASTLIST_LINKS=…'` を足す（JSON なので `'…'` で囲む。書かなければ link は出ず、ほかは 0.25.0 と同じ）。data が無いので、写しも移行も要らない。
+
 ## 0.25.0
 
 castlist の仕事の表（`?table=work`）と、使用量の表と仕事の表をアクターで結ぶ点の種類「アクターごとの使用量と仕事」を足し、欄「圧縮の窓」を足した版（t-ytmq）と、時の帯の棒の境を UTC の区切りに揃えた版（t-3fn5）。呼ぶ先の castlist の要る版は今までどおり 2.5.0 から（**仕事の表だけは castlist 3.1.0 から**）。設定・口（8080）・URL・受け渡しの形（`hexascope/1`）は 0.24.0 と同じ。
