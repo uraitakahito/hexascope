@@ -9,7 +9,8 @@
 # データを渡す相手（castlist・外の server）は「データソース」（前の呼び方の「データ源」「源」は書かない。t-tbj5）。
 # castlist のアクター（roster が名を付けた Claude Code 1 つ）は「アクター」（前の呼び方の「席」は書かない。castlist・callboard と同じ。t-65wy）。
 # CHANGELOG.md は、出した版の節に前の呼び方「源」「席」が残る（出した版の記録は書き替えない）ので、「源」「席」だけは見ない。
-# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源・席（源と席は CHANGELOG.md のほか）
+# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源・席・値からの link の行き先（/messages/tasks・/actors/・
+# 「メッセージの記録」。源と席と行き先は CHANGELOG.md のほか）
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
 # crates/app/src・crates/app/locales・crates/server/web-src・e2e/tests）
@@ -40,7 +41,7 @@ if [ "$status" -eq 0 ]; then
   exit 1
 fi
 if [ "$status" -ne 1 ]; then
-  echo "NG: 見る file を読めなかった（grep の終了コード $status）" >&2
+  echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
   exit 1
 fi
 
@@ -57,8 +58,24 @@ if [ "${#source_files[@]}" -gt 0 ]; then
     exit 1
   fi
   if [ "$status" -ne 1 ]; then
-    echo "NG: 見る file を読めなかった（grep の終了コード $status）" >&2
+    echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
     exit 1
   fi
 fi
-echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」「費え」「源」「席」）は無い"
+
+# 値からの link の行き先（roster・callboard の画面の path と、その link の名）は、hexascope の外（起こす行の設定）にだけ書く。
+# hexascope は行き先を知らない汎用の作りなので、公開する字と code に書かない（t-qppj）。CHANGELOG.md は、0.16.0 の節に
+# 前に外した link の path が残るので見ない（出した版の記録は書き替えない）。
+if [ "${#source_files[@]}" -gt 0 ]; then
+  status=0
+  grep -HnE '/messages/tasks|/actors/|メッセージの記録' "${source_files[@]}" >&2 || status=$?
+  if [ "$status" -eq 0 ]; then
+    echo "NG: 公開する字に、値からの link の行き先（/messages/tasks・/actors/ の path か、その link の名「メッセージの記録」）がある（上の行）。行き先は hexascope の外（起こす行の設定 HEXASCOPE_CASTLIST_LINKS の値）にだけ書き、本と試験の例は tracker.example のような行き先でない host で書く" >&2
+    exit 1
+  fi
+  if [ "$status" -ne 1 ]; then
+    echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
+    exit 1
+  fi
+fi
+echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」「費え」「源」「席」）と、値からの link の行き先は無い"

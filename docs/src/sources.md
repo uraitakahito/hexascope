@@ -61,6 +61,26 @@ hexascope に、新しいデータソースを見せたい人向けの手引き�
 - 受けるのは、scheme が小文字の `http://` か `https://` の絶対 URL で、host（と port）が ASCII の字だけの物（国際化した domain は punycode の `xn--` で書く）。利用者の名（`@`）・`%` の入った host、空白・制御の字・見えない書式の字・`\` を含む URL は受けない（画面が見せる host と開く host がずれないため。決まりの全部は [受け渡し](protocol.md) の「列」の `term`）。受けない物は `term` だけを捨てる（列は読む）。JSON Schema の `term` の型も同じ決まり。
 - 用語集を持たないデータソースは、書かない。画面は、`term` の無い列に「用語なし」と出す。
 
+### 値から記録へ結ぶ
+
+点の値（課題・repo・run の id など）ごとに、その値の記録の画面があるなら、列に `links`（値を埋める URL の型）を書く。選んだ点の右の盤の、その欄の値の下に link が出て、押すと新しい tab で開く。
+
+```json
+{"name": "issue", "type": "string", "role": "dimension",
+ "label": {"ja": "課題"},
+ "links": [{"url": "https://tracker.example/issues/{issue}",
+            "label": {"ja": "課題の記録", "en": "Issue history"},
+            "except": ["(none)"]}]}
+```
+
+同じ物: [`protocol/example-issues.json`](protocol/example-issues.json)（`except` は無い）
+
+- 結びを持つのはデータソース（`term` と同じ）。hexascope は行き先を知らずに、型に値を埋めて開くだけ。
+- `{列の名}` には、同じ frame の字か整数の列の名を書く。名で重なりうる物は、隠した id の列（`hidden`）を置き字にしてよい。
+- 置き字は path・query・fragment にだけ置ける（host に置いた型は受けない）。値は hexascope が逃がすので、データソースは逃がさずに書く。
+- 「値の無い」を字（`(none)` など）で書くデータソースは、その字を `except` に書く（その点には link を出さない）。
+- 決まりの全部は [受け渡し](protocol.md) の「列」の `links`。
+
 ## 手がかりの書き方
 
 ```json

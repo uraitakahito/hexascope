@@ -14,7 +14,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --target wasm32-unknown-unknown -p hexascope-app -- -D warnings   # wasm の時だけ build する code（ブラウザの入口）
 cargo test --locked                                                # 画面（wasm）は build せず、代わりの物を埋め込んだ server で流す
 cargo test --locked -p castlist_client                             # 定義の例から作った、生成した crate の中の試験（protocol の試験）
-ci/check-wording.sh                                                # 公開する字と答えの字に、1 台の機械や人の手元を指す言い方と、兄弟の画面でやめた呼び方が無いか
+ci/check-wording.sh                                                # 公開する字と答えの字に、1 台の機械や人の手元を指す言い方と、兄弟の画面でやめた呼び方と、値からの link の行き先が無いか
 ci/test-check-wording.sh                                           # 上の見張りが、悪い例を当てるか
 ci/test-check-release-version.sh                                   # release の tag と版の突き合わせの試験
 cargo deny check advisories licenses                               # 依存の弱点と license（cargo-deny が要る。CI の job advisories）

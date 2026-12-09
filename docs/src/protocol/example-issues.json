@@ -7,7 +7,8 @@
   "fields": [
     {"name": "time", "type": "datetime", "role": "time", "label": {"ja": "更新した時刻", "en": "Updated at"}},
     {"name": "createdAt", "type": "datetime", "role": "dimension", "label": {"ja": "作った時刻", "en": "Created at"}},
-    {"name": "issue", "type": "string", "role": "dimension", "key": true, "entity": "issue", "label": {"ja": "課題", "en": "Issue"}},
+    {"name": "issue", "type": "string", "role": "dimension", "key": true, "entity": "issue", "label": {"ja": "課題", "en": "Issue"},
+     "links": [{"url": "https://tracker.example/issues/{issue}", "label": {"ja": "課題の記録", "en": "Issue history"}}]},
     {"name": "status", "type": "string", "role": "dimension", "label": {"ja": "状態", "en": "Status"}},
     {"name": "points", "type": "integer", "role": "measure", "unit": "{point}", "label": {"ja": "見積もりの点数", "en": "Story points"}}
   ],
