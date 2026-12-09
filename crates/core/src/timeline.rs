@@ -7,8 +7,9 @@ use time::format_description::well_known::Rfc3339;
 /// 棒の数の上限。期間をこれより多くの棒に分けない（帯の 1 本が細くなりすぎる）。
 pub const BARS_MAX: usize = 400;
 
-/// 棒の幅の候補（時間）。短い方から試し、棒が [`BARS_MAX`] 本を超えない、いちばん短い物を取る。
-pub const BAR_HOURS: [i64; 5] = [1, 3, 6, 12, 24];
+/// 棒の幅の候補（分）。短い方から試し、棒が [`BARS_MAX`] 本を超えない、いちばん短い物を取る。いちばん短い 10 分は、
+/// 使用量の点の時の枠と同じ長さ（1 時間・1 日の期間でも、棒が細かく分かれる）。
+pub const BAR_MINUTES: [i64; 6] = [10, 60, 180, 360, 720, 1440];
 
 /// 再生で、期間の初めから終わりまでを渡る時間（ミリ秒）。
 pub const PLAY_MS: i64 = 20_000;
@@ -17,8 +18,12 @@ pub const PLAY_MS: i64 = 20_000;
 /// 時刻の列の無い frame でも同じ。使用量の frame の枠も 10 分）。
 pub const WINDOW_MIN_MS: i64 = 10 * 60 * 1000;
 
-/// 再生を、窓の無い所から始める時の窓の幅（ミリ秒。1 日）。
-pub const PLAY_WIDTH_MS: i64 = 24 * 3600 * 1000;
+/// 再生を、窓の無い所から始める時の窓の幅の候補（ミリ秒。10 分・1 時間・1 日）。期間の 1/[`PLAY_PARTS`] を越えない、
+/// いちばん広い物を取る（[`play_width`]）。
+pub const PLAY_WIDTHS_MS: [i64; 3] = [10 * 60 * 1000, 3600 * 1000, 24 * 3600 * 1000];
+
+/// 再生の初めの窓が、期間の何分の 1 までか（[`play_width`]）。
+pub const PLAY_PARTS: i64 = 6;
 
 /// 期間 `[from_ms, to_ms)`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,17 +49,29 @@ pub struct Bars {
     pub cost_micro_usd: Vec<i64>,
 }
 
-/// 棒の幅（ミリ秒）。[`BAR_HOURS`] の短い方から、期間が [`BARS_MAX`] 本以下に収まる物。1 日でも収まらなければ 1 日。
+/// 棒の幅（ミリ秒）。[`BAR_MINUTES`] の短い方から、期間が [`BARS_MAX`] 本以下に収まる物。1 日でも収まらなければ 1 日。
 pub fn bar_ms(span: Span) -> i64 {
     let length = span.len();
-    BAR_HOURS
+    BAR_MINUTES
         .iter()
-        .map(|h| h * HOUR_MS)
+        .map(|m| m * MINUTE_MS)
         .find(|w| count(length, *w) <= BARS_MAX)
-        .unwrap_or(BAR_HOURS[BAR_HOURS.len() - 1] * HOUR_MS)
+        .unwrap_or(BAR_MINUTES[BAR_MINUTES.len() - 1] * MINUTE_MS)
 }
 
-const HOUR_MS: i64 = 3_600_000;
+const MINUTE_MS: i64 = 60_000;
+
+/// 窓の無い所から再生を始める時の窓の幅（ミリ秒）。[`PLAY_WIDTHS_MS`] のうち、期間の 1/[`PLAY_PARTS`] を越えない、いちばん
+/// 広い物（1 時間の期間は 10 分・1 日は 1 時間・7 日から上は 1 日）。どれも越えるほど短い期間は、いちばん狭い物（期間より
+/// 広ければ、[`play_from`] が期間の幅に切る）。
+pub fn play_width(span: Span) -> i64 {
+    PLAY_WIDTHS_MS
+        .iter()
+        .rev()
+        .copied()
+        .find(|w| w * PLAY_PARTS <= span.len())
+        .unwrap_or(PLAY_WIDTHS_MS[0])
+}
 
 /// 長さ `length` を幅 `width` の棒に分けた時の数（最後の棒は短くてよい）。
 fn count(length: i64, width: i64) -> usize {
@@ -224,7 +241,7 @@ impl Window {
     }
 }
 
-/// 再生を始める窓。窓が無いか（期間の外の窓も）、期間の終わりまで来ていれば、期間の初めから（幅は今の窓か [`PLAY_WIDTH_MS`]）。
+/// 再生を始める窓。窓が無いか（期間の外の窓も）、期間の終わりまで来ていれば、期間の初めから（幅は今の窓か [`play_width`]）。
 /// そうでなければ今の窓から。
 pub fn play_from(window: Option<Window>, span: Span) -> Window {
     // 期間の外へ出た分は縮め、みな外なら窓は無い物として扱う。
@@ -232,7 +249,9 @@ pub fn play_from(window: Option<Window>, span: Span) -> Window {
     match window {
         Some(w) if w.to_ms < span.to_ms => w,
         _ => {
-            let width = window.map_or(PLAY_WIDTH_MS, |w| w.width()).min(span.len());
+            let width = window
+                .map_or(play_width(span), |w| w.width())
+                .min(span.len());
             Window {
                 from_ms: span.from_ms,
                 to_ms: span.from_ms + width,
@@ -271,7 +290,8 @@ pub fn step(window: Window, span: Span, elapsed_ms: i64) -> (Window, bool) {
 mod tests {
     use super::*;
 
-    const H: i64 = 3_600_000;
+    const M: i64 = 60_000;
+    const H: i64 = 60 * M;
     const D: i64 = 24 * H;
     /// 2026-11-01T00:00:00Z。
     const T0: i64 = 1_793_491_200_000;
@@ -296,6 +316,15 @@ mod tests {
 
     #[test]
     fn 棒の幅は_400_本を超えない_いちばん短い物() {
+        // 1 時間は 10 分の棒 6 本、1 日は 10 分の棒 144 本。
+        for (length, width, count) in [(H, 10 * M, 6), (D, 10 * M, 144)] {
+            let s = Span {
+                from_ms: T0,
+                to_ms: T0 + length,
+            };
+            assert_eq!(bar_ms(s), width, "{length}");
+            assert_eq!(bars(s, &[]).cost_micro_usd.len(), count, "{length}");
+        }
         for (days, hours, count) in [
             (7, 1, 168),
             (31, 3, 248),
@@ -438,7 +467,7 @@ mod tests {
     #[test]
     fn 再生は_窓が無ければ初めから_1_日の幅で始める() {
         let s = span(7);
-        assert_eq!(play_from(None, s), win(T0, T0 + PLAY_WIDTH_MS));
+        assert_eq!(play_from(None, s), win(T0, T0 + D));
         let w = win(T0 + D, T0 + D + 6 * H);
         assert_eq!(play_from(Some(w), s), w, "途中の窓からは、そのまま");
         let end = win(T0 + 7 * D - 6 * H, T0 + 7 * D);
@@ -556,7 +585,41 @@ mod tests {
         let s = span(7);
         assert_eq!(
             play_from(Some(win(T0 - 3 * D, T0 - 2 * D)), s),
-            win(T0, T0 + PLAY_WIDTH_MS)
+            win(T0, T0 + D)
         );
+    }
+
+    #[test]
+    fn 再生の初めの窓は_期間の_6_分の_1_を越えない_10_分_1_時間_1_日のいちばん広い物() {
+        for (length, width) in [
+            (H, 10 * M),
+            (D, H),
+            (7 * D, D),
+            (31 * D, D),
+            (365 * D, D),
+            // 1 時間より短い期間は 10 分（期間より広ければ、期間の幅に切る）。
+            (30 * M, 10 * M),
+            (5 * M, 10 * M),
+        ] {
+            let s = Span {
+                from_ms: T0,
+                to_ms: T0 + length,
+            };
+            assert_eq!(play_width(s), width, "{length}");
+            assert_eq!(
+                play_from(None, s),
+                win(T0, T0 + width.min(length)),
+                "{length}"
+            );
+        }
+        // 1 時間の期間の再生は、10 分の窓で動く（窓が期間の全部にならない）。
+        let hour = Span {
+            from_ms: T0,
+            to_ms: T0 + H,
+        };
+        let (w, done) = step(play_from(None, hour), hour, 1_000);
+        assert!(!done);
+        assert_eq!(w.width(), 10 * M);
+        assert!(w.from_ms > T0);
     }
 }

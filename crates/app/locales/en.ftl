@@ -211,3 +211,7 @@ strip-hours = { $count ->
         [one] 1 hour
        *[other] { $count } hours
     }
+strip-minutes = { $count ->
+        [one] 1 minute
+       *[other] { $count } minutes
+    }

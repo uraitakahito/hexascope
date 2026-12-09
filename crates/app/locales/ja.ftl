@@ -188,3 +188,4 @@ strip-bars = 棒: { $dim }・1 本 { $width }
 strip-bars-points = 棒: 点の数・1 本 { $width }
 strip-days = { $count } 日
 strip-hours = { $count } 時間
+strip-minutes = { $count } 分
