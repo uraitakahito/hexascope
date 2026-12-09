@@ -1099,3 +1099,21 @@ async fn 用語集の_url_を設定すると_castlist_の列に用語の項の_u
         "{json}"
     );
 }
+
+#[tokio::test]
+async fn 期間_1_時間の問いも受け_その_1_時間を_castlist_に聞く() {
+    // 画面の期間の選びの「1 時間」（下の限りは無い）。
+    let fake = start(five()).await;
+    let (_, _, got) = ok(
+        &fake.app(),
+        &frame("2026-11-22T01:30:00Z", "2026-11-22T02:30:00Z"),
+    )
+    .await;
+    assert_eq!(got.from, "2026-11-22T01:30:00Z");
+    assert_eq!(got.to, "2026-11-22T02:30:00Z");
+    assert_eq!(got.rows(), 1);
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 1, "{seen:#?}");
+    assert_eq!(seen[0].query()["from"], "2026-11-22T01:30:00Z");
+    assert_eq!(seen[0].query()["to"], "2026-11-22T02:30:00Z");
+}

@@ -1102,7 +1102,7 @@ impl App {
         self.wanted = false;
         self.asked_at = Some(now_ms);
         // 回の問いは、どれも同じ期間。
-        let base = Request::back(now_ms, self.period.days());
+        let base = Request::back(now_ms, self.period.seconds());
         let (errand, mut queue): (Errand, VecDeque<Request>) = match &self.spec {
             Some(spec) if self.points.is_some() => (
                 Errand::Join(spec.clone(), Vec::new()),

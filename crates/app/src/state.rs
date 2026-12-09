@@ -27,6 +27,8 @@ pub const REFRESH_MS: i64 = 600_000;
 /// 見る期間（今から遡る長さ）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Period {
+    Hour,
+    Day,
     Week,
     /// 初めの期間。
     #[default]
@@ -37,21 +39,46 @@ pub enum Period {
 
 impl Period {
     /// 選べる期間（画面に出す順）。
-    pub const ALL: [Period; 4] = [Period::Week, Period::Month, Period::Quarter, Period::Year];
+    pub const ALL: [Period; 6] = [
+        Period::Hour,
+        Period::Day,
+        Period::Week,
+        Period::Month,
+        Period::Quarter,
+        Period::Year,
+    ];
 
-    /// 長さ（日）。
-    pub fn days(self) -> i64 {
+    /// 長さ（秒）。
+    pub fn seconds(self) -> i64 {
+        const HOUR: i64 = 60 * 60;
+        const DAY: i64 = 24 * HOUR;
         match self {
-            Period::Week => 7,
-            Period::Month => 31,
-            Period::Quarter => 90,
-            Period::Year => 365,
+            Period::Hour => HOUR,
+            Period::Day => DAY,
+            Period::Week => 7 * DAY,
+            Period::Month => 31 * DAY,
+            Period::Quarter => 90 * DAY,
+            Period::Year => 365 * DAY,
+        }
+    }
+
+    /// URL の `#` に書く名と値（`hours=1`・`days=7` など）。
+    pub fn param(self) -> (&'static str, &'static str) {
+        match self {
+            Period::Hour => ("hours", "1"),
+            Period::Day => ("days", "1"),
+            Period::Week => ("days", "7"),
+            Period::Month => ("days", "31"),
+            Period::Quarter => ("days", "90"),
+            Period::Year => ("days", "365"),
         }
     }
 
     /// 画面に出す名。
     pub fn label(self) -> String {
         match self {
+            Period::Hour => t("period-hour"),
+            Period::Day => t("period-day"),
             Period::Week => t("period-week"),
             Period::Month => t("period-month"),
             Period::Quarter => t("period-quarter"),
@@ -503,7 +530,7 @@ pub struct Start {
 
 impl Start {
     /// URL の `#` から後ろの字（`#days=7&view=space&x=model&y=cost&z=apiRequestCount&color=role&size=apiRequestCount`。頭の `#` は、
-    /// 在っても無くてもよい）を読む。`days` は期間の日の数（7・31・90・365）、`view` は開く画面の id（`scatter`・`space`）、
+    /// 在っても無くてもよい）を読む。`hours` と `days` は期間の長さ（`hours=1`、`days=1`・`7`・`31`・`90`・`365`。同じ置き場なので、両方在れば後に書いた読める物）、`view` は開く画面の id（`scatter`・`space`）、
     /// `x`・`y`・`z`・`color`・`size` は欄の id（`view` の選び（[`View::choices`]）に在る列の id。無い id は知らない値。名を替えた
     /// 列の前の id は、今の id で読む（[`RENAMED`]））。`x`・`y`・`color`・`size` は、`view` で開く画面の割り当てに効く
     /// （並びは問わない）。`z` は、空間の割り当てに効く（散布図には Z が無い）。`xscale`・`yscale`・`zscale` は軸の刻み方の
@@ -565,10 +592,10 @@ impl Start {
                 continue;
             }
             match name {
-                "days" => {
+                "hours" | "days" => {
                     let period = Period::ALL
                         .into_iter()
-                        .find(|period| period.days().to_string() == value);
+                        .find(|period| period.param() == (name, value));
                     start.period = period.unwrap_or(start.period);
                 }
                 "window" => {
@@ -702,7 +729,8 @@ impl Start {
     pub fn hash(&self, lang: Option<&str>) -> String {
         let mut pairs: Vec<String> = Vec::new();
         if self.period != Period::default() {
-            pairs.push(format!("days={}", self.period.days()));
+            let (name, value) = self.period.param();
+            pairs.push(format!("{name}={value}"));
         }
         if self.screen != Screen::default() {
             pairs.push(format!("view={}", self.screen.id()));
@@ -1205,11 +1233,11 @@ pub struct Request {
 }
 
 impl Request {
-    /// 今（UNIX の時刻。ミリ秒）から `days` 日遡る期間。秒より下は切り捨てる。
-    pub fn back(now_ms: i64, days: i64) -> Self {
+    /// 今（UNIX の時刻。ミリ秒）から `seconds` 秒遡る期間。秒より下は切り捨てる。
+    pub fn back(now_ms: i64, seconds: i64) -> Self {
         let to = now_ms.div_euclid(1000);
         Self {
-            from: utc(to - days * 24 * 60 * 60),
+            from: utc(to - seconds),
             to: utc(to),
             source: None,
             table: None,
@@ -1608,7 +1636,7 @@ mod tests {
 
     #[test]
     fn 外のデータソースの問いには_source_を付け_castlist_には付けない() {
-        let mut request = Request::back(NOW, 7);
+        let mut request = Request::back(NOW, 7 * DAY);
         assert_eq!(request.source, None);
         assert_eq!(
             request.path(),
@@ -1623,7 +1651,7 @@ mod tests {
 
     #[test]
     fn 結びの表の問いには_既定でない表に_table_を付ける() {
-        let mut request = Request::back(NOW, 7);
+        let mut request = Request::back(NOW, 7 * DAY);
         assert_eq!(request.table, None);
         request.table = Some("usage".to_owned());
         assert_eq!(
@@ -1681,18 +1709,23 @@ mod tests {
 
     /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
     const NOW: i64 = 1_795_869_296_789;
+    /// 1 日（秒）。
+    const DAY: i64 = 24 * 60 * 60;
 
     #[test]
-    fn 期間は_7_日_31_日_90_日_1_年_初めは_31_日() {
+    fn 期間は_1_時間_1_日_7_日_31_日_90_日_1_年_初めは_31_日() {
         let table = [
-            (Period::Week, 7, "7 日"),
-            (Period::Month, 31, "31 日"),
-            (Period::Quarter, 90, "90 日"),
-            (Period::Year, 365, "1 年"),
+            (Period::Hour, 60 * 60, ("hours", "1"), "1 時間"),
+            (Period::Day, DAY, ("days", "1"), "1 日"),
+            (Period::Week, 7 * DAY, ("days", "7"), "7 日"),
+            (Period::Month, 31 * DAY, ("days", "31"), "31 日"),
+            (Period::Quarter, 90 * DAY, ("days", "90"), "90 日"),
+            (Period::Year, 365 * DAY, ("days", "365"), "1 年"),
         ];
         assert_eq!(table.map(|row| row.0), Period::ALL);
-        for (period, days, label) in table {
-            assert_eq!(period.days(), days, "{period:?}");
+        for (period, seconds, param, label) in table {
+            assert_eq!(period.seconds(), seconds, "{period:?}");
+            assert_eq!(period.param(), param, "{period:?}");
             assert_eq!(period.label(), label, "{period:?}");
         }
         assert_eq!(Period::default(), Period::Month);
@@ -1778,9 +1811,10 @@ mod tests {
     }
 
     #[test]
-    fn hash_の_days_は_選べる期間の日の数だけ_欄は_id_のどれも() {
+    fn hash_の_days_と_hours_は_選べる期間の長さだけ_欄は_id_のどれも() {
         for period in Period::ALL {
-            let hash = format!("#days={}", period.days());
+            let (name, value) = period.param();
+            let hash = format!("#{name}={value}");
             assert_eq!(Start::parse(&hash, usage()).period, period, "{hash}");
         }
         // 欄の id は、どの欄も、どの置き場にも書ける（大文字と小文字は分ける）。
@@ -1813,6 +1847,9 @@ mod tests {
             "#days= 7",
             "#days=week",
             "#days=",
+            "#hours=24",
+            "#hours=2",
+            "#hours=0",
             "#x=nope",
             "#x=Model",
             "#size=outputtokens",
@@ -1859,6 +1896,23 @@ mod tests {
             Period::Quarter
         );
         assert_eq!(Start::parse("#days=7&days=8", usage()).period, Period::Week);
+        // `hours` と `days` は同じ置き場（期間）。後に書いた読める物。
+        assert_eq!(
+            Start::parse("#hours=1&days=8", usage()).period,
+            Period::Hour
+        );
+        assert_eq!(
+            Start::parse("#days=1&hours=24", usage()).period,
+            Period::Day
+        );
+        assert_eq!(
+            Start::parse("#days=1&hours=1", usage()).period,
+            Period::Hour
+        );
+        assert_eq!(
+            Start::parse("#hours=1&days=7", usage()).period,
+            Period::Week
+        );
         assert_eq!(Start::parse("#x=model&x=actor", usage()).slots.x, "actor");
     }
 
@@ -2455,17 +2509,18 @@ mod tests {
 
     #[test]
     fn 次に読む問いは_今から遡る期間_秒より下は切り捨てる() {
-        let request = Request::back(NOW, 31);
+        let request = Request::back(NOW, 31 * DAY);
         assert_eq!(request.to, "2026-11-28T12:34:56Z");
         assert_eq!(request.from, "2026-10-28T12:34:56Z");
         assert_eq!(
             request.path(),
             "/api/frame?from=2026-10-28T12:34:56Z&to=2026-11-28T12:34:56Z"
         );
-        assert_eq!(Request::back(NOW, 365).from, "2025-11-28T12:34:56Z");
+        assert_eq!(Request::back(NOW, 365 * DAY).from, "2025-11-28T12:34:56Z");
+        assert_eq!(Request::back(NOW, 60 * 60).from, "2026-11-28T11:34:56Z");
         // 秒ちょうどの時刻。
-        assert_eq!(Request::back(NOW - 789, 7).to, "2026-11-28T12:34:56Z");
-        assert_eq!(Request::back(NOW - 790, 7).to, "2026-11-28T12:34:55Z");
+        assert_eq!(Request::back(NOW - 789, 7 * DAY).to, "2026-11-28T12:34:56Z");
+        assert_eq!(Request::back(NOW - 790, 7 * DAY).to, "2026-11-28T12:34:55Z");
     }
 
     #[test]
@@ -2709,6 +2764,9 @@ mod tests {
         // 読んで書くと同じ字（書く並びの字）。読み直すと同じ条件。
         for hash in [
             "#days=7",
+            "#hours=1",
+            "#days=1",
+            "#hours=1&view=space",
             "#view=space",
             "#x=model&y=role&color=role&size=apiRequestCount",
             "#y=cost&yscale=linear",

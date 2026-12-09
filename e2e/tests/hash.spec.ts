@@ -28,6 +28,24 @@ test('#days で初めの期間が替わり、読む期間と行の数が替わ�
   expect(problems).toEqual([]);
 });
 
+test('#hours=1 と #days=1 で、今から 1 時間・1 日を遡って読む（見本の行は 2 時間ほど前なので、1 時間には無い）', async ({ page }) => {
+  const problems = collectProblems(page);
+  for (const [hash, span, counts] of [
+    // 届く遅れ（docs/src/ui.md の「期間と読み直し」）のとおり、直近 1 時間に行は無い。行が無い旨を出して ready。
+    ['hours=1', 3_600_000, { rows: 0, points: 0 }],
+    // 1 日: 直近の 6 行（7 日と同じ。10 日前の行は外れる）。
+    ['days=1', DAY, SAMPLE.week],
+  ] as const) {
+    const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/frame');
+    await page.goto('about:blank');
+    await openReady(page, `/#${hash}`);
+    const asked = new URL((await rows).url()).searchParams;
+    expect(Date.parse(asked.get('to') ?? '') - Date.parse(asked.get('from') ?? ''), hash).toBe(span);
+    await expectCounts(page, counts);
+  }
+  expect(problems).toEqual([]);
+});
+
 test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, '/#x=model&y=apiRequestCount&color=role&size=cost');
