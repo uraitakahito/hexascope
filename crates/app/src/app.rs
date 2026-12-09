@@ -699,7 +699,12 @@ impl App {
             if let Some(key) = waiting.pick {
                 self.room.chosen = Some((Chosen::waiting(key), 0));
             }
-            if let Some((column, descending)) = waiting.sort {
+            // 並べは、答えの選びに在る列の時だけ（表が並べる時の見方と同じ。無い列なら初めの並べのまま、URL も書かない）。
+            if let Some((column, descending)) = waiting.sort.filter(|(column, _)| {
+                view.choices()
+                    .iter()
+                    .any(|c| view.fields()[*c].name == *column)
+            }) {
                 self.sheet.sort = Some(table::Sort { column, descending });
             }
         }

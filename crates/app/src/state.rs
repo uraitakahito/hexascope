@@ -865,9 +865,13 @@ fn touch<const N: usize>(
 /// 表の並べの列の id の形か（列の名 `^[A-Za-z][A-Za-z0-9_]*$` と、結んだ点の `<表の番号>.<列の名>`）。在る列かは、表が並べる時に
 /// 見る（無い列なら初めの並べ）。
 fn sort_id(column: &str) -> bool {
+    // 列の名（英字で始まり、英数字・`_`）か、結んだ点の鍵の列の名（結びの `on`。英小文字で始まり、英小文字・数字・`-`）。
     let name = |s: &str| {
-        s.starts_with(|c: char| c.is_ascii_alphabetic())
-            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        let field = s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let entity = s
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        s.starts_with(|c: char| c.is_ascii_alphabetic()) && (field || entity)
     };
     match column.split_once('.') {
         Some((table, rest)) => {
@@ -2936,6 +2940,8 @@ mod tests {
             "#sort=-cost",
             "#sort=model",
             "#sort=-0.points",
+            "#sort=agent-type",
+            "#sort=-1.agent-type",
             "#pick=2952031/se.1/claude-opus-5-5/main",
             "#pick=/a",
             "#pick=5",
@@ -2958,6 +2964,7 @@ mod tests {
             "#sort=1abc",
             "#sort=a.b",
             "#sort=cost%20x",
+            "#sort=Agent-type",
             "#pick=x/a",
             "#pick=5/%ZZ",
             "#eye=1,2",

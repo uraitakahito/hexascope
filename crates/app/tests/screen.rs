@@ -5092,6 +5092,14 @@ fn 選んだ点が答えに無ければ選ばずに開き_url_の_pick_は元に
 }
 
 #[test]
+fn 並べる列が答えに無ければ初めの並べで開き_開いただけでは_url_を書かない() {
+    let harness = started("#sort=nosuch");
+    assert_eq!(harness.state().status().sort, "-cost");
+    assert_eq!(url(&harness), "");
+    assert_eq!(harness.state().url_base(), Some(""));
+}
+
+#[test]
 fn 入口の_url_の目と選んだ点と並べは_データソースを替えたら当てずに捨てる() {
     // 答えの前にデータソースを替える: 外のデータソースの初めの答えに、開いた URL の目を当てない。
     let mut app = App::starting("#view=space&eye=-1.10,0.60,5.20&sort=runs");
