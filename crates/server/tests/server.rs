@@ -345,7 +345,7 @@ fn castlist_に聞く先が読めない値なら_訳を出して起きない() {
 fn link_の設定を書けば_起きた時の行に_列の_id_が出て_url_は出さない() {
     let server = Server::start_with(&[(
         "HEXASCOPE_CASTLIST_LINKS",
-        r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}], "actor": [{"url": "https://tracker.example/actors/{actorId}"}]}"#,
+        r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}], "actor": [{"url": "https://tracker.example/people/{actorId}"}]}"#,
     )]);
     assert!(
         server.line.ends_with(

@@ -9,7 +9,7 @@
 //! - 1 頁の数・頁の上限・行の上限・時間の枠は、使用量とは別の物（[`crate::EVENTS_PAGE_SIZE`] など）。上限で切れた時は、そこまでの行に
 //!   切れた印を付けて返す。1 頁も読めずに枠が尽きれば 503、castlist に聞けなければ 502（使用量と同じ）。
 use hexascope_core::bridge::EVENTS;
-use hexascope_core::{Cut, Event, Events, castlist_terms, events_frame};
+use hexascope_core::{Cut, Event, Events, castlist_links, castlist_terms, events_frame};
 use time::OffsetDateTime;
 use tokio::time::Instant;
 
@@ -66,12 +66,13 @@ pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Res
     response
 }
 
-/// 出来事の frame を JSON で返す。用語集の設定があれば、使用量の表と同じく、列の `term` を書く（欄 `actor` など。[`castlist_terms`]）。
+/// 出来事の frame を JSON で返す。用語集の設定があれば、使用量の表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `actor` など。[`castlist_terms`]）。
 fn answer(relay: &Relay, events: &Events) -> axum::response::Response {
     let mut frame = events_frame(events);
     if let Some(glossary) = relay.castlist_glossary.as_deref() {
         castlist_terms(&mut frame, glossary);
     }
+    castlist_links(&mut frame, &relay.castlist_links);
     json(serde_json::to_vec(&frame).expect("frame は JSON にできる"))
 }
 

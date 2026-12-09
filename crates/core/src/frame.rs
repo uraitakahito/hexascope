@@ -1837,7 +1837,7 @@ fn array<'a>(obj: &'a Object, key: &str) -> Result<&'a Vec<Value>, FrameError> {
 /// 型（`url`）は、置き字（`{列の名}`）の形を確かめ、**置き字を除かずに素の型**へ [`term`] を掛ける。[`term`] は最初の `/`・`?`・`#`
 /// までを host と読み、host の字の組は `{` を受けないので、host の中・直後・port の置き字は落ちる（置き字は path・query・fragment
 /// だけに置ける）。名（`label`）は `ja`・`en` の字、出さない値（`except`）は字の配列で [`MAX_EXCEPT`] まで。
-fn link(value: &Value) -> Option<Link> {
+pub(crate) fn link(value: &Value) -> Option<Link> {
     let Value::Object(obj) = value else {
         return None;
     };

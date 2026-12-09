@@ -596,7 +596,7 @@ async fn link_の設定を書くと_出来事の表のアクターの欄にも_�
     let fake = start(ledger()).await;
     let app = hexascope::app(&Settings {
         castlist_links: hexascope_core::parse_castlist_links(
-            r#"{"actor": [{"url": "https://tracker.example/actors/{actorId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+            r#"{"actor": [{"url": "https://tracker.example/people/{actorId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
         )
         .unwrap(),
         ..settings(&fake.url())
@@ -609,6 +609,6 @@ async fn link_の設定を書くと_出来事の表のアクターの欄にも_�
     let actor = &got.fields[got.index("actor").unwrap()];
     assert_eq!(
         actor.links[0].url,
-        "https://tracker.example/actors/{actorId}"
+        "https://tracker.example/people/{actorId}"
     );
 }

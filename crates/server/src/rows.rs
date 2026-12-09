@@ -30,7 +30,8 @@ use castlist_client::types::Usage;
 use hexascope_core::bridge::{EVENTS, USAGE, WORK};
 use hexascope_core::frame::slug;
 use hexascope_core::{
-    Actor, Answer, Builder, Costs, Cut, Meta, Row, castlist_terms, usage_frame, windows,
+    Actor, Answer, Builder, CastlistLinks, Costs, Cut, Meta, Row, castlist_links, castlist_terms,
+    usage_frame, windows,
 };
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
@@ -152,6 +153,8 @@ pub(crate) struct Relay {
     agent_docs: Option<String>,
     /// castlist の列を説明する用語集の道具の URL（設定 `HEXASCOPE_CASTLIST_GLOSSARY_URL`）。列の `term` を書く。
     pub(crate) castlist_glossary: Option<String>,
+    /// castlist の列の値からの link（設定 `HEXASCOPE_CASTLIST_LINKS`）。列の `links` を書く。
+    pub(crate) castlist_links: CastlistLinks,
     /// 外のデータソース（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
     sources: Sources,
 }
@@ -169,6 +172,7 @@ impl Relay {
             events_max_rows: config.events_max_rows,
             agent_docs: settings.agent_docs.clone(),
             castlist_glossary: settings.castlist_glossary.clone(),
+            castlist_links: settings.castlist_links.clone(),
             sources: Sources::new(settings, config),
         }
     }
@@ -278,6 +282,7 @@ async fn usage(relay: &Relay, params: &Params) -> Response {
     if let Some(glossary) = &relay.castlist_glossary {
         castlist_terms(&mut frame, glossary);
     }
+    castlist_links(&mut frame, &relay.castlist_links);
     drop(answer);
     let body = serde_json::to_vec(&frame).expect("frame は JSON にできる");
     // 読む順は、frame を JSON にし終えるまで握る（列と JSON を、同時に 2 つの問いの分は持たない）。

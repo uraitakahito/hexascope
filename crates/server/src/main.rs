@@ -48,13 +48,24 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
     // 外のデータソースは、名だけを書いた順に出す（無ければ -）。
     let sources: Vec<&str> = settings.sources.iter().map(|s| s.name.as_str()).collect();
+    // 値からの link は、列の id だけを出す（型の URL は出さない。無ければ -）。
+    let links: Vec<&str> = settings
+        .castlist_links
+        .iter()
+        .map(|(c, _)| c.as_str())
+        .collect();
     tracing::info!(
-        "hexascope {} listen={} castlist={} agent_docs={} castlist_glossary={} sources={}",
+        "hexascope {} listen={} castlist={} agent_docs={} castlist_glossary={} castlist_links={} sources={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
         settings.castlist,
         settings.agent_docs.as_deref().unwrap_or("-"),
         settings.castlist_glossary.as_deref().unwrap_or("-"),
+        if links.is_empty() {
+            "-".to_owned()
+        } else {
+            links.join(",")
+        },
         if sources.is_empty() {
             "-".to_owned()
         } else {
