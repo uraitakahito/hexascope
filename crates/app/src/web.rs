@@ -330,6 +330,7 @@ fn write(status: &Status) {
         ("size", status.size.clone()),
         ("selected", status.selected.clone()),
         ("terms", status.terms.clone()),
+        ("links", status.links.clone()),
         ("renderer", status.renderer.to_owned()),
         ("drawn", status.drawn.to_string()),
         ("probe", status.probe.clone()),

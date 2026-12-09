@@ -706,9 +706,11 @@ impl Frame {
                 field.entity = None;
             }
         }
-        // link の置き字は、残した列のうち字か整数の列だけ（隠した列も）。ほかの列を置き字にした項は捨て、4 つまで残す。
+        // link の置き字は、残した列のうち名の欄（dimension）の字か整数の列だけ（隠した列も）。量の列は、束ねた点では足した数などに
+        // なり、記録の id にならないので受けない。ほかの列を置き字にした項は捨て、4 つまで残す。
         let kinds: HashMap<String, FieldType> = fields
             .iter()
+            .filter(|field| field.role == Role::Dimension)
             .map(|field| (field.name.clone(), field.kind))
             .collect();
         for field in &mut fields {
@@ -2849,17 +2851,24 @@ mod tests {
     }
 
     #[test]
-    fn 置き字の列は_同じ_frame_の字か整数の列だけ_隠した列も使える() {
+    fn 置き字の列は_同じ_frame_の名の欄の字か整数の列だけ_隠した列も使える() {
         let mut v = minimal();
         v["fields"].as_array_mut().unwrap().push(
             json!({"name": "repoId", "type": "integer", "role": "dimension", "hidden": true}),
         );
         v["values"].as_array_mut().unwrap().push(json!([7, 8]));
+        // 量の整数の列（束ねた点では足した数になる）は、置き字に受けない。
+        v["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "count", "type": "integer", "role": "measure"}));
+        v["values"].as_array_mut().unwrap().push(json!([1, 2]));
         v["fields"][1]["links"] = json!([
             {"url": "https://tracker.example/ids/{repoId}"},
             {"url": "https://tracker.example/{nothing}"},
             {"url": "https://tracker.example/{minutes}"},
-            {"url": "https://tracker.example/{time}"}
+            {"url": "https://tracker.example/{time}"},
+            {"url": "https://tracker.example/count/{count}"}
         ]);
         let frame = read(v).unwrap();
         let urls: Vec<&str> = frame.fields[1]

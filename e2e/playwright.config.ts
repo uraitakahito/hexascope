@@ -8,7 +8,8 @@
 // castlist は一時の DB で起こし、見本の行は tests/seed.setup.ts が castlist の API で置く（ほかの試験より先に 1 度だけ）。
 // hexascope は 5 つ起こす: 上の castlist に向けた物（baseURL。agent type の解説の設定も外のデータソースも無い）と、だれも待ち受けていない
 // port（127.0.0.1:1）に向けた物（castlist に届かない時の画面を見る。tests/unreachable.spec.ts）と、上の castlist に向け、
-// 解説の JSON の URL（docs の代わりの docs-stub.mjs）と用語集の道具の URL を設定した物（tests/docs.spec.ts・tests/terms.spec.ts）と、上の castlist に向け、外のデータソース
+// 解説の JSON の URL（docs の代わりの docs-stub.mjs）と用語集の道具の URL と値からの link の型（HEXASCOPE_CASTLIST_LINKS。行き先は
+// 起こさない）を設定した物（tests/docs.spec.ts・tests/terms.spec.ts・tests/links.spec.ts）と、上の castlist に向け、外のデータソース
 // （frame を返す frame-stub.mjs。名は e2e）を HEXASCOPE_SOURCES に書いた物（tests/sources.spec.ts）と、上の castlist に向け、
 // frame-stub.mjs の 2 つのデータソース（e2e と tracker。tracker の表が、e2e の usage の表との結びを述べる）を書いた物（tests/joins.spec.ts）。
 import { defineConfig } from '@playwright/test';
@@ -32,6 +33,11 @@ const castlist = process.env.HEXASCOPE_E2E_CASTLIST;
 if (!castlist) throw new Error('HEXASCOPE_E2E_CASTLIST に、起こす castlist-server の binary を書く（docs/src/development.md）');
 const server = process.env.HEXASCOPE_E2E_SERVER;
 const build = server ? `exec "${server}"` : 'cargo build --locked --bin hexascope-server && exec ../target/debug/hexascope-server';
+
+// 値からの link の型（tests/links.spec.ts）。行き先は、どの機械にも無い host（画面は link を開くだけで、先を読まない）。
+const LINKS = JSON.stringify({
+  key: [{ url: 'https://tracker.example/tasks/{key}', label: { ja: '課題の記録', en: 'Task history' } }],
+});
 
 export default defineConfig({
   testDir: 'tests',
@@ -95,7 +101,7 @@ export default defineConfig({
     },
     {
       // 解説の JSON の URL を設定した hexascope（CSP の connect-src に、その URL だけが足される）。
-      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_AGENT_DOCS_URL="http://127.0.0.1:$HEXASCOPE_E2E_DOCS_STUB_PORT/agents.json" && export HEXASCOPE_CASTLIST_GLOSSARY_URL="http://127.0.0.1:8808" && ${build}`,
+      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_AGENT_DOCS_URL="http://127.0.0.1:$HEXASCOPE_E2E_DOCS_STUB_PORT/agents.json" && export HEXASCOPE_CASTLIST_GLOSSARY_URL="http://127.0.0.1:8808" && export HEXASCOPE_CASTLIST_LINKS='${LINKS}' && ${build}`,
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_docs_port'),
       timeout: 600_000,

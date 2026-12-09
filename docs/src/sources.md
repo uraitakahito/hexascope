@@ -76,7 +76,7 @@ hexascope に、新しいデータソースを見せたい人向けの手引き�
 同じ物: [`protocol/example-issues.json`](protocol/example-issues.json)（`except` は無い）
 
 - 結びを持つのはデータソース（`term` と同じ）。hexascope は行き先を知らずに、型に値を埋めて開くだけ。
-- `{列の名}` には、同じ frame の字か整数の列の名を書く。名で重なりうる物は、隠した id の列（`hidden`）を置き字にしてよい。
+- `{列の名}` には、同じ frame の名の欄（`dimension`）の字か整数の列の名を書く（量の列は受けない）。名で重なりうる物は、隠した id の列（`hidden`）を置き字にしてよい。
 - 置き字は path・query・fragment にだけ置ける（host に置いた型は受けない）。値は hexascope が逃がすので、データソースは逃がさずに書く。
 - 「値の無い」を字（`(none)` など）で書くデータソースは、その字を `except` に書く（その点には link を出さない）。
 - 決まりの全部は [受け渡し](protocol.md) の「列」の `links`。
