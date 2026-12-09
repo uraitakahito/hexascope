@@ -20,7 +20,8 @@ expect_hit() {
 }
 
 # bad-locale.ftl は、画面の訳の file（crates/app/locales）の英語の字の例。
-for name in bad-wording.md bad-home.md bad-label.md bad-usage.md bad-locale.ftl bad-source.md bad-source-locale.ftl bad-actor.md; do
+for name in bad-wording.md bad-home.md bad-label.md bad-usage.md bad-locale.ftl bad-source.md bad-source-locale.ftl bad-actor.md \
+  bad-destination-task.md bad-destination-actor.md bad-destination-label.ftl; do
   expect_hit "$here/testdata/$name"
 done
 
@@ -43,9 +44,13 @@ printf '# 変えたこと\n\n点の種類「席ごとの使用量と出来事」
 printf '# 変えたこと\n\n費えの画面を足した版。\n' > "$tmp/log/CHANGELOG.md"
 expect_hit "$tmp/log/CHANGELOG.md"
 
+# CHANGELOG.md の行き先の path は当てない（0.16.0 の節に、前に外した link の path が残る。出した版の記録）。
+printf '# 変えたこと\n\nlink（`<callboardLink>/messages/tasks/<Key>`）を足した版。\n' > "$tmp/log/CHANGELOG.md"
+"$here/check-wording.sh" "$tmp/log/CHANGELOG.md" >/dev/null 2>&1 || fail "CHANGELOG.md の行き先の path で落ちた"
+
 # 見る file が無ければ exit 1。
 status=0
 "$here/check-wording.sh" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（$status）"
 
-echo "ok: 字の見張りは、悪い例 8 つと空白のある path を当て、当たらない file と CHANGELOG.md の「源」「席」を通す"
+echo "ok: 字の見張りは、悪い例 11 個と空白のある path を当て、当たらない file と CHANGELOG.md の「源」「席」・行き先の path を通す"

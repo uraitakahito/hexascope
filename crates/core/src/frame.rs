@@ -133,6 +133,8 @@ pub struct Field {
     pub description: Text,
     /// 用語の項（用語集の項の画面の URL と、見せる host）。受ける形でない URL は捨ててある。
     pub term: Option<Term>,
+    /// 値から記録へ結ぶ link の型（4 つまで）。受ける形でない項は捨ててある。
+    pub links: Vec<Link>,
     /// 単位（UCUM の字）。
     pub unit: Option<String>,
     /// 金額の通貨（ISO 4217）。`unit` と両方は持たない。
@@ -162,6 +164,31 @@ pub struct Term {
     pub url: String,
     /// URL の host（と port）。開く前に字で見せる。
     pub host: String,
+}
+
+/// 列の値から、その値の記録の画面へ結ぶ link（`links` の項）。画面は、型の置き字に点の値を埋めて新しい tab で開くだけで、先を読まない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// 値を埋める URL の型（`{列の名}` が置き字）。
+    pub url: String,
+    /// 型の host（と port）。開く前に字で見せる。置き字は host に置けないので、値に依らない。
+    pub host: String,
+    /// link の名。
+    pub label: Text,
+    /// link を出さない値の字（置き字のどれかの値が、これと同じなら出さない）。
+    pub except: Vec<String>,
+}
+
+impl Link {
+    /// 型の置き字に値を埋めた URL（stub）。
+    pub fn fill(&self, _value: impl Fn(&str) -> Option<String>) -> Option<String> {
+        None
+    }
+}
+
+/// 整数の列の値を、置き字に埋める字にする（stub）。
+pub fn link_number(_n: f64) -> Option<String> {
+    None
 }
 
 /// 小数の桁（0 から 12）。
@@ -1267,6 +1294,7 @@ fn drafts(fields: &[Value]) -> Result<Vec<Draft>, FrameError> {
                 label,
                 description,
                 term,
+                links: Vec::new(),
                 unit,
                 currency,
                 log,
@@ -1296,6 +1324,7 @@ impl Draft {
                 label: Text::default(),
                 description: Text::default(),
                 term: None,
+                links: Vec::new(),
                 unit: None,
                 currency: None,
                 log: false,
@@ -2571,6 +2600,338 @@ mod tests {
         assert_eq!(
             read(minimal()).unwrap().to_json()["fields"][2].get("term"),
             None
+        );
+    }
+
+    /// 芯が受ける link の型と、取り出す host（JSON Schema の型の試験も、同じ表を使う）。置き字の列は、小さい frame の `repo`。
+    const LINKS_OK: &[(&str, &str)] = &[
+        ("https://tracker.example/repos/{repo}", "tracker.example"),
+        ("http://127.0.0.1:9/items/{repo}?tab=log#top", "127.0.0.1:9"),
+        ("https://tracker.example/search?q={repo}", "tracker.example"),
+        ("https://tracker.example/r#{repo}", "tracker.example"),
+        ("https://tracker.example/{repo}/{repo}", "tracker.example"),
+        ("https://tracker.example/すべて", "tracker.example"),
+        ("http://[::1]:9/{repo}", "[::1]:9"),
+    ];
+
+    /// 芯が捨てる link の型（JSON Schema の型も断る）。host・port の所の置き字と、置き字の形の悪い物。
+    const LINKS_NG: &[&str] = &[
+        "https://tracker.example{repo}/x",
+        "https://tracker.example{repo}",
+        "https://{repo}.tracker.example/",
+        "https://tracker.example:{repo}/",
+        "https://{repo}/",
+        "https://tracker.example/{repo",
+        "https://tracker.example/repo}",
+        "https://tracker.example/{}",
+        "https://tracker.example/{1repo}",
+        "https://tracker.example/{re-po}",
+        "https://tracker.example/{{repo}}",
+        "https://127.0.0.1:9@evil.example/{repo}",
+        "https://tracker.example/a b/{repo}",
+        "https://tracker.example\\.evil.example/{repo}",
+        "javascript:alert('{repo}')",
+        "/items/{repo}",
+        "HTTPS://tracker.example/{repo}",
+        "",
+    ];
+
+    /// 小さい frame の名の欄（`repo`）に links を書いた物。
+    fn with_links(links: Value) -> Value {
+        let mut v = minimal();
+        v["fields"][1]["links"] = links;
+        v
+    }
+
+    fn links_of(v: Value) -> Vec<Link> {
+        let frame = read(v).unwrap_or_else(|e| panic!("{e}"));
+        frame.fields[1].links.clone()
+    }
+
+    #[test]
+    fn 列の_links_を読み_型と_host_と名と出さない値を持つ() {
+        for &(url, host) in LINKS_OK {
+            let links = links_of(with_links(json!([{"url": url}])));
+            assert_eq!(links.len(), 1, "{url}");
+            assert_eq!(links[0].url, url, "{url}");
+            assert_eq!(links[0].host, host, "{url}");
+            assert_eq!(links[0].label, Text::default(), "{url}");
+            assert!(links[0].except.is_empty(), "{url}");
+        }
+        let links = links_of(with_links(json!([{
+            "url": "https://tracker.example/repos/{repo}",
+            "label": {"ja": "repo の記録", "en": "Repo history"},
+            "except": ["（無し）", "-"]
+        }])));
+        assert_eq!(
+            links,
+            vec![Link {
+                url: "https://tracker.example/repos/{repo}".into(),
+                host: "tracker.example".into(),
+                label: Text {
+                    ja: Some("repo の記録".into()),
+                    en: Some("Repo history".into())
+                },
+                except: vec!["（無し）".into(), "-".into()],
+            }]
+        );
+        // 書かなければ無い。
+        assert!(links_of(minimal()).is_empty());
+    }
+
+    #[test]
+    fn 受ける形でない_link_の型は_その項だけを捨てる() {
+        for &url in LINKS_NG {
+            let v = with_links(json!([{"url": url}, {"url": "https://tracker.example/{repo}"}]));
+            let frame = read(v).unwrap_or_else(|e| panic!("{url:?}: {e}"));
+            assert_eq!(frame.fields.len(), 3, "{url:?}");
+            assert_eq!(frame.fields[1].links.len(), 1, "{url:?}");
+            assert_eq!(
+                frame.fields[1].links[0].url, "https://tracker.example/{repo}",
+                "{url:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn 置き字の列は_同じ_frame_の字か整数の列だけ_隠した列も使える() {
+        let mut v = minimal();
+        v["fields"].as_array_mut().unwrap().push(
+            json!({"name": "repoId", "type": "integer", "role": "dimension", "hidden": true}),
+        );
+        v["values"].as_array_mut().unwrap().push(json!([7, 8]));
+        v["fields"][1]["links"] = json!([
+            {"url": "https://tracker.example/ids/{repoId}"},
+            {"url": "https://tracker.example/{nothing}"},
+            {"url": "https://tracker.example/{minutes}"},
+            {"url": "https://tracker.example/{time}"}
+        ]);
+        let frame = read(v).unwrap();
+        let urls: Vec<&str> = frame.fields[1]
+            .links
+            .iter()
+            .map(|l| l.url.as_str())
+            .collect();
+        assert_eq!(urls, ["https://tracker.example/ids/{repoId}"]);
+    }
+
+    #[test]
+    fn 捨てた列を置き字にした型は捨てる() {
+        // 知らない語の列（後の版の型）は捨てるので、それを置き字にした link も捨てる。
+        let mut v = minimal();
+        v["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "later", "type": "uuid", "role": "dimension"}));
+        v["values"].as_array_mut().unwrap().push(json!(["a", "b"]));
+        v["fields"][1]["links"] = json!([{"url": "https://tracker.example/{later}"}]);
+        assert!(read(v).unwrap().fields[1].links.is_empty());
+    }
+
+    #[test]
+    fn 一つの列の_link_は_4_つまで() {
+        let items: Vec<Value> = (0..6)
+            .map(|i| json!({"url": format!("https://tracker.example/{i}/{{repo}}")}))
+            .collect();
+        let links = links_of(with_links(json!(items)));
+        let urls: Vec<&str> = links.iter().map(|l| l.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://tracker.example/0/{repo}",
+                "https://tracker.example/1/{repo}",
+                "https://tracker.example/2/{repo}",
+                "https://tracker.example/3/{repo}",
+            ]
+        );
+    }
+
+    #[test]
+    fn 形の悪い名と出さない値の項は_その項だけを捨てる() {
+        let sixteen: Vec<String> = (0..16).map(|i| i.to_string()).collect();
+        let seventeen: Vec<String> = (0..17).map(|i| i.to_string()).collect();
+        for (bad, why) in [
+            (json!({"url": 3}), "url が字でない"),
+            (json!({}), "url が無い"),
+            (
+                json!("https://tracker.example/{repo}"),
+                "項が object でない",
+            ),
+            (
+                json!({"url": "https://tracker.example/{repo}", "label": "名"}),
+                "label が object でない",
+            ),
+            (
+                json!({"url": "https://tracker.example/{repo}", "label": {"ja": 1}}),
+                "label の字が字でない",
+            ),
+            (
+                json!({"url": "https://tracker.example/{repo}", "except": "（無し）"}),
+                "except が配列でない",
+            ),
+            (
+                json!({"url": "https://tracker.example/{repo}", "except": [1]}),
+                "except に字でない項",
+            ),
+            (
+                json!({"url": "https://tracker.example/{repo}", "except": seventeen}),
+                "except が 16 を越える",
+            ),
+        ] {
+            let v = with_links(json!([bad, {"url": "https://tracker.example/ok/{repo}"}]));
+            let links = links_of(v);
+            assert_eq!(links.len(), 1, "{why}");
+            assert_eq!(links[0].url, "https://tracker.example/ok/{repo}", "{why}");
+        }
+        let links = links_of(with_links(
+            json!([{"url": "https://tracker.example/{repo}", "except": sixteen}]),
+        ));
+        assert_eq!(links[0].except.len(), 16);
+    }
+
+    #[test]
+    fn 配列でない_links_は型の誤り() {
+        assert_eq!(
+            err(with_links(json!({"url": "https://tracker.example/{repo}"}))),
+            FrameError::Type {
+                at: "fields[1].links".into(),
+                want: "配列"
+            }
+        );
+    }
+
+    fn link(url: &str, except: &[&str]) -> Link {
+        let links = links_of(with_links(json!([{"url": url, "except": except}])));
+        links
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("受けない: {url}"))
+    }
+
+    #[test]
+    fn 値を_url_の_1_段として逃がして埋める() {
+        let l = link("https://tracker.example/repos/{repo}?from={repo}", &[]);
+        let fill = |value: &str| l.fill(|name| (name == "repo").then(|| value.to_owned()));
+        assert_eq!(
+            fill("t-ytmq").as_deref(),
+            Some("https://tracker.example/repos/t-ytmq?from=t-ytmq")
+        );
+        assert_eq!(
+            fill("a/b?c#d%e f").as_deref(),
+            Some("https://tracker.example/repos/a%2Fb%3Fc%23d%25e%20f?from=a%2Fb%3Fc%23d%25e%20f")
+        );
+        assert_eq!(
+            fill("課題").as_deref(),
+            Some("https://tracker.example/repos/%E8%AA%B2%E9%A1%8C?from=%E8%AA%B2%E9%A1%8C")
+        );
+        // 英数字と - . _ ~ は逃がさない。
+        assert_eq!(
+            fill("a.b_c-d~e").as_deref(),
+            Some("https://tracker.example/repos/a.b_c-d~e?from=a.b_c-d~e")
+        );
+    }
+
+    #[test]
+    fn 値が無い_空_点_点点_出さない値なら_link_を出さない() {
+        let l = link("https://tracker.example/repos/{repo}", &["（無し）"]);
+        for value in [None, Some(""), Some("."), Some(".."), Some("（無し）")] {
+            assert_eq!(l.fill(|_| value.map(str::to_owned)), None, "{value:?}");
+        }
+        // 照らすのは逃がす前の字。
+        assert_eq!(
+            l.fill(|_| Some("（無し）x".into())).as_deref(),
+            Some("https://tracker.example/repos/%EF%BC%88%E7%84%A1%E3%81%97%EF%BC%89x")
+        );
+        // 置き字が 2 つなら、どれか 1 つでも無ければ出さない。
+        let two = link("https://tracker.example/{repo}/{repoId}", &[]);
+        assert_eq!(
+            two.fill(|name| (name == "repo").then(|| "a".to_owned())),
+            None
+        );
+    }
+
+    #[test]
+    fn 置き字の無い型は_そのまま開く() {
+        let l = link("https://tracker.example/help", &[]);
+        assert_eq!(
+            l.fill(|_| None).as_deref(),
+            Some("https://tracker.example/help")
+        );
+    }
+
+    #[test]
+    fn 整数の値は小数の無い字にする() {
+        assert_eq!(link_number(7.0).as_deref(), Some("7"));
+        assert_eq!(link_number(-12.0).as_deref(), Some("-12"));
+        assert_eq!(link_number(7.5), None);
+        assert_eq!(link_number(f64::NAN), None);
+    }
+
+    #[test]
+    fn 列の_links_を書き_読み戻せる() {
+        let frame = read(with_links(json!([{
+            "url": "https://tracker.example/repos/{repo}",
+            "label": {"ja": "repo の記録"},
+            "except": ["（無し）"]
+        }, {"url": "https://tracker.example/r/{repo}"}])))
+        .unwrap();
+        let json = frame.to_json();
+        assert_eq!(
+            json["fields"][1]["links"],
+            json!([
+                {"url": "https://tracker.example/repos/{repo}", "label": {"ja": "repo の記録"}, "except": ["（無し）"]},
+                {"url": "https://tracker.example/r/{repo}"}
+            ])
+        );
+        round_trip(&frame);
+        // links の無い列は書かない。
+        assert_eq!(
+            read(minimal()).unwrap().to_json()["fields"][1].get("links"),
+            None
+        );
+    }
+
+    #[test]
+    fn json_schema_の_links_の型は_芯と同じ字を受け_断る() {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../docs/src/protocol/hexascope-1.schema.json"
+        ))
+        .unwrap();
+        let links = &schema["properties"]["fields"]["items"]["properties"]["links"];
+        assert_eq!(links["type"], "array", "Schema の links が配列でない");
+        let item = &links["items"];
+        assert_eq!(item["required"], json!(["url"]));
+        let pattern = item["properties"]["url"]["pattern"]
+            .as_str()
+            .expect("Schema の links の url に pattern が無い");
+        let re = regex::Regex::new(pattern).unwrap();
+        for &(url, _) in LINKS_OK {
+            assert!(re.is_match(url), "Schema が受けない: {url:?}");
+        }
+        for &url in LINKS_NG {
+            assert!(!re.is_match(url), "Schema が受けてしまう: {url:?}");
+        }
+        // term で断る字は、link の型でも断る（置き字の無い型として）。
+        for &url in TERMS_NG {
+            assert!(!re.is_match(url), "Schema が受けてしまう: {url:?}");
+        }
+        let except = &item["properties"]["except"];
+        assert_eq!(except["type"], "array");
+        assert_eq!(except["items"]["type"], "string");
+        assert_eq!(except["maxItems"], 16);
+    }
+
+    #[test]
+    fn 結びの例の課題の列は_link_を持つ() {
+        let issues = Frame::parse(ISSUES).unwrap();
+        let i = issues.index("issue").unwrap();
+        assert_eq!(issues.fields[i].links.len(), 1);
+        assert_eq!(issues.fields[i].links[0].host, "tracker.example");
+        assert_eq!(
+            issues.fields[i].links[0]
+                .fill(|name| (name == "issue").then(|| "t-101".to_owned()))
+                .as_deref(),
+            Some("https://tracker.example/issues/t-101")
         );
     }
 
