@@ -150,7 +150,7 @@ hexascope に、新しいデータソースを見せたい人向けの手引き�
 
 1. データソースを、hexascope の container から届く所で動かす（同じ network の container なら、名 `<container の名>.box` で届く）。データソースは `http://` で `GET` を受ければよい（`https://` は受けない）。
 2. hexascope の設定 `HEXASCOPE_SOURCES` に `名=http://<host>:<port>/<path>` を書く（いくつもなら `,` で並べる）。名は frame の `source.name` と同じ字にする（英小文字・数字・`-`。`castlist` は使えない。違えば、hexascope は答えを「問いと合わない」として 502 にする）。道は無くてよい（段に `.`・`..`・空（`//`）は置けない）。`?`（引数）は書けないので、データソースの道は引数無しで決める。
-3. hexascope を起こし直す（設定は起きる時に 1 度読む。形が違えば、訳を出して起きない）。起きた時の行の `sources=` に名が出る。
+3. hexascope を起こし直す（設定は起きる時に 1 度読む。形が違えば、訳を出して起きない）。起きた時の行の `sources=` に名が出る（`HEXASCOPE_SOURCE_HOSTS` で送る Host を替えた物は `名(host=<字>)`）。
 4. `GET /api/sources` に名が出て、`GET /api/frame?source=<名>&from=…&to=…` がデータソースの frame を返すかを見る。画面では、左の盤の頭の「データソース」で名を押すか、`#source=<名>` で開くと、そのデータソースを読む（[画面](ui.md) の「データソース」）（書き方の決まりと誤りの訳は [動かす](run.md) の「設定」と [概要](index.md) の「外のデータソース」）。
 
 - hexascope は、データソースに `Host: <host>:<port>`（設定に書いた字のまま。設定 `HEXASCOPE_SOURCE_HOSTS` にそのデータソースの名で書けば、その字）と `Accept: application/json` だけを送る。`Host` で名を確かめるデータソース（castlist の frame の口など、`Host` が `127.0.0.1`・`localhost` でない要求を断る物）には、`HEXASCOPE_SOURCE_HOSTS` に受ける字（例 `<名>=127.0.0.1`）を書く。データソースは、見る人の browser の header（`Cookie` など）を受けない。

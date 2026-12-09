@@ -241,6 +241,11 @@ fn apply_source_hosts(sources: &mut [Source], value: &str) -> Result<(), String>
             .split_once('=')
             .filter(|(name, host)| !name.is_empty() && !host.is_empty())
             .ok_or_else(|| format!("{NAME} は 名=<host>[:<port>] を , で並べた形（{item}）"))?;
+        if !hexascope_core::frame::slug(name) {
+            return Err(format!(
+                "{NAME} の名は 英小文字・数字・- だけで、英小文字か数字で始まる（{name}）"
+            ));
+        }
         if seen.contains(&name) {
             return Err(format!("{NAME} の名 {name} が 2 度ある"));
         }
@@ -734,6 +739,16 @@ mod tests {
             refused("a=h,a=g"),
             "HEXASCOPE_SOURCE_HOSTS の名 a が 2 度ある"
         );
+        // 項目の間の空白は、名の字の誤りとして断る（無い名とは言わない）。
+        for name in [" b", "A", "-a"] {
+            assert_eq!(
+                refused(&format!("a=h,{name}=g")),
+                format!(
+                    "HEXASCOPE_SOURCE_HOSTS の名は 英小文字・数字・- だけで、英小文字か数字で始まる（{name}）"
+                ),
+                "{name}"
+            );
+        }
         assert_eq!(
             refused("c=h"),
             "HEXASCOPE_SOURCE_HOSTS の名 c は、HEXASCOPE_SOURCES に無い"
