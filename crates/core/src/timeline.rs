@@ -41,7 +41,9 @@ pub struct Point {
     pub cost_micro_usd: i64,
 }
 
-/// 期間を分けた棒。`cost_micro_usd[k]` は、`[start_ms + k * width_ms, start_ms + (k + 1) * width_ms)` の点の額の合計。
+/// 期間を分けた棒。棒 k は `[start_ms + k * width_ms, start_ms + (k + 1) * width_ms)`。`start_ms` は棒の幅の UTC の区切り
+/// なので、期間の始まりより前になりうる（初めの棒と終わりの棒は、期間に半分だけかかりうる）。`cost_micro_usd[k]` は、
+/// 棒 k の範囲と期間の重なり（[`Bars::range`]）の中の点の額の合計。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bars {
     pub start_ms: i64,
@@ -49,14 +51,31 @@ pub struct Bars {
     pub cost_micro_usd: Vec<i64>,
 }
 
-/// 棒の幅（ミリ秒）。[`BAR_MINUTES`] の短い方から、期間が [`BARS_MAX`] 本以下に収まる物。1 日でも収まらなければ 1 日。
+impl Bars {
+    /// 棒 k の、期間 `span` の中の部分 `[始め, 終わり)`（描く範囲）。両端の棒は期間で切る。
+    pub fn range(&self, k: usize, span: Span) -> (i64, i64) {
+        let from = self.start_ms + self.width_ms * k as i64;
+        (
+            from.max(span.from_ms),
+            (from + self.width_ms).min(span.to_ms),
+        )
+    }
+}
+
+/// 棒の幅（ミリ秒）。[`BAR_MINUTES`] の短い方から、期間を覆う棒（初めを幅の区切りに下げた数。[`bars`]）が [`BARS_MAX`] 本
+/// 以下に収まる物。1 日でも収まらなければ 1 日。
 pub fn bar_ms(span: Span) -> i64 {
-    let length = span.len();
     BAR_MINUTES
         .iter()
         .map(|m| m * MINUTE_MS)
-        .find(|w| count(length, *w) <= BARS_MAX)
+        .find(|w| count(span.to_ms - floor(span.from_ms, *w), *w) <= BARS_MAX)
         .unwrap_or(BAR_MINUTES[BAR_MINUTES.len() - 1] * MINUTE_MS)
+}
+
+/// 時刻 `t_ms` を、幅 `width` の UTC の区切りへ下げる。幅の候補はみな 1 日を割り切り、UNIX の時刻の 0 は UTC の 0 時なので、
+/// 区切りは UTC の 0 時から数えた所（10 分の棒は :00・:10・…、1 日の棒は UTC の 0 時）。
+fn floor(t_ms: i64, width: i64) -> i64 {
+    t_ms.div_euclid(width) * width
 }
 
 const MINUTE_MS: i64 = 60_000;
@@ -99,15 +118,17 @@ impl Span {
     }
 }
 
-/// 期間を [`bar_ms`] の幅の棒に分け、棒ごとに点の額を足す。期間の外の点は数えない。
+/// 期間を [`bar_ms`] の幅の棒に分け、棒ごとに点の額を足す。棒の境は幅の UTC の区切りに置く（初めの棒は、期間の始まりを
+/// 含む区切りから）。期間の外の点は数えない（両端の棒も、期間の中の部分の点だけ）。
 pub fn bars(span: Span, points: &[Point]) -> Bars {
     let width = bar_ms(span);
-    let mut cost = vec![0; count(span.len(), width)];
+    let start = floor(span.from_ms, width);
+    let mut cost = vec![0; count(span.to_ms - start, width)];
     for p in points {
         if p.t_ms < span.from_ms || p.t_ms >= span.to_ms {
             continue;
         }
-        if let Some(c) = usize::try_from((p.t_ms - span.from_ms) / width)
+        if let Some(c) = usize::try_from((p.t_ms - start) / width)
             .ok()
             .and_then(|k| cost.get_mut(k))
         {
@@ -115,7 +136,7 @@ pub fn bars(span: Span, points: &[Point]) -> Bars {
         }
     }
     Bars {
-        start_ms: span.from_ms,
+        start_ms: start,
         width_ms: width,
         cost_micro_usd: cost,
     }
@@ -349,6 +370,78 @@ mod tests {
         };
         assert_eq!(bar_ms(odd), H);
         assert_eq!(bars(odd, &[]).cost_micro_usd.len(), 169);
+    }
+
+    #[test]
+    fn 棒の境は_幅の_utc_の区切り_両端は期間で切る() {
+        // 1 時間の期間（11:34:56〜12:34:56 UTC）。10 分の棒は 11:30 から 7 本。
+        let from = T0 + 11 * H + 34 * M + 56_000;
+        let s = Span {
+            from_ms: from,
+            to_ms: from + H,
+        };
+        // 11:30 の点は、初めの棒の範囲だが期間の外なので数えない。初めの細い棒（11:34:56〜11:40）は、この例では点が無く空。
+        let points = [
+            point(T0 + 11 * H + 30 * M, 1_000),
+            point(T0 + 11 * H + 40 * M, 3),
+            point(T0 + 12 * H + 20 * M, 5),
+            point(T0 + 12 * H + 30 * M, 7),
+        ];
+        let b = bars(s, &points);
+        assert_eq!(b.start_ms, T0 + 11 * H + 30 * M);
+        assert_eq!(b.width_ms, 10 * M);
+        assert_eq!(b.cost_micro_usd, [0, 3, 0, 0, 0, 5, 7]);
+        // 期間の中の、初めの細い棒の点は数える。
+        assert_eq!(bars(s, &[point(from, 11)]).cost_micro_usd[0], 11);
+        assert_eq!(
+            b.range(0, s),
+            (from, T0 + 11 * H + 40 * M),
+            "初めは期間で切る"
+        );
+        assert_eq!(b.range(1, s), (T0 + 11 * H + 40 * M, T0 + 11 * H + 50 * M));
+        assert_eq!(b.range(6, s), (T0 + 12 * H + 30 * M, s.to_ms), "終わりも");
+
+        // 7 日（1 時間の棒）は毎時 0 分、1 年（1 日の棒）は UTC の 0 時に境が乗る。初めの棒にも期間の中の点が入る。
+        for (length, width, count) in [(7 * D, H, 169), (365 * D, D, 366)] {
+            let s = Span {
+                from_ms: from,
+                to_ms: from + length,
+            };
+            let b = bars(s, &[point(from + 1, 2)]);
+            assert_eq!(b.width_ms, width);
+            assert_eq!(b.start_ms.rem_euclid(width), 0);
+            assert!(b.start_ms <= from && from < b.start_ms + width);
+            assert_eq!(b.cost_micro_usd.len(), count);
+            assert_eq!(b.cost_micro_usd[0], 2);
+            assert_eq!(b.range(count - 1, s).1, s.to_ms);
+        }
+
+        // 区切りに乗った期間は、今までと同じ（両端の細い棒が出ない）。
+        let b = bars(span(7), &[]);
+        assert_eq!((b.start_ms, b.cost_micro_usd.len()), (T0, 168));
+        assert_eq!(b.range(0, span(7)), (T0, T0 + H));
+    }
+
+    #[test]
+    fn 棒の幅の選びは_区切りに下げた数で_400_本を見る() {
+        // 66 時間 40 分は、区切りに乗れば 10 分の棒 400 本ちょうど。長さを保って 1 秒ずらすと 401 本なので 1 時間に上がる。
+        let length = 400 * 10 * M;
+        let on = Span {
+            from_ms: T0,
+            to_ms: T0 + length,
+        };
+        assert_eq!(bar_ms(on), 10 * M);
+        assert_eq!(bars(on, &[]).cost_micro_usd.len(), 400);
+        let off = Span {
+            from_ms: T0 + 1_000,
+            to_ms: T0 + length + 1_000,
+        };
+        assert_eq!(bar_ms(off), H);
+        assert_eq!(
+            bars(off, &[]).cost_micro_usd.len(),
+            67,
+            "0 時〜66 時の 67 本"
+        );
     }
 
     #[test]

@@ -220,8 +220,7 @@ impl Strip {
                 if *cost <= 0 {
                     continue;
                 }
-                let from = bars.start_ms + bars.width_ms * k as i64;
-                let to = (from + bars.width_ms).min(span.to_ms);
+                let (from, to) = bars.range(k, span);
                 let height = rect.height() * (*cost as f32 / top as f32);
                 // 細い棒も見えるよう、幅は 1 点より細くしない。
                 let (left, right) = (lane.x(from), lane.x(to).max(lane.x(from) + 1.0));
