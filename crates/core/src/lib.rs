@@ -44,8 +44,8 @@ pub use space::{
     ticks_by,
 };
 pub use timeline::{
-    BAR_HOURS, BARS_MAX, Bars, Edge, PLAY_MS, PLAY_WIDTH_MS, Point, Span, WINDOW_MIN_MS, Window,
-    bar_ms, bars, play_from, step,
+    BAR_MINUTES, BARS_MAX, Bars, Edge, PLAY_MS, PLAY_PARTS, PLAY_WIDTHS_MS, Point, Span,
+    WINDOW_MIN_MS, Window, bar_ms, bars, play_from, play_width, step,
 };
 pub use view::{
     AxisRef, COST_FLOOR, COUNT_FLOOR, ColumnRef, Key, MARKS_MAX, Mark, Matcher, PALETTE,

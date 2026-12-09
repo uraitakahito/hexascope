@@ -250,13 +250,34 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
     let harness = harness(app);
     assert!(shown(&harness, "hexascope"));
     assert!(shown(&harness, READING));
-    for period in ["7 日", "31 日", "90 日", "1 年"] {
+    for period in ["1 時間", "1 日", "7 日", "31 日", "90 日", "1 年"] {
         assert!(shown(&harness, period), "{period}");
     }
     // まだ行が無いので、図も、行が無い旨の字も出さない。
     assert!(!shown(&harness, "横: 時刻"));
     assert!(!shown(&harness, NO_ROWS));
     assert!(!shown(&harness, UNREACHABLE));
+}
+
+#[test]
+fn 期間の_1_時間と_1_日は_今から_1_時間と_1_日を遡って読む() {
+    for (hash, period, from) in [
+        ("#hours=1", Period::Hour, "2026-11-28T11:34:56Z"),
+        ("#days=1", Period::Day, "2026-11-27T12:34:56Z"),
+    ] {
+        let mut app = App::starting(hash);
+        assert_eq!(app.period(), period, "{hash}");
+        assert_eq!(
+            app.poll(NOW),
+            Some(Request {
+                from: from.to_owned(),
+                to: "2026-11-28T12:34:56Z".to_owned(),
+                source: None,
+                table: None,
+            }),
+            "{hash}"
+        );
+    }
 }
 
 #[test]

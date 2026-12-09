@@ -825,9 +825,10 @@ impl View {
 
     /// 軸の目盛りを置く所（`lo`・`hi` は、いま見えている座標の幅）。決まった所に置く列だけが答える。
     /// - カテゴリ: 番号ちょうどの所。
-    /// - 時刻: UTC の暦の切りのよい所。見えている幅が 3 日までは 6 時間ごと、21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、
-    ///   4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい刻みの細い線。
-    ///   1 時間より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
+    /// - 時刻: UTC の暦の切りのよい所。見えている幅が 1 時間より狭ければ 10 分ごと、3 時間までは 1 時間ごと、3 日までは 6 時間ごと、
+    ///   21 日までは 1 日ごと（0 時）、150 日までは週ごと（月曜の 0 時）、4 年までは月ごと（1 日の 0 時）に太い線。その間に、1 段細かい
+    ///   刻みの細い線（10 分ごとの太い線の間は 5 分ごと、1 時間ごとの間は 10 分ごと）。
+    ///   5 分より狭い幅・4 年より広い幅・目盛りが [`MARKS_MAX`] を越える幅は `None`（図を引き続けても、目盛りを作りすぎない）。
     /// - 刻み方が log の数: [`log_marks`]（10 倍ごとと、見えている桁の数に依って、その間の 2〜9 倍か 2・5 倍）。
     /// - 等間隔の数と、無い列は `None`（図の既定の刻みに任せる）。
     pub fn marks(&self, axis: impl AxisRef, lo: f64, hi: f64) -> Option<Vec<Mark>> {
@@ -857,7 +858,8 @@ impl View {
         if !self.is_time(column) {
             return None;
         }
-        const HOUR: f64 = 3600.0;
+        const MINUTE: f64 = 60.0;
+        const HOUR: f64 = 60.0 * MINUTE;
         const DAY: f64 = 24.0 * HOUR;
         /// 暦の月の初めに置く太い線の、刻みの印（線の太さと字の出やすさを決める値。30 日）。
         const MONTH: f64 = 30.0 * DAY;
@@ -871,9 +873,24 @@ impl View {
             let last = ((hi - shift) / step).floor() as i64;
             (first..=last).map(move |n| n as f64 * step + shift)
         };
-        let marks: Vec<Mark> = if days < 1.0 / 24.0 || days > 4.0 * 366.0 {
-            // 1 時間より狭い幅は置く所が無く、4 年より広い幅は多すぎる。図の既定の刻みに任せる。
+        let width = hi - lo;
+        let marks: Vec<Mark> = if width < 5.0 * MINUTE || days > 4.0 * 366.0 {
+            // 5 分より狭い幅は置く所が無く、4 年より広い幅は多すぎる。図の既定の刻みに任せる。
             return None;
+        } else if width < HOUR {
+            two(
+                multiples(10.0 * MINUTE, 0.0),
+                10.0 * MINUTE,
+                multiples(5.0 * MINUTE, 0.0),
+                5.0 * MINUTE,
+            )
+        } else if width <= 3.0 * HOUR {
+            two(
+                multiples(HOUR, 0.0),
+                HOUR,
+                multiples(10.0 * MINUTE, 0.0),
+                10.0 * MINUTE,
+            )
         } else if days <= 3.0 {
             two(
                 multiples(6.0 * HOUR, 0.0),
@@ -2003,6 +2020,42 @@ mod tests {
         );
         assert_eq!(marks.iter().filter(|m| m.1 == 6.0 * hour).count(), 5);
         assert_eq!(marks.iter().filter(|m| m.1 == hour).count(), 20);
+        // 1 時間の幅: 太い線は 1 時間ごと、細い線は 10 分ごと（どれも字が付く）。
+        let marks = marks_of(
+            &view,
+            "time",
+            at("2026-11-22T10:00:00Z"),
+            at("2026-11-22T11:00:00Z"),
+        );
+        assert_eq!(marks.iter().filter(|m| m.1 == hour).count(), 2);
+        assert_eq!(marks.iter().filter(|m| m.1 == 600.0).count(), 5);
+        assert_eq!(marks.len(), 7);
+        // 30 分の幅: 太い線は 10 分ごと（3 本）、細い線は 5 分ごと。
+        let marks = marks_of(
+            &view,
+            "time",
+            at("2026-11-22T10:01:00Z"),
+            at("2026-11-22T10:31:00Z"),
+        );
+        let thick: Vec<f64> = marks.iter().filter(|m| m.1 == 600.0).map(|m| m.0).collect();
+        assert_eq!(
+            thick,
+            [
+                at("2026-11-22T10:10:00Z"),
+                at("2026-11-22T10:20:00Z"),
+                at("2026-11-22T10:30:00Z")
+            ]
+        );
+        assert_eq!(marks.iter().filter(|m| m.1 == 300.0).count(), 3);
+        // 10 分ちょうどの幅（時の窓の下限）: 字の付く線が出る。
+        let marks = view
+            .marks(
+                "time",
+                at("2026-11-22T10:03:00Z"),
+                at("2026-11-22T10:13:00Z"),
+            )
+            .expect("10 分の幅にも置く");
+        assert!(!marks.is_empty() && marks.iter().all(|m| m.label));
         // 31 日の幅: 太い線は週ごと（月曜の 0 時）、細い線は 1 日ごと。
         let marks = marks_of(
             &view,
@@ -2076,12 +2129,12 @@ mod tests {
             )
             .expect("4 年までは置く");
         assert!(marks.len() <= MARKS_MAX, "{}", marks.len());
-        // 1 時間より狭い幅は、置く所が無いので、図に任せる。
+        // 5 分より狭い幅は、置く所が無いので、図に任せる。
         assert_eq!(
             view.marks(
                 "time",
                 at("2026-11-22T10:01:00Z"),
-                at("2026-11-22T10:31:00Z")
+                at("2026-11-22T10:05:59Z")
             ),
             None
         );
@@ -2484,12 +2537,17 @@ mod tests {
         assert!(!view.matches(1, "dev"));
         assert!(view.matches(2, "c"), "repo");
         assert!(!view.matches(0, "x1"), "隠した列の名には合わない");
-        // 棒（1 時間ごと）: 主の量（金額）を 100 万分の 1 にして足す。
+        // 棒（3 時間の期間は 10 分ごと）: 主の量（金額）を 100 万分の 1 にして足す。点の時刻は束ねた行の遅い方
+        // （09:40・10:05・10:30）なので、その時刻の棒に入る。
         let span =
             crate::timeline::Span::parse("2026-12-01T09:00:00Z", "2026-12-01T12:00:00Z").unwrap();
         let bars = view.bars(span);
-        assert_eq!(bars.width_ms, 3_600_000);
-        assert_eq!(bars.cost_micro_usd, [2_000_000, 3_000_012, 0]);
+        assert_eq!(bars.width_ms, 600_000);
+        let mut want = [0; 18];
+        want[4] = 2_000_000;
+        want[6] = 12;
+        want[9] = 3_000_000;
+        assert_eq!(bars.cost_micro_usd, want);
     }
 
     /// 時刻の列が無く、隠した鍵の列（`hostId`）の在る frame（ホストごとの待ち時間）。a は id の違う 2 つのホスト。

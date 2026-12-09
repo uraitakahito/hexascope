@@ -297,13 +297,16 @@ impl Lane {
     }
 }
 
-/// 棒の幅の字（`1 時間`・`3 時間`・`1 日`）。
+/// 棒の幅の字（`10 分`・`1 時間`・`3 時間`・`1 日`）。
 fn width_text(ms: i64) -> String {
-    const HOUR: i64 = 3_600_000;
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
     if ms % (24 * HOUR) == 0 {
         t_args("strip-days", &[("count", (ms / (24 * HOUR)).into())])
-    } else {
+    } else if ms % HOUR == 0 {
         t_args("strip-hours", &[("count", (ms / HOUR).into())])
+    } else {
+        t_args("strip-minutes", &[("count", (ms / MINUTE).into())])
     }
 }
 
@@ -314,6 +317,7 @@ mod tests {
     #[test]
     fn 棒の幅の字() {
         let hour = 3_600_000;
+        assert_eq!(width_text(hour / 6), "10 分");
         assert_eq!(width_text(hour), "1 時間");
         assert_eq!(width_text(3 * hour), "3 時間");
         assert_eq!(width_text(24 * hour), "1 日");

@@ -271,7 +271,7 @@ fn 上の帯は_狭い窓でも重ならず_入らない時刻と数を落とす
         &wide,
         "Read 2026-11-28 12:34 UTC · 5 rows · 4 pts"
     ));
-    let narrow = english("", sample(), 800.0);
+    let narrow = english("", sample(), 880.0);
     assert!(!anywhere(&narrow, "Read 2026-11-28"));
     assert!(anywhere(&narrow, "5 rows · 4 pts"));
 }
@@ -311,22 +311,22 @@ fn 狭い窓では_言語の切り替えを今の言語でない名だけにし_
     let wide = english("", sample(), 900.0);
     assert_eq!(names(&wide), ["日本語", "English"]);
     assert!(named(&wide));
-    // 両方は入らない窓（英語の名から「Reload」までは 520 ほど。両方の言語の名は 660 ほどまで）: 今の言語でない
+    // 両方は入らない窓（英語の名から「Reload」までは 590 ほど。両方の言語の名は 750 ほどまで）: 今の言語でない
     // 「日本語」だけを右の端に。名は残す。
-    let mut narrow = english("", sample(), 640.0);
+    let mut narrow = english("", sample(), 720.0);
     assert_eq!(names(&narrow), ["日本語"]);
     assert!(named(&narrow));
-    at_right(&narrow, 640.0);
+    at_right(&narrow, 720.0);
     // 押すと、その言語になる（日本語の上の帯の幅は試験の font で量れないので、そちらの形は写しで見る）。
     narrow.get_by_label("日本語").click();
     narrow.run();
     narrow.run();
     assert_eq!(narrow.state().status().lang, "ja");
     // 名を置くと「日本語」も入らない窓: 名を落とし、「日本語」を右の端に。
-    let nameless = english("", sample(), 560.0);
+    let nameless = english("", sample(), 640.0);
     assert!(!named(&nameless));
     assert_eq!(names(&nameless), ["日本語"]);
-    at_right(&nameless, 560.0);
+    at_right(&nameless, 640.0);
     // それも入らない窓: 右に寄せず「Reload」の後ろに並べる（重ねない。窓の外へ出る分は切れる）。
     let tight = english("", sample(), 450.0);
     apart(&top_items(&tight), "英語・450・上の帯");

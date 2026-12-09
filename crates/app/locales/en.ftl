@@ -23,6 +23,8 @@ top-counts = { $rows ->
 top-loading = Loading
 screen-scatter = Scatter
 screen-space = Space
+period-hour = 1h
+period-day = 1d
 period-week = 7d
 period-month = 31d
 period-quarter = 90d
@@ -150,6 +152,8 @@ unit-month = 1 mo
 unit-week = 1 wk
 unit-day = 1 d
 unit-six-hours = 6 h
+unit-hour = 1 h
+unit-ten-minutes = 10 min
 unit-tenfold = ×10
 point-hover =
     { $time }
@@ -210,4 +214,8 @@ strip-days = { $count ->
 strip-hours = { $count ->
         [one] 1 hour
        *[other] { $count } hours
+    }
+strip-minutes = { $count ->
+        [one] 1 minute
+       *[other] { $count } minutes
     }
