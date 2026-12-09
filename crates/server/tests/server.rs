@@ -349,7 +349,7 @@ fn link_の設定を書けば_起きた時の行に_列の_id_が出て_url_は�
     )]);
     assert!(
         server.line.ends_with(
-            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=actor,key sources=-"
+            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=key,actor sources=-"
         ),
         "{}",
         server.line

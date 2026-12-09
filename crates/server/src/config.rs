@@ -6,7 +6,7 @@
 //! | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（要る） |
 //! | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL | 無い（解説を出さない） |
 //! | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書く | 無い（`term` を書かない） |
-//! | `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書く（名の無い印には出さない）。形が違えば起きない | 無い（`links` を書かない） |
+//! | `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書く（置き字の値が名の無い印「（無し）」なら出さない）。形が違えば起きない | 無い（`links` を書かない） |
 //! | `HEXASCOPE_SOURCES` | 外のデータソース（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（データソースは castlist だけ） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。

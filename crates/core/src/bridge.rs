@@ -51,13 +51,18 @@ pub type CastlistLinks = Vec<(String, Vec<Link>)>;
 /// 書く（castlist が自分で frame を返す日に、castlist へ移す）。hexascope は行き先を知らない: 型も名も設定の値のまま。
 /// 書き違いに起きる時に気づくため、受け渡しの芯が捨てる形（項の形が悪い・5 つ目から）は捨てずに誤りにし、列の id は使用量・出来事・仕事の
 /// frame の列の id のどれかだけ、置き字の列は、その列を持つどの表でも字か整数の列だけを受ける。`except` は 15 まで（翻訳が名の無い印
-/// [`NO_NAME`] を足すので、受け渡しの上限 16 に収める）。並びは列の id の順。
+/// [`NO_NAME`] を足すので、受け渡しの上限 16 に収める）。設定は人が 1 か所で書く物なので、受け渡しの芯より狭く読む: 項の知らない鍵・
+/// 同じ列の id の 2 度書き・空の並びも誤り。並びは書いた順。
 pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| format!("JSON として読めない（{e}）"))?;
-    let serde_json::Value::Object(map) = value else {
+    if !text.trim_start().starts_with('{') {
         return Err("列の id を鍵にした JSON の object で書く".to_owned());
-    };
+    }
+    let Entries(map) =
+        serde_json::from_str(text).map_err(|e| format!("JSON として読めない（{e}）"))?;
+    let mut seen = std::collections::HashSet::new();
+    if let Some((column, _)) = map.iter().find(|(column, _)| !seen.insert(column.clone())) {
+        return Err(format!("列 {column} を 2 度書いている（1 つにまとめる）"));
+    }
     let tables = [fields(), event_fields(), work_fields()];
     let mut out = Vec::with_capacity(map.len());
     for (column, items) in map {
@@ -73,12 +78,18 @@ pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
         let serde_json::Value::Array(items) = items else {
             return Err(format!("{column} の値を links の項の配列で書く"));
         };
-        if items.len() > MAX_LINKS {
-            return Err(format!("{column} の link は {MAX_LINKS} つまで"));
+        if items.is_empty() || items.len() > MAX_LINKS {
+            return Err(format!("{column} の link は 1 つから {MAX_LINKS} つまで"));
         }
         let mut links = Vec::with_capacity(items.len());
         for (i, item) in items.iter().enumerate() {
             let n = i + 1;
+            // 設定は人が 1 か所で書く物なので、受け渡しの芯が読み飛ばす知らない鍵（綴りの誤り）も誤りにする。
+            if let Some(word) = unknown_key(item) {
+                return Err(format!(
+                    "{column} の {n} つ目の項に知らない鍵 {word} がある（項は url・label・except、label は ja・en）"
+                ));
+            }
             let link = crate::frame::link(item).ok_or_else(|| {
                 format!(
                     "{column} の {n} つ目の項が links の形でない（url は小文字の http(s) の絶対 URL で、置き字 {{列の id}} は path・query・fragment にだけ置く。label は ja・en の字、except は字の配列）"
@@ -109,8 +120,51 @@ pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
     Ok(out)
 }
 
+/// 設定の値の頭の object を、鍵の重なりも見えるように、書いた順の (鍵, 値) の並びで読む（serde_json の object は、重なった鍵の
+/// 後の方だけを残す）。
+struct Entries(Vec<(String, serde_json::Value)>);
+
+impl<'de> serde::Deserialize<'de> for Entries {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = Entries;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("列の id を鍵にした object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Entries, A::Error> {
+                let mut out = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    out.push(entry);
+                }
+                Ok(Entries(out))
+            }
+        }
+        deserializer.deserialize_map(Visit)
+    }
+}
+
+/// 設定の link の項の、知らない鍵（項は `url`・`label`・`except`、`label` は `ja`・`en`）。無ければ無い。
+fn unknown_key(item: &serde_json::Value) -> Option<String> {
+    let item = item.as_object()?;
+    if let Some(word) = item
+        .keys()
+        .find(|k| !matches!(k.as_str(), "url" | "label" | "except"))
+    {
+        return Some(word.clone());
+    }
+    let label = item.get("label")?.as_object()?;
+    label
+        .keys()
+        .find(|k| !matches!(k.as_str(), "ja" | "en"))
+        .map(|k| format!("label.{k}"))
+}
+
 /// castlist の frame の列に、設定の link（[`parse_castlist_links`]）を書く（列の id で引くので、どの表の frame にも当てられる）。
-/// 名の無い印 [`NO_NAME`]（課題のラベルの無い行の「（無し）」など）には link を出さないよう、各項の `except` に足す（設定に書いた
+/// 置き字の値が名の無い印 [`NO_NAME`]（課題のラベルの無い行の「（無し）」など）なら link を出さないよう、各項の `except` に足す（設定に書いた
 /// `except` の並びの後ろに。同じ字は 2 度足さない）。画面と芯の一般の所は、この設定を知らない（列の `links` を読むだけ）。
 pub fn castlist_links(frame: &mut Frame, links: &[(String, Vec<Link>)]) {
     for (column, items) in links {
@@ -1006,7 +1060,7 @@ mod tests {
         assert_eq!(links[0].1[0].label.ja.as_deref(), Some("課題の記録"));
         // アクターの名の欄に、隠した id の列を置き字にした型も受ける（使用量・出来事・仕事のどの表にも actorId が在る）。
         let links = parse_castlist_links(
-            r#"{"actor": [{"url": "https://tracker.example/people/{actorId}"}], "key": []}"#,
+            r#"{"actor": [{"url": "https://tracker.example/people/{actorId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -1050,6 +1104,19 @@ mod tests {
                 "cost",
             ),
             (&format!(r#"{{"key": [{}]}}"#, five.join(",")), "4"),
+            (r#"{"key": []}"#, "1 つから"),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}"}], "key": [{"url": "https://tracker.example/b/{key}"}]}"#,
+                "2 度",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}", "exept": ["-"]}]}"#,
+                "exept",
+            ),
+            (
+                r#"{"key": [{"url": "https://tracker.example/{key}", "label": {"jp": "名"}}]}"#,
+                "label.jp",
+            ),
             (
                 &format!(
                     r#"{{"key": [{{"url": "https://tracker.example/{{key}}", "except": [{}]}}]}}"#,
