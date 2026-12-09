@@ -2468,7 +2468,7 @@ pub(crate) fn term_link(
 
 /// 右の盤の欄の値の下の、値からの link（列の `links` の型に点 `i` の値を埋めた物。[`View::links`]）と、開く前に見せる host。
 /// 見える字は link の名（無ければ「開く」）に ↗。押すと、用語集の link と同じく URL を積み、入口が新しい tab で開く
-/// （画面は先を読まない）。読み上げの名には欄の名と link の名を入れる（link がいくつもあっても見分けられるように）。
+/// （画面は先を読まない）。読み上げの名には欄の名と link の名を入れる（link がいくつもあっても見分けられるように。名の無い link は host を入れる）。
 pub(crate) fn value_links(ui: &mut egui::Ui, view: &View, column: usize, i: usize) {
     for (link, url) in view.links(column, i) {
         let dim = i18n::label(view, column);
@@ -2482,7 +2482,10 @@ pub(crate) fn value_links(ui: &mut egui::Ui, view: &View, column: usize, i: usiz
             ),
             None => (
                 t("link-open"),
-                t_args("link-open-unnamed-for", &[("dim", dim.into())]),
+                t_args(
+                    "link-open-unnamed-for",
+                    &[("dim", dim.into()), ("host", link.host.clone().into())],
+                ),
             ),
         };
         let shown = ui.add(egui::Link::new(RichText::new(text).size(11.5)));

@@ -5217,7 +5217,12 @@ fn 名の無い_link_は_読み上げの名に欄の名を入れる() {
     let mut harness = space(with_link(answer(sample()), "key", LINK_URL, None));
     let at = spot(&harness, 2);
     click_at(&mut harness, at);
-    assert_eq!(harness.query_all_by_label("課題 の link を開く").count(), 1);
+    assert_eq!(
+        harness
+            .query_all_by_label("課題 の link（tracker.example）を開く")
+            .count(),
+        1
+    );
 }
 
 #[test]

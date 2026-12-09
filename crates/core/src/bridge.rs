@@ -50,7 +50,7 @@ pub type CastlistLinks = Vec<(String, Vec<Link>)>;
 /// castlist はまだ frame を返さないので、castlist の列の link の型は、用語集の URL と同じく hexascope を起こす行の設定から、この翻訳が
 /// 書く（castlist が自分で frame を返す日に、castlist へ移す）。hexascope は行き先を知らない: 型も名も設定の値のまま。
 /// 書き違いに起きる時に気づくため、受け渡しの芯が捨てる形（項の形が悪い・5 つ目から）は捨てずに誤りにし、列の id は使用量・出来事・仕事の
-/// frame の列の id のどれかだけ、置き字の列は、その列を持つどの表でも字か整数の列だけを受ける。`except` は 15 まで（翻訳が名の無い印
+/// frame の列の id のどれかだけ、置き字の列は、その列を持つどの表でも名の欄（dimension）の字か整数の列だけを受ける。`except` は 15 まで（翻訳が名の無い印
 /// [`NO_NAME`] を足すので、受け渡しの上限 16 に収める）。設定は人が 1 か所で書く物なので、受け渡しの芯より狭く読む: 項の知らない鍵・
 /// 同じ列の id の 2 度書き・空の並びも誤り。並びは書いた順。
 pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
@@ -104,12 +104,14 @@ pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
             for name in link.slots() {
                 let fits = having.iter().all(|table| {
                     table.iter().any(|f| {
-                        f.name == name && matches!(f.kind, FieldType::String | FieldType::Integer)
+                        f.name == name
+                            && f.role == Role::Dimension
+                            && matches!(f.kind, FieldType::String | FieldType::Integer)
                     })
                 });
                 if !fits {
                     return Err(format!(
-                        "{column} の {n} つ目の項の置き字 {name} が、{column} を持つ表の字か整数の列でない"
+                        "{column} の {n} つ目の項の置き字 {name} が、{column} を持つ表の名の欄の字か整数の列でない"
                     ));
                 }
             }
