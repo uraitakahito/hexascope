@@ -8,6 +8,7 @@
 //! | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書く | 無い（`term` を書かない） |
 //! | `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書く（置き字の値が名の無い印「（無し）」なら出さない）。形が違えば起きない | 無い（`links` を書かない） |
 //! | `HEXASCOPE_SOURCES` | 外のデータソース（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（データソースは castlist だけ） |
+//! | `HEXASCOPE_SOURCE_HOSTS` | 外のデータソースに送る `Host` の字。`名=<host>[:<port>]` を `,` で並べる（名は `HEXASCOPE_SOURCES` に在る物） | 無い（どのデータソースにも、聞く先の `<host>:<port>` のまま送る） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。
 //!
@@ -19,6 +20,8 @@
 //! （`https` の `:443`・`http` の `:80`）・path の `.`・`..`・空の段（`//`）も受けない（受けると、画面の比べと CSP が黙って合わない）。
 //! 外のデータソースの聞く先は、server だけが読む先（画面は読まず、CSP にも書かない）。castlist と同じ `http://<host>:<port>` に、
 //! 道（英数字と `/`・`-`・`_`・`.`・`~`。段に `.`・`..`・空（`//`）は置かない）を付けてよい形だけを受ける。
+//! 送る `Host` は、書かなければ聞く先の `<host>:<port>`。`Host` で名を確かめる先（castlist の写しの frame の口など）には、
+//! `HEXASCOPE_SOURCE_HOSTS` で、その先が受ける字（例 `127.0.0.1`）を書く（castlist の翻訳が `Host: 127.0.0.1` で送るのと同じ考え）。
 
 /// 待ち受ける所の既定（container の中）。
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -47,10 +50,12 @@ pub const CASTLIST_SOURCE: &str = "castlist";
 pub struct Source {
     /// 名（英小文字・数字・`-`。英小文字か数字で始まる。frame の `source.name` と同じ決まり）。
     pub name: String,
-    /// つなぐ先で、送る `Host` の字（`<host>:<port>`）。
+    /// つなぐ先（`<host>:<port>`）。
     pub authority: String,
     /// 聞く道（`/` で始まる。書かなければ `/`）。
     pub path: String,
+    /// 送る `Host` の字（`HEXASCOPE_SOURCE_HOSTS`。書かなければ [`Source::authority`] と同じ）。
+    pub host: String,
 }
 
 impl Source {
@@ -95,10 +100,16 @@ impl Settings {
             agent_docs,
             castlist_glossary,
             castlist_links,
-            sources: get("HEXASCOPE_SOURCES")
-                .map(|value| parse_sources(&value))
-                .transpose()?
-                .unwrap_or_default(),
+            sources: {
+                let mut sources = get("HEXASCOPE_SOURCES")
+                    .map(|value| parse_sources(&value))
+                    .transpose()?
+                    .unwrap_or_default();
+                if let Some(value) = get("HEXASCOPE_SOURCE_HOSTS") {
+                    apply_source_hosts(&mut sources, &value)?;
+                }
+                sources
+            },
         })
     }
 }
@@ -211,11 +222,52 @@ fn parse_sources(value: &str) -> Result<Vec<Source>, String> {
         })?;
         sources.push(Source {
             name: name.to_owned(),
+            host: authority.clone(),
             authority,
             path,
         });
     }
     Ok(sources)
+}
+
+/// 外のデータソースに送る `Host` の字（`名=<host>[:<port>]` を `,` で並べた字）を読み、名の合うデータソースの [`Source::host`] に書く。
+/// 名は `HEXASCOPE_SOURCES` に在る物だけで、重ならない。host は英数字と `.`・`-`、port は書かなくてよく、書くなら 1〜65535。
+/// 形が違えば、訳（`HEXASCOPE_SOURCE_HOSTS` の名から始まる）。
+fn apply_source_hosts(sources: &mut [Source], value: &str) -> Result<(), String> {
+    const NAME: &str = "HEXASCOPE_SOURCE_HOSTS";
+    let mut seen: Vec<&str> = Vec::new();
+    for item in value.split(',') {
+        let (name, host) = item
+            .split_once('=')
+            .filter(|(name, host)| !name.is_empty() && !host.is_empty())
+            .ok_or_else(|| format!("{NAME} は 名=<host>[:<port>] を , で並べた形（{item}）"))?;
+        if seen.contains(&name) {
+            return Err(format!("{NAME} の名 {name} が 2 度ある"));
+        }
+        seen.push(name);
+        let source = sources
+            .iter_mut()
+            .find(|source| source.name == name)
+            .ok_or_else(|| format!("{NAME} の名 {name} は、HEXASCOPE_SOURCES に無い"))?;
+        if !host_or_host_port(host) {
+            return Err(format!(
+                "{NAME} の {name} は <host>[:<port>] の形で、host は英数字と . - だけ、port は 1〜65535（{host}）"
+            ));
+        }
+        source.host = host.to_owned();
+    }
+    Ok(())
+}
+
+/// `<host>` か `<host>:<port>` の形か（host は英数字と `.`・`-`、port は 1〜65535）。
+fn host_or_host_port(value: &str) -> bool {
+    if value.contains(':') {
+        return host_port(value);
+    }
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
 }
 
 /// 外のデータソースの聞く先 `http://<host>:<port>[/<path>]` を、つなぐ先（`<host>:<port>`）と道（無ければ `/`）に分ける。
@@ -482,6 +534,7 @@ mod tests {
             name: name.to_owned(),
             authority: authority.to_owned(),
             path: path.to_owned(),
+            host: authority.to_owned(),
         }
     }
 
@@ -624,5 +677,86 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(settings, read(&[CASTLIST]).unwrap());
+    }
+
+    #[test]
+    fn 送る_host_は_書かなければ聞く先のままで_書けば名の合うデータソースだけに当たる() {
+        const SOURCES: (&str, &str) = (
+            "HEXASCOPE_SOURCES",
+            "a=http://castlist.box:8080/api/frames/x,b=http://h:2",
+        );
+        let settings = read(&[CASTLIST, SOURCES]).unwrap();
+        assert_eq!(settings.sources[0].host, "castlist.box:8080");
+        assert_eq!(settings.sources[1].host, "h:2");
+        // 空の値は、無いのと同じ。
+        let settings = read(&[CASTLIST, SOURCES, ("HEXASCOPE_SOURCE_HOSTS", "")]).unwrap();
+        assert_eq!(settings.sources[0].host, "castlist.box:8080");
+        let settings =
+            read(&[CASTLIST, SOURCES, ("HEXASCOPE_SOURCE_HOSTS", "a=127.0.0.1")]).unwrap();
+        assert_eq!(settings.sources[0].host, "127.0.0.1");
+        // つなぐ先は替えない。
+        assert_eq!(settings.sources[0].authority, "castlist.box:8080");
+        assert_eq!(
+            settings.sources[0].url(),
+            "http://castlist.box:8080/api/frames/x"
+        );
+        assert_eq!(settings.sources[1].host, "h:2");
+        let settings = read(&[
+            CASTLIST,
+            SOURCES,
+            ("HEXASCOPE_SOURCE_HOSTS", "b=localhost:65535,a=Other-1.box"),
+        ])
+        .unwrap();
+        assert_eq!(settings.sources[0].host, "Other-1.box");
+        assert_eq!(settings.sources[1].host, "localhost:65535");
+    }
+
+    #[test]
+    fn 送る_host_の形が違えば_訳を書いて断る() {
+        const SOURCES: (&str, &str) = ("HEXASCOPE_SOURCES", "a=http://h:1,b=http://h:2");
+        let refused = |value: &str| {
+            read(&[CASTLIST, SOURCES, ("HEXASCOPE_SOURCE_HOSTS", value)]).unwrap_err()
+        };
+        for (value, item) in [
+            ("a", "a"),
+            ("=h", "=h"),
+            ("a=", "a="),
+            ("a=h,", ""),
+            (",", ""),
+        ] {
+            assert_eq!(
+                refused(value),
+                format!("HEXASCOPE_SOURCE_HOSTS は 名=<host>[:<port>] を , で並べた形（{item}）"),
+                "{value}"
+            );
+        }
+        assert_eq!(
+            refused("a=h,a=g"),
+            "HEXASCOPE_SOURCE_HOSTS の名 a が 2 度ある"
+        );
+        assert_eq!(
+            refused("c=h"),
+            "HEXASCOPE_SOURCE_HOSTS の名 c は、HEXASCOPE_SOURCES に無い"
+        );
+        assert_eq!(
+            refused("castlist=127.0.0.1"),
+            "HEXASCOPE_SOURCE_HOSTS の名 castlist は、HEXASCOPE_SOURCES に無い"
+        );
+        for host in [
+            "h:0", "h:65536", "h:", ":1", "h:x", "h h", "h/x", "u@h", "h_1", "名",
+        ] {
+            assert_eq!(
+                refused(&format!("a={host}")),
+                format!(
+                    "HEXASCOPE_SOURCE_HOSTS の a は <host>[:<port>] の形で、host は英数字と . - だけ、port は 1〜65535（{host}）"
+                ),
+                "{host}"
+            );
+        }
+        // データソースが無ければ、どの名も無い。
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_SOURCE_HOSTS", "a=h")]).unwrap_err(),
+            "HEXASCOPE_SOURCE_HOSTS の名 a は、HEXASCOPE_SOURCES に無い"
+        );
     }
 }

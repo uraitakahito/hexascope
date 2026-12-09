@@ -41,6 +41,7 @@ cargo test --locked --release -p hexascope --test rows_memory -- --ignored --noc
 | `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具の URL。`http(s)://<host>[:<port>]` の形だけ（scheme は小文字、host は小文字・数字・`.`・`-`、port は 1〜65535 の数。path・`/` の終わり・`?`・`#`・利用者の名は受けない）。castlist の翻訳が、使用量の表と出来事の表の frame の、`bridge.rs` の表 `CASTLIST_TERMS`（列の id → 用語集の項）の列に `term` = `<URL>/glossary/<項>` を書く。画面と芯の一般の所は、この表も設定も知らない | 無い（`term` を書かない） |
 | `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link。列の id → 受け渡しの `links` の項（`url`・`label`・`except`）の配列、の JSON の object（例 `{"key":[{"url":"https://tracker.example/tasks/{key}","label":{"ja":"課題の記録"}}]}`）。列の id は使用量・出来事・仕事の列の id、置き字はその列を持つどの表でも名の欄の字か整数の列、項は 1 つから 4 つまで・`except` は 15 まで、形の悪い項・知らない鍵・同じ列の id の 2 度書きは誤り（受け渡しの芯は捨てるが、設定は書き違いに気づくため起きない）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書き、`except` に名の無い印「（無し）」を足す（置き字の値が「（無し）」なら出さない） | 無い（`links` を書かない） |
 | `HEXASCOPE_SOURCES` | 外のデータソースの一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（名は英小文字・数字・`-` で、英小文字か数字で始まり、重ならず、`castlist` でない。道は無くてよく、英数字と `/`・`-`・`_`・`.`・`~` だけで、段に `.`・`..`・空（`//`）が無い。`https://`・`?`・`#`・利用者の名は受けない）。server だけが読み、画面にも CSP にも出さない | 無い（データソースは castlist だけ） |
+| `HEXASCOPE_SOURCE_HOSTS` | 外のデータソースに送る `Host` の字。`名=<host>[:<port>]` を `,` で並べる（名は `HEXASCOPE_SOURCES` に在り、重ならない。host は英数字と `.`・`-`、port は無くてよく、書くなら 1〜65535） | 無い（聞く先の `<host>:<port>` のまま送る） |
 
 ## 置き場所
 

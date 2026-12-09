@@ -427,6 +427,30 @@ async fn データソースには_host_を聞く先の_host_のまま送り_brow
 }
 
 #[tokio::test]
+async fn 送る_host_を書いたデータソースには_その字で送り_つなぐ先は聞く先のまま() {
+    let fake = source(minimal).await;
+    // castlist の写しの frame の口のように、Host で名を確かめる先には、受ける字（127.0.0.1）を書く。
+    let settings = Settings::read(|name| match name {
+        "HEXASCOPE_CASTLIST_URL" => Some("http://127.0.0.1:9".to_owned()),
+        "HEXASCOPE_SOURCES" => Some(format!(
+            "{NAME}=http://localhost:{}{PATH}",
+            fake.addr.port()
+        )),
+        "HEXASCOPE_SOURCE_HOSTS" => Some(format!("{NAME}=127.0.0.1")),
+        _ => None,
+    })
+    .unwrap();
+    let app = hexascope::app_with(&settings, Config::default());
+    let (status, _, body) = send(&app, get(&frame(NAME))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, MINIMAL);
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].header("host"), Some("127.0.0.1"));
+    assert_eq!(seen[0].header("accept"), Some("application/json"));
+}
+
+#[tokio::test]
 async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じで_外のデータソースには聞かない() {
     let castlist =
         Fake::start(usage_routes(Ledger::new(vec![row_at("u-1", "2026-12-02T00:00:00Z")])).0).await;

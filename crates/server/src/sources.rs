@@ -4,7 +4,7 @@
 //! [`Frame::parse`] で確かめてから、字を変えずに画面に返す。何も覚えない（控えも cache も持たない）。
 //!
 //! 守り（castlist の翻訳と同じ考え方）:
-//! - `GET` だけを送る。送る header は `Host`（聞く先の `<host>:<port>` のまま。`127.0.0.1` に替えるのは castlist の翻訳だけ）と
+//! - `GET` だけを送る。送る header は `Host`（設定 `HEXASCOPE_SOURCE_HOSTS` に書いた字。書かなければ聞く先の `<host>:<port>` のまま）と
 //!   `Accept` だけで、browser から来た header は何も渡さない。移した先（3xx）へは、ついて行かない。接続は使い回さない。
 //! - 読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）に期限（[`crate::SOURCE_BUDGET`]）を置く。期限は問いを受けた時から
 //!   数え、読む内に過ぎれば 502、並ぶ内に過ぎれば 503（読む順は先に並んだ物から空くので、ふつうは読み始めてから 502 になる）。
@@ -249,7 +249,7 @@ impl Upstream {
         // 接続を動かす task。読み終えた・期限が来た（この future が捨てられた）時に、落として接続を閉じる。
         let _connection = Abort(tokio::spawn(connection));
         let request = Request::get(target)
-            .header(header::HOST, self.source.authority.as_str())
+            .header(header::HOST, self.source.host.as_str())
             .header(header::ACCEPT, "application/json")
             .body(Empty::<Bytes>::new())
             .expect("確かめた字だけで組む");
