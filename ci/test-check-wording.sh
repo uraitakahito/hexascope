@@ -21,7 +21,7 @@ expect_hit() {
 
 # bad-locale.ftl は、画面の訳の file（crates/app/locales）の英語の字の例。
 for name in bad-wording.md bad-home.md bad-label.md bad-usage.md bad-locale.ftl bad-source.md bad-source-locale.ftl bad-actor.md \
-  bad-destination-task.md bad-destination-actor.md bad-destination-label.ftl; do
+  bad-destination-task.md bad-destination-actor.md bad-destination-graph.md bad-destination-label.ftl; do
   expect_hit "$here/testdata/$name"
 done
 
@@ -53,4 +53,4 @@ status=0
 "$here/check-wording.sh" "$tmp/nothing-here" >/dev/null 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "見る file が無いのに exit 1 でない（${status}）"
 
-echo "ok: 字の見張りは、悪い例 11 個と空白のある path を当て、当たらない file と CHANGELOG.md の「源」「席」・行き先の path を通す"
+echo "ok: 字の見張りは、悪い例 12 個と空白のある path を当て、当たらない file と CHANGELOG.md の「源」「席」・行き先の path を通す"

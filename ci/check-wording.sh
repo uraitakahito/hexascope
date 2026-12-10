@@ -10,7 +10,7 @@
 # castlist のアクター（roster が名を付けた Claude Code 1 つ）は「アクター」（前の呼び方の「席」は書かない。castlist・callboard と同じ。t-65wy）。
 # CHANGELOG.md は、出した版の節に前の呼び方「源」「席」が残る（出した版の記録は書き替えない）ので、「源」「席」だけは見ない。
 # 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源・席・値からの link の行き先（/messages/tasks・/actors/・
-# 「メッセージの記録」。源と席と行き先は CHANGELOG.md のほか）
+# /graph/network・「メッセージの記録」。源と席と行き先は CHANGELOG.md のほか）
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
 # crates/app/src・crates/app/locales・crates/server/web-src・e2e/tests）
@@ -68,9 +68,9 @@ fi
 # 前に外した link の path が残るので見ない（出した版の記録は書き替えない）。
 if [ "${#source_files[@]}" -gt 0 ]; then
   status=0
-  grep -HnE '/messages/tasks|/actors/|メッセージの記録' "${source_files[@]}" >&2 || status=$?
+  grep -HnE '/messages/tasks|/actors/|/graph/network|メッセージの記録' "${source_files[@]}" >&2 || status=$?
   if [ "$status" -eq 0 ]; then
-    echo "NG: 公開する字に、値からの link の行き先（/messages/tasks・/actors/ の path か、その link の名「メッセージの記録」）がある（上の行）。行き先は hexascope の外（起こす行の設定 HEXASCOPE_CASTLIST_LINKS の値）にだけ書き、本と試験の例は tracker.example のような行き先でない host で書く" >&2
+    echo "NG: 公開する字に、値からの link の行き先（/messages/tasks・/actors/・/graph/network の path か、その link の名「メッセージの記録」）がある（上の行）。行き先は hexascope の外（起こす行の設定 HEXASCOPE_CASTLIST_LINKS の値）にだけ書き、本と試験の例は tracker.example のような行き先でない host で書く" >&2
     exit 1
   fi
   if [ "$status" -ne 1 ]; then
