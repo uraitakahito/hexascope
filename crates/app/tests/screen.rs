@@ -4180,16 +4180,39 @@ fn データソースの下に_1_点が何を束ねた物かを出す() {
         unit_line(&harness),
         ["1 点 = モデル・アクター・agent type ごとの 10 分（UTC）"]
     );
-    // 鍵も時刻の枠も無い frame。
+    // 英語は、鍵の名を「, 」でつなぐ。
+    let mut en = App::starting("").with_lang(Lang::En);
+    assert!(en.poll(NOW).is_some());
+    en.loaded(&answer(sample()));
+    let en = crate::harness(en);
+    assert_eq!(
+        unit_line(&en),
+        ["1 point = 10 minutes (UTC) per Model, Actor, Agent type"]
+    );
+    // 隠した鍵の列（hostId）に見せる列が結べなくても、鍵が在ることは落とさない（label が無ければ「隠した鍵」。隠した列の名は出さない）。
     let harness = framed("", &hosts(), Lang::Ja);
+    assert_eq!(unit_line(&harness), ["1 点 = 隠した鍵 ごと"]);
+    let labeled = with_host_id(|f| f["label"] = json!({"ja": "ホストの id", "en": "Host id"}));
+    let harness = framed("", &labeled, Lang::Ja);
+    assert_eq!(unit_line(&harness), ["1 点 = ホストの id ごと"]);
+    // 鍵も時刻の枠も無い frame。
+    let keyless = with_host_id(|f| f["key"] = json!(false));
+    let harness = framed("", &keyless, Lang::Ja);
     assert_eq!(unit_line(&harness), ["1 点 = 1 行"]);
-    let harness = framed("", &hosts(), Lang::En);
+    let harness = framed("", &keyless, Lang::En);
     assert_eq!(unit_line(&harness), ["1 point = 1 row"]);
 }
 
-/// 左の盤の「1 点 = 」「1 point = 」で始まる字。
+/// [`hosts`] の隠した鍵の列（`hostId`）を `edit` で変えた frame。
+fn with_host_id(edit: impl FnOnce(&mut Value)) -> String {
+    let mut frame: Value = serde_json::from_str(&hosts()).unwrap();
+    edit(&mut frame["fields"][1]);
+    frame.to_string()
+}
+
+/// 左の盤の「1 点 = 」「1 point = 」で始まる字（折り返した行の、頭だけの字は除く）。
 fn unit_line(harness: &Harness<'_, App>) -> Vec<String> {
-    harness
+    let lines: Vec<String> = harness
         .query_all_by(|_| true)
         .filter_map(|node| {
             node.accesskit_node()
@@ -4202,7 +4225,16 @@ fn unit_line(harness: &Harness<'_, App>) -> Vec<String> {
                 lines.push(line);
             }
             lines
+        });
+    lines
+        .iter()
+        .filter(|line| {
+            !lines
+                .iter()
+                .any(|l| l != *line && l.starts_with(line.as_str()))
         })
+        .cloned()
+        .collect()
 }
 
 #[test]

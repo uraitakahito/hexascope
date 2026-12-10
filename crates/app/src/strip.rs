@@ -298,14 +298,19 @@ impl Lane {
 
 /// 棒の幅の字（`10 分`・`1 時間`・`3 時間`・`1 日`）。
 pub(crate) fn width_text(ms: i64) -> String {
-    const MINUTE: i64 = 60_000;
+    const SECOND: i64 = 1_000;
+    const MINUTE: i64 = 60 * SECOND;
     const HOUR: i64 = 60 * MINUTE;
     if ms % (24 * HOUR) == 0 {
         t_args("strip-days", &[("count", (ms / (24 * HOUR)).into())])
     } else if ms % HOUR == 0 {
         t_args("strip-hours", &[("count", (ms / HOUR).into())])
-    } else {
+    } else if ms % MINUTE == 0 {
         t_args("strip-minutes", &[("count", (ms / MINUTE).into())])
+    } else if ms % SECOND == 0 {
+        t_args("strip-seconds", &[("count", (ms / SECOND).into())])
+    } else {
+        t_args("strip-millis", &[("count", ms.into())])
     }
 }
 
@@ -320,5 +325,9 @@ mod tests {
         assert_eq!(width_text(hour), "1 時間");
         assert_eq!(width_text(3 * hour), "3 時間");
         assert_eq!(width_text(24 * hour), "1 日");
+        // データソースの枠は秒まで受ける（PT30S・PT90S）。分に割り切れなければ秒で、秒にも割り切れなければミリ秒で出す。
+        assert_eq!(width_text(30_000), "30 秒");
+        assert_eq!(width_text(90_000), "90 秒");
+        assert_eq!(width_text(1_500), "1500 ミリ秒");
     }
 }

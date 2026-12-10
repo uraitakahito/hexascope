@@ -7,11 +7,12 @@
 データソースの切り替えに frame の題を出し、前の名で開いた URL を今の名で読む版と、1 点が何を束ねた物かと、データソースが長い期間を断った訳を画面に出す版（t-wbzy）。castlist 4.0.0 が取り置きの間の frame の名を `castlist-cache` から `request-intervals` に替えたのに合わせるため。呼ぶ先の castlist の要る版（2.5.0 から。仕事の表は 3.1.0 から）・口（8080）・受け渡しの形（`hexascope/1`）は 0.28.0 と同じ。
 
 - **設定 `HEXASCOPE_SOURCE_ALIASES` を足した**（任意）: 外のデータソースの前の名。`前の名=今の名` を `,` で並べた字（例 `castlist-cache=request-intervals`）。今の名は `HEXASCOPE_SOURCES` に在る名だけ。前の名は、今あるデータソースの名と `castlist` に重ねられず、2 度書けない。形が違えば、訳を出して起きない。server は前の名を読み替えない（`/api/frame?source=<前の名>` は今までどおり 404 の `errors.source.unknown`）。
-- **`/api/sources` に `title` と `aliases` を足した**（どちらも任意）: 外のデータソースの項に、server が最後に読めた frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ。起こし直すと、また読めるまで無い）。答えの頭に、前の名から今の名への `aliases`（設定が無ければ書かない）。
+- **`/api/sources` に `title` と `aliases` を足した**（どちらも任意）: 外のデータソースの項に、server が最後に読めた、題の在る frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ。起こし直すと、また読めるまで無い）。答えの頭に、前の名から今の名への `aliases`（設定が無ければ書かない）。
 - **画面: 切り替えの button に題**: データソースの題を知れば（一覧の `title` か、読めた frame の `source.title`）、名でなく題を出し、名は指を乗せた時の吹き出しに出す。castlist は、読めた後は「AI の使用量」。`data-sources` の欄は今までどおり名。
 - **画面: 前の名の URL**: `#source=` が `aliases` の前の名なら、今の名のデータソースで開き、URL の `#source=` も今の名に書き替える（帯は出さない）。一覧にも `aliases` にも無い名は、今までどおり castlist で開き、帯に出す。
-- **画面: 1 点の単位**: 左の盤の点の種類の段の下に、1 点が何を束ねた物かを 1 行で出す。frame の時刻の列の幅（`bucketMs`）と鍵の列（`key`）だけから作る（例「1 点 = モデル・アクター・agent type ごとの 10 分（UTC）」。鍵が無ければ「1 点 = 10 分（UTC）」、どちらも無ければ「1 点 = 1 行」）。隠した鍵の列は、`entity` と同じ名の見せる列の名で出し（`actorId` → アクター）、その列が無ければ出さない。
-- **データソースが問いを断った時の訳**: 外のデータソースが 4xx を返したら、server は 502 の `errors.source.refused`（`values.n` に番号）を返す（今までは「届かない」と同じ扱い）。画面は「<名> が、この問いを断りました（<番号>）」と「長い期間を断るデータソースがあります。短い期間で読み直してください」を出す（castlist 4.0.0 の `request-intervals` などは、長い期間を 400 で断る）。
+- **画面: 1 点の単位**: 左の盤の点の種類の段の下に、1 点が何を束ねた物かを 1 行で出す。frame の時刻の列の幅（`bucketMs`）と鍵の列（`key`）だけから作る（例「1 点 = モデル・アクター・agent type ごとの 10 分（UTC）」。鍵が無ければ「1 点 = 10 分（UTC）」、どちらも無ければ「1 点 = 1 行」）。鍵の名は `・`（英語は `, `）でつなぐ。隠した鍵の列は、`entity` と同じ名の見せる列の名で出し（`actorId` → アクター）、その列が無ければ隠した列の `label` か「隠した鍵」で出す（鍵が在ることは落とさない）。
+- **データソースが問いを断った時の訳**: 外のデータソースが問いの中身を断る番号（400・413・414・422）を返したら、server は 502 の `errors.source.refused`（`values.n` に番号）を返す（今までは「届かない」と同じ扱い）。404・410・401・403・429 などのほかの 4xx は、短い期間では直らないので、今までどおり `errors.source.upstream`（「届きません」。設定の URL や守りを疑う）。画面は「<名> が、この問いを断りました（<番号>）」と「長い期間を断るデータソースがあります。短い期間で読み直してください」を出す（castlist 4.0.0 の `request-intervals` などは、長い期間を 400 で断る）。
+- **時の帯の棒の幅と 1 点の幅の字**: 分に割り切れない幅は秒（「30 秒」）、秒にも割り切れなければミリ秒で出す（今までは分に切り捨て、30 秒の枠が「0 分」と出た）。
 - **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.29.0`。本の「動かす」の「版を上げる」）。castlist を 4.0.0 にしたなら、`HEXASCOPE_SOURCES` の `castlist-cache=http://castlist.box:8080/api/frames/cache-gaps` を `request-intervals=http://castlist.box:8080/api/frames/request-intervals` に、`HEXASCOPE_SOURCE_HOSTS` の `castlist-cache=127.0.0.1` を `request-intervals=127.0.0.1` に替え、`-e HEXASCOPE_SOURCE_ALIASES=castlist-cache=request-intervals` を足す（前の URL で開いた画面が今の名で読む）。data が無いので、写しも移行も要らない。
 
 ## 0.28.0

@@ -637,7 +637,7 @@ async fn データソースの答えが_frame_として読めない_版が違う
         assert_eq!(fake.seen().len(), 1, "{what}");
     }
 
-    let failed: [(&str, Reply); 3] = [
+    let failed: [(&str, Reply); 6] = [
         ("500", || {
             json(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -653,6 +653,10 @@ async fn データソースの答えが_frame_として読めない_版が違う
                 .into_response()
         }),
         ("204", || StatusCode::NO_CONTENT.into_response()),
+        // 道が無い・守り・混みの 4xx は、短い期間では直らないので、断った訳を付けない。
+        ("404", || json(StatusCode::NOT_FOUND, MINIMAL)),
+        ("403", || StatusCode::FORBIDDEN.into_response()),
+        ("429", || StatusCode::TOO_MANY_REQUESTS.into_response()),
     ];
     for (what, reply) in failed {
         let fake = source(reply).await;
@@ -666,7 +670,7 @@ async fn データソースの答えが_frame_として読めない_版が違う
 }
 
 #[tokio::test]
-async fn データソースが_4xx_で断れば_断った_code_と状態の番号の_502_で_字は出さない() {
+async fn データソースが問いの中身を_4xx_で断れば_断った_code_と状態の番号の_502_で_字は出さない() {
     type Reply = fn() -> Response;
     let refused: [(u64, Reply); 3] = [
         (400, || {
@@ -675,7 +679,7 @@ async fn データソースが_4xx_で断れば_断った_code_と状態の番�
                 r#"{"message":"秘密の字: 期間は 31 日まで"}"#,
             )
         }),
-        (404, || json(StatusCode::NOT_FOUND, MINIMAL)),
+        (413, || StatusCode::PAYLOAD_TOO_LARGE.into_response()),
         (422, || StatusCode::UNPROCESSABLE_ENTITY.into_response()),
     ];
     for (code, reply) in refused {

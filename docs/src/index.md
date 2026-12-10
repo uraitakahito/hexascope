@@ -182,10 +182,10 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 設定 `HEXASCOPE_SOURCES` に書いたデータソース（受け渡しの frame をそのまま返す物。作り方は [データソースを作る](sources.md)、設定の書き方は [動かす](run.md) の「設定」）を、`GET /api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>[&table=<表の名>][&next=<頁の印>]` で中継する。`source` が無いか `castlist` なら、今までどおり castlist の翻訳（上の「`/api/frame`」）。
 
 - hexascope は、聞かれるたびにデータソースへ 1 度 `GET <データソースの道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま。設定 `HEXASCOPE_SOURCE_HOSTS` にそのデータソースの字があれば、その字）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
-- 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。行は覚えない（控えも cache も持たない）。覚えるのは、データソースごとに最後に読めた（問いと合った）frame の題 `source.title` だけで、下の「`/api/sources`」の `title` に出す（memory に持つだけで、起こし直すと消える）。
+- 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。行は覚えない（控えも cache も持たない）。覚えるのは、データソースごとに最後に読めた（問いと合った）、題の在る frame の題 `source.title` だけで（題の無い frame を読んでも前の題を消さない）、下の「`/api/sources`」の `title` に出す（memory に持つだけで、起こし直すと消える）。
 - 引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、castlist の翻訳と同じ 400 `ValidationException`。`table` が英小文字・数字・`-` の名でなければ 400。どちらもデータソースには聞かない。
 - 知らないデータソースの名は 404 `NotFound`（`code` は `errors.source.unknown`。データソースに聞かない）。設定 `HEXASCOPE_SOURCE_ALIASES` の前の名も、知らない名（server は前の名を今の名に読み替えない。読み替えるのは画面）。
-- データソースに聞けない時（つながらない・期限までに読み終えない・`200` と 4xx でない答え）は 502 `BadGateway`（`code` は `errors.source.upstream`）、データソースが 4xx（400〜499。404 も）で答えれば、問いを断ったとして 502（`errors.source.refused`。`values.n` はデータソースの答えた状態の番号。長い期間を断るデータソースがある）、答えが大きすぎれば 502（`errors.source.tooLarge`）、型が `application/json` でなければ 502（`errors.source.type`）、frame として読めなければ 502（`errors.source.invalid`）、問いと合わなければ 502（`errors.source.mismatch`）。訳は記録（stdout）に 1 行残し、答えにはデータソースの字（誤りの字・聞く先）を出さない。
+- データソースに聞けない時（つながらない・期限までに読み終えない・`200` でない答え。404・410・401・403・429 などの 4xx も）は 502 `BadGateway`（`code` は `errors.source.upstream`）、データソースが問いの中身を断る番号（400・413・414・422）で答えれば、問いを断ったとして 502（`errors.source.refused`。`values.n` はデータソースの答えた状態の番号。長い期間を断るデータソースがある。道が無い・守り・混みの 4xx は、短い期間では直らないので含めない）、答えが大きすぎれば 502（`errors.source.tooLarge`）、型が `application/json` でなければ 502（`errors.source.type`）、frame として読めなければ 502（`errors.source.invalid`）、問いと合わなければ 502（`errors.source.mismatch`）。訳は記録（stdout）に 1 行残し、答えにはデータソースの字（誤りの字・聞く先）を出さない。
 - 画面は、外のデータソースを直に読まない（読むのは server）。だから CSP は変わらない。
 
 | 上限 | 数 | 当たった時 |
@@ -216,7 +216,7 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 
 castlist（組み込みのデータソース。`kind` は `builtin`）が先で、外のデータソース（`external`）は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` はデータソースの表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist だけが持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目、仕事の表 `work` が 3 つ目）。外のデータソースの表は hexascope が知らないので書かない。
 
-外のデータソースの `title` は、server がそのデータソースから最後に読めた（問いと合った）frame の題（`source.title`。字の在る言語だけ）。まだ読めていないデータソースと、題の無い frame しか読めていないデータソースには書かない。memory に持つだけで、起こし直すと消える。castlist の項には書かない。画面は、切り替えの button に題を出す（[画面](ui.md) の「データソース」）。`aliases` は設定 `HEXASCOPE_SOURCE_ALIASES` の前の名から今の名への組（`{"前の名": "今の名", …}`）で、設定が無ければ書かない。server は前の名で中継しない（`/api/frame?source=<前の名>` は 404 `errors.source.unknown`）。画面が、入口の URL の `#source=<前の名>` を今の名で開く。
+外のデータソースの `title` は、server がそのデータソースから最後に読めた（問いと合った）、題の在る frame の題（`source.title`。字の在る言語だけ）。まだ読めていないデータソースと、題の無い frame しか読めていないデータソースには書かない。memory に持つだけで、起こし直すと消える。castlist の項には書かない。画面は、切り替えの button に題を出す（[画面](ui.md) の「データソース」）。`aliases` は設定 `HEXASCOPE_SOURCE_ALIASES` の前の名から今の名への組（`{"前の名": "今の名", …}`）で、設定が無ければ書かない。server は前の名で中継しない（`/api/frame?source=<前の名>` は 404 `errors.source.unknown`）。画面が、入口の URL の `#source=<前の名>` を今の名で開く。
 
 ## `/api/config`
 

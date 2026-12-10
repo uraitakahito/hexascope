@@ -225,30 +225,32 @@ fn point_unit(view: &View) -> String {
     let fields = view.fields();
     let mut keys: Vec<String> = Vec::new();
     for field in fields.iter().filter(|f| f.key) {
-        let shown = if field.hidden {
+        // 隠した鍵の列は、entity と同じ名の見せる列が在れば、その列の名で出す。無ければ、隠した列の label か「隠した鍵」で出す
+        // （鍵が在ることは落とさない。隠した列の名は出さない）。
+        let label = if field.hidden {
             let entity = field.entity.as_deref();
             match fields
                 .iter()
                 .find(|f| Some(f.name.as_str()) == entity && !f.hidden)
             {
-                Some(shown) => shown,
-                None => continue,
+                Some(shown) => i18n::field_label(shown),
+                None => i18n::pick(&field.label).unwrap_or_else(|| t("side-unit-hidden-key")),
             }
         } else {
-            field
+            i18n::field_label(field)
         };
-        let label = i18n::field_label(shown);
         if !keys.contains(&label) {
             keys.push(label);
         }
     }
     let bucket = view.bucket_ms().filter(|ms| *ms > 0).map(strip::width_text);
+    let keys = keys.join(&t("side-unit-join"));
     match (bucket, keys.is_empty()) {
         (Some(bucket), false) => t_args(
             "side-unit-keys-bucket",
-            &[("keys", keys.join("・").into()), ("bucket", bucket.into())],
+            &[("keys", keys.into()), ("bucket", bucket.into())],
         ),
-        (None, false) => t_args("side-unit-keys", &[("keys", keys.join("・").into())]),
+        (None, false) => t_args("side-unit-keys", &[("keys", keys.into())]),
         (Some(bucket), true) => t_args("side-unit-bucket", &[("bucket", bucket.into())]),
         (None, true) => t("side-unit-row"),
     }

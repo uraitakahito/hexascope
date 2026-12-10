@@ -338,8 +338,10 @@ impl Upstream {
                     .with_n((self.max_bytes / (1024 * 1024)) as u64),
             ),
             Fault::Type(_) => bad_gateway(&Text::new("errors.source.type")),
-            // 4xx は、届いたデータソースが問いを断った（長い期間を断るデータソースがある）。状態の番号だけを渡す（字は出さない）。
-            Fault::Status(status) if status.is_client_error() => {
+            // 問いの中身を断る番号（400・413・414・422）は、届いたデータソースが問いを断った（長い期間を断るデータソースがある）。
+            // 状態の番号だけを渡す（字は出さない）。404・410（道が無い。設定の URL が古い）・401・403（守り）・429（混み）などは、
+            // 短い期間では直らないので、聞けない（upstream）のまま。
+            Fault::Status(status) if refuses_query(*status) => {
                 bad_gateway(&Text::new("errors.source.refused").with_n(u64::from(status.as_u16())))
             }
             Fault::Http(_) | Fault::Status(_) | Fault::Slow => {
@@ -360,6 +362,17 @@ impl Upstream {
 
 fn bad_gateway(message: &Text) -> Response {
     reply(StatusCode::BAD_GATEWAY, "BadGateway", message)
+}
+
+/// 問いの中身（期間・引数・大きさ）を断る状態の番号か（400・413・414・422）。
+fn refuses_query(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_REQUEST
+            | StatusCode::PAYLOAD_TOO_LARGE
+            | StatusCode::URI_TOO_LONG
+            | StatusCode::UNPROCESSABLE_ENTITY
+    )
 }
 
 /// 落とすと、task を止める。

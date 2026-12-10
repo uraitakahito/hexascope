@@ -78,6 +78,8 @@ side-unit-keys-bucket = 1 point = { $bucket } (UTC) per { $keys }
 side-unit-keys = 1 point = per { $keys }
 side-unit-bucket = 1 point = { $bucket } (UTC)
 side-unit-row = 1 point = 1 row
+side-unit-join = {", "}
+side-unit-hidden-key = hidden key
 side-unmatched = Not joined
 side-unmatched-line = { $table }: rows without a key { $keyless } · keys without a partner { $partnerless } ({ $by })
 side-unmatched-sum = sum of { $field }
@@ -228,4 +230,12 @@ strip-hours = { $count ->
 strip-minutes = { $count ->
         [one] 1 minute
        *[other] { $count } minutes
+    }
+strip-seconds = { $count ->
+        [one] 1 second
+       *[other] { $count } seconds
+    }
+strip-millis = { $count ->
+        [one] 1 millisecond
+       *[other] { $count } milliseconds
     }

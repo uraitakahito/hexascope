@@ -2728,8 +2728,8 @@ mod tests {
                 .into_bytes()
         };
         assert_eq!(
-            read(502, &refused("404")).map(|f| f.rows()),
-            Err(Failure::SourceRefused(404))
+            read(502, &refused("400")).map(|f| f.rows()),
+            Err(Failure::SourceRefused(400))
         );
         for n in ["500", "399", "\"400\"", "70000"] {
             assert_eq!(

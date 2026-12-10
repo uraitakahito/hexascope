@@ -67,6 +67,8 @@ side-unit-keys-bucket = 1 点 = { $keys } ごとの { $bucket }（UTC）
 side-unit-keys = 1 点 = { $keys } ごと
 side-unit-bucket = 1 点 = { $bucket }（UTC）
 side-unit-row = 1 点 = 1 行
+side-unit-join = ・
+side-unit-hidden-key = 隠した鍵
 side-unmatched = 結べなかった物
 side-unmatched-line = { $table }: 鍵の無い行 { $keyless }・相手の無い鍵 { $partnerless }（{ $by }）
 side-unmatched-sum = { $field } の和
@@ -203,3 +205,5 @@ strip-bars-points = 棒: 点の数・1 本 { $width }
 strip-days = { $count } 日
 strip-hours = { $count } 時間
 strip-minutes = { $count } 分
+strip-seconds = { $count } 秒
+strip-millis = { $count } ミリ秒
