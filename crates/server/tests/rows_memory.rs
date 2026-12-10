@@ -56,7 +56,7 @@ fn row(n: usize) -> Value {
     let mut row = json!({
         // 送り手の id（roster の物に近い長さ）。
         "id": format!("usage:{}:{}:{t}:{n:08}:0123456789abcdef0123456789abcdef", session_id(n), ["main", "Explore"][n % 2]),
-        "actorId": session_id(n),
+        "sessionId": session_id(n),
         "model": model,
         "speed": "standard", "serviceTier": "standard",
         "fromAt": t, "toAt": t, "apiRequestCount": 12 + n % 7,
@@ -101,7 +101,7 @@ fn session(n: usize) -> Value {
 fn page(n: usize) -> String {
     let rows: Vec<Value> = (0..PER_PAGE).map(|i| row(n * PER_PAGE + i)).collect();
     let sessions: Vec<Value> = (0..SESSIONS).map(session).collect();
-    let mut page = json!({"asOf": "2026-11-29T00:00:00Z", "usage": rows, "actors": sessions});
+    let mut page = json!({"asOf": "2026-11-29T00:00:00Z", "usage": rows, "sessions": sessions});
     if n + 1 < PAGES {
         page["nextToken"] = json!(format!("p{}", n + 1));
     }

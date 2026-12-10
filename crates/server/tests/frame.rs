@@ -10,8 +10,8 @@ use axum::Router;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::routing::get as route;
 use common::castlist::{
-    BARE, Ledger, SE, TPM, as_of, error, row_at, token, usage_actor, usage_routes, usage_row,
-    without_costs,
+    BARE, Ledger, SE, TPM, as_of, error, fixed, row_at, token, usage_routes, usage_row,
+    usage_session, without_costs,
 };
 use common::{Fake, Stalled, get, json, nowhere, refused, send, settings, with_host};
 use hexascope::Config;
@@ -125,17 +125,17 @@ fn ledger() -> Ledger {
             json!({}),
         ),
     ])
-    .actors(vec![
+    .sessions(vec![
         // tpm.subject が在る時: tpm.key が在っても、subject を取る。
-        usage_actor(
+        usage_session(
             SE,
             "se.1",
             json!({"tpm.role": "software-engineer", "tpm.subject": "t-new", "tpm.key": "t-old", "tpm.compact-window": "200k", "project": "x"}),
         ),
         // tpm.subject が無い時: tpm.key。出し手の違うセッションが、同じ名を持つ（id で分ける）。
-        usage_actor(TPM, "se.1", json!({"tpm.role": "tpm", "tpm.key": "t-key"})),
+        usage_session(TPM, "se.1", json!({"tpm.role": "tpm", "tpm.key": "t-key"})),
         // どれも無い時。
-        usage_actor(BARE, "x.1", json!({"project": "x"})),
+        usage_session(BARE, "x.1", json!({"project": "x"})),
     ])
 }
 
@@ -745,6 +745,53 @@ fn bad_gateway(status: StatusCode, headers: &HeaderMap, body: &str, what: &str) 
 }
 
 #[tokio::test]
+async fn castlist_の答えに新しい名の_session_id_sessions_が無い_空なら_読めない答えとして_502() {
+    let day = frame(DAY.0, DAY.1);
+    let session = usage_session(SE, "se.1", json!({}));
+    let row = row_at("u-1", "2026-11-22T01:00:00Z");
+    let mut old = row.clone();
+    old["actorId"] = old.as_object_mut().unwrap().remove("sessionId").unwrap();
+    let mut empty = row.clone();
+    empty["sessionId"] = json!("");
+    let page = |usage: Value, sessions: Option<Value>| {
+        let mut body = json!({"asOf": as_of(0), "usage": usage});
+        if let Some(sessions) = sessions {
+            body["sessions"] = sessions;
+        }
+        body
+    };
+    let answers = [
+        // castlist 4.1.0 より前の答え（前の名だけ）。
+        (
+            "前の名だけ",
+            json!({"asOf": as_of(0), "usage": [old], "actors": [session]}),
+        ),
+        (
+            "行の sessionId が無い",
+            page(json!([old]), Some(json!([session]))),
+        ),
+        (
+            "行の sessionId が空",
+            page(json!([empty]), Some(json!([session]))),
+        ),
+        ("行が在るのに sessions が無い", page(json!([row]), None)),
+        (
+            "行が在るのに sessions が空",
+            page(json!([row]), Some(json!([]))),
+        ),
+    ];
+    for (what, body) in answers {
+        let fake = Fake::start(fixed("/api/usage", &body)).await;
+        let (status, headers, body) = send(&fake.app(), get(&day)).await;
+        bad_gateway(status, &headers, &body, what);
+    }
+    // 行が無ければ、sessions が空でも（無くても）読める。
+    let fake = Fake::start(fixed("/api/usage", &page(json!([]), None))).await;
+    let (_, _, got) = ok(&fake.app(), &day).await;
+    assert_eq!(got.rows(), 0);
+}
+
+#[tokio::test]
 async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答えない時は_502() {
     let day = frame(DAY.0, DAY.1);
     type Reply = fn() -> axum::response::Response;
@@ -1017,14 +1064,14 @@ fn typical(n: usize) -> Ledger {
         .iter()
         .enumerate()
         .map(|(i, id)| {
-            usage_actor(
+            usage_session(
                 id,
                 &format!("t-uh{i}-swe.1"),
                 json!({"tpm.role": "software-engineer", "tpm.subject": format!("t-uh{i}")}),
             )
         })
         .collect();
-    Ledger::new(rows).actors(sessions)
+    Ledger::new(rows).sessions(sessions)
 }
 
 /// 答えの大きさの見積もり（10 万行の上限を考えるため）。`--nocapture` で数を出す。

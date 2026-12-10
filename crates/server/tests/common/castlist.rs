@@ -24,9 +24,15 @@ pub const BARE: &str = "019a0000-0000-7000-8000-000000000009";
 
 /// 数の 1 行（Usage）。`agent` が在れば subagent の回。`to_at` は区間の終わりの時刻。`counts` は、既定の値に重ねる欄。
 /// 額の内訳の 5 つ（castlist 2.3.0 から）は、既定で 0 で在る（無い行は [`without_costs`] で作る）。
-pub fn usage_row(id: &str, actor: &str, agent: Option<&str>, to_at: &str, counts: Value) -> Value {
+pub fn usage_row(
+    id: &str,
+    session: &str,
+    agent: Option<&str>,
+    to_at: &str,
+    counts: Value,
+) -> Value {
     let mut row = json!({
-        "id": id, "actorId": actor, "model": "claude-opus-5-5", "speed": "standard", "serviceTier": "standard",
+        "id": id, "sessionId": session, "model": "claude-opus-5-5", "speed": "standard", "serviceTier": "standard",
         "fromAt": to_at, "toAt": to_at, "apiRequestCount": 1,
         "inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 30, "cacheWrite5mTokens": 0, "cacheWrite1hTokens": 40,
         "webSearchRequests": 0, "webFetchRequests": 0, "costMicroUsd": 0, "peakTotalInputTokens": 0,
@@ -65,17 +71,17 @@ pub fn row_at(id: &str, to_at: &str) -> Value {
 }
 
 /// 出来事の 1 行（EventRow。出来事の欄に、セッションの名を足した物）。`received_at` は castlist が受けた時刻。
-pub fn event_row(id: &str, actor: &str, name: &str, kind: &str, received_at: &str) -> Value {
+pub fn event_row(id: &str, session: &str, name: &str, kind: &str, received_at: &str) -> Value {
     json!({
-        "id": id, "actorId": actor, "actorName": name, "type": kind, "detail": {},
+        "id": id, "sessionId": session, "sessionName": name, "type": kind, "detail": {},
         "sentAt": received_at, "receivedAt": received_at, "clockSkew": false,
     })
 }
 
 /// 仕事の出来事の 1 行（Work）。`occurred_at` は起きた時刻。`more` は、種類ごとの欄（`verdict`・`round` など）。
-pub fn work_row(id: &str, actor: &str, kind: &str, occurred_at: &str, more: Value) -> Value {
+pub fn work_row(id: &str, session: &str, kind: &str, occurred_at: &str, more: Value) -> Value {
     let mut row = json!({
-        "id": id, "actorId": actor, "issuer": "tpm", "kind": kind, "occurredAt": occurred_at, "key": "t-ytmq",
+        "id": id, "sessionId": session, "issuer": "tpm", "kind": kind, "occurredAt": occurred_at, "key": "t-ytmq",
         "sentAt": occurred_at, "receivedAt": occurred_at, "clockSkew": false,
     });
     for (name, value) in more.as_object().expect("more は JSON の object") {
@@ -84,9 +90,21 @@ pub fn work_row(id: &str, actor: &str, kind: &str, occurred_at: &str, more: Valu
     row
 }
 
-/// 行に出てきたセッション（UsageActor・WorkActor）。
-pub fn usage_actor(id: &str, name: &str, labels: Value) -> Value {
+/// 行に出てきたセッション（UsageSession・WorkSession）。
+pub fn usage_session(id: &str, name: &str, labels: Value) -> Value {
     json!({"id": id, "name": name, "labels": labels})
+}
+
+/// どの問いにも、決まった本文（200）を返す偽の castlist の道 `path`（欄の欠けた答えを試す）。
+pub fn fixed(path: &str, body: &Value) -> Router {
+    let body = body.to_string();
+    Router::new().route(
+        path,
+        get(move || {
+            let body = body.clone();
+            async move { answer(StatusCode::OK, &body) }
+        }),
+    )
 }
 
 pub fn error(status: StatusCode, kind: &'static str, message: &str) -> Response {
@@ -102,7 +120,9 @@ pub fn error(status: StatusCode, kind: &'static str, message: &str) -> Response 
 pub struct Ledger {
     /// 受けた順の行。
     pub rows: Vec<Value>,
-    pub actors: Vec<Value>,
+    /// 頁に付けるセッション（`sessions`）の元。既定は [`SE`]（`se.1`。ラベル無し）だけ（castlist は行のセッションをみな頁に付けるので、
+    /// 既定の行（[`row_at`]）の頁が空の `sessions` にならないように）。
+    pub sessions: Vec<Value>,
     /// 受けた順の出来事（`ListEvents` の行）。
     pub events: Vec<Value>,
     /// 受けた順の仕事の出来事（`ListWork` の行）。
@@ -118,7 +138,7 @@ impl Ledger {
     pub fn new(rows: Vec<Value>) -> Self {
         Self {
             rows,
-            actors: Vec::new(),
+            sessions: vec![usage_session(SE, "se.1", json!({}))],
             events: Vec::new(),
             work: Vec::new(),
             cap: 1000,
@@ -127,8 +147,8 @@ impl Ledger {
         }
     }
 
-    pub fn actors(mut self, actors: Vec<Value>) -> Self {
-        self.actors = actors;
+    pub fn sessions(mut self, sessions: Vec<Value>) -> Self {
+        self.sessions = sessions;
         self
     }
 
@@ -317,15 +337,15 @@ fn windowed(
         .collect();
     let rows: Vec<&Value> = inside.iter().skip(offset).take(size).copied().collect();
     // その頁の行に出てきたセッションを 1 度ずつ（行に初めて出た順）。
-    let mut actors: Vec<&Value> = Vec::new();
+    let mut sessions: Vec<&Value> = Vec::new();
     for row in &rows {
-        if let Some(actor) = ledger.actors.iter().find(|a| a["id"] == row["actorId"])
-            && !actors.iter().any(|a| a["id"] == actor["id"])
+        if let Some(session) = ledger.sessions.iter().find(|s| s["id"] == row["sessionId"])
+            && !sessions.iter().any(|s| s["id"] == session["id"])
         {
-            actors.push(actor);
+            sessions.push(session);
         }
     }
-    let mut body = json!({"asOf": as_of(n), items: rows, "actors": actors});
+    let mut body = json!({"asOf": as_of(n), items: rows, "sessions": sessions});
     if offset + rows.len() < inside.len() {
         body["nextToken"] = json!(token(from_text, offset + rows.len()));
     }

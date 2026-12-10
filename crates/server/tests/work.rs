@@ -8,8 +8,8 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get as route;
 use common::castlist::{
-    BARE, Ledger, SE, TPM, as_of, error, row_at, token, usage_actor, usage_routes, usage_row,
-    work_row,
+    BARE, Ledger, SE, TPM, as_of, error, fixed, row_at, token, usage_routes, usage_row,
+    usage_session, work_row,
 };
 use common::{Fake, get, refused, send};
 use hexascope::Config;
@@ -79,13 +79,13 @@ fn usage_work() -> Joined {
 /// SE は圧縮の窓のラベルを持ち、TPM は持たず、BARE は頁のセッションに無い。
 fn ledger() -> Ledger {
     Ledger::new(Vec::new())
-        .actors(vec![
-            usage_actor(
+        .sessions(vec![
+            usage_session(
                 SE,
                 "se.1",
                 json!({"tpm.role": "se", "tpm.compact-window": "200k"}),
             ),
-            usage_actor(TPM, "tpm.1", json!({"tpm.role": "tpm"})),
+            usage_session(TPM, "tpm.1", json!({"tpm.role": "tpm"})),
         ])
         .work(vec![
             work_row("w-0", SE, "done", "2026-11-21T23:59:59.999Z", json!({})),
@@ -321,6 +321,54 @@ async fn 仕事の表は_出来事の表と同じ頁と行の上限で切り_pag
     let seen = fake.seen();
     assert_eq!(seen[3].query()["maxResults"], "3");
     assert_eq!(seen[4].query()["maxResults"], "1");
+}
+
+#[tokio::test]
+async fn 仕事の答えに新しい名の_session_id_sessions_が無い_空なら_読めない答えとして_502() {
+    let session = usage_session(SE, "se.1", json!({}));
+    let row = work_row("w-1", SE, "done", "2026-11-22T01:00:00Z", json!({}));
+    let mut old = row.clone();
+    old["actorId"] = old.as_object_mut().unwrap().remove("sessionId").unwrap();
+    let mut empty = row.clone();
+    empty["sessionId"] = json!("");
+    let page = |work: Value, sessions: Option<Value>| {
+        let mut body = json!({"asOf": as_of(0), "work": work});
+        if let Some(sessions) = sessions {
+            body["sessions"] = sessions;
+        }
+        body
+    };
+    let answers = [
+        // castlist 4.1.0 より前の答え（前の名だけ）。
+        (
+            "前の名だけ",
+            json!({"asOf": as_of(0), "work": [old], "actors": [session]}),
+        ),
+        (
+            "行の sessionId が無い",
+            page(json!([old]), Some(json!([session]))),
+        ),
+        (
+            "行の sessionId が空",
+            page(json!([empty]), Some(json!([session]))),
+        ),
+        ("行が在るのに sessions が無い", page(json!([row]), None)),
+        (
+            "行が在るのに sessions が空",
+            page(json!([row]), Some(json!([]))),
+        ),
+    ];
+    for (what, body) in answers {
+        let fake = Fake::start(fixed("/api/work", &body)).await;
+        let (status, headers, body) = send(&fake.app(), get(&work(DAY.0, DAY.1))).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{what}: {body}");
+        let (_, code) = refused(&headers, &body, "BadGateway");
+        assert_eq!(code, "errors.upstream", "{what}");
+    }
+    // 行が無ければ、sessions が空でも（無くても）読める。
+    let fake = Fake::start(fixed("/api/work", &page(json!([]), None))).await;
+    let (_, got) = ok(&fake.app(), &work(DAY.0, DAY.1)).await;
+    assert_eq!(got.rows(), 0);
 }
 
 #[tokio::test]

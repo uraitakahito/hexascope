@@ -10,7 +10,8 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get as route;
 use common::castlist::{
-    BARE, Ledger, SE, TPM, as_of, error, event_row, row_at, token, usage_actor, usage_routes,
+    BARE, Ledger, SE, TPM, as_of, error, event_row, fixed, row_at, token, usage_routes,
+    usage_session,
 };
 use common::{Fake, get, refused, send, settings};
 use hexascope::Config;
@@ -410,7 +411,7 @@ async fn 使用量と出来事を同時に聞いても_castlist_を読むのは_
 async fn 表の名_usage_は今の使用量の_frame_知らない表は_404_形の悪い名は_400_で_castlist_を呼ばない()
  {
     let ledger = Ledger::new(vec![row_at("u-1", "2026-11-22T01:00:00Z")])
-        .actors(vec![usage_actor(SE, "se.1", json!({}))])
+        .sessions(vec![usage_session(SE, "se.1", json!({}))])
         .events(vec![event_row(
             "e-1",
             SE,
@@ -494,6 +495,40 @@ async fn 始めが終わりより前でない期間は_castlist_を呼ばずに�
 }
 
 #[tokio::test]
+async fn 出来事の行に新しい名の_session_id_session_name_が無い_空なら_読めない答えとして_502() {
+    let row = event_row("e-1", SE, "se.1", "entered", "2026-11-22T01:00:00Z");
+    let renamed = |from: &str, to: &str| {
+        let mut row = row.clone();
+        let value = row.as_object_mut().unwrap().remove(from).unwrap();
+        row[to] = value;
+        row
+    };
+    let emptied = |name: &str| {
+        let mut row = row.clone();
+        row[name] = json!("");
+        row
+    };
+    // castlist 4.1.0 より前の行（前の名だけ）。
+    let mut old = renamed("sessionId", "actorId");
+    old["actorName"] = old.as_object_mut().unwrap().remove("sessionName").unwrap();
+    let rows = [
+        ("前の名だけ", old),
+        ("sessionId が無い", renamed("sessionId", "actorId")),
+        ("sessionName が無い", renamed("sessionName", "actorName")),
+        ("sessionId が空", emptied("sessionId")),
+        ("sessionName が空", emptied("sessionName")),
+    ];
+    for (what, row) in rows {
+        let body = json!({"asOf": as_of(0), "events": [row]});
+        let fake = Fake::start(fixed("/api/events", &body)).await;
+        let (status, headers, body) = send(&fake.app(), get(&events(DAY.0, DAY.1))).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{what}: {body}");
+        let (_, code) = refused(&headers, &body, "BadGateway");
+        assert_eq!(code, "errors.upstream", "{what}");
+    }
+}
+
+#[tokio::test]
 async fn 出来事の表も_castlist_に聞けなければ_502() {
     let fake = Fake::start(Router::new().route(
         "/api/events",
@@ -516,7 +551,7 @@ async fn 出来事の表も_castlist_に聞けなければ_502() {
 #[tokio::test]
 async fn 使用量の_frame_のセッションの_id_は_entity_session_で_手がかりに出来事と結ぶ結びを書く() {
     let ledger = Ledger::new(vec![row_at("u-1", "2026-11-22T01:00:00Z")])
-        .actors(vec![usage_actor(SE, "se.1", json!({}))]);
+        .sessions(vec![usage_session(SE, "se.1", json!({}))]);
     let fake = start(ledger).await;
     let (_, json, got) = ok(
         &fake.app(),
