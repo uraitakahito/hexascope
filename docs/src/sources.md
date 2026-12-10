@@ -143,7 +143,7 @@ hexascope に、新しいデータソースを見せたい人向けの手引き�
 ## 守り
 
 - データソースは `GET` だけを受ければよい（hexascope は書き込まない）。
-- hexascope は、データソースの答えを覚えない（控えも cache も持たない）。開いている間だけ読む。
+- hexascope は、データソースの答えを覚えない（控えも cache も持たない）。開いている間だけ読む。覚えるのは、最後に読めた frame の題（`source.title`）だけで、画面のデータソースの切り替えの button に出す（起こし直すと消える）。
 - 答えに秘密（token・個人の情報）を入れない。画面に出る物は、見る人みなが見る。
 
 ## hexascope に足す
@@ -151,12 +151,13 @@ hexascope に、新しいデータソースを見せたい人向けの手引き�
 1. データソースを、hexascope の container から届く所で動かす（同じ network の container なら、名 `<container の名>.box` で届く）。データソースは `http://` で `GET` を受ければよい（`https://` は受けない）。
 2. hexascope の設定 `HEXASCOPE_SOURCES` に `名=http://<host>:<port>/<path>` を書く（いくつもなら `,` で並べる）。名は frame の `source.name` と同じ字にする（英小文字・数字・`-`。`castlist` は使えない。違えば、hexascope は答えを「問いと合わない」として 502 にする）。道は無くてよい（段に `.`・`..`・空（`//`）は置けない）。`?`（引数）は書けないので、データソースの道は引数無しで決める。
 3. hexascope を起こし直す（設定は起きる時に 1 度読む。形が違えば、訳を出して起きない）。起きた時の行の `sources=` に名が出る（`HEXASCOPE_SOURCE_HOSTS` で送る Host を替えた物は `名(host=<字>)`）。
-4. `GET /api/sources` に名が出て、`GET /api/frame?source=<名>&from=…&to=…` がデータソースの frame を返すかを見る。画面では、左の盤の頭の「データソース」で名を押すか、`#source=<名>` で開くと、そのデータソースを読む（[画面](ui.md) の「データソース」）（書き方の決まりと誤りの訳は [動かす](run.md) の「設定」と [概要](index.md) の「外のデータソース」）。
+4. `GET /api/sources` に名が出て、`GET /api/frame?source=<名>&from=…&to=…` がデータソースの frame を返すかを見る。画面では、左の盤の頭の「データソース」でデータソースの button（一度読めた後は frame の題、読む前は名）を押すか、`#source=<名>` で開くと、そのデータソースを読む（[画面](ui.md) の「データソース」）（書き方の決まりと誤りの訳は [動かす](run.md) の「設定」と [概要](index.md) の「外のデータソース」）。
 
 - hexascope は、データソースに `Host: <host>:<port>`（設定に書いた字のまま。設定 `HEXASCOPE_SOURCE_HOSTS` にそのデータソースの名で書けば、その字）と `Accept: application/json` だけを送る。`Host` で名を確かめるデータソース（castlist の frame の口など、`Host` が `127.0.0.1`・`localhost` でない要求を断る物）には、`HEXASCOPE_SOURCE_HOSTS` に受ける字（例 `<名>=127.0.0.1`）を書く。データソースは、見る人の browser の header（`Cookie` など）を受けない。
 - 答えは `200` で、`Content-Type: application/json`（`; charset=utf-8` などの引数は可）にする。
 - frame は問いに合わせる: `source.name` は設定の名、`from`・`to` は問いの `from`・`to` と同じ時刻（字はデータソースがそろえてよい。`2026-12-01T09:00:00+09:00` と `2026-12-01T00:00:00.000Z` は同じ）、問いに `table` があれば、frame の `table` に同じ名を書く。
-- データソースが `200` でない答え・移した先（3xx）・型の違う答え・frame として読めない答え・問いと合わない frame を返すと、hexascope は 502 にする（データソースの誤りの字は画面に出さない。訳は hexascope の記録に残る）。
+- データソースが `200` でない答え・移した先（3xx）・型の違う答え・frame として読めない答え・問いと合わない frame を返すと、hexascope は 502 にする（データソースの誤りの字は画面に出さない。訳は hexascope の記録に残る）。4xx（400〜499）は、データソースが問いを断ったとして `errors.source.refused` と状態の番号を返し、画面は「（名）が、この問いを断りました（番号）」と、短い期間で読み直す訳を出す。長い期間を断るデータソースは、4xx で答えればよい。
+- データソースの名を替える時は、hexascope の設定 `HEXASCOPE_SOURCE_ALIASES` に `前の名=今の名` を書くと、前の名を書いた画面の URL（`#source=<前の名>`）が今の名で開く（[動かす](run.md) の「設定」）。
 
 ## 確かめ方
 

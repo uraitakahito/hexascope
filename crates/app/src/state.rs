@@ -1276,6 +1276,9 @@ pub enum Failure {
     /// 外のデータソースに届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
     /// `errors.source.invalid`・`errors.source.mismatch`・`errors.source.tooLarge`。型・形・問いとの照らし・大きさ）。
     SourceUnreadable,
+    /// 外のデータソースが、問いを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.refused`。値はデータソースの
+    /// 答えた 4xx の状態の番号）。長い期間を断るデータソースがある。
+    SourceRefused(u16),
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
     Busy,
     /// ほかの状態の答え。
@@ -1301,6 +1304,14 @@ impl Failure {
                 "failure-source-unreadable-title",
                 &[("source", source.into())],
             ),
+            // 状態の番号は数え上げでないので、字で渡す（`1,000` のような形にしない）。
+            Failure::SourceRefused(status) => t_args(
+                "failure-source-refused-title",
+                &[
+                    ("source", source.into()),
+                    ("status", status.to_string().into()),
+                ],
+            ),
             Failure::Status(_) | Failure::Unreadable => t("failure-unreadable-title"),
         }
     }
@@ -1323,6 +1334,7 @@ impl Failure {
             Failure::SourceUnreadable => {
                 t_args("failure-source-unreadable", &[("source", source.into())])
             }
+            Failure::SourceRefused(_) => t("failure-source-refused"),
             Failure::Unreadable => t("failure-unreadable"),
         }
     }
@@ -1330,7 +1342,8 @@ impl Failure {
 
 /// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。502 は、本文の `code` で、データソースに届かない
 /// （[`Failure::Source`]。castlist の翻訳の `errors.upstream`・`errors.source.upstream`・知らない code・読めない本文）と、
-/// 届いたが答えを断った（[`Failure::SourceUnreadable`]）に分ける。200 と 502 のほかは、本文を読まない。
+/// 届いたが答えを断った（[`Failure::SourceUnreadable`]）と、データソースが問いを断った（[`Failure::SourceRefused`]。`values.n` が
+/// 4xx の番号でなければ届かない）に分ける。200 と 502 のほかは、本文を読まない。
 pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
     match status {
         200 => std::str::from_utf8(body)
@@ -1346,6 +1359,12 @@ pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
                     | "errors.source.mismatch"
                     | "errors.source.tooLarge",
                 ) => Err(Failure::SourceUnreadable),
+                Some("errors.source.refused") => Err(answer
+                    .as_ref()
+                    .and_then(|a| a.pointer("/values/n")?.as_u64())
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|n| (400..500).contains(n))
+                    .map_or(Failure::Source, Failure::SourceRefused)),
                 _ => Err(Failure::Source),
             }
         }
@@ -1418,18 +1437,32 @@ pub fn read_docs(source: &str, status: u16, body: &[u8]) -> Result<AgentDocs, St
     AgentDocs::from_raw(source, raw)
 }
 
-/// データソースの一覧（`/api/sources`）のデータソース 1 つ: 名と、表の一覧（`tables` の名の並び。並びの初めが既定の表。書かれていなければ無い）。
+/// データソースの一覧（`/api/sources`）のデータソース 1 つ: 名と、表の一覧（`tables` の名の並び。並びの初めが既定の表。書かれていなければ無い）と、
+/// サーバーが最後に読めた frame の題（`title`。まだ読んでいなければ無い）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub name: String,
     pub tables: Option<Vec<String>>,
+    pub title: Option<frame::Text>,
 }
 
 impl From<String> for Listed {
-    /// 表の一覧を知らないデータソース。
+    /// 表の一覧と題を知らないデータソース。
     fn from(name: String) -> Self {
-        Self { name, tables: None }
+        Self {
+            name,
+            tables: None,
+            title: None,
+        }
     }
+}
+
+/// データソースの一覧（`/api/sources` の答え）: データソースの並び（castlist が頭）と、前の名から今の名への読み替え（`aliases`。
+/// 書いた順）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub sources: Vec<Listed>,
+    pub aliases: Vec<(String, String)>,
 }
 
 impl From<&str> for Listed {
@@ -1440,8 +1473,9 @@ impl From<&str> for Listed {
 
 /// `/api/sources` の答えを、データソースの並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
 /// castlist だけとみなす）。データソースの名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。データソースごとの
-/// `tables` は、表の名の並びにする（見せる名 `label` は読まない）。
-pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
+/// `tables` は、表の名の並びにする（見せる名 `label` は読まない）。`title` は、日本語か英語の字が在る時だけ読む。`aliases`（前の名 → 今の名）は、
+/// 両方がデータソースの名の形で、今の名が並びに在り、前の名が並びに無い物だけを読む（ほかは捨てる。無ければ空）。
+pub fn read_sources(status: u16, body: &[u8]) -> Result<Listing, String> {
     if status != 200 {
         return Err(format!("/api/sources が {status}"));
     }
@@ -1471,17 +1505,44 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Vec<Listed>, String> {
                 }
                 tables
             });
+        let title = source.get("title").map(|t| {
+            let lang = |key: &str| t.get(key)?.as_str().map(str::to_owned);
+            frame::Text {
+                ja: lang("ja"),
+                en: lang("en"),
+            }
+        });
+        let title = title.filter(|t| !t.is_empty());
         match names.iter_mut().find(|n| n.name == name) {
-            // castlist は頭に置いてある。一覧の castlist の項の表の一覧は、そこに書く（ほかの 2 度目の名は捨てる）。
-            Some(listed) if name == CASTLIST && listed.tables.is_none() => listed.tables = tables,
+            // castlist は頭に置いてある。一覧の castlist の項の表の一覧と題は、そこに書く（ほかの 2 度目の名は捨てる）。
+            Some(listed) if name == CASTLIST && listed.tables.is_none() => {
+                listed.tables = tables;
+                listed.title = title;
+            }
             Some(_) => {}
             None => names.push(Listed {
                 name: name.to_owned(),
                 tables,
+                title,
             }),
         }
     }
-    Ok(names)
+    let mut aliases: Vec<(String, String)> = Vec::new();
+    if let Some(map) = answer.get("aliases").and_then(|a| a.as_object()) {
+        for (old, now) in map {
+            let Some(now) = now.as_str() else {
+                continue;
+            };
+            let listed = |name: &str| names.iter().any(|n| n.name == name);
+            if frame::slug(old) && frame::slug(now) && !listed(old) && listed(now) {
+                aliases.push((old.clone(), now.to_owned()));
+            }
+        }
+    }
+    Ok(Listing {
+        sources: names,
+        aliases,
+    })
 }
 
 /// 画面に渡す設定（`/api/config` の答え）。
@@ -1672,18 +1733,68 @@ mod tests {
     fn データソースの一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
         let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
         assert_eq!(
-            read_sources(200, body),
+            read_sources(200, body).map(|l| l.sources),
             Ok(vec!["castlist".into(), "e2e".into(), "ci-runs".into()])
         );
         // castlist が無ければ頭に足し、データソースの名の形でない名・2 度目の名・名の無い物は捨てる。
         let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
         assert_eq!(
             read_sources(200, body),
-            Ok(vec![Listed::from("castlist"), "e2e".into()])
+            Ok(Listing {
+                sources: vec![Listed::from("castlist"), "e2e".into()],
+                aliases: Vec::new(),
+            })
         );
         assert!(read_sources(404, b"{}").is_err());
         assert!(read_sources(200, b"not json").is_err());
         assert!(read_sources(200, br#"{"sources":"castlist"}"#).is_err());
+    }
+
+    #[test]
+    fn データソースの一覧の_title_は字の在る時だけ_aliases_は今の名が在り前の名が無い物だけ() {
+        let body = r#"{
+            "sources": [
+                {"name": "castlist", "kind": "builtin"},
+                {"name": "request-intervals", "kind": "external", "title": {"ja": "リクエストの間隔と cache", "en": "Cache gaps"}},
+                {"name": "ci-runs", "title": {"en": "CI runs", "ja": 7}},
+                {"name": "bare", "title": {}}
+            ],
+            "aliases": {
+                "castlist-cache": "request-intervals",
+                "gone": "missing",
+                "ci-runs": "request-intervals",
+                "Bad": "request-intervals",
+                "number": 1
+            }
+        }"#;
+        let listing = read_sources(200, body.as_bytes()).unwrap();
+        let titles: Vec<_> = listing
+            .sources
+            .iter()
+            .map(|l| (l.name.as_str(), l.title.clone()))
+            .collect();
+        let text = |ja: Option<&str>, en: Option<&str>| {
+            Some(frame::Text {
+                ja: ja.map(str::to_owned),
+                en: en.map(str::to_owned),
+            })
+        };
+        assert_eq!(
+            titles,
+            [
+                ("castlist", None),
+                (
+                    "request-intervals",
+                    text(Some("リクエストの間隔と cache"), Some("Cache gaps"))
+                ),
+                ("ci-runs", text(None, Some("CI runs"))),
+                ("bare", None),
+            ]
+        );
+        assert_eq!(
+            listing.aliases,
+            [("castlist-cache".to_owned(), "request-intervals".to_owned())]
+        );
     }
 
     #[test]
@@ -1698,9 +1809,10 @@ mod tests {
         let listed = |name: &str, tables: Option<&[&str]>| Listed {
             name: name.to_owned(),
             tables: tables.map(|t| t.iter().map(|n| (*n).to_owned()).collect()),
+            title: None,
         };
         assert_eq!(
-            read_sources(200, body),
+            read_sources(200, body).map(|l| l.sources),
             Ok(vec![
                 listed("castlist", Some(&["usage", "events"])),
                 listed("e2e", None),
@@ -2537,9 +2649,17 @@ mod tests {
             ),
             (Failure::Status(400), "サーバーの答えが 400 でした"),
             (Failure::Unreadable, "サーバーの答えを読めません"),
+            (
+                Failure::SourceRefused(400),
+                "長い期間を断るデータソースがあります。短い期間で読み直してください",
+            ),
         ] {
             assert_eq!(why.text(), text, "{why:?}");
         }
+        assert_eq!(
+            Failure::SourceRefused(422).title_for("ci-runs"),
+            "ci-runs が、この問いを断りました（422）"
+        );
     }
 
     #[test]
@@ -2594,11 +2714,28 @@ mod tests {
             ("errors.source.tooLarge", Failure::SourceUnreadable),
             // 知らない code は、届かない。
             ("errors.source.other", Failure::Source),
+            // 断りの番号が無い・4xx でない時も、届かない。
+            ("errors.source.refused", Failure::Source),
         ] {
             assert_eq!(
                 read(502, &error(code)).map(|f| f.rows()),
                 Err(why),
                 "{code}"
+            );
+        }
+        let refused = |n: &str| {
+            format!(r#"{{"message":"m","code":"errors.source.refused","values":{{"n":{n}}}}}"#)
+                .into_bytes()
+        };
+        assert_eq!(
+            read(502, &refused("404")).map(|f| f.rows()),
+            Err(Failure::SourceRefused(404))
+        );
+        for n in ["500", "399", "\"400\"", "70000"] {
+            assert_eq!(
+                read(502, &refused(n)).map(|f| f.rows()),
+                Err(Failure::Source),
+                "{n}"
             );
         }
         // 読めない本文も、届かない。

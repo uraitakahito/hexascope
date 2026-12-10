@@ -156,7 +156,7 @@ pub(crate) struct Relay {
     /// castlist の列の値からの link（設定 `HEXASCOPE_CASTLIST_LINKS`）。列の `links` を書く。
     pub(crate) castlist_links: CastlistLinks,
     /// 外のデータソース（設定 `HEXASCOPE_SOURCES`）。`?source=<名>` の問いを中継する。
-    sources: Sources,
+    pub(crate) sources: Sources,
 }
 
 impl Relay {

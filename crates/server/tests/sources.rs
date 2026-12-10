@@ -145,6 +145,79 @@ async fn データソースの一覧は_castlist_と設定のデータソース�
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
+#[tokio::test]
+async fn 一覧は_読めた_frame_の題を_データソースごとに覚えて返し_読めなかった答えでは替えない() {
+    let fake = source(minimal).await;
+    let app = app(
+        &format!("{},b2=http://127.0.0.1:9", ci(&fake)),
+        Config::default(),
+    );
+    let list = || async {
+        let (status, _, body) = send(&app, get("/api/sources")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    // まだ読んでいなければ、題は無い。
+    assert_eq!(
+        list().await,
+        json!({"sources": [
+            castlist(),
+            {"name": NAME, "kind": "external"},
+            {"name": "b2", "kind": "external"},
+        ]})
+    );
+    let (status, _, body) = send(&app, get(&frame(NAME))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // 読めた後は、その frame の題（在る言語だけ）。読んでいない b2 は題が無いまま。
+    let titled = json!({"sources": [
+        castlist(),
+        {"name": NAME, "kind": "external", "title": {"ja": "CI の回", "en": "CI runs"}},
+        {"name": "b2", "kind": "external"},
+    ]});
+    assert_eq!(list().await, titled);
+    // 問いと合わない frame（期間が違う）では、覚えた題を替えない。
+    let (status, _, _) = send(
+        &app,
+        get(&format!(
+            "/api/frame?source={NAME}&from=2026-12-02T00:00:00Z&to=2026-12-08T00:00:00Z"
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(list().await, titled);
+}
+
+#[tokio::test]
+async fn 一覧は_前の名の設定があれば_前の名から今の名への_aliases_を返す() {
+    let settings = Settings::read(|name| match name {
+        "HEXASCOPE_CASTLIST_URL" => Some("http://127.0.0.1:9".to_owned()),
+        "HEXASCOPE_SOURCES" => Some("request-intervals=http://127.0.0.1:9/x".to_owned()),
+        "HEXASCOPE_SOURCE_ALIASES" => Some("castlist-cache=request-intervals".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let (status, _, body) = send(
+        &hexascope::app_with(&settings, Config::default()),
+        get("/api/sources"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({
+            "sources": [castlist(), {"name": "request-intervals", "kind": "external"}],
+            "aliases": {"castlist-cache": "request-intervals"},
+        })
+    );
+    // 前の名は一覧の道の字だけで、中継は今の名だけを受ける（前の名を読み替えるのは画面）。
+    let (status, _, body) = send(
+        &hexascope::app_with(&settings, Config::default()),
+        get(&frame("castlist-cache")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
 /// 問いの `from`・`to`（と `table`）を書き込んだ [`MINIMAL`] を返す偽のデータソース。返した本文を残す。
 async fn echo() -> (Fake, Arc<std::sync::Mutex<Vec<String>>>) {
     let sent: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
@@ -564,14 +637,13 @@ async fn データソースの答えが_frame_として読めない_版が違う
         assert_eq!(fake.seen().len(), 1, "{what}");
     }
 
-    let failed: [(&str, Reply); 4] = [
+    let failed: [(&str, Reply); 3] = [
         ("500", || {
             json(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"message":"秘密の字"}"#,
             )
         }),
-        ("404", || json(StatusCode::NOT_FOUND, MINIMAL)),
         // 移した先へは、ついて行かない。
         ("302", || {
             (
@@ -590,6 +662,33 @@ async fn データソースの答えが_frame_として読めない_版が違う
         assert_eq!(message, "データソースに聞けない", "{what}");
         assert!(!body.contains("秘密"), "{what}: {body}");
         assert_eq!(fake.seen().len(), 1, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn データソースが_4xx_で断れば_断った_code_と状態の番号の_502_で_字は出さない() {
+    type Reply = fn() -> Response;
+    let refused: [(u64, Reply); 3] = [
+        (400, || {
+            json(
+                StatusCode::BAD_REQUEST,
+                r#"{"message":"秘密の字: 期間は 31 日まで"}"#,
+            )
+        }),
+        (404, || json(StatusCode::NOT_FOUND, MINIMAL)),
+        (422, || StatusCode::UNPROCESSABLE_ENTITY.into_response()),
+    ];
+    for (code, reply) in refused {
+        let fake = source(reply).await;
+        let (status, headers, body) =
+            send(&app(&ci(&fake), Config::default()), get(&frame(NAME))).await;
+        let message = bad_gateway(status, &headers, &body, "errors.source.refused");
+        assert_eq!(message, format!("データソースが問いを断った（{code}）"));
+        let got: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(got["values"], json!({"n": code}), "{body}");
+        assert!(!body.contains("秘密"), "{code}: {body}");
+        assert!(!body.contains("31"), "{code}: {body}");
+        assert_eq!(fake.seen().len(), 1, "{code}");
     }
 }
 

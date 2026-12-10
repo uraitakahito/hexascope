@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
-    Aligns, App, Docs, Failure, Lang, Listed, Period, REFRESH_MS, Renderer, Request, Scene, Screen,
-    Slots, SpaceSlots, Spacings, Status, usage,
+    Aligns, App, Docs, Failure, Lang, Listed, Listing, Period, REFRESH_MS, Renderer, Request,
+    Scene, Screen, Slots, SpaceSlots, Spacings, Status, usage,
 };
 use hexascope_core::frame::{JoinTable, Joined, Link, Require, Text};
 use hexascope_core::{
@@ -154,6 +154,22 @@ fn combo(harness: &Harness<'_, App>, slot: &str) -> bool {
     harness
         .query_by_role_and_label(Role::ComboBox, slot)
         .is_some()
+}
+
+/// castlist の frame の題（読めた後の切り替えの button の字）。
+const CASTLIST_TITLE: &str = "AI の使用量";
+/// 外のデータソースの見本（[`runs`]）の frame の題。
+const STUB_TITLE: &str = "CI の回";
+
+/// データソースの切り替えの button を押す（frame を読んだ後は題、前は名を出している）。
+fn press_source(harness: &mut Harness<'_, App>, name: &str) {
+    let title = match name {
+        "castlist" => CASTLIST_TITLE,
+        STUB => STUB_TITLE,
+        _ => name,
+    };
+    let label = if shown(harness, title) { title } else { name };
+    press(harness, label);
 }
 
 /// その名の部品（上の帯の切り替えなど）を押す。
@@ -3751,9 +3767,11 @@ fn データソースが_2_つ以上なら左の盤の割り当ての上に切�
     assert!(app.poll(NOW).is_some());
     app.loaded(&answer(sample()));
     let harness = harness(app);
-    for label in ["データソース", "castlist", STUB] {
+    // 読めた castlist は frame の題、まだ読んでいない外のデータソースは名。
+    for label in ["データソース", CASTLIST_TITLE, STUB] {
         assert!(shown(&harness, label), "{label}");
     }
+    assert!(!shown(&harness, "castlist"));
     let status = harness.state().status();
     assert_eq!(status.source, "castlist");
     assert_eq!(status.sources, "castlist,e2e");
@@ -3763,7 +3781,7 @@ fn データソースが_2_つ以上なら左の盤の割り当ての上に切�
         let at = source_at(&harness, k);
         assert!(at.x < 236.0 && at.y < fields.top(), "{k}: {at:?}");
     }
-    let castlist = harness.get_by_label("castlist").rect().center();
+    let castlist = harness.get_by_label(CASTLIST_TITLE).rect().center();
     assert!((source_at(&harness, 0) - castlist).length() < 1.0);
 }
 
@@ -3786,7 +3804,7 @@ fn データソースを替えると_答えと選んだ点と割り当てを捨�
     click_at(&mut harness, at);
     assert_ne!(harness.state().status().selected, "");
 
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     let status = harness.state().status();
     assert_eq!(status.source, STUB);
     assert_eq!(
@@ -3798,7 +3816,7 @@ fn データソースを替えると_答えと選んだ点と割り当てを捨�
     assert_eq!(harness.state().period(), Period::Quarter);
     assert_eq!((status.lang, status.sheet), ("ja", "open"));
     // 読んでいる間も、切り替えは出したまま（戻せる）。
-    assert!(shown(&harness, "castlist"));
+    assert!(shown(&harness, CASTLIST_TITLE));
     assert!(shown(&harness, "e2e の行を読んでいます…"));
     // すぐに、そのデータソースで読む（期間は 90 日のまま）。
     let request = harness
@@ -3824,7 +3842,7 @@ fn データソースを替えると_答えと選んだ点と割り当てを捨�
     assert_eq!(status.sheet, "open");
 
     // castlist に戻す: source を付けずに読み、使用量の既定の割り当てに戻る。
-    press(&mut harness, "castlist");
+    press_source(&mut harness, "castlist");
     let request = harness
         .state_mut()
         .poll(NOW + 3000)
@@ -3853,7 +3871,7 @@ fn データソースを替えても_入口の_url_で決めた欄は保ち_ほ�
     app.loaded(&answer(sample()));
     let mut harness = harness(app);
     assert_eq!(harness.state().status().y, "cost");
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     assert!(harness.state_mut().poll(NOW + 1000).is_some());
     harness.state_mut().loaded(&stub_frame(runs()));
     harness.run();
@@ -3872,7 +3890,7 @@ fn 読んでいる間にデータソースを替えたら_前のデータソー�
     // castlist の問いを出した所（まだ答えが無いが、切り替えは出す）。
     assert!(app.poll(NOW).is_some());
     let mut harness = harness(app);
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     // castlist の答えが届く: 出さない。
     harness.state_mut().loaded(&answer(sample()));
     harness.run();
@@ -3884,7 +3902,7 @@ fn 読んでいる間にデータソースを替えたら_前のデータソー�
         .expect("外のデータソースで読む");
     assert_eq!(request.source.as_deref(), Some(STUB));
     // 訳も同じ: 外のデータソースを読んでいる間に castlist に戻したら、外のデータソースの訳は出さない。
-    press(&mut harness, "castlist");
+    press_source(&mut harness, "castlist");
     harness.state_mut().failed(Failure::Source);
     harness.run();
     assert!(harness.query_by_label_contains("届きません").is_none());
@@ -4077,11 +4095,129 @@ fn source_の名が一覧に無ければ_castlist_で読み_帯に出し_デー�
     app.loaded(&answer(sample()));
     let mut harness = harness(app);
     assert!(shown(&harness, &dropped("nope")));
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     assert!(harness.state_mut().poll(NOW + 1000).is_some());
     harness.state_mut().loaded(&stub_frame(runs()));
     harness.run();
     assert!(!shown(&harness, &dropped("nope")));
+}
+
+#[test]
+fn source_の名が前の名なら_今の名で読み_url_も今の名にし_帯は出さない() {
+    let listing = || Listing {
+        sources: two().into_iter().map(Listed::from).collect(),
+        aliases: vec![("e2e-old".to_owned(), STUB.to_owned())],
+    };
+    // 一覧が先に届いた: 初めの問いから今の名。
+    let mut app = App::starting("#source=e2e-old&days=7");
+    app.listing_loaded(listing());
+    let request = app.poll(NOW).expect("初めの読み");
+    assert_eq!(request.source.as_deref(), Some(STUB));
+    app.loaded(&stub_frame(runs()));
+    let opened = harness(app);
+    assert_eq!(url(&opened), "#days=7&source=e2e");
+    assert!(!shown(&opened, &dropped("e2e-old")));
+    // 一覧が読めずに castlist で読んでいた: 一覧が届いたら今の名に替えて読む。
+    let mut app = App::starting("#source=e2e-old");
+    assert!(app.sources_request());
+    app.sources_failed();
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    app.listing_loaded(listing());
+    let request = app.poll(NOW + 1000).expect("今の名で読み直す");
+    assert_eq!(request.source.as_deref(), Some(STUB));
+    app.loaded(&stub_frame(runs()));
+    let late = harness(app);
+    assert_eq!(url(&late), "#source=e2e");
+    assert!(!shown(&late, &dropped("e2e-old")));
+    // 読み替えに無い名は、今までどおり castlist で読み、帯に出す。
+    let mut app = App::starting("#source=nope");
+    app.listing_loaded(listing());
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    assert!(shown(&harness(app), &dropped("nope")));
+}
+
+#[test]
+fn 切り替えの_button_は一覧の題を知れば題を出し_読めた_frame_の題で上書きする() {
+    let mut app = App::new();
+    app.listing_loaded(Listing {
+        sources: vec![
+            Listed::from("castlist"),
+            Listed {
+                name: STUB.to_owned(),
+                tables: None,
+                title: Some(Text {
+                    ja: Some("前の題".to_owned()),
+                    en: None,
+                }),
+            },
+        ],
+        aliases: Vec::new(),
+    });
+    assert!(app.poll(NOW).is_some());
+    let mut harness = harness(app);
+    // castlist は読む前なので名、外のデータソースは一覧の題。castlist も読めたら frame の題。
+    assert!(shown(&harness, "castlist"));
+    assert!(shown(&harness, "前の題"));
+    harness.state_mut().loaded(&answer(sample()));
+    harness.run();
+    assert!(shown(&harness, CASTLIST_TITLE));
+    press(&mut harness, "前の題");
+    assert!(harness.state_mut().poll(NOW + 1000).is_some());
+    harness.state_mut().loaded(&stub_frame(runs()));
+    harness.run();
+    assert!(shown(&harness, STUB_TITLE));
+    assert!(!shown(&harness, "前の題"));
+    assert_eq!(harness.state().status().source, STUB);
+}
+
+#[test]
+fn データソースの下に_1_点が何を束ねた物かを出す() {
+    // castlist: 隠した鍵の列（actorId）は、結びの名の見せる列（アクター）の名にする。
+    let harness = started("");
+    assert_eq!(
+        unit_line(&harness),
+        ["1 点 = モデル・アクター・agent type ごとの 10 分（UTC）"]
+    );
+    // 鍵も時刻の枠も無い frame。
+    let harness = framed("", &hosts(), Lang::Ja);
+    assert_eq!(unit_line(&harness), ["1 点 = 1 行"]);
+    let harness = framed("", &hosts(), Lang::En);
+    assert_eq!(unit_line(&harness), ["1 point = 1 row"]);
+}
+
+/// 左の盤の「1 点 = 」「1 point = 」で始まる字。
+fn unit_line(harness: &Harness<'_, App>) -> Vec<String> {
+    harness
+        .query_all_by(|_| true)
+        .filter_map(|node| {
+            node.accesskit_node()
+                .value()
+                .or(node.accesskit_node().label())
+        })
+        .filter(|l| l.starts_with("1 点 = ") || l.starts_with("1 point = "))
+        .fold(Vec::new(), |mut lines, line| {
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+            lines
+        })
+}
+
+#[test]
+fn データソースが問いを断った時は_番号と短い期間で読み直す訳を出す() {
+    let mut app = App::starting("#source=e2e");
+    app.sources_loaded(two());
+    assert!(app.poll(NOW).is_some());
+    app.failed(Failure::SourceRefused(400));
+    let harness = harness(app);
+    assert!(shown(&harness, "e2e が、この問いを断りました（400）"));
+    assert!(shown(
+        &harness,
+        "長い期間を断るデータソースがあります。短い期間で読み直してください"
+    ));
+    assert!(!shown(&harness, "e2e に届きません"));
 }
 
 #[test]
@@ -4369,7 +4505,7 @@ fn 結びが無ければ点の種類の段を出さず_data_kind_は_source() {
         assert_eq!(status.join_failure, "");
     };
     check(&harness);
-    press(&mut harness, "castlist");
+    press_source(&mut harness, "castlist");
     assert!(harness.state_mut().poll(NOW + 1000).is_some());
     let mut plain = answer(sample());
     plain.hints.joined.clear();
@@ -4911,6 +5047,7 @@ fn データソースの一覧の表の一覧で_表の名の無い結びの項�
             Listed {
                 name: TRACKER.to_owned(),
                 tables,
+                title: None,
             },
         ]
     };
@@ -5042,19 +5179,19 @@ fn データソースを替えると見る人の選んだ欄の印は外れ_読�
     let mut harness = sourced("#source=e2e");
     choose(&mut harness, "Y 軸", "回");
     assert_eq!(url(&harness), "#y=runs&source=e2e");
-    press(&mut harness, "castlist");
+    press_source(&mut harness, "castlist");
     answer_now(&mut harness, NOW + 1000);
     assert_eq!(url(&harness), "");
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     answer_now(&mut harness, NOW + 2000);
     assert_eq!(harness.state().status().y, "minutes");
     assert_eq!(url(&harness), "#source=e2e");
     // 読み込み直した後に替える: 選んだ欄は開いた URL の欄なので、戻しても残る（受け入れた違い）。
     let mut harness = sourced("#y=runs&source=e2e");
     assert_eq!(harness.state().status().y, "runs");
-    press(&mut harness, "castlist");
+    press_source(&mut harness, "castlist");
     answer_now(&mut harness, NOW + 1000);
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     answer_now(&mut harness, NOW + 2000);
     assert_eq!(harness.state().status().y, "runs");
     assert_eq!(url(&harness), "#y=runs&source=e2e");
@@ -5134,7 +5271,7 @@ fn 入口の_url_の目と選んだ点と並べは_データソースを替え�
     app.sources_loaded(two());
     assert!(app.poll(NOW).is_some());
     let mut harness = harness(app);
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     // 読んでいた castlist の答えは出さず、外のデータソースで読み直す。
     harness.state_mut().loaded(&answer(sample()));
     answer_now(&mut harness, NOW + 1000);
@@ -5147,9 +5284,9 @@ fn 入口の_url_の目と選んだ点と並べは_データソースを替え�
     assert_eq!(harness.state().status().eye, "-1.10,0.60,5.20");
     harness.state_mut().sources_loaded(two());
     harness.run();
-    press(&mut harness, STUB);
+    press_source(&mut harness, STUB);
     answer_now(&mut harness, NOW + 1000);
-    press(&mut harness, "castlist");
+    press_source(&mut harness, "castlist");
     answer_now(&mut harness, NOW + 2000);
     assert_eq!(harness.state().status().eye, "-0.62,0.42,6.60");
 }

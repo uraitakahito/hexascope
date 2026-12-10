@@ -28,9 +28,9 @@ use crate::i18n::{self, Lang, t, t_args};
 use crate::panes::{Layout, Pane};
 use crate::space::{Lens, Raw, Renderer, Room};
 use crate::state::{
-    Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Listed, Period, Pinned, REFRESH_MS, Request,
-    Screen, Slots, SpaceSlots, Spacings, Start, Status, eye_marks, eye_of, letters, scale_id,
-    usage,
+    Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Listed, Listing, Period, Pinned, REFRESH_MS,
+    Request, Screen, Slots, SpaceSlots, Spacings, Start, Status, eye_marks, eye_of, letters,
+    scale_id, usage,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -218,6 +218,42 @@ fn item_name(joined: &Joined, table: usize) -> String {
         })
 }
 
+/// 左の盤のデータソースの下の 1 行: 1 点が何を束ねた物か（時刻の列の枠 `bucket_ms` と、束ねる鍵の列 `key` から。frame の字だけで決まる）。
+/// 鍵の名は列の見せる名。隠した鍵の列は、結びの名（`entity`）と同じ名の見せる列が在れば、その列の名にする（`actorId` → アクター）。
+/// 在らなければ出さない（隠した列の名は、どこにも出さない）。
+fn point_unit(view: &View) -> String {
+    let fields = view.fields();
+    let mut keys: Vec<String> = Vec::new();
+    for field in fields.iter().filter(|f| f.key) {
+        let shown = if field.hidden {
+            let entity = field.entity.as_deref();
+            match fields
+                .iter()
+                .find(|f| Some(f.name.as_str()) == entity && !f.hidden)
+            {
+                Some(shown) => shown,
+                None => continue,
+            }
+        } else {
+            field
+        };
+        let label = i18n::field_label(shown);
+        if !keys.contains(&label) {
+            keys.push(label);
+        }
+    }
+    let bucket = view.bucket_ms().filter(|ms| *ms > 0).map(strip::width_text);
+    match (bucket, keys.is_empty()) {
+        (Some(bucket), false) => t_args(
+            "side-unit-keys-bucket",
+            &[("keys", keys.join("・").into()), ("bucket", bucket.into())],
+        ),
+        (None, false) => t_args("side-unit-keys", &[("keys", keys.join("・").into())]),
+        (Some(bucket), true) => t_args("side-unit-bucket", &[("bucket", bucket.into())]),
+        (None, true) => t("side-unit-row"),
+    }
+}
+
 /// 結びの見せる名（今の言語の字・ほかの言語の字・id）。
 fn join_label(id: &str, label: &Text) -> String {
     i18n::pick(label).unwrap_or_else(|| id.to_owned())
@@ -357,6 +393,10 @@ pub struct App {
     sources_loading: bool,
     /// 入口の URL のデータソース（`#source=`）の代わりに castlist を読んでいる訳（帯に出す）。
     fallback: Option<Fallback>,
+    /// データソースの前の名から今の名への読み替え（`/api/sources` の `aliases`。入口の `#source=` に前の名が書かれていたら、今の名で開く）。
+    aliases: Vec<(String, String)>,
+    /// データソースの名ごとの題（読めた frame の `source.title` か、`/api/sources` の `title`。後に知った方）。切り替えの button に出す。
+    titles: Vec<(String, Text)>,
     /// 最後に描いたデータソースの切り替えの button の中心（切り替えの名の順。描いていなければ空。`data-sources-at`）。
     source_spots: Vec<Pos2>,
     /// 今の点の種類（結びの id）。データソースのままなら無い。
@@ -535,6 +575,7 @@ impl App {
     /// 問いの答えなので、出さない。回の用ごとに: データソースのままなら出し、結びを探しているなら手がかりを見て、結びの表を読んで
     /// いるなら、みな読めたら結んで出す。
     pub fn loaded(&mut self, frame: &Frame) {
+        self.titled(&frame.source.name, &frame.source.title);
         let Some(Round {
             key,
             asked,
@@ -913,6 +954,11 @@ impl App {
     /// frame の手がかりから結びを集め直す（一覧の前は castlist だけを知っていたので、外のデータソースを含む結びを捨てていた）。
     pub fn sources_loaded<L: Into<Listed>>(&mut self, list: Vec<L>) {
         let list: Vec<Listed> = list.into_iter().map(Into::into).collect();
+        for listed in &list {
+            if let Some(title) = &listed.title {
+                self.titled(&listed.name, title);
+            }
+        }
         self.tables = list
             .iter()
             .filter_map(|l| Some((l.name.clone(), l.tables.clone()?)))
@@ -926,11 +972,42 @@ impl App {
         }
     }
 
+    /// データソースの一覧（`/api/sources` の答え）を渡す: 前の名の読み替えを覚えてから、データソースの並びを渡す
+    /// （[`App::sources_loaded`]）。入口の URL のデータソースが前の名なら、今の名で開き、URL も今の名に書き替わる（帯は出さない）。
+    pub fn listing_loaded(&mut self, listing: Listing) {
+        self.aliases = listing.aliases;
+        self.sources_loaded(listing.sources);
+    }
+
+    /// データソース `name` の題を覚える（字の無い題は覚えない）。
+    fn titled(&mut self, name: &str, title: &Text) {
+        if title.is_empty() {
+            return;
+        }
+        match self.titles.iter_mut().find(|(n, _)| n == name) {
+            Some((_, known)) => known.clone_from(title),
+            None => self.titles.push((name.to_owned(), title.clone())),
+        }
+    }
+
+    /// データソースの名 `name` の今の名（前の名の読み替えに在れば今の名。無ければそのまま）。
+    fn renamed(&self, name: String) -> String {
+        self.aliases
+            .iter()
+            .find(|(old, _)| *old == name)
+            .map_or(name, |(_, now)| now.clone())
+    }
+
     /// データソースの一覧の名を当てる（[`App::sources_loaded`]）。
     fn listed(&mut self, names: Vec<String>) {
+        // 入口のデータソースが前の名なら、今の名にする（URL は、今のデータソースから書き直される）。
+        if let Some(name) = self.source.take() {
+            self.source = Some(self.renamed(name));
+        }
         // 一覧が読めない間に castlist で読んでいた入口のデータソース: 在れば、そのデータソースに替えて読む。
         if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {
             self.fallback = None;
+            let name = self.renamed(name);
             if names.contains(&name) {
                 self.sources = Some(names);
                 self.reselect(Some(name));
@@ -1757,9 +1834,11 @@ impl App {
             ui.add_space(6.0);
             self.source_switch(ui);
             self.kind_switch(ui);
-            if self.loaded.is_none() {
+            let Some(loaded) = &self.loaded else {
                 return;
-            }
+            };
+            ui.label(mute(&point_unit(&loaded.view)));
+            ui.add_space(4.0);
             self.unmatched(ui);
             ui.label(RichText::new(t("side-fields")).strong());
             ui.label(mute(&t("side-fields-hint")));
@@ -1895,7 +1974,18 @@ impl App {
         let mut picked = None;
         ui.horizontal_wrapped(|ui| {
             for name in names {
-                let response = ui.selectable_label(name == now, name.as_str());
+                // 題を知っていれば題を出し、名は吹き出しに出す（題を知るまでは名）。
+                let title = self
+                    .titles
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .and_then(|(_, title)| i18n::pick(title));
+                let response = match title {
+                    Some(title) => ui
+                        .selectable_label(name == now, title)
+                        .on_hover_text(name.as_str()),
+                    None => ui.selectable_label(name == now, name.as_str()),
+                };
                 self.source_spots.push(response.rect.center());
                 if response.clicked() && name != now {
                     picked = Some(name);

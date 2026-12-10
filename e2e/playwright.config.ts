@@ -10,7 +10,7 @@
 // port（127.0.0.1:1）に向けた物（castlist に届かない時の画面を見る。tests/unreachable.spec.ts）と、上の castlist に向け、
 // 解説の JSON の URL（docs の代わりの docs-stub.mjs）と用語集の道具の URL と値からの link の型（HEXASCOPE_CASTLIST_LINKS。行き先は
 // 起こさない）を設定した物（tests/docs.spec.ts・tests/terms.spec.ts・tests/links.spec.ts）と、上の castlist に向け、外のデータソース
-// （frame を返す frame-stub.mjs。名は e2e）を HEXASCOPE_SOURCES に書いた物（tests/sources.spec.ts）と、上の castlist に向け、
+// （frame を返す frame-stub.mjs。名は e2e。前の名 e2e-old を HEXASCOPE_SOURCE_ALIASES に）を HEXASCOPE_SOURCES に書いた物（tests/sources.spec.ts）と、上の castlist に向け、
 // frame-stub.mjs の 2 つのデータソース（e2e と tracker。tracker の表が、e2e の usage の表との結びを述べる）を書いた物（tests/joins.spec.ts）。
 import { defineConfig } from '@playwright/test';
 import { mkdtempSync } from 'node:fs';
@@ -116,7 +116,8 @@ export default defineConfig({
     },
     {
       // 外のデータソース（上の frame-stub。名は e2e）を設定した hexascope（データソースが 2 つなので、画面は左の盤にデータソースの切り替えを出す）。
-      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_SOURCES="e2e=http://127.0.0.1:$HEXASCOPE_E2E_FRAME_STUB_PORT/" && ${build}`,
+      // 前の名 e2e-old は、画面が e2e に読み替える（HEXASCOPE_SOURCE_ALIASES）。
+      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_SOURCES="e2e=http://127.0.0.1:$HEXASCOPE_E2E_FRAME_STUB_PORT/" && export HEXASCOPE_SOURCE_ALIASES="e2e-old=e2e" && ${build}`,
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_sources_port'),
       timeout: 600_000,
