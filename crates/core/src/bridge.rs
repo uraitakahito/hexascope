@@ -192,7 +192,7 @@ const BUCKET_MS: i64 = 10 * 60 * 1000;
 /// 解説の結び（`hints.explain`）は、`agent_docs`（server の設定 `HEXASCOPE_AGENT_DOCS_URL`）が在る時だけ、列 `agent` に結ぶ。
 ///
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
-/// USD に、数は `f64` にする。アクターの id（`actorId`）は、答えがアクターの id の表（[`Answer::actor_ids`]。server が組んだ答え）を持てば
+/// USD に、数は `f64` にする。アクターの id（`actorId`）は、答えがアクターの id の表（[`Answer::session_ids`]。server が組んだ答え）を持てば
 /// castlist のアクターの id、持たなければ（試験の道具が組んだ答え）アクターの名の表の番号を字にした物（番号はアクターの id ごとに
 /// 振るので、同じ答えの中では id と 1 対 1）。1 リクエストあたりの金額（比の列）は値を持たない
 /// （束ねた点の比は、リクエスト数が 0 なら無い。画面は、その点を下の端に置き「—」と書く）。列の長さが足りない行は捨てる
@@ -202,7 +202,7 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
     let r = &answer.rows;
     let n = [
         r.t.len(),
-        r.actor.len(),
+        r.session.len(),
         r.model.len(),
         r.role.len(),
         r.key.len(),
@@ -250,11 +250,11 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
                 })
                 .collect(),
         ),
-        names(&answer.actors, &r.actor),
-        if answer.actor_ids.is_empty() {
-            Column::Text(r.actor[..n].iter().map(|i| Some(i.to_string())).collect())
+        names(&answer.sessions, &r.session),
+        if answer.session_ids.is_empty() {
+            Column::Text(r.session[..n].iter().map(|i| Some(i.to_string())).collect())
         } else {
-            names(&answer.actor_ids, &r.actor)
+            names(&answer.session_ids, &r.session)
         },
         names(&answer.agents, &r.agent),
         usd(&r.cost_micro_usd),
@@ -350,7 +350,7 @@ fn source() -> Source {
 ///
 /// アクターの名で結ばないのは、出し手の違うアクターが同じ名を持ちうるため（名で結ぶと、別のアクターを 1 つに束ねる）。
 fn usage_events() -> Joined {
-    by_actor(
+    by_session(
         "usage-events",
         "アクターごとの使用量と出来事の数",
         "Usage and event count by actor",
@@ -361,7 +361,7 @@ fn usage_events() -> Joined {
 /// 使用量の表と仕事の表を、アクターの id で結ぶ結び（[`usage_events`] と同じ形）。使用量のアクターをみな残し、仕事の数と比
 /// （差し戻しの率など）を付ける。どちらの表の frame の手がかりにも、同じ中身で書く。
 fn usage_work() -> Joined {
-    by_actor(
+    by_session(
         "usage-work",
         "アクターごとの使用量と仕事",
         "Usage and work by actor",
@@ -370,7 +370,7 @@ fn usage_work() -> Joined {
 }
 
 /// 使用量の表と表 `other` を、アクターの id で結び、使用量のアクターをみな残す結び。
-fn by_actor(id: &str, ja: &str, en: &str, other: &str) -> Joined {
+fn by_session(id: &str, ja: &str, en: &str, other: &str) -> Joined {
     let table = |name: &str| JoinTable {
         source: "castlist".to_owned(),
         table: Some(name.to_owned()),
@@ -383,7 +383,7 @@ fn by_actor(id: &str, ja: &str, en: &str, other: &str) -> Joined {
             en: Some(en.to_owned()),
         },
         tables: vec![table(USAGE), table(other)],
-        on: ACTOR.to_owned(),
+        on: SESSION.to_owned(),
         require: Require::Left(0),
     }
 }
@@ -406,7 +406,7 @@ pub const EVENTS: &str = "events";
 pub const WORK: &str = "work";
 
 /// アクターの鍵の `entity` の名（使用量の表・出来事の表・仕事の表の、アクターの id の列）。
-const ACTOR: &str = "actor";
+const SESSION: &str = "actor";
 
 /// castlist の表の一覧（初めが既定の表）。
 pub const TABLES: [Table; 3] = [
@@ -433,9 +433,9 @@ pub struct Event {
     /// castlist が受けた時刻（RFC 3339）。
     pub t: String,
     /// アクターの id。
-    pub actor_id: String,
+    pub session_id: String,
     /// アクターの名。
-    pub actor: String,
+    pub session: String,
     /// 出来事の種類。
     pub kind: String,
 }
@@ -466,8 +466,8 @@ pub fn events_frame(events: &Events) -> Frame {
     // `event_fields` と同じ並び。
     let columns = vec![
         Column::Time(rows.iter().map(|row| timestamp(&row.t)).collect()),
-        text(|row| &row.actor),
-        text(|row| &row.actor_id),
+        text(|row| &row.session),
+        text(|row| &row.session_id),
         text(|row| &row.kind),
         Column::Number(vec![Some(1.0); rows.len()]),
     ];
@@ -544,7 +544,7 @@ fn event_fields() -> Vec<Field> {
         base("actor", FieldType::String, Role::Dimension),
         Field {
             key: true,
-            entity: Some(ACTOR.to_owned()),
+            entity: Some(SESSION.to_owned()),
             hidden: true,
             ..base("actorId", FieldType::String, Role::Dimension)
         },
@@ -605,9 +605,9 @@ pub struct Work {
     /// 出来事の起きた時刻（`occurredAt`。RFC 3339）。
     pub t: String,
     /// アクターの id。
-    pub actor_id: String,
+    pub session_id: String,
     /// アクターの名（頁のアクターに無ければ [`NO_NAME`]）。
-    pub actor: String,
+    pub session: String,
     /// アクターのラベル `tpm.compact-window` の字。無ければ無い（frame では [`NO_NAME`]）。
     pub compact_window: Option<String>,
     /// 課題の Key。
@@ -656,8 +656,8 @@ pub fn work_frame(works: &Works) -> Frame {
     // `work_fields` と同じ並び。
     let columns = vec![
         Column::Time(rows.iter().map(|row| timestamp(&row.t)).collect()),
-        text(|row| Some(row.actor.clone())),
-        text(|row| Some(row.actor_id.clone())),
+        text(|row| Some(row.session.clone())),
+        text(|row| Some(row.session_id.clone())),
         text(|row| {
             Some(
                 row.compact_window
@@ -772,7 +772,7 @@ fn work_fields() -> Vec<Field> {
         base("actor", FieldType::String, Role::Dimension),
         Field {
             key: true,
-            entity: Some(ACTOR.to_owned()),
+            entity: Some(SESSION.to_owned()),
             hidden: true,
             ..base("actorId", FieldType::String, Role::Dimension)
         },
@@ -953,7 +953,7 @@ fn fields() -> Vec<Field> {
         compact_window(),
         base("actor", FieldType::String, Role::Dimension),
         Field {
-            entity: Some(ACTOR.to_owned()),
+            entity: Some(SESSION.to_owned()),
             hidden: true,
             ..key("actorId")
         },
@@ -1061,14 +1061,14 @@ mod tests {
         assert_eq!(links[0].1[0].url, "https://tracker.example/tasks/{key}");
         assert_eq!(links[0].1[0].host, "tracker.example");
         assert_eq!(links[0].1[0].label.ja.as_deref(), Some("課題の記録"));
-        // アクターの名の欄に、隠した id の列を置き字にした型も受ける（使用量・出来事・仕事のどの表にも actorId が在る）。
+        // セッションの名の欄に、隠した id の列を置き字にした型も受ける（使用量・出来事・仕事のどの表にも sessionId が在る）。
         let links = parse_castlist_links(
-            r#"{"actor": [{"url": "https://tracker.example/people/{actorId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
+            r#"{"session": [{"url": "https://tracker.example/people/{sessionId}"}], "key": [{"url": "https://tracker.example/tasks/{key}"}]}"#,
         )
         .unwrap();
         assert_eq!(
             links.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(),
-            ["actor", "key"]
+            ["session", "key"]
         );
         assert_eq!(parse_castlist_links("{}").unwrap(), Vec::new());
     }
@@ -1205,10 +1205,10 @@ mod tests {
             term("agent").map(|t| t.url).as_deref(),
             Some("http://127.0.0.1:8808/glossary/castlist.agent-type")
         );
-        // アクターの欄は、用語集の項 castlist.actor に結ぶ。
+        // セッションの欄は、用語集の項 castlist.session に結ぶ。
         assert_eq!(
-            term("actor").map(|t| t.url).as_deref(),
-            Some("http://127.0.0.1:8808/glossary/castlist.actor")
+            term("session").map(|t| t.url).as_deref(),
+            Some("http://127.0.0.1:8808/glossary/castlist.session")
         );
         for column in ["cost", "costPerResponse", "model", "time"] {
             assert_eq!(term(column), None, "{column}");
@@ -1216,16 +1216,16 @@ mod tests {
     }
 
     #[test]
-    fn 出来事の表にも同じ表を当て_アクターの欄だけに用語集の項の_url_を書く() {
+    fn 出来事の表にも同じ表を当て_セッションの欄だけに用語集の項の_url_を書く() {
         let mut frame = events_frame(&Events::default());
         castlist_terms(&mut frame, "http://127.0.0.1:8808");
         let term = |name: &str| frame.fields[frame.index(name).unwrap()].term.clone();
         assert_eq!(
-            term("actor").map(|t| t.url).as_deref(),
-            Some("http://127.0.0.1:8808/glossary/castlist.actor")
+            term("session").map(|t| t.url).as_deref(),
+            Some("http://127.0.0.1:8808/glossary/castlist.session")
         );
-        // 出来事の表のほかの列（時刻・アクターの id・種類・数）は、表に無いので書かない。
-        for column in ["time", "actorId", "type", "events"] {
+        // 出来事の表のほかの列（時刻・セッションの id・種類・数）は、表に無いので書かない。
+        for column in ["time", "sessionId", "type", "events"] {
             assert_eq!(term(column), None, "{column}");
         }
     }
@@ -1240,7 +1240,7 @@ mod tests {
     #[derive(Clone, Copy)]
     struct R {
         t: &'static str,
-        actor: &'static str,
+        session: &'static str,
         model: &'static str,
         role: &'static str,
         key: &'static str,
@@ -1258,7 +1258,7 @@ mod tests {
 
     const BASE: R = R {
         t: "2026-11-22T10:05:00Z",
-        actor: "se.1",
+        session: "se.1",
         model: "m1",
         role: "se",
         key: "t-1",
@@ -1286,7 +1286,7 @@ mod tests {
         let mut a = Answer::default();
         for r in rows {
             a.rows.t.push(r.t.to_owned());
-            a.rows.actor.push(number(&mut a.actors, r.actor));
+            a.rows.session.push(number(&mut a.sessions, r.session));
             a.rows.model.push(number(&mut a.models, r.model));
             a.rows.role.push(number(&mut a.roles, r.role));
             a.rows.key.push(number(&mut a.keys, r.key));
@@ -1398,12 +1398,12 @@ mod tests {
             ])
         );
         assert_eq!(
-            col("actor"),
+            col("session"),
             &Column::Text(vec![Some("se.1".to_owned()), Some("se.1".to_owned())])
         );
-        // アクターの id は、答えのアクターの名の表の番号（答えはアクターの番号を id ごとに振る）を字にした物。
+        // セッションの id は、答えのセッションの名の表の番号（答えはセッションの番号を id ごとに振る）を字にした物。
         assert_eq!(
-            frame.index("actorId").map(|i| &frame.columns[i]),
+            frame.index("sessionId").map(|i| &frame.columns[i]),
             Some(&Column::Text(vec![
                 Some("0".to_owned()),
                 Some("0".to_owned())
@@ -1451,7 +1451,7 @@ mod tests {
         let mut a = answer(&[
             BASE,
             R {
-                actor: "se.2",
+                session: "se.2",
                 ..BASE
             },
         ]);
@@ -1473,7 +1473,7 @@ mod tests {
     }
 
     #[test]
-    fn アクター_枠_モデル_agent_type_で束ねる() {
+    fn セッション_枠_モデル_agent_type_で束ねる() {
         // view.rs の試験と同じ行。
         let full = R {
             cost: 100,
@@ -1506,7 +1506,7 @@ mod tests {
             },
             R {
                 t: "2026-11-22T10:05:00Z",
-                actor: "se.2",
+                session: "se.2",
                 ..full
             },
             R {
@@ -1525,12 +1525,12 @@ mod tests {
                 ..full
             },
         ]);
-        // アクター・枠・モデル・agent type で束ねた点の中身は、view.rs の同じ行の試験で見る。
+        // セッション・枠・モデル・agent type で束ねた点の中身は、view.rs の同じ行の試験で見る。
         assert_eq!(merge(&usage_frame(&a, None)).len(), 5);
     }
 
     #[test]
-    fn _1_つの枠にアクター_モデル_agent_type_がいくつも在れば別の点() {
+    fn _1_つの枠にセッション_モデル_agent_type_がいくつも在れば別の点() {
         let mut rows = Vec::new();
         let times = [
             "2026-11-22T10:00:00Z",
@@ -1540,13 +1540,13 @@ mod tests {
         ];
         let mut n: i64 = 0;
         for (i, &t) in times.iter().enumerate() {
-            for actor in ["se.1", "tpm.1"] {
+            for session in ["se.1", "tpm.1"] {
                 for model in ["m1", "m2"] {
                     for agent in ["main", "Explore"] {
                         n += 1;
                         rows.push(R {
                             t,
-                            actor,
+                            session,
                             model,
                             agent,
                             role: ["se", "tpm", "pm"][(n % 3) as usize],
@@ -1657,7 +1657,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ名の別のアクターは別の点() {
+    fn 同じ名の別のセッションは別の点() {
         let mut a = answer(&[
             R { cost: 100, ..BASE },
             R {
@@ -1671,40 +1671,40 @@ mod tests {
                 ..BASE
             },
         ]);
-        // 出し手の違う 2 つのアクターが、同じ名 se.1 を持つ（答えは id ごとに番号を振る）。
-        a.actors.push("se.1".to_owned());
-        a.rows.actor[1] = 1;
-        assert_eq!(a.actors, ["se.1", "se.1"]);
+        // 出し手の違う 2 つのセッションが、同じ名 se.1 を持つ（答えは id ごとに番号を振る）。
+        a.sessions.push("se.1".to_owned());
+        a.rows.session[1] = 1;
+        assert_eq!(a.sessions, ["se.1", "se.1"]);
         let m = merge(&usage_frame(&a, None));
         assert_eq!(m.len(), 2);
         assert_eq!(numbers(&m, "cost"), [Some(0.0005), Some(0.0002)]);
-        // アクターの名の列は鍵でなく、遅い行の名を見せる。id の列は画面に出さない。
+        // セッションの名の列は鍵でなく、遅い行の名を見せる。id の列は画面に出さない。
         let frame = usage_frame(&a, None);
-        let actor = &frame.fields[frame.index("actor").unwrap()];
-        assert!(!actor.key && !actor.hidden);
-        let id = &frame.fields[frame.index("actorId").unwrap()];
+        let session = &frame.fields[frame.index("session").unwrap()];
+        assert!(!session.key && !session.hidden);
+        let id = &frame.fields[frame.index("sessionId").unwrap()];
         assert!(id.key && id.hidden);
     }
 
     #[test]
-    fn アクターの_id_の表があれば_アクターの_id_の列は_castlist_の_id_無ければ番号() {
+    fn セッションの_id_の表があれば_セッションの_id_の列は_castlist_の_id_無ければ番号() {
         let mut a = answer(&[
             BASE,
             R {
-                actor: "tpm.1",
+                session: "tpm.1",
                 ..BASE
             },
             BASE,
         ]);
         // id の表を持たない答え（試験の道具が組んだ物）: 番号の字。
         let frame = usage_frame(&a, None);
-        let ids = |frame: &Frame| frame.columns[frame.index("actorId").unwrap()].clone();
+        let ids = |frame: &Frame| frame.columns[frame.index("sessionId").unwrap()].clone();
         assert_eq!(
             ids(&frame),
             Column::Text(vec![Some("0".into()), Some("1".into()), Some("0".into())])
         );
         // server が組んだ答えは、名の表と同じ並びの id の表を持つ: 本当の id。
-        a.actor_ids = vec!["019a-se".into(), "019a-tpm".into()];
+        a.session_ids = vec!["019a-se".into(), "019a-tpm".into()];
         let frame = usage_frame(&a, None);
         assert_eq!(
             ids(&frame),
@@ -1762,14 +1762,14 @@ mod tests {
             },
             R {
                 t: "読めない",
-                actor: "se.2",
+                session: "se.2",
                 agent: "Explore",
                 cost: 7,
                 ..BASE
             },
         ]);
         a.rows.role[1] = 9;
-        a.actor_ids = vec!["id-1".into(), "id-2".into()];
+        a.session_ids = vec!["id-1".into(), "id-2".into()];
         a.from = "2026-12-04T00:00:00Z".to_owned();
         a.to = "2026-12-05T00:00:00Z".to_owned();
         a.as_of = Some("2026-12-04T20:00:00.123Z".to_owned());
@@ -1817,13 +1817,13 @@ mod tests {
                 ..BASE
             },
             R {
-                actor: "pm.1",
+                session: "pm.1",
                 model: "m-a",
                 ..BASE
             },
         ]);
         let m = merge(&usage_frame(&a, None));
-        assert_eq!(category(&m, "actor").0, a.actors);
+        assert_eq!(category(&m, "session").0, a.sessions);
         assert_eq!(category(&m, "model").0, a.models);
         // 束ねて消えた行の役割（tpm）も、表には残る。
         assert_eq!(category(&m, "role").0, a.roles);
@@ -1831,12 +1831,12 @@ mod tests {
         assert_eq!(category(&m, "agent").0, a.agents);
     }
 
-    /// 使用量の表と出来事の表を、アクターの id で結ぶ結び（どちらの frame にも、同じ中身で書く）。
+    /// 使用量の表と出来事の表を、セッションの id で結ぶ結び（どちらの frame にも、同じ中身で書く）。
     fn usage_events() -> crate::frame::Joined {
         by(
             "usage-events",
-            "アクターごとの使用量と出来事の数",
-            "Usage and event count by actor",
+            "セッションごとの使用量と出来事の数",
+            "Usage and event count by session",
             "events",
         )
     }
@@ -1844,13 +1844,13 @@ mod tests {
     fn usage_work() -> crate::frame::Joined {
         by(
             "usage-work",
-            "アクターごとの使用量と仕事",
-            "Usage and work by actor",
+            "セッションごとの使用量と仕事",
+            "Usage and work by session",
             "work",
         )
     }
 
-    /// 使用量の表と表 `other` を、アクターで結ぶ結び（試験の側で、字で書き直した物）。
+    /// 使用量の表と表 `other` を、セッションで結ぶ結び（試験の側で、字で書き直した物）。
     fn by(id: &str, ja: &str, en: &str, other: &str) -> crate::frame::Joined {
         use crate::frame::{JoinTable, Joined, Require};
         let table = |name: &str| JoinTable {
@@ -1865,22 +1865,22 @@ mod tests {
                 en: Some(en.to_owned()),
             },
             tables: vec![table("usage"), table(other)],
-            on: "actor".to_owned(),
+            on: "session".to_owned(),
             require: Require::Left(0),
         }
     }
 
-    fn event(actor_id: &str, actor: &str, kind: &str, t: &str) -> Event {
+    fn event(session_id: &str, session: &str, kind: &str, t: &str) -> Event {
         Event {
             t: t.to_owned(),
-            actor_id: actor_id.to_owned(),
-            actor: actor.to_owned(),
+            session_id: session_id.to_owned(),
+            session: session.to_owned(),
             kind: kind.to_owned(),
         }
     }
 
     #[test]
-    fn 使用量の翻訳は_アクターの_id_の列に_entity_actor_を書き_出来事と結ぶ結びを書く() {
+    fn 使用量の翻訳は_セッションの_id_の列に_entity_session_を書き_出来事と結ぶ結びを書く() {
         let frame = usage_frame(
             &Answer {
                 from: "2026-12-04T00:00:00.000Z".to_owned(),
@@ -1890,10 +1890,10 @@ mod tests {
             None,
         );
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
-        assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
-        assert!(at("actorId").hidden && at("actorId").key);
-        // アクターの名には書かない（出し手の違うアクターは、同じ名を持ちうる）。
-        assert_eq!(at("actor").entity, None);
+        assert_eq!(at("sessionId").entity.as_deref(), Some("session"));
+        assert!(at("sessionId").hidden && at("sessionId").key);
+        // セッションの名には書かない（出し手の違うセッションは、同じ名を持ちうる）。
+        assert_eq!(at("session").entity, None);
         assert_eq!(frame.hints.joined, [usage_events(), usage_work()]);
         // 書いた JSON を読み直しても、結びは残る（自分の表 usage を含む結び）。
         let again = Frame::parse(&serde_json::to_string(&frame).unwrap()).unwrap();
@@ -1916,17 +1916,17 @@ mod tests {
         assert_eq!(frame.rows(), 0);
         assert_eq!(frame.columns.len(), frame.fields.len());
         let names: Vec<&str> = frame.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["time", "actor", "actorId", "type", "events"]);
+        assert_eq!(names, ["time", "session", "sessionId", "type", "events"]);
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
         // 時刻は使用量と同じ 10 分の枠で束ねる。
         assert_eq!(at("time").kind, FieldType::Datetime);
         assert_eq!(at("time").role, Role::Time);
         assert_eq!(at("time").bucket_ms, Some(BUCKET_MS));
-        // アクターの名は遅い行の名、アクターの id は鍵（隠す。結びの entity actor）。
-        assert_eq!(at("actor").agg, Agg::Latest);
-        assert!(!at("actor").key);
-        assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
-        assert!(at("actorId").hidden && at("actorId").key);
+        // セッションの名は遅い行の名、セッションの id は鍵（隠す。結びの entity session）。
+        assert_eq!(at("session").agg, Agg::Latest);
+        assert!(!at("session").key);
+        assert_eq!(at("sessionId").entity.as_deref(), Some("session"));
+        assert!(at("sessionId").hidden && at("sessionId").key);
         // 種類は鍵で、見せる名と説明を持つ（画面の訳の file に無い列なので、データソースが名を書く）。
         assert!(at("type").key && !at("type").hidden);
         assert_eq!(at("type").label.ja.as_deref(), Some("出来事の種類"));
@@ -1941,7 +1941,7 @@ mod tests {
         let index = |name: &str| frame.index(name);
         assert_eq!(frame.hints.primary, index("events"));
         assert_eq!(frame.hints.scatter.x, index("time"));
-        assert_eq!(frame.hints.scatter.y, index("actor"));
+        assert_eq!(frame.hints.scatter.y, index("session"));
         assert_eq!(frame.hints.scatter.color, index("type"));
         assert_eq!(frame.hints.scatter.size, index("events"));
         assert_eq!(frame.hints.explain, None);
@@ -1983,8 +1983,8 @@ mod tests {
             ])
         );
         let texts = |v: [&str; 2]| Column::Text(v.map(|s| Some(s.to_owned())).to_vec());
-        assert_eq!(col("actorId"), texts(["id-1", "id-2"]));
-        assert_eq!(col("actor"), texts(["se.1", "se.1"]));
+        assert_eq!(col("sessionId"), texts(["id-1", "id-2"]));
+        assert_eq!(col("session"), texts(["se.1", "se.1"]));
         assert_eq!(col("type"), texts(["entered", "compacted"]));
         assert_eq!(col("events"), Column::Number(vec![Some(1.0), Some(1.0)]));
         // 書いた JSON を読み直すと、同じ frame。
@@ -2000,26 +2000,26 @@ mod tests {
     }
 
     #[test]
-    fn 使用量と出来事の_frame_は_アクターの_id_で結べ_使用量のアクターをみな残す() {
-        // 使用量: アクター A（2 行）とアクター B。出来事: アクター A に 2 つ、使用量に無いアクター C に 1 つ。
+    fn 使用量と出来事の_frame_は_セッションの_id_で結べ_使用量のセッションをみな残す() {
+        // 使用量: セッション A（2 行）とセッション B。出来事: セッション A に 2 つ、使用量に無いセッション C に 1 つ。
         let mut a = answer(&[
             R {
-                actor: "se.1",
+                session: "se.1",
                 cost: 1_000_000,
                 ..BASE
             },
             R {
-                actor: "se.1",
+                session: "se.1",
                 cost: 500_000,
                 ..BASE
             },
             R {
-                actor: "tpm.1",
+                session: "tpm.1",
                 cost: 250_000,
                 ..BASE
             },
         ]);
-        a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        a.session_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
         let usage = usage_frame(&a, None);
         let events = events_frame(&Events {
             rows: vec![
@@ -2036,25 +2036,25 @@ mod tests {
         let got = crate::join::join(joined, &[&usage, &events], tables_of).unwrap();
         let frame = &got.frame;
         let col = |name: &str| frame.columns[frame.index(name).unwrap()].clone();
-        // 点は、使用量のアクターごとに 1 つ（アクター C は使用量に無いので点にならない）。
+        // 点は、使用量のセッションごとに 1 つ（セッション C は使用量に無いので点にならない）。
         assert_eq!(
-            col("actor"),
+            col("session"),
             Column::Text(vec![Some("id-a".to_owned()), Some("id-b".to_owned())])
         );
         assert_eq!(col("0.cost"), Column::Number(vec![Some(1.5), Some(0.25)]));
-        // 出来事の数は、アクターごとに足す（出来事の無いアクター B は null）。
+        // 出来事の数は、セッションごとに足す（出来事の無いセッション B は null）。
         assert_eq!(col("1.events"), Column::Number(vec![Some(2.0), None]));
-        // 相手の無い鍵（アクター C）の出来事の数は、出来事の表の主の量で数える。
+        // 相手の無い鍵（セッション C）の出来事の数は、出来事の表の主の量で数える。
         assert_eq!(got.unmatched[1].partnerless, 1.0);
         assert_eq!(got.unmatched[0].partnerless, 0.0);
     }
 
     /// 仕事の 1 行（試験の行。種類と答えと回のほかは、既定の値）。
-    fn work(actor_id: &str, kind: &str, verdict: Option<&str>, round: Option<i32>) -> Work {
+    fn work(session_id: &str, kind: &str, verdict: Option<&str>, round: Option<i32>) -> Work {
         Work {
             t: "2026-11-22T10:05:00Z".to_owned(),
-            actor_id: actor_id.to_owned(),
-            actor: "se.1".to_owned(),
+            session_id: session_id.to_owned(),
+            session: "se.1".to_owned(),
             compact_window: None,
             key: "t-ytmq".to_owned(),
             kind: kind.to_owned(),
@@ -2080,8 +2080,8 @@ mod tests {
             names,
             [
                 "time",
-                "actor",
-                "actorId",
+                "session",
+                "sessionId",
                 "compactWindow",
                 "key",
                 "kind",
@@ -2102,18 +2102,18 @@ mod tests {
         let at = |name: &str| &frame.fields[frame.index(name).unwrap()];
         assert_eq!(at("time").role, Role::Time);
         assert_eq!(at("time").bucket_ms, Some(BUCKET_MS));
-        assert_eq!(at("actorId").entity.as_deref(), Some("actor"));
-        assert!(at("actorId").hidden && at("actorId").key);
-        // 束ねの鍵は、アクターの id と種類だけ（時の枠と合わせて）。
+        assert_eq!(at("sessionId").entity.as_deref(), Some("session"));
+        assert!(at("sessionId").hidden && at("sessionId").key);
+        // 束ねの鍵は、セッションの id と種類だけ（時の枠と合わせて）。
         let keys: Vec<&str> = frame
             .fields
             .iter()
             .filter(|f| f.key)
             .map(|f| f.name.as_str())
             .collect();
-        assert_eq!(keys, ["actorId", "kind"]);
+        assert_eq!(keys, ["sessionId", "kind"]);
         for name in [
-            "actor",
+            "session",
             "compactWindow",
             "key",
             "kind",
@@ -2157,7 +2157,7 @@ mod tests {
         );
         // 画面の訳の file に名の無い列は、みな日本語と英語の名を持つ。
         for field in &frame.fields {
-            if ["time", "actor", "actorId", "key"].contains(&field.name.as_str()) {
+            if ["time", "session", "sessionId", "key"].contains(&field.name.as_str()) {
                 continue;
             }
             assert!(
@@ -2246,20 +2246,20 @@ mod tests {
 
     #[test]
     fn 使用量と仕事を結ぶと_使用量の列を横に_仕事の比を縦に置ける() {
-        // 使用量: アクター A・B。仕事: A のレビュー 4 つ（差し戻し 1）、B は仕事が無い。
+        // 使用量: セッション A・B。仕事: A のレビュー 4 つ（差し戻し 1）、B は仕事が無い。
         let mut a = answer(&[
             R {
-                actor: "se.1",
+                session: "se.1",
                 cost: 2_000_000,
                 ..BASE
             },
             R {
-                actor: "tpm.1",
+                session: "tpm.1",
                 cost: 500_000,
                 ..BASE
             },
         ]);
-        a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        a.session_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
         let usage = usage_frame(&a, None);
         let work = work_frame(&Works {
             rows: vec![
@@ -2277,11 +2277,11 @@ mod tests {
         let usage_work = joined.iter().find(|j| j.id == "usage-work").unwrap();
         let got = crate::join::join(usage_work, &[&usage, &work], tables_of).unwrap();
         let view = crate::View::from_join(&got);
-        // 点はアクターごと（使用量のアクターをみな残す）。
+        // 点はセッションごと（使用量のセッションをみな残す）。
         assert_eq!(view.len(), 2);
         let point = |id: &str| {
             (0..view.len())
-                .find(|i| view.text("actor", *i) == id)
+                .find(|i| view.text("session", *i) == id)
                 .unwrap()
         };
         let (pa, pb) = (point("id-a"), point("id-b"));
@@ -2297,7 +2297,7 @@ mod tests {
         // 比は、点の分子と分母の和から: 差し戻し 1 ÷ レビュー 4、回 6 ÷ レビュー 4。
         assert_eq!(view.number("1.rejectRate", pa), Some(0.25));
         assert_eq!(view.number("1.roundsPerReview", pa), Some(1.5));
-        // 仕事の無いアクターの比は無い（画面は下の端に置き「—」と書く）。
+        // 仕事の無いセッションの比は無い（画面は下の端に置き「—」と書く）。
         assert_eq!(view.number("0.cost", pb), Some(0.5));
         assert_eq!(view.number("1.rejectRate", pb), None);
     }

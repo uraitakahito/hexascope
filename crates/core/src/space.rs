@@ -814,7 +814,7 @@ mod tests {
     #[derive(Clone, Copy)]
     struct R {
         t: &'static str,
-        actor: &'static str,
+        session: &'static str,
         model: &'static str,
         role: &'static str,
         agent: &'static str,
@@ -825,7 +825,7 @@ mod tests {
 
     const BASE: R = R {
         t: "2026-11-22T10:05:00Z",
-        actor: "se.1",
+        session: "se.1",
         model: "m1",
         role: "se",
         agent: "main",
@@ -847,7 +847,7 @@ mod tests {
         let mut a = Answer::default();
         for r in rows {
             a.rows.t.push(r.t.to_owned());
-            a.rows.actor.push(number(&mut a.actors, r.actor));
+            a.rows.session.push(number(&mut a.sessions, r.session));
             a.rows.model.push(number(&mut a.models, r.model));
             a.rows.role.push(number(&mut a.roles, r.role));
             a.rows.key.push(number(&mut a.keys, "t-1"));
@@ -867,14 +867,14 @@ mod tests {
         a
     }
 
-    /// アクターの名が違う点を `n` 個（モデルは 3 つ・役割は 2 つ・agent type は 2 つを回して当て、数はみな違う）。
+    /// セッションの名が違う点を `n` 個（モデルは 3 つ・役割は 2 つ・agent type は 2 つを回して当て、数はみな違う）。
     fn many(n: usize) -> Vec<R> {
-        const ACTORS: [&str; 12] = [
+        const SESSIONS: [&str; 12] = [
             "a.1", "a.2", "a.3", "a.4", "a.5", "a.6", "a.7", "a.8", "a.9", "a.10", "a.11", "a.12",
         ];
         (0..n)
             .map(|k| R {
-                actor: ACTORS[k % ACTORS.len()],
+                session: SESSIONS[k % SESSIONS.len()],
                 model: ["m-a", "m-b", "m-c"][k % 3],
                 role: ["se", "tpm"][k % 2],
                 agent: ["main", "Explore"][k / 2 % 2],
@@ -1310,7 +1310,7 @@ mod tests {
                 z: a("peakTotalInputTokens"),
             },
             Axes {
-                x: a("actor"),
+                x: a("session"),
                 y: a("agent"),
                 z: a("key"),
             },
@@ -1474,9 +1474,9 @@ mod tests {
     #[test]
     fn 散らしは点のまとめの鍵で決まり_行を足しても前から在った点は動かない() {
         let rows = many(12);
-        // 足す行: 前から在るモデル・役割・agent type で、新しいアクター。金額は 0（カテゴリの並びを変えない）。
+        // 足す行: 前から在るモデル・役割・agent type で、新しいセッション。金額は 0（カテゴリの並びを変えない）。
         let extra = R {
-            actor: "new.1",
+            session: "new.1",
             model: "m-b",
             ..BASE
         };
@@ -1729,7 +1729,7 @@ mod tests {
             BASE,
             R {
                 t: "2026-11-29T10:05:00Z",
-                actor: "se.2",
+                session: "se.2",
                 ..BASE
             },
         ]));
@@ -1945,7 +1945,7 @@ mod tests {
                 ..BASE
             },
             R {
-                actor: "se.2",
+                session: "se.2",
                 output: 2,
                 context: 1_000_000,
                 ..BASE
@@ -2034,11 +2034,11 @@ mod tests {
         );
         assert!(narrow.iter().all(|t| !t.text.is_empty()), "{narrow:?}");
     }
-    /// アクターの名が `n` 個の点（アクターごとに 1 点。モデルは 2 つを回して当てる）。
-    fn actors(n: usize) -> View {
+    /// セッションの名が `n` 個の点（セッションごとに 1 点。モデルは 2 つを回して当てる）。
+    fn sessions(n: usize) -> View {
         let rows: Vec<R> = (0..n)
             .map(|k| R {
-                actor: Box::leak(format!("a.{k}").into_boxed_str()),
+                session: Box::leak(format!("a.{k}").into_boxed_str()),
                 model: ["m-a", "m-b"][k % 2],
                 cost: 1000 * (i64::try_from(k).unwrap() + 1),
                 ..BASE
@@ -2049,7 +2049,7 @@ mod tests {
 
     #[test]
     fn 帯は名ごとの区画を交互に塗り_境は区画の間だけ() {
-        let view = actors(2);
+        let view = sessions(2);
         let b = bands(&view, a("model")).expect("カテゴリの欄の帯");
         assert_eq!(
             b.cells,
@@ -2071,8 +2071,8 @@ mod tests {
         let (lo, hi) = view.range(a("model"));
         assert_eq!((b.cells[0].lo, b.cells[b.cells.len() - 1].hi), (lo, hi));
 
-        let many = actors(5);
-        let b = bands(&many, a("actor")).expect("カテゴリの欄の帯");
+        let many = sessions(5);
+        let b = bands(&many, a("session")).expect("カテゴリの欄の帯");
         assert_eq!(
             b.cells.iter().map(|c| c.fill).collect::<Vec<_>>(),
             vec![true, false, true, false, true]
@@ -2113,24 +2113,27 @@ mod tests {
     #[test]
     fn 名が多い軸は区画が細いので描かず_名が少ない軸は描く() {
         let axes = Axes {
-            x: a("actor"),
+            x: a("session"),
             y: a("model"),
             z: a("cost"),
         };
-        // 名 40 のアクターは、既定の目と横 800 の枠で、区画 1 つが 6 点を割る。名 2 のモデルは描く。数の金額は描かない。
+        // 名 40 のセッションは、既定の目と横 800 の枠で、区画 1 つが 6 点を割る。名 2 のモデルは描く。数の金額は描かない。
         assert!(cell_length(EXTENT, 0, 40, WIDE) < BAND_MIN);
         assert!(cell_length(EXTENT, 1, 2, WIDE) >= BAND_MIN);
         assert_eq!(
-            banded(&actors(40), axes, EXTENT, WIDE),
+            banded(&sessions(40), axes, EXTENT, WIDE),
             [false, true, false]
         );
-        // 床で塗る軸は、カテゴリかでなく帯を描くかで選ぶ: アクターの x は細いので、床はモデルの y で塗る。
+        // 床で塗る軸は、カテゴリかでなく帯を描くかで選ぶ: セッションの x は細いので、床はモデルの y で塗る。
         assert_eq!(
-            painted(Plane::Floor, banded(&actors(40), axes, EXTENT, WIDE)),
+            painted(Plane::Floor, banded(&sessions(40), axes, EXTENT, WIDE)),
             Some(1)
         );
-        // 名が 2 ならアクターも描く。
-        assert_eq!(banded(&actors(2), axes, EXTENT, WIDE), [true, true, false]);
+        // 名が 2 ならセッションも描く。
+        assert_eq!(
+            banded(&sessions(2), axes, EXTENT, WIDE),
+            [true, true, false]
+        );
         // 名が多いほど区画は短い（名の数で割る）。
         let l2 = cell_length(EXTENT, 0, 2, WIDE);
         assert!(

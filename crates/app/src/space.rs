@@ -1189,9 +1189,9 @@ mod tests {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null,
-            "actors": ["se.1", "tpm.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "sessions": ["se.1", "tpm.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
             "rows": {
-                "t": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"], "actor": [0, 1], "model": [0, 0],
+                "t": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"], "session": [0, 1], "model": [0, 0],
                 "role": [0, 0], "key": [0, 0], "agent": [0, 0], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
                 "outputTokens": [10, 20], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0], "cacheReadCostMicroUsd": [0, 0], "cacheWriteCostMicroUsd": [0, 0], "outputCostMicroUsd": [0, 0], "inputCostMicroUsd": [0, 0],
                 "apiRequestCount": [1, 2], "peakTotalInputTokens": [0, 0]
@@ -1202,11 +1202,11 @@ mod tests {
 
     #[test]
     fn 読み直しで選んだ点を引き直すと_data_selected_の字も今の答えの名にする() {
-        // 同じアクターの id（actorId）のまま、アクターの名が替わった答え（review-27）。
+        // 同じセッションの id（sessionId）のまま、セッションの名が替わった答え（review-27）。
         let mut before = answer();
-        before.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        before.session_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
         let mut after = before.clone();
-        after.actors[1] = "tpm.renamed".to_owned();
+        after.sessions[1] = "tpm.renamed".to_owned();
         let view = View::from_frame(&hexascope_core::usage_frame(&before, None));
         let mut room = Room::new(SpaceSlots::default());
         let chosen = Chosen::of(&view, 1).unwrap();

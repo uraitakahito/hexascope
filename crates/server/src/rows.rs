@@ -30,7 +30,7 @@ use castlist_client::types::Usage;
 use hexascope_core::bridge::{EVENTS, USAGE, WORK};
 use hexascope_core::frame::slug;
 use hexascope_core::{
-    Actor, Answer, Builder, CastlistLinks, Costs, Cut, Meta, Row, castlist_links, castlist_terms,
+    Answer, Builder, CastlistLinks, Costs, Cut, Meta, Row, Session, castlist_links, castlist_terms,
     usage_frame, windows,
 };
 use serde::Deserialize;
@@ -446,10 +446,10 @@ async fn read(
             calls += 1;
             meta.castlist_calls = u32::try_from(calls).unwrap_or(u32::MAX);
             meta.as_of = Some(text(&page.as_of)?);
-            let actors: Vec<Actor> = page
+            let sessions: Vec<Session> = page
                 .actors
                 .iter()
-                .map(|actor| Actor {
+                .map(|actor| Session {
                     id: &actor.id,
                     name: &actor.name,
                     labels: &actor.labels,
@@ -458,7 +458,7 @@ async fn read(
             let mut rows = Vec::with_capacity(page.usage.len());
             for row in &page.usage {
                 rows.push(Row {
-                    actor_id: &row.actor_id,
+                    session_id: &row.actor_id,
                     model: &row.model,
                     agent: row.agent.as_deref(),
                     t: text(&row.to_at)?,
@@ -474,7 +474,7 @@ async fn read(
                     costs: costs(row),
                 });
             }
-            builder.page(rows, &actors);
+            builder.page(rows, &sessions);
             // 頁（castlist の行）は、ここで捨てる。
             next = page.next_token;
             if next.is_none() {

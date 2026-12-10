@@ -1,3 +1,3 @@
 # 見張りの試し
 
-アクターの欄から /actors/{actorId} を開く。
+セッションの欄から /actors/{sessionId} を開く。

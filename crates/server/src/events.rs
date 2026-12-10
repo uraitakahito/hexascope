@@ -112,8 +112,8 @@ async fn read(
         for row in page.events.into_iter().take(left) {
             events.rows.push(Event {
                 t: text(&row.received_at)?,
-                actor_id: row.actor_id,
-                actor: row.actor_name,
+                session_id: row.actor_id,
+                session: row.actor_name,
                 kind: row.r#type,
             });
         }

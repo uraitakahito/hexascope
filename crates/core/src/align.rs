@@ -204,7 +204,7 @@ mod tests {
         Axis::new(u().index(id).unwrap(), spacing)
     }
 
-    /// 入力・出力・cache 読み・最大の total input tokens・金額・リクエスト数を、点ごとに渡して答えを組む（アクターは点ごとに違う名）。
+    /// 入力・出力・cache 読み・最大の total input tokens・金額・リクエスト数を、点ごとに渡して答えを組む（セッションは点ごとに違う名）。
     /// 値は (入力, 出力, cache 読み, 最大の total input tokens, 金額（マイクロ USD）, リクエスト数)。
     fn view(points: &[(i64, i64, i64, i64, i64, i64)]) -> View {
         let mut a = Answer::default();
@@ -213,9 +213,9 @@ mod tests {
         a.keys.push("t-1".to_owned());
         a.agents.push("main".to_owned());
         for (k, &(input, output, read, context, cost, turns)) in points.iter().enumerate() {
-            a.actors.push(format!("a.{k}"));
+            a.sessions.push(format!("a.{k}"));
             a.rows.t.push("2026-11-22T10:05:00Z".to_owned());
-            a.rows.actor.push(u32::try_from(k).unwrap());
+            a.rows.session.push(u32::try_from(k).unwrap());
             a.rows.model.push(0);
             a.rows.role.push(0);
             a.rows.key.push(0);

@@ -1,6 +1,6 @@
 //! `GET /api/frame?table=work&from=…&to=…`: castlist の `ListWork`（`GET /api/work`。castlist 3.1.0 から）を、聞かれるたびに読んで、
-//! 受け渡しの frame（`hexascope/1`。表 `work`）にして返す、castlist の翻訳の 3 つ目の表。使用量の表と、アクターの id
-//! （`entity: "actor"`）で結ぶ結び `usage-work` と、アクターのラベル `tpm.compact-window` の欄（圧縮の窓）も見る。
+//! 受け渡しの frame（`hexascope/1`。表 `work`）にして返す、castlist の翻訳の 3 つ目の表。使用量の表と、セッションの id
+//! （`entity: "session"`）で結ぶ結び `usage-work` と、セッションのラベル `tpm.compact-window` の欄（圧縮の窓）も見る。
 //! 偽の castlist（`common/castlist.rs`）に向けて Router を直に呼び、答えと、偽の castlist が受けた要求（`fake.seen()`）の両方を見る。
 mod common;
 
@@ -56,7 +56,7 @@ fn some(names: &[&str]) -> Vec<Option<String>> {
     names.iter().map(|n| Some((*n).to_owned())).collect()
 }
 
-/// 使用量の表と仕事の表を、アクターの id で結ぶ結び（どちらの frame の手がかりにも、同じ中身で書く）。
+/// 使用量の表と仕事の表を、セッションの id で結ぶ結び（どちらの frame の手がかりにも、同じ中身で書く）。
 fn usage_work() -> Joined {
     let table = |name: &str| JoinTable {
         source: "castlist".to_owned(),
@@ -66,17 +66,17 @@ fn usage_work() -> Joined {
     Joined {
         id: "usage-work".to_owned(),
         label: Text {
-            ja: Some("アクターごとの使用量と仕事".to_owned()),
-            en: Some("Usage and work by actor".to_owned()),
+            ja: Some("セッションごとの使用量と仕事".to_owned()),
+            en: Some("Usage and work by session".to_owned()),
         },
         tables: vec![table("usage"), table("work")],
-        on: "actor".to_owned(),
+        on: "session".to_owned(),
         require: Require::Left(0),
     }
 }
 
 /// 窓の端の前後の仕事: 始めの 1 ms 前（入らない）・始めちょうど（入る）・中・終わりの 1 ms 前（入る）・終わりちょうど（入らない）。
-/// SE は圧縮の窓のラベルを持ち、TPM は持たず、BARE は頁のアクターに無い。
+/// SE は圧縮の窓のラベルを持ち、TPM は持たず、BARE は頁のセッションに無い。
 fn ledger() -> Ledger {
     Ledger::new(Vec::new())
         .actors(vec![
@@ -129,13 +129,13 @@ async fn 仕事の表は_list_work_を問いの窓で読み_種類ごとの数�
 
     // 窓は [from, to): 始めちょうどは入り、終わりちょうどは入らない。並びは castlist が返した順。
     assert_eq!(got.rows(), 4);
-    assert_eq!(texts(&got, "actorId"), some(&[SE, TPM, BARE, SE]));
-    // 頁のアクターに無いアクターの名は「（無し）」。
+    assert_eq!(texts(&got, "sessionId"), some(&[SE, TPM, BARE, SE]));
+    // 頁のセッションに無いセッションの名は「（無し）」。
     assert_eq!(
-        texts(&got, "actor"),
+        texts(&got, "session"),
         some(&["se.1", "tpm.1", NO_NAME, "se.1"])
     );
-    // 圧縮の窓: ラベルが在ればその字、無いアクター・頁に無いアクターは「（無し）」（役割の無いアクターと同じ字）。
+    // 圧縮の窓: ラベルが在ればその字、無いセッション・頁に無いセッションは「（無し）」（役割の無いセッションと同じ字）。
     assert_eq!(
         texts(&got, "compactWindow"),
         some(&["200k", NO_NAME, NO_NAME, "200k"])
@@ -171,11 +171,11 @@ async fn 仕事の表は_list_work_を問いの窓で読み_種類ごとの数�
     // 比の列は値を持たない（JSON でも null）。
     assert_eq!(numbers(&got, "rejectRate"), vec![None; 4]);
 
-    // 列の記述: 時刻・アクターの名・アクターの id（鍵・entity actor・隠す）・種類（鍵）・主の量は仕事の数。
+    // 列の記述: 時刻・セッションの名・セッションの id（鍵・entity session・隠す）・種類（鍵）・主の量は仕事の数。
     let field = |name: &str| &got.fields[got.index(name).unwrap()];
     assert_eq!(field("time").role, Role::Time);
-    assert_eq!(field("actorId").entity.as_deref(), Some("actor"));
-    assert!(field("actorId").hidden && field("actorId").key);
+    assert_eq!(field("sessionId").entity.as_deref(), Some("session"));
+    assert!(field("sessionId").hidden && field("sessionId").key);
     assert!(field("kind").key);
     assert_eq!(field("compactWindow").role, Role::Dimension);
     assert_eq!(field("compactWindow").label.ja.as_deref(), Some("圧縮の窓"));
@@ -193,8 +193,8 @@ async fn 仕事の表は_list_work_を問いの窓で読み_種類ごとの数�
     // 中身は、翻訳（芯の work_frame）に通した物と同じ。
     let row = |id: &str, name: &str, window: Option<&str>, kind: &str, t: &str| Work {
         t: t.to_owned(),
-        actor_id: id.to_owned(),
-        actor: name.to_owned(),
+        session_id: id.to_owned(),
+        session: name.to_owned(),
         compact_window: window.map(str::to_owned),
         key: "t-ytmq".to_owned(),
         kind: kind.to_owned(),
@@ -229,7 +229,7 @@ async fn 仕事の表は_list_work_を問いの窓で読み_種類ごとの数�
     assert_eq!(got, want);
 
     // castlist には、GET /api/work を 1 度。窓は起きた時刻の [from, to) なので、そのまま渡す。
-    // 1 頁の数は必ず付け、ほかの絞り（ラベル・アクター・種類）は付けない。Host は 127.0.0.1。
+    // 1 頁の数は必ず付け、ほかの絞り（ラベル・セッション・種類）は付けない。Host は 127.0.0.1。
     let seen = fake.seen();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].method, "GET");
@@ -390,7 +390,7 @@ async fn 使用量の_frame_は_圧縮の窓の欄を持ち_手がかりに仕�
     assert_eq!(view.len(), 2);
     let point = |id: &str| {
         (0..view.len())
-            .find(|i| view.text("actor", *i) == id)
+            .find(|i| view.text("session", *i) == id)
             .unwrap()
     };
     let (se, tpm) = (point(SE), point(TPM));

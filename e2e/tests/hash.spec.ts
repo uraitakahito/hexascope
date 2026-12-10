@@ -55,8 +55,8 @@ test('#x・#y・#color・#size で欄の割り当てが替わる', async ({ page
 
   // 期間と欄を一緒に。
   await page.goto('about:blank');
-  await openReady(page, '/#days=7&x=actor&y=peakTotalInputTokens&color=key&size=inputTokens');
-  await expectSlots(page, 'actor', 'peakTotalInputTokens', 'key', 'inputTokens');
+  await openReady(page, '/#days=7&x=session&y=peakTotalInputTokens&color=key&size=inputTokens');
+  await expectSlots(page, 'session', 'peakTotalInputTokens', 'key', 'inputTokens');
   await expectCounts(page, SAMPLE.week);
 
   // 1 リクエストあたりの金額の欄（t-jyst）も、id で割り当てられ、既定は log。
@@ -148,8 +148,8 @@ test('知らない名と値は読み飛ばし、そこは既定のまま', async
 
 test('開き直す（reload）と、同じ引数のまま読み直す', async ({ page }) => {
   const problems = collectProblems(page);
-  await openReady(page, '/#days=7&color=actor');
-  await expectSlots(page, 'time', 'cost', 'actor', 'outputTokens');
+  await openReady(page, '/#days=7&color=session');
+  await expectSlots(page, 'time', 'cost', 'session', 'outputTokens');
   await expectCounts(page, SAMPLE.week);
   const before = await body(page).getAttribute('data-as-of');
   expect(before).toBeTruthy();
@@ -158,7 +158,7 @@ test('開き直す（reload）と、同じ引数のまま読み直す', async ({
   await page.reload();
   await rows;
   await expect(body(page)).toHaveAttribute('data-state', 'ready');
-  await expectSlots(page, 'time', 'cost', 'actor', 'outputTokens');
+  await expectSlots(page, 'time', 'cost', 'session', 'outputTokens');
   await expectCounts(page, SAMPLE.week);
   // 読み直したので、最後に読めた時刻（castlist の答えの時刻。ミリ秒まで）が進む。
   const after = await body(page).getAttribute('data-as-of');

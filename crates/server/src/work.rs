@@ -115,7 +115,7 @@ async fn read(
             pages += 1;
             works.as_of = Some(text(&page.as_of)?);
             // この頁のアクター → （名, 圧縮の窓）。アクターは頁ごとに付いてくるので、頁をまたいで持たない。
-            let actors: HashMap<&str, (&str, Option<&str>)> = page
+            let sessions: HashMap<&str, (&str, Option<&str>)> = page
                 .actors
                 .iter()
                 .map(|actor| {
@@ -128,14 +128,14 @@ async fn read(
             // 頼んだより多く返った分は入れない（行の上限を守る）。
             let over = page.work.len() > left;
             for row in page.work.iter().take(left) {
-                let (name, window) = actors
+                let (name, window) = sessions
                     .get(row.actor_id.as_str())
                     .copied()
                     .unwrap_or((NO_NAME, None));
                 works.rows.push(Work {
                     t: text(&row.occurred_at)?,
-                    actor_id: row.actor_id.clone(),
-                    actor: name.to_owned(),
+                    session_id: row.actor_id.clone(),
+                    session: name.to_owned(),
                     compact_window: window.map(str::to_owned),
                     key: row.key.clone(),
                     kind: row.kind.clone(),

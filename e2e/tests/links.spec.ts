@@ -1,14 +1,14 @@
 // 値からの link（列の links）。castlist の翻訳は、設定 HEXASCOPE_CASTLIST_LINKS が在る時だけ、課題の列（key）に links を書き、
 // 画面は選んだ点の右の盤に、点の値を埋めた link を出す（data-links）。名の無い印「（無し）」の点には出さない。
 // 相手は、その設定を書いた hexascope（playwright.config.ts の 5 つ目。用語集の設定も持つ物）と、設定の無い hexascope（baseURL）。
-// 行き先（tracker.example）は起こさない（画面は link を開くだけで、先を読まない）。点は、絞りの字でアクターを選び分けてから、
-// 空間のいちばん手前の点（data-probe）を押して選ぶ（見本のアクターは tests/seed.setup.ts）。
+// 行き先（tracker.example）は起こさない（画面は link を開くだけで、先を読まない）。点は、絞りの字でセッションを選び分けてから、
+// 空間のいちばん手前の点（data-probe）を押して選ぶ（見本のセッションは tests/seed.setup.ts）。
 import { expect, test, type Page } from '@playwright/test';
 import { HEXASCOPE, WITH_DOCS, body, collectProblems, openReady } from './helpers';
 
-/** 空間で、絞りの字 `actor` に合う点のうち、いちばん手前の点を押して選ぶ。 */
-async function choose(page: Page, base: string, actor: string): Promise<void> {
-  await openReady(page, `${base}/#view=space&filter=${actor}`);
+/** 空間で、絞りの字 `session` に合う点のうち、いちばん手前の点を押して選ぶ。 */
+async function choose(page: Page, base: string, session: string): Promise<void> {
+  await openReady(page, `${base}/#view=space&filter=${session}`);
   await expect(body(page)).toHaveAttribute('data-probe', /^\d+(\.\d+)?,\d+(\.\d+)?$/);
   const [x, y] = (await body(page).getAttribute('data-probe'))!.split(',').map(Number);
   await page.mouse.click(x, y);

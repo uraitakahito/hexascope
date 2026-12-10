@@ -42,7 +42,7 @@ pub use dim::{Axis, Kind, Spacing, Unit};
 pub use frame::{Frame, FrameError};
 pub use points::{Merged, MergedColumn};
 pub use rows::{
-    Actor, Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, compact_window, key,
+    Answer, Builder, Columns, Costs, Cut, MAIN, Meta, NO_NAME, Row, Session, compact_window, key,
     role,
 };
 pub use space::{
