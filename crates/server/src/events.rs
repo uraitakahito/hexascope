@@ -17,7 +17,7 @@ use crate::EVENTS_PAGE_SIZE;
 use crate::rows::{
     Params, Refusal, Relay, bad_gateway, json, logged, smithy, text, unavailable, utc, window,
 };
-use crate::upstream::Failed;
+use crate::upstream::{Failed, required};
 
 /// 出来事の表の答え。断る時は、その答え（400・502・503）。
 pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Response {
@@ -112,8 +112,8 @@ async fn read(
         for row in page.events.into_iter().take(left) {
             events.rows.push(Event {
                 t: text(&row.received_at)?,
-                session_id: row.actor_id,
-                session: row.actor_name,
+                session_id: required(row.session_id, "sessionId")?,
+                session: required(row.session_name, "sessionName")?,
                 kind: row.r#type,
             });
         }

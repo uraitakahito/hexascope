@@ -61,3 +61,7 @@ tower = { version = "0.5", features = ["util"] }
 [lints.clippy]
 await_holding_lock = "deny"
 disallowed_methods = "deny"
+
+[lints.rust]
+# castlist 4.1.0 で @deprecated になった前の名（アクター）の操作・欄の読み残しを、誤りにする（t-2gjz）。
+deprecated = "deny"

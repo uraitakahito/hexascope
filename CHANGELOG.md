@@ -2,6 +2,10 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## Unreleased
+
+- **castlist の呼び**: castlist の client を castlist 4.1.0 の定義で作り直し、答えのセッションを新しい名の欄（`ListUsage`・`ListWork` の行の `sessionId` と頁の `sessions`、`ListEvents` の行の `sessionId`・`sessionName`）で読むようにした。前の名（`actorId`・`actorName`・`actors`）は読まず、server の crate の lint `deprecated = "deny"` で読み残しを止める。新しい名の欄が無い・空の答えは、読めない答え（502 `BadGateway`）とする。frame の列と受け渡しの形は変わらない。**castlist は 4.1.0 から**要る（t-2gjz）。
+
 ## 0.29.1
 
 切り替えの button の字の直し（t-wbzy。0.29.0 のレビューの提案）。呼ぶ先の castlist の要る版・設定・口（8080）・URL・受け渡しの形は 0.29.0 と同じ。

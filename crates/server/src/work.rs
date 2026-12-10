@@ -24,7 +24,7 @@ use crate::EVENTS_PAGE_SIZE;
 use crate::rows::{
     Params, Refusal, Relay, bad_gateway, json, logged, smithy, text, unavailable, utc, window,
 };
-use crate::upstream::Failed;
+use crate::upstream::{Failed, required, sessions};
 
 /// 仕事の表の答え。断る時は、その答え（400・502・503）。
 pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Response {
@@ -115,26 +115,24 @@ async fn read(
             pages += 1;
             works.as_of = Some(text(&page.as_of)?);
             // この頁のセッション → （名, 圧縮の窓）。セッションは頁ごとに付いてくるので、頁をまたいで持たない。
-            let sessions: HashMap<&str, (&str, Option<&str>)> = page
-                .actors
-                .iter()
-                .map(|actor| {
-                    (
-                        actor.id.as_str(),
-                        (actor.name.as_str(), compact_window(&actor.labels)),
-                    )
-                })
-                .collect();
+            let sessions: HashMap<&str, (&str, Option<&str>)> =
+                sessions(page.sessions.as_deref(), page.work.len())?
+                    .iter()
+                    .map(|session| {
+                        (
+                            session.id.as_str(),
+                            (session.name.as_str(), compact_window(&session.labels)),
+                        )
+                    })
+                    .collect();
             // 頼んだより多く返った分は入れない（行の上限を守る）。
             let over = page.work.len() > left;
             for row in page.work.iter().take(left) {
-                let (name, window) = sessions
-                    .get(row.actor_id.as_str())
-                    .copied()
-                    .unwrap_or((NO_NAME, None));
+                let session_id = required(row.session_id.as_deref(), "sessionId")?;
+                let (name, window) = sessions.get(session_id).copied().unwrap_or((NO_NAME, None));
                 works.rows.push(Work {
                     t: text(&row.occurred_at)?,
-                    session_id: row.actor_id.clone(),
+                    session_id: session_id.to_owned(),
                     session: name.to_owned(),
                     compact_window: window.map(str::to_owned),
                     key: row.key.clone(),

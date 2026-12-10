@@ -30,13 +30,13 @@ async function send(request: APIRequestContext, method: 'post' | 'put', url: str
   expect(response.ok(), `${url}: ${response.status()} ${await response.text()}`).toBeTruthy();
 }
 
-function actor(prefix: string, session: string, labels: Record<string, string>): Record<string, unknown> {
+function session(prefix: string, key: string, labels: Record<string, string>): Record<string, unknown> {
   return {
     issuer: 'tpm',
     kind: 'ai',
     namePrefix: prefix,
     labels: { project: 'hexascope-e2e', ...labels },
-    bindings: [{ type: 'claude.session', value: session }],
+    bindings: [{ type: 'claude.session', value: key }],
     sentAt: now(),
   };
 }
@@ -87,9 +87,9 @@ setup('見本の行を置く', async ({ request }) => {
     expect(health.web, '起こした hexascope-server が、画面を埋め込んでいない。ci/build-web.sh を流してから、server を build し直す').toBe('built');
   }
 
-  await send(request, 'post', '/api/actors', actor('se', 's-se', { 'tpm.role': 'software-engineer', 'tpm.key': 't-old', 'tpm.subject': 't-e2e1' }));
-  await send(request, 'post', '/api/actors', actor('tpm', 's-tpm', { 'tpm.role': 'tpm', 'tpm.key': 't-key' }));
-  await send(request, 'post', '/api/actors', actor('other', 's-other', {}));
+  await send(request, 'post', '/api/sessions', session('se', 's-se', { 'tpm.role': 'software-engineer', 'tpm.key': 't-old', 'tpm.subject': 't-e2e1' }));
+  await send(request, 'post', '/api/sessions', session('tpm', 's-tpm', { 'tpm.role': 'tpm', 'tpm.key': 't-key' }));
+  await send(request, 'post', '/api/sessions', session('other', 's-other', {}));
 
   const OPUS = 'claude-opus-5-5';
   const HAIKU = 'claude-haiku-5';
@@ -108,5 +108,5 @@ setup('見本の行を置く', async ({ request }) => {
   const from = new Date(to.getTime() - 31 * DAY);
   const listed = await (await request.get(`${CASTLIST}/api/usage?from=${from.toISOString()}&to=${to.toISOString()}&maxResults=100`)).json();
   expect(listed.usage).toHaveLength(7);
-  expect(listed.actors.map((a: { name: string }) => a.name).sort()).toEqual(['other.1', 'se.1', 'tpm.1']);
+  expect(listed.sessions.map((s: { name: string }) => s.name).sort()).toEqual(['other.1', 'se.1', 'tpm.1']);
 });

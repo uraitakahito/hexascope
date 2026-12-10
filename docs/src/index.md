@@ -19,7 +19,7 @@ AI の使用量（トークンと額）を、見る人が選んだ項目で見�
 - agent type の解説（点の吹き出しと右の盤。[画面](ui.md) の「agent type の解説」）。解説の文は roster の docs の頁「[agent type](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
-要る castlist の版は 2.5.0 から（`ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の新しい名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv））。項目「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`）。仕事の表（`?table=work`）は castlist 3.1.0 から（`ListWork`。3.0.x までの castlist では、仕事の表だけが 502 になり、使用量と出来事の表は今までどおり読める）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
+要る castlist の版は 4.1.0 から（答えのセッションを、4.1.0 で足した新しい名の欄 `sessionId`・`sessionName`・`sessions` で読む。t-2gjz。0.29.x までは 2.5.0 から）。4.1.0 より前の castlist はこれらの欄を返さないので、どの表も読めない答えとして 502 になる。ほかに使う物: `ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv）、項目「total input tokens の和」と「1 リクエストあたりの total input tokens」の行の `totalInputTokens`（2.4.0 から）、仕事の表（`?table=work`）の `ListWork`（3.1.0 から）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
 
 ## `/api/frame`
 
@@ -65,7 +65,7 @@ AI の使用量（トークンと額）を、見る人が選んだ項目で見�
 | 並んで待つ問い | 4 つ | 5 つ目は、待たせずに 503 `Unavailable` |
 
 - 切れた答え（`truncated: true`）は、誤りではない。行は、前の窓から順に読めた所まで（窓の内は castlist が受けた順なので、切れた窓の行は、時刻の順に揃っているとは限らない）。期間を狭めて聞き直せば、全部が読める。
-- castlist に聞けない時（つながらない・答えない・2xx でない答え・読めない答え）は 502 `BadGateway`。途中まで読めていても、行は返さない。訳は記録（stdout）に 1 行残し、答えには castlist の誤りの字を出さない。
+- castlist に聞けない時（つながらない・答えない・2xx でない答え・読めない答え）は 502 `BadGateway`。セッションの欄（行の `sessionId`、行が在る頁の `sessions`。出来事の表は行の `sessionId`・`sessionName` も）が無い・空の答えも、読めない答えとする（castlist 4.1.0 より前の答えも。前の名の `actorId` などは読まない）。途中まで読めていても、行は返さない。訳は記録（stdout）に 1 行残し、答えには castlist の誤りの字を出さない。
 - 引数の誤り（`from`・`to` が無い・RFC 3339 として読めない・UTC に直すと年が 0〜9999 に収まらない・366 日を超える）は 400 `ValidationException`。
 - `from`・`to` は、UTC のミリ秒にそろえてから castlist に聞く（ミリ秒より下は切る。castlist が比べる細かさと同じ）。答えの `from`・`to` も、そろえた後の字。
 
