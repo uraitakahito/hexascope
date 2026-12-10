@@ -61,6 +61,8 @@ center-empty-joined = この期間に、結び「{ $join }」の点は有りま�
 ## 左の盤
 
 side-source = データソース
+# 切り替えの button: ほかのデータソースと題が重なった時の字。
+side-source-named = { $title }（{ $name }）
 side-kind = 点の種類
 side-kind-source = データソースのまま
 side-unit-keys-bucket = 1 点 = { $keys } ごとの { $bucket }（UTC）

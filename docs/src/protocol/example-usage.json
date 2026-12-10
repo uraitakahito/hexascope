@@ -3,8 +3,8 @@
   "source": {
     "name": "castlist",
     "title": {
-      "ja": "AI の使用量",
-      "en": "AI usage"
+      "ja": "AI の記録",
+      "en": "AI records"
     }
   },
   "table": "usage",

@@ -157,7 +157,7 @@ fn combo(harness: &Harness<'_, App>, slot: &str) -> bool {
 }
 
 /// castlist の frame の題（読めた後の切り替えの button の字）。
-const CASTLIST_TITLE: &str = "AI の使用量";
+const CASTLIST_TITLE: &str = "AI の記録";
 /// 外のデータソースの見本（[`runs`]）の frame の題。
 const STUB_TITLE: &str = "CI の回";
 
@@ -3783,6 +3783,33 @@ fn データソースが_2_つ以上なら左の盤の割り当ての上に切�
     }
     let castlist = harness.get_by_label(CASTLIST_TITLE).rect().center();
     assert!((source_at(&harness, 0) - castlist).length() < 1.0);
+}
+
+#[test]
+fn 題がほかのデータソースと重なれば_切り替えの_button_に題と名を出す() {
+    let mut app = App::new();
+    app.sources_loaded(vec![
+        Listed::from("castlist"),
+        Listed {
+            name: STUB.to_owned(),
+            tables: None,
+            title: Some(Text {
+                ja: Some(CASTLIST_TITLE.to_owned()),
+                en: None,
+            }),
+        },
+    ]);
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&answer(sample()));
+    let harness = harness(app);
+    // 読めた castlist の題と、一覧の外のデータソースの題が同じ: どちらの button にも名を添える。
+    for label in [
+        format!("{CASTLIST_TITLE}（castlist）"),
+        format!("{CASTLIST_TITLE}（{STUB}）"),
+    ] {
+        assert!(shown(&harness, &label), "{label}");
+    }
+    assert!(!shown(&harness, CASTLIST_TITLE));
 }
 
 #[test]

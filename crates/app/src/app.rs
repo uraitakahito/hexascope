@@ -1979,14 +1979,31 @@ impl App {
         ui.label(RichText::new(t("side-source")).strong());
         let now = self.source().to_owned();
         let mut picked = None;
-        ui.horizontal_wrapped(|ui| {
-            for name in names {
-                // 題を知っていれば題を出し、名は吹き出しに出す（題を知るまでは名）。
-                let title = self
-                    .titles
+        // 題を知っていれば題を出し、名は吹き出しに出す（題を知るまでは名）。ほかのデータソースと題が重なれば、題に名を添える。
+        let titles: Vec<Option<String>> = names
+            .iter()
+            .map(|name| {
+                self.titles
                     .iter()
-                    .find(|(n, _)| *n == name)
-                    .and_then(|(_, title)| i18n::pick(title));
+                    .find(|(n, _)| n == name)
+                    .and_then(|(_, title)| i18n::pick(title))
+            })
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            for (name, title) in names.into_iter().zip(&titles) {
+                let title = title.as_ref().map(|title| {
+                    if titles.iter().flatten().filter(|t| *t == title).count() > 1 {
+                        i18n::t_args(
+                            "side-source-named",
+                            &[
+                                ("title", title.clone().into()),
+                                ("name", name.clone().into()),
+                            ],
+                        )
+                    } else {
+                        title.clone()
+                    }
+                });
                 let response = match title {
                     Some(title) => ui
                         .selectable_label(name == now, title)
