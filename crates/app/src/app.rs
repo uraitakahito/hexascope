@@ -57,7 +57,7 @@ const LISTED: [&str; 20] = [
     "time",
     "model",
     "agent",
-    "actor",
+    "session",
     "role",
     "key",
     "cost",
@@ -219,7 +219,7 @@ fn item_name(joined: &Joined, table: usize) -> String {
 }
 
 /// 左の盤のデータソースの下の 1 行: 1 点が何を束ねた物か（時刻の列の枠 `bucket_ms` と、束ねる鍵の列 `key` から。frame の字だけで決まる）。
-/// 鍵の名は列の見せる名。隠した鍵の列は、結びの名（`entity`）と同じ名の見せる列が在れば、その列の名にする（`actorId` → アクター）。
+/// 鍵の名は列の見せる名。隠した鍵の列は、結びの名（`entity`）と同じ名の見せる列が在れば、その列の名にする（`sessionId` → セッション）。
 /// 在らなければ出さない（隠した列の名は、どこにも出さない）。
 fn point_unit(view: &View) -> String {
     let fields = view.fields();
@@ -3450,7 +3450,7 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
             ("time", field("time")),
             ("model", field("model")),
             ("agent", field("agent")),
-            ("actor", field("actor")),
+            ("session", field("session")),
             ("role", field("role")),
             ("key", field("key")),
             ("cost", field("cost")),

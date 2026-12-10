@@ -229,7 +229,7 @@ fn known(id: &str) -> Option<String> {
         "model" => t("dim-model"),
         "role" => t("dim-role"),
         "key" => t("dim-key"),
-        "actor" => t("dim-actor"),
+        "session" => t("dim-session"),
         "agent" => t("dim-agent"),
         "cost" => t("dim-cost"),
         "costPerResponse" => t("dim-cost-per-response"),

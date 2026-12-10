@@ -1001,9 +1001,9 @@ impl View {
     }
 
     /// 絞りの字 `needle` に合う名を、列ごとに 1 度だけ引いておく。点が合うのは、隠していない名の列（使用量の frame なら
-    /// モデル・役割・課題・圧縮の窓・アクター・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
+    /// モデル・役割・課題・圧縮の窓・セッション・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
     /// 空の字は、みな合う。名の無い印 [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点を
-    /// みな拾わない）。隠した列（`hidden`。アクターの id など）の名には合わない。
+    /// みな拾わない）。隠した列（`hidden`。セッションの id など）の名には合わない。
     pub fn matcher(&self, needle: &str) -> Matcher {
         let needle = needle.trim().to_lowercase();
         if needle.is_empty() {
@@ -1108,8 +1108,8 @@ fn written(field: &Field, x: f64) -> String {
     }
 }
 
-/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。アクターの id の表が無い答えは、アクターの名を id にする
-/// （行を足しても id が替わらない。名の同じ別のアクターを見る試験は、id の表を自分で書く）。
+/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。セッションの id の表が無い答えは、セッションの名を id にする
+/// （行を足しても id が替わらない。名の同じ別のセッションを見る試験は、id の表を自分で書く）。
 #[cfg(test)]
 impl View {
     pub(crate) fn of_answer(answer: &crate::rows::Answer) -> Self {

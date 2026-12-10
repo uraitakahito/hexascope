@@ -4,7 +4,7 @@
 //!
 //! server の `/api/frame` が、castlist から組んだ答えを、これで frame にして返す（[`usage_frame`]・[`events_frame`]・
 //! [`work_frame`]）。画面は、その frame を読む。試験の道具も、答えを、これで使用量の frame にする。列の記述と手がかりと、
-//! castlist の表の一覧（[`TABLES`]）と、使用量の表とほかの表をアクターで結ぶ結び（`usage-events`・`usage-work`）は、ここ 1 つが
+//! castlist の表の一覧（[`TABLES`]）と、使用量の表とほかの表をセッションで結ぶ結び（`usage-events`・`usage-work`）は、ここ 1 つが
 //! 持つ（使用量は `docs/src/protocol/example-usage.json` と同じ）。
 use crate::frame::{
     Agg, Column, Decimals, Explain, Field, FieldType, Frame, Hints, JoinTable, Joined, Link,
@@ -14,8 +14,8 @@ use crate::rows::{Answer, Cut, NO_NAME};
 
 /// castlist の列の id と、それを説明する用語集の項（`<用語集>.<項の name>`。用語集の道具 OpenMetadata の項の FQN）。
 /// 1 リクエストあたりの total input tokens（比の列）も、指す量は同じ total input tokens なので同じ項に結ぶ（比の列は値を
-/// 送らないが、`term` は持てる）。agent type の欄（`agent`。名の欄）も、用語集の項 agent type に結ぶ。アクターの欄（`actor`。名の欄）は、
-/// 使用量の表・出来事の表・仕事の表のどれにもあり、どれも用語集の項 アクター に結ぶ（列の id で引くので、どの表の frame にも当てられる）。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
+/// 送らないが、`term` は持てる）。agent type の欄（`agent`。名の欄）も、用語集の項 agent type に結ぶ。セッションの欄（`session`。名の欄）は、
+/// 使用量の表・出来事の表・仕事の表のどれにもあり、どれも用語集の項 セッション に結ぶ（列の id で引くので、どの表の frame にも当てられる）。表に無い列（金額・ほかの名の列など、まだ用語集に項の無い物）には `term` を書かない。castlist が自分で frame を返す日に、
 /// この表ごと castlist へ移す（翻訳が castlist の列の名・説明を仮に持つのと同じ扱い）。
 pub const CASTLIST_TERMS: [(&str, &str); 10] = [
     ("peakTotalInputTokens", "castlist.total-input-tokens"),
@@ -27,7 +27,7 @@ pub const CASTLIST_TERMS: [(&str, &str); 10] = [
     ("cacheWriteTokens", "castlist.cache-write"),
     ("outputTokens", "castlist.output-tokens"),
     ("agent", "castlist.agent-type"),
-    ("actor", "castlist.actor"),
+    ("session", "castlist.session"),
 ];
 
 /// castlist の使用量・出来事・仕事の frame の列に、用語集の項の URL（`<glossary>/glossary/<項>`）を `term` として書く（[`CASTLIST_TERMS`]）。
@@ -192,8 +192,8 @@ const BUCKET_MS: i64 = 10 * 60 * 1000;
 /// 解説の結び（`hints.explain`）は、`agent_docs`（server の設定 `HEXASCOPE_AGENT_DOCS_URL`）が在る時だけ、列 `agent` に結ぶ。
 ///
 /// 値: 時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）、名は名の表の字に（表に無い番号は無い値）、額は 100 万分の 1 ドルを
-/// USD に、数は `f64` にする。アクターの id（`actorId`）は、答えがアクターの id の表（[`Answer::session_ids`]。server が組んだ答え）を持てば
-/// castlist のアクターの id、持たなければ（試験の道具が組んだ答え）アクターの名の表の番号を字にした物（番号はアクターの id ごとに
+/// USD に、数は `f64` にする。セッションの id（`sessionId`）は、答えがセッションの id の表（[`Answer::session_ids`]。server が組んだ答え）を持てば
+/// castlist のセッションの id、持たなければ（試験の道具が組んだ答え）セッションの名の表の番号を字にした物（番号はセッションの id ごとに
 /// 振るので、同じ答えの中では id と 1 対 1）。1 リクエストあたりの金額（比の列）は値を持たない
 /// （束ねた点の比は、リクエスト数が 0 なら無い。画面は、その点を下の端に置き「—」と書く）。列の長さが足りない行は捨てる
 /// （どの列も、いちばん短い列の長さまで）。
@@ -345,31 +345,31 @@ fn source() -> Source {
     }
 }
 
-/// 使用量の表と出来事の表を、アクターの id（`entity: "actor"`）で結ぶ結び。使用量のアクターをみな残し（`{"left": 0}`）、出来事の数を
+/// 使用量の表と出来事の表を、セッションの id（`entity: "session"`）で結ぶ結び。使用量のセッションをみな残し（`{"left": 0}`）、出来事の数を
 /// 付ける。どちらの表の frame の手がかりにも、同じ中身で書く（画面は、同じ `id`・同じ中身の結びを 1 つとして読む）。
 ///
-/// アクターの名で結ばないのは、出し手の違うアクターが同じ名を持ちうるため（名で結ぶと、別のアクターを 1 つに束ねる）。
+/// セッションの名で結ばないのは、出し手の違うセッションが同じ名を持ちうるため（名で結ぶと、別のセッションを 1 つに束ねる）。
 fn usage_events() -> Joined {
     by_session(
         "usage-events",
-        "アクターごとの使用量と出来事の数",
-        "Usage and event count by actor",
+        "セッションごとの使用量と出来事の数",
+        "Usage and event count by session",
         EVENTS,
     )
 }
 
-/// 使用量の表と仕事の表を、アクターの id で結ぶ結び（[`usage_events`] と同じ形）。使用量のアクターをみな残し、仕事の数と比
+/// 使用量の表と仕事の表を、セッションの id で結ぶ結び（[`usage_events`] と同じ形）。使用量のセッションをみな残し、仕事の数と比
 /// （差し戻しの率など）を付ける。どちらの表の frame の手がかりにも、同じ中身で書く。
 fn usage_work() -> Joined {
     by_session(
         "usage-work",
-        "アクターごとの使用量と仕事",
-        "Usage and work by actor",
+        "セッションごとの使用量と仕事",
+        "Usage and work by session",
         WORK,
     )
 }
 
-/// 使用量の表と表 `other` を、アクターの id で結び、使用量のアクターをみな残す結び。
+/// 使用量の表と表 `other` を、セッションの id で結び、使用量のセッションをみな残す結び。
 fn by_session(id: &str, ja: &str, en: &str, other: &str) -> Joined {
     let table = |name: &str| JoinTable {
         source: "castlist".to_owned(),
@@ -405,8 +405,8 @@ pub const EVENTS: &str = "events";
 /// 仕事の表の名（castlist 3.1.0 の `ListWork`）。
 pub const WORK: &str = "work";
 
-/// アクターの鍵の `entity` の名（使用量の表・出来事の表・仕事の表の、アクターの id の列）。
-const SESSION: &str = "actor";
+/// セッションの鍵の `entity` の名（使用量の表・出来事の表・仕事の表の、セッションの id の列）。
+const SESSION: &str = "session";
 
 /// castlist の表の一覧（初めが既定の表）。
 pub const TABLES: [Table; 3] = [
@@ -432,9 +432,9 @@ pub const TABLES: [Table; 3] = [
 pub struct Event {
     /// castlist が受けた時刻（RFC 3339）。
     pub t: String,
-    /// アクターの id。
+    /// セッションの id。
     pub session_id: String,
-    /// アクターの名。
+    /// セッションの名。
     pub session: String,
     /// 出来事の種類。
     pub kind: String,
@@ -454,8 +454,8 @@ pub struct Events {
 
 /// 出来事の答えを、castlist の出来事の frame（表 `events`）にする。行は castlist が返した順のまま、1 行が出来事 1 つ。
 ///
-/// 列: 時刻（`time`。castlist が受けた時刻。使用量と同じ 10 分の枠）・アクターの名（`actor`。遅い行の名）・アクターの id（`actorId`。鍵。
-/// `entity: "actor"` で使用量の表と結ぶ。使用量と同じく画面には出さない）・種類（`type`。鍵）・数（`events`。どの行も 1 で、
+/// 列: 時刻（`time`。castlist が受けた時刻。使用量と同じ 10 分の枠）・セッションの名（`session`。遅い行の名）・セッションの id（`sessionId`。鍵。
+/// `entity: "session"` で使用量の表と結ぶ。使用量と同じく画面には出さない）・種類（`type`。鍵）・数（`events`。どの行も 1 で、
 /// 束ねた点の値は出来事の数。主の量）。時刻は RFC 3339 の字をミリ秒に（読めない字は無い値）。
 pub fn events_frame(events: &Events) -> Frame {
     let fields = event_fields();
@@ -475,14 +475,14 @@ pub fn events_frame(events: &Events) -> Frame {
     let hints = Hints {
         scatter: Slots {
             x: at("time"),
-            y: at("actor"),
+            y: at("session"),
             z: None,
             color: at("type"),
             size: at("events"),
         },
         space: Slots {
             x: at("type"),
-            y: at("actor"),
+            y: at("session"),
             z: at("events"),
             color: at("type"),
             size: at("events"),
@@ -541,19 +541,19 @@ fn event_fields() -> Vec<Field> {
             bucket_ms: Some(BUCKET_MS),
             ..base("time", FieldType::Datetime, Role::Time)
         },
-        base("actor", FieldType::String, Role::Dimension),
+        base("session", FieldType::String, Role::Dimension),
         Field {
             key: true,
             entity: Some(SESSION.to_owned()),
             hidden: true,
-            ..base("actorId", FieldType::String, Role::Dimension)
+            ..base("sessionId", FieldType::String, Role::Dimension)
         },
         Field {
             key: true,
             label: text("出来事の種類", "Event type"),
             description: text(
-                "castlist が受けたアクターの出来事の種類（entered・compacted・cleared・exited・closed など）",
-                "Kind of actor event castlist received (entered, compacted, cleared, exited, closed, ...)",
+                "castlist が受けたセッションの出来事の種類（entered・compacted・cleared・exited・closed など）",
+                "Kind of session event castlist received (entered, compacted, cleared, exited, closed, ...)",
             ),
             ..base("type", FieldType::String, Role::Dimension)
         },
@@ -565,8 +565,8 @@ fn event_fields() -> Vec<Field> {
     ]
 }
 
-/// 圧縮の窓の列（`compactWindow`。アクターのラベル `tpm.compact-window` の字。使用量の表と仕事の表で同じ記述）。ラベルの無い
-/// アクターは [`NO_NAME`]（役割・課題と同じ）。束ねの鍵にはしない（アクターの値で、点ごとに 1 つ）。
+/// 圧縮の窓の列（`compactWindow`。セッションのラベル `tpm.compact-window` の字。使用量の表と仕事の表で同じ記述）。ラベルの無い
+/// セッションは [`NO_NAME`]（役割・課題と同じ）。束ねの鍵にはしない（セッションの値で、点ごとに 1 つ）。
 fn compact_window() -> Field {
     Field {
         name: "compactWindow".to_owned(),
@@ -578,10 +578,10 @@ fn compact_window() -> Field {
         },
         description: Text {
             ja: Some(
-                "アクターのラベル tpm.compact-window の字（文脈を圧縮する窓の設定）。ラベルの無いアクターは（無し）".to_owned(),
+                "セッションのラベル tpm.compact-window の字（文脈を圧縮する窓の設定）。ラベルの無いセッションは（無し）".to_owned(),
             ),
             en: Some(
-                "The actor's label tpm.compact-window (the window setting for context compaction). （無し） when the actor has no such label".to_owned(),
+                "The session's label tpm.compact-window (the window setting for context compaction). （無し） when the session has no such label".to_owned(),
             ),
         },
         term: None,
@@ -604,11 +604,11 @@ fn compact_window() -> Field {
 pub struct Work {
     /// 出来事の起きた時刻（`occurredAt`。RFC 3339）。
     pub t: String,
-    /// アクターの id。
+    /// セッションの id。
     pub session_id: String,
-    /// アクターの名（頁のアクターに無ければ [`NO_NAME`]）。
+    /// セッションの名（頁のセッションに無ければ [`NO_NAME`]）。
     pub session: String,
-    /// アクターのラベル `tpm.compact-window` の字。無ければ無い（frame では [`NO_NAME`]）。
+    /// セッションのラベル `tpm.compact-window` の字。無ければ無い（frame では [`NO_NAME`]）。
     pub compact_window: Option<String>,
     /// 課題の Key。
     pub key: String,
@@ -636,8 +636,8 @@ pub struct Works {
 
 /// 仕事の答えを、castlist の仕事の frame（表 `work`）にする。行は castlist が返した順のまま、1 行が仕事の出来事 1 つ。
 ///
-/// 列: 時刻（`time`。起きた時刻。出来事の表と同じ 10 分の枠）・アクターの名（`actor`）・アクターの id（`actorId`。鍵。
-/// `entity: "actor"` で使用量の表と結ぶ。画面には出さない）・圧縮の窓（`compactWindow`）・課題（`key`）・種類（`kind`。鍵）・
+/// 列: 時刻（`time`。起きた時刻。出来事の表と同じ 10 分の枠）・セッションの名（`session`）・セッションの id（`sessionId`。鍵。
+/// `entity: "session"` で使用量の表と結ぶ。画面には出さない）・圧縮の窓（`compactWindow`）・課題（`key`）・種類（`kind`。鍵）・
 /// レビューの答え（`verdict`）・先の種類（`targetKind`）と、数の列（どれも足す）: 仕事（`work`。どの行も 1。主の量）・
 /// レビュー（`reviews`）・差し戻し（`rejects`）・懸念（`concerns`）・終えた（`dones`）・merge（`merges`）・件（`incidents`）は、
 /// 行が当たれば 1・ほかは 0、回の和（`rounds`）はレビューの行の `round`（無ければ 0）・ほかは 0。比の列（値を持たない）は、
@@ -690,14 +690,14 @@ pub fn work_frame(works: &Works) -> Frame {
     let hints = Hints {
         scatter: Slots {
             x: at("time"),
-            y: at("actor"),
+            y: at("session"),
             z: None,
             color: at("kind"),
             size: at("work"),
         },
         space: Slots {
             x: at("kind"),
-            y: at("actor"),
+            y: at("session"),
             z: at("work"),
             color: at("verdict"),
             size: at("work"),
@@ -725,7 +725,7 @@ pub fn work_frame(works: &Works) -> Frame {
 /// 仕事の種類のうち、レビュー（`verdict`・`round` を持つ行）。
 const REVIEW: &str = "review";
 
-/// 仕事の表の列。どの列にも名を書く（`time`・`actor`・`key` のほかは、画面の訳の file に名の無い列）。
+/// 仕事の表の列。どの列にも名を書く（`time`・`session`・`key` のほかは、画面の訳の file に名の無い列）。
 fn work_fields() -> Vec<Field> {
     let text = |ja: &str, en: &str| Text {
         ja: Some(ja.to_owned()),
@@ -769,12 +769,12 @@ fn work_fields() -> Vec<Field> {
             bucket_ms: Some(BUCKET_MS),
             ..base("time", FieldType::Datetime, Role::Time)
         },
-        base("actor", FieldType::String, Role::Dimension),
+        base("session", FieldType::String, Role::Dimension),
         Field {
             key: true,
             entity: Some(SESSION.to_owned()),
             hidden: true,
-            ..base("actorId", FieldType::String, Role::Dimension)
+            ..base("sessionId", FieldType::String, Role::Dimension)
         },
         compact_window(),
         base("key", FieldType::String, Role::Dimension),
@@ -900,8 +900,8 @@ fn work_fields() -> Vec<Field> {
 
 /// 使用量の表の列（`docs/src/protocol/example-usage.json` と同じ並び・同じ記述）。
 ///
-/// アクターは、id の列 `actorId`（鍵。画面には出さない。`entity: "actor"` で出来事の表と結ぶ）で束ね、名の列 `actor` は遅い行の名を
-/// 見せる（出し手の違うアクターは同じ名を持ちうるので、名で束ねると、別のアクターが 1 つの点になる）。
+/// セッションは、id の列 `sessionId`（鍵。画面には出さない。`entity: "session"` で出来事の表と結ぶ）で束ね、名の列 `session` は遅い行の名を
+/// 見せる（出し手の違うセッションは同じ名を持ちうるので、名で束ねると、別のセッションが 1 つの点になる）。
 fn fields() -> Vec<Field> {
     let base = |name: &str, kind: FieldType, role: Role| Field {
         name: name.to_owned(),
@@ -951,11 +951,11 @@ fn fields() -> Vec<Field> {
         base("role", FieldType::String, Role::Dimension),
         base("key", FieldType::String, Role::Dimension),
         compact_window(),
-        base("actor", FieldType::String, Role::Dimension),
+        base("session", FieldType::String, Role::Dimension),
         Field {
             entity: Some(SESSION.to_owned()),
             hidden: true,
-            ..key("actorId")
+            ..key("sessionId")
         },
         key("agent"),
         usd("cost", 0.001, 2, 4),

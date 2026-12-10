@@ -1,6 +1,6 @@
 //! castlist の `ListUsage` の行から組んだ答え（server の `/api/frame` の翻訳の元）の形と、行をその形（列ごとの配列）に移す計算。
 //!
-//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。アクター・model・役割・課題・
+//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。セッション・model・役割・課題・
 //! 圧縮の窓・agent type は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
 //! 圧縮の窓は `tpm.compact-window`（値の字のまま。読み解かない）。
@@ -13,7 +13,7 @@ const ROLE: &str = "tpm.role";
 const SUBJECT: &str = "tpm.subject";
 const KEY: &str = "tpm.key";
 
-/// 圧縮の窓を読むラベルの鍵（roster がアクターに付ける、文脈を圧縮する窓の設定）。
+/// 圧縮の窓を読むラベルの鍵（roster がセッションに付ける、文脈を圧縮する窓の設定）。
 const COMPACT_WINDOW: &str = "tpm.compact-window";
 
 /// 役割・課題・圧縮の窓のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
@@ -65,17 +65,17 @@ pub struct Answer {
     pub truncated: bool,
     pub truncated_by: Option<Cut>,
     /// 名の表（行に初めて出た順）。[`Columns`] の同じ名の列が、ここへの番号を持つ。
-    /// `actors` はアクターの名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
-    /// 同じ名が 2 度出うる（出し手の違うアクター）。
+    /// `sessions` はセッションの名（castlist の `<接頭辞>.<番号>`）。番号はセッションの id ごとに振るので、
+    /// 同じ名が 2 度出うる（出し手の違うセッション）。
     pub sessions: Vec<String>,
-    /// アクターの id の表（[`Answer::sessions`] と同じ並び。castlist のアクターの id。`/api/frame` の列 `actorId`）。
+    /// セッションの id の表（[`Answer::sessions`] と同じ並び。castlist のセッションの id。`/api/frame` の列 `sessionId`）。
     /// JSON からは読まない（読んだ答えでは空）。
     #[serde(skip)]
     pub session_ids: Vec<String>,
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub keys: Vec<String>,
-    /// 圧縮の窓の名の表（ラベル `tpm.compact-window` の字。無いアクターは [`NO_NAME`]）。JSON に無ければ空。
+    /// 圧縮の窓の名の表（ラベル `tpm.compact-window` の字。無いセッションは [`NO_NAME`]）。JSON に無ければ空。
     #[serde(default)]
     pub compact_windows: Vec<String>,
     pub agents: Vec<String>,
@@ -165,7 +165,7 @@ pub struct Costs {
     pub cache_write_1h: i64,
 }
 
-/// 頁に付いてきたアクター（役割・課題・圧縮の窓を、ラベルから引く）。
+/// 頁に付いてきたセッション（役割・課題・圧縮の窓を、ラベルから引く）。
 #[derive(Clone, Copy, Debug)]
 pub struct Session<'a> {
     pub id: &'a str,
@@ -205,7 +205,7 @@ impl Table {
     }
 }
 
-/// アクターの名の表。番号は、アクターの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
+/// セッションの名の表。番号は、セッションの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
 #[derive(Debug, Default)]
 struct SessionNames {
     names: Vec<String>,
@@ -254,12 +254,12 @@ impl Builder {
         self.rows.is_empty()
     }
 
-    /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
-    /// アクターは頁をまたいで持たない（アクターの番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
-    /// アクターの名も役割も課題も圧縮の窓も [`NO_NAME`]。ラベルの無い行は、役割も課題も圧縮の窓も [`NO_NAME`]。
+    /// castlist の 1 頁（行と、その頁の行に出てきたセッション）を足す。castlist は、頁ごとに、その頁のセッションを付けるので、
+    /// セッションは頁をまたいで持たない（セッションの番号だけは、id ごとに、頁をまたいで同じ）。`sessions` に無いセッションの行は、
+    /// セッションの名も役割も課題も圧縮の窓も [`NO_NAME`]。ラベルの無い行は、役割も課題も圧縮の窓も [`NO_NAME`]。
     /// 額の内訳の無い行（castlist 2.3.0 より前に送った行）は足さない。
     pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, sessions: &[Session<'a>]) {
-        // この頁のアクター → （アクターの名, 役割, 課題, 圧縮の窓）。番号は、行が初めて指した時に振る（行の無いアクターの名を、
+        // この頁のセッション → （セッションの名, 役割, 課題, 圧縮の窓）。番号は、行が初めて指した時に振る（行の無いセッションの名を、
         // 表に入れない）。
         let names: HashMap<&str, (&str, &str, &str, &str)> = sessions
             .iter()

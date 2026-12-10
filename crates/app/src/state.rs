@@ -280,11 +280,13 @@ fn fit(view: &View, id: &mut String, (default, role): (&str, Role)) -> bool {
     }
 }
 
-/// 名を替えた列の、前の id と今の id（castlist の名替え。t-m4kv）。前の URL（`#x=turns`・`#z=maxContext` など）の欄の引数を、
-/// 今の id で読む。前の URL を開けるように、ずっと残す。
-const RENAMED: [(&str, &str); 2] = [
+/// 名を替えた列の、前の id と今の id（castlist の名替え t-m4kv と、呼び名の替え t-2gjz）。前の URL（`#x=turns`・`#z=maxContext`・
+/// `#color=actor`・`#sort=-actor` など）の欄と表の並べの引数を、今の id で読む。前の URL を開けるように、ずっと残す。
+const RENAMED: [(&str, &str); 4] = [
     ("turns", "apiRequestCount"),
     ("maxContext", "peakTotalInputTokens"),
+    ("actor", "session"),
+    ("actorId", "sessionId"),
 ];
 
 /// URL の欄の id を、名を替えた列なら今の id にする（[`RENAMED`]）。ほかの id はそのまま。
@@ -298,8 +300,20 @@ fn renamed(id: &str) -> &str {
 /// URL の `#` から後ろの字が、欄（頭の付いた欄も）か表の並べに、名を替えた列の前の id（[`RENAMED`]）を書いているか。書いていれば、
 /// 画面は開いてすぐ URL を今の id で書き替える（[`crate::App::starting`]）。
 pub(crate) fn renames(hash: &str) -> bool {
-    let _ = hash;
-    false
+    let old = |id: &str| RENAMED.iter().any(|(before, _)| *before == id);
+    hash.strip_prefix('#')
+        .unwrap_or(hash)
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .any(|(name, value)| {
+            // 頭の付いた欄（`<画面の id>.<欄>`）も、欄として見る。
+            let name = name.split_once('.').map_or(name, |(_, rest)| rest);
+            match name {
+                "x" | "y" | "z" | "color" | "size" => old(value),
+                "sort" => old(value.strip_prefix('-').unwrap_or(value)),
+                _ => false,
+            }
+        })
 }
 
 /// `view` の選び（[`View::choices`]）に在る列の id か。
@@ -650,6 +664,7 @@ impl Start {
                         Some(column) => (column, true),
                         None => (value, false),
                     };
+                    let column = renamed(column);
                     if sort_id(column) {
                         start.sort = Some((column.to_owned(), descending));
                     }
@@ -1157,10 +1172,10 @@ fn unescape(text: &str) -> Option<String> {
 
 /// 選んだ点の鍵。選んだ点を、点の番号でなく、点のまとめの鍵（[`View::key`]: 時刻の列の枠と、frame の `key` の印の列
 /// （隠した列も含む）の値の字）で持つ（読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名
-/// そのものなので、表の並びにも因らない）。使用量の frame では、アクターは隠した id の列（`actorId`）で引くので、名の同じ 2 つの
-/// アクターも別の点。
+/// そのものなので、表の並びにも因らない）。使用量の frame では、セッションは隠した id の列（`sessionId`）で引くので、名の同じ 2 つの
+/// セッションも別の点。
 ///
-/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `アクター|枠の初めの時刻|モデル|agent type` の形
+/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `セッション|枠の初めの時刻|モデル|agent type` の形
 /// （使用量の frame の id の列。無い列は空の名。読み直しで引き直す時に作り直す）。
 #[derive(Clone, Debug)]
 pub struct Chosen {
@@ -1168,7 +1183,7 @@ pub struct Chosen {
     text: String,
 }
 
-/// 鍵が同じなら同じ点（字は、読み直しでアクターの名が替わっても、同じ点のまま）。
+/// 鍵が同じなら同じ点（字は、読み直しでセッションの名が替わっても、同じ点のまま）。
 impl PartialEq for Chosen {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
@@ -1186,7 +1201,7 @@ impl Chosen {
             .unwrap_or_default();
         let text = format!(
             "{}|{start}|{}|{}",
-            view.text("actor", i),
+            view.text("session", i),
             view.text("model", i),
             view.text("agent", i)
         );
@@ -1211,7 +1226,7 @@ impl Chosen {
         (0..view.len()).find(|i| view.key(*i).as_ref() == Some(&self.key))
     }
 
-    /// 1 つの字にした鍵（`アクター|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
+    /// 1 つの字にした鍵（`セッション|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
     /// 点は空）。`data-selected` に書く。
     pub fn text(&self) -> String {
         self.text.clone()

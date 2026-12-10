@@ -420,7 +420,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events,usage-work".to_owned(),
-            kinds_at: "53.2,84.0;158.5,84.0;66.2,107.0".to_owned(),
+            kinds_at: "53.2,84.0;161.8,84.0;69.5,107.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -1088,7 +1088,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events,usage-work".to_owned(),
-            kinds_at: "53.2,84.0;158.5,84.0;66.2,107.0".to_owned(),
+            kinds_at: "53.2,84.0;161.8,84.0;69.5,107.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",

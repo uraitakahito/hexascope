@@ -45,23 +45,23 @@
         "en": "Compact window"
       },
       "description": {
-        "ja": "アクターのラベル tpm.compact-window の字（文脈を圧縮する窓の設定）。ラベルの無いアクターは（無し）",
-        "en": "The actor's label tpm.compact-window (the window setting for context compaction). （無し） when the actor has no such label"
+        "ja": "セッションのラベル tpm.compact-window の字（文脈を圧縮する窓の設定）。ラベルの無いセッションは（無し）",
+        "en": "The session's label tpm.compact-window (the window setting for context compaction). （無し） when the session has no such label"
       },
       "agg": "latest"
     },
     {
-      "name": "actor",
+      "name": "session",
       "type": "string",
       "role": "dimension",
       "agg": "latest"
     },
     {
-      "name": "actorId",
+      "name": "sessionId",
       "type": "string",
       "role": "dimension",
       "key": true,
-      "entity": "actor",
+      "entity": "session",
       "hidden": true
     },
     {
@@ -267,8 +267,8 @@
       "t-uh32-swe.1"
     ],
     [
-      "actor-7f3a",
-      "actor-7f3a"
+      "session-7f3a",
+      "session-7f3a"
     ],
     [
       "main",
@@ -362,8 +362,8 @@
       {
         "id": "usage-events",
         "label": {
-          "ja": "アクターごとの使用量と出来事の数",
-          "en": "Usage and event count by actor"
+          "ja": "セッションごとの使用量と出来事の数",
+          "en": "Usage and event count by session"
         },
         "tables": [
           {
@@ -375,7 +375,7 @@
             "table": "events"
           }
         ],
-        "on": "actor",
+        "on": "session",
         "require": {
           "left": 0
         }
@@ -383,8 +383,8 @@
       {
         "id": "usage-work",
         "label": {
-          "ja": "アクターごとの使用量と仕事",
-          "en": "Usage and work by actor"
+          "ja": "セッションごとの使用量と仕事",
+          "en": "Usage and work by session"
         },
         "tables": [
           {
@@ -396,7 +396,7 @@
             "table": "work"
           }
         ],
-        "on": "actor",
+        "on": "session",
         "require": {
           "left": 0
         }

@@ -66,7 +66,7 @@ pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Res
     response
 }
 
-/// 出来事の frame を JSON で返す。用語集の設定があれば、使用量の表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `actor` など。[`castlist_terms`]）。
+/// 出来事の frame を JSON で返す。用語集の設定があれば、使用量の表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `session` など。[`castlist_terms`]）。
 fn answer(relay: &Relay, events: &Events) -> axum::response::Response {
     let mut frame = events_frame(events);
     if let Some(glossary) = relay.castlist_glossary.as_deref() {

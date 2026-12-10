@@ -134,7 +134,7 @@ dim-time = Time
 dim-model = Model
 dim-role = Role
 dim-key = Task
-dim-actor = Actor
+dim-session = Session
 dim-agent = Agent type
 dim-cost = Cost (USD)
 dim-cost-per-response = Cost/request (USD)
@@ -172,7 +172,7 @@ unit-tenfold = ×10
 point-hover =
     { $time }
     { $model } · { $agent }
-    { $actor } · { $role } · { $key }
+    { $session } · { $role } · { $key }
     { $cost } · requests { $api-request-count } · { $cost-per-response }/request
     In { $input } · Out { $output }
     Cache read { $cache-read } · write { $cache-write }

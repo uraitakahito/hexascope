@@ -345,7 +345,7 @@ impl Room {
             .chosen
             .take()
             .and_then(|(key, _)| key.find(view))
-            // data-selected の字は、今の答えの点から作り直す（同じ id のアクターの名が替わっていれば、今の名）。
+            // data-selected の字は、今の答えの点から作り直す（同じ id のセッションの名が替わっていれば、今の名）。
             .and_then(|i| Chosen::of(view, i).map(|chosen| (chosen, i)));
     }
 

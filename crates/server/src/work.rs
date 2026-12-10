@@ -74,7 +74,7 @@ pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Res
     response
 }
 
-/// 仕事の frame を JSON で返す。用語集の設定があれば、ほかの表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `actor`。[`castlist_terms`]）。
+/// 仕事の frame を JSON で返す。用語集の設定があれば、ほかの表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `session`。[`castlist_terms`]）。
 fn answer(relay: &Relay, works: &Works) -> axum::response::Response {
     let mut frame = work_frame(works);
     if let Some(glossary) = relay.castlist_glossary.as_deref() {
