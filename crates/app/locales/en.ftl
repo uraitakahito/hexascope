@@ -50,12 +50,14 @@ joined-failure-gone = None of the tables read describes this join any more
 joined-failure-unsearched = Could not read { $sources }, so the search for the join is incomplete
 failure-source-title = Cannot reach { $source }
 failure-source-unreadable-title = Cannot read the { $source } answer
+failure-source-refused-title = { $source } refused this request ({ $status })
 failure-connect-title = Cannot connect to the server
 failure-busy-title = Cannot read now
 failure-unreadable-title = Cannot read
 failure-connect = Cannot connect to the hexascope server
 failure-source = The server cannot ask { $source }
 failure-source-unreadable = The server rejected the { $source } answer (shape, type, size, or mismatch)
+failure-source-refused = Some data sources refuse long periods. Read again with a shorter period
 failure-busy = The server is busy or took too long
 failure-status = The server answered { $status }
 failure-unreadable = Cannot read the server's answer
@@ -72,6 +74,12 @@ center-empty-joined = No points of the join "{ $join }" in this period.
 side-source = Data source
 side-kind = Points
 side-kind-source = Data source rows
+side-unit-keys-bucket = 1 point = { $bucket } (UTC) per { $keys }
+side-unit-keys = 1 point = per { $keys }
+side-unit-bucket = 1 point = { $bucket } (UTC)
+side-unit-row = 1 point = 1 row
+side-unit-join = {", "}
+side-unit-hidden-key = hidden key
 side-unmatched = Not joined
 side-unmatched-line = { $table }: rows without a key { $keyless } · keys without a partner { $partnerless } ({ $by })
 side-unmatched-sum = sum of { $field }
@@ -222,4 +230,12 @@ strip-hours = { $count ->
 strip-minutes = { $count ->
         [one] 1 minute
        *[other] { $count } minutes
+    }
+strip-seconds = { $count ->
+        [one] 1 second
+       *[other] { $count } seconds
+    }
+strip-millis = { $count ->
+        [one] 1 millisecond
+       *[other] { $count } milliseconds
     }

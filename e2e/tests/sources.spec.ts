@@ -91,3 +91,20 @@ test('#source= の名が無いデータソースなら、castlist で開く', as
   await expectCounts(page, SAMPLE.month);
   expect(problems).toEqual([]);
 });
+
+test('#source= が前の名なら、今の名で開き、URL も今の名に書き替え、帯は出さない', async ({ page, request }) => {
+  const problems = collectProblems(page);
+  const listed = await (await request.get(`${WITH_SOURCES}/api/sources`)).json();
+  expect(listed.aliases).toEqual({ 'e2e-old': 'e2e' });
+  await openReady(page, `${WITH_SOURCES}/#source=e2e-old`);
+  await expect(body(page)).toHaveAttribute('data-source', STUB.name);
+  await expectCounts(page, STUB.counts);
+  await expect.poll(() => new URL(page.url()).hash).toBe('#source=e2e');
+  // 前の名の道は、server では読み替えない（画面だけが読み替える）。
+  expect((await request.get(`${WITH_SOURCES}/api/frame?source=e2e-old`)).status()).toBe(404);
+  // 一度読めた外のデータソースは、一覧に frame の題を持つ。
+  const after = await (await request.get(`${WITH_SOURCES}/api/sources`)).json();
+  const e2e = after.sources.find((s: { name: string }) => s.name === 'e2e');
+  expect(e2e.title.ja).toMatch(/（試験の見本）$/);
+  expect(problems).toEqual([]);
+});

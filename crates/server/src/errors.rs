@@ -58,6 +58,7 @@ fn ja(key: &'static str) -> &'static str {
             "データソースを読む順が、期限までに回ってこなかった。少し待ってから送り直す"
         }
         "errors.source.upstream" => "データソースに聞けない",
+        "errors.source.refused" => "データソースが問いを断った（{{n}}）",
         "errors.source.tooLarge" => "データソースの答えが {{n}} MiB を超えた",
         "errors.source.invalid" => "データソースの答えが受け渡しの形（hexascope/1）でない",
         "errors.source.type" => "データソースの答えの型が application/json でない",

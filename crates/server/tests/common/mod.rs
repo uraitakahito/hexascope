@@ -147,6 +147,7 @@ pub fn settings(castlist: &str) -> Settings {
         castlist_glossary: None,
         castlist_links: Vec::new(),
         sources: Vec::new(),
+        aliases: Vec::new(),
     }
 }
 

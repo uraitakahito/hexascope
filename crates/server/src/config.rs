@@ -9,6 +9,7 @@
 //! | `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書く（置き字の値が名の無い印「（無し）」なら出さない）。形が違えば起きない | 無い（`links` を書かない） |
 //! | `HEXASCOPE_SOURCES` | 外のデータソース（frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる | 無い（データソースは castlist だけ） |
 //! | `HEXASCOPE_SOURCE_HOSTS` | 外のデータソースに送る `Host` の字。`名=<host>[:<port>]` を `,` で並べる（名は `HEXASCOPE_SOURCES` に在る物） | 無い（どのデータソースにも、聞く先の `<host>:<port>` のまま送る） |
+//! | `HEXASCOPE_SOURCE_ALIASES` | 外のデータソースの前の名（別名）。`前の名=今の名` を `,` で並べる（今の名は `HEXASCOPE_SOURCES` に在る物）。画面は、URL の前の名を今の名と読む | 無い（別名は無い） |
 //!
 //! ここに無い名（前の版が読んだ `HEXASCOPE_FOUR_KEYS_URL`・`HEXASCOPE_CALLBOARD_LINK_URL` など）は読まない（書いてあっても起きる）。
 //!
@@ -40,6 +41,8 @@ pub struct Settings {
     pub castlist_links: hexascope_core::CastlistLinks,
     /// 外のデータソース（`HEXASCOPE_SOURCES`。書いた順）。無ければ、データソースは castlist だけ。
     pub sources: Vec<Source>,
+    /// 外のデータソースの前の名（`HEXASCOPE_SOURCE_ALIASES`。書いた順の `(前の名, 今の名)`）。無ければ空。
+    pub aliases: Vec<(String, String)>,
 }
 
 /// 組み込みのデータソース（castlist の翻訳）の名。
@@ -86,6 +89,13 @@ impl Settings {
         let castlist_glossary = get(name)
             .map(|value| parse_glossary_url(&value).map_err(|rule| format!("{name} は {rule}")))
             .transpose()?;
+        let mut sources = get("HEXASCOPE_SOURCES")
+            .map(|value| parse_sources(&value))
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(value) = get("HEXASCOPE_SOURCE_HOSTS") {
+            apply_source_hosts(&mut sources, &value)?;
+        }
         let name = "HEXASCOPE_CASTLIST_LINKS";
         let castlist_links = get(name)
             .map(|value| {
@@ -100,16 +110,11 @@ impl Settings {
             agent_docs,
             castlist_glossary,
             castlist_links,
-            sources: {
-                let mut sources = get("HEXASCOPE_SOURCES")
-                    .map(|value| parse_sources(&value))
-                    .transpose()?
-                    .unwrap_or_default();
-                if let Some(value) = get("HEXASCOPE_SOURCE_HOSTS") {
-                    apply_source_hosts(&mut sources, &value)?;
-                }
-                sources
-            },
+            aliases: get("HEXASCOPE_SOURCE_ALIASES")
+                .map(|value| parse_aliases(&sources, &value))
+                .transpose()?
+                .unwrap_or_default(),
+            sources,
         })
     }
 }
@@ -262,6 +267,42 @@ fn apply_source_hosts(sources: &mut [Source], value: &str) -> Result<(), String>
         source.host = host.to_owned();
     }
     Ok(())
+}
+
+/// 外のデータソースの前の名（`前の名=今の名` を `,` で並べた字）を読む。今の名は `HEXASCOPE_SOURCES` に在る名だけ。前の名は
+/// データソースの名の字の決まりで、`HEXASCOPE_SOURCES` に在る名・組み込みのデータソース（castlist）の名を使えず、重ならず、
+/// 今の名にもならない（別名の先を、また別名の元にしない）。形が違えば、訳（`HEXASCOPE_SOURCE_ALIASES` の名から始まる）。
+fn parse_aliases(sources: &[Source], value: &str) -> Result<Vec<(String, String)>, String> {
+    const NAME: &str = "HEXASCOPE_SOURCE_ALIASES";
+    let mut aliases: Vec<(String, String)> = Vec::new();
+    for item in value.split(',') {
+        let (alias, target) = item
+            .split_once('=')
+            .filter(|(alias, target)| !alias.is_empty() && !target.is_empty())
+            .ok_or_else(|| format!("{NAME} は 前の名=今の名 を , で並べた形（{item}）"))?;
+        for name in [alias, target] {
+            if !hexascope_core::frame::slug(name) {
+                return Err(format!(
+                    "{NAME} の名は 英小文字・数字・- だけで、英小文字か数字で始まる（{name}）"
+                ));
+            }
+        }
+        if alias == CASTLIST_SOURCE || sources.iter().any(|source| source.name == alias) {
+            return Err(format!(
+                "{NAME} の前の名 {alias} は、今あるデータソースの名と重なる"
+            ));
+        }
+        if aliases.iter().any(|(seen, _)| seen == alias) {
+            return Err(format!("{NAME} の前の名 {alias} が 2 度ある"));
+        }
+        if !sources.iter().any(|source| source.name == target) {
+            return Err(format!(
+                "{NAME} の今の名 {target} は、HEXASCOPE_SOURCES に無い"
+            ));
+        }
+        aliases.push((alias.to_owned(), target.to_owned()));
+    }
+    Ok(aliases)
 }
 
 /// `<host>` か `<host>:<port>` の形か（host は英数字と `.`・`-`、port は 1〜65535）。
@@ -772,6 +813,87 @@ mod tests {
         assert_eq!(
             read(&[CASTLIST, ("HEXASCOPE_SOURCE_HOSTS", "a=h")]).unwrap_err(),
             "HEXASCOPE_SOURCE_HOSTS の名 a は、HEXASCOPE_SOURCES に無い"
+        );
+    }
+
+    #[test]
+    fn 前の名は_書かなければ空で_書けば書いた順の前の名と今の名() {
+        const SOURCES: (&str, &str) = ("HEXASCOPE_SOURCES", "a=http://h:1,b=http://h:2");
+        assert_eq!(read(&[CASTLIST, SOURCES]).unwrap().aliases, []);
+        assert_eq!(
+            read(&[CASTLIST, SOURCES, ("HEXASCOPE_SOURCE_ALIASES", "")])
+                .unwrap()
+                .aliases,
+            []
+        );
+        assert_eq!(
+            read(&[
+                CASTLIST,
+                SOURCES,
+                ("HEXASCOPE_SOURCE_ALIASES", "old-a=a,old-b=b,older-a=a")
+            ])
+            .unwrap()
+            .aliases,
+            [
+                ("old-a".to_owned(), "a".to_owned()),
+                ("old-b".to_owned(), "b".to_owned()),
+                ("older-a".to_owned(), "a".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn 前の名の形が違えば_訳を書いて断る() {
+        const SOURCES: (&str, &str) = ("HEXASCOPE_SOURCES", "a=http://h:1,b=http://h:2");
+        let refused = |value: &str| {
+            read(&[CASTLIST, SOURCES, ("HEXASCOPE_SOURCE_ALIASES", value)]).unwrap_err()
+        };
+        for (value, item) in [
+            ("x", "x"),
+            ("=a", "=a"),
+            ("x=", "x="),
+            ("x=a,", ""),
+            (",", ""),
+        ] {
+            assert_eq!(
+                refused(value),
+                format!("HEXASCOPE_SOURCE_ALIASES は 前の名=今の名 を , で並べた形（{item}）"),
+                "{value}"
+            );
+        }
+        for (value, name) in [("X=a", "X"), ("x=A", "A"), ("-x=a", "-x"), (" x=a", " x")] {
+            assert_eq!(
+                refused(value),
+                format!(
+                    "HEXASCOPE_SOURCE_ALIASES の名は 英小文字・数字・- だけで、英小文字か数字で始まる（{name}）"
+                ),
+                "{value}"
+            );
+        }
+        // 今の名は HEXASCOPE_SOURCES に在る物だけ（castlist も別名の先にしない）。
+        for target in ["c", "castlist"] {
+            assert_eq!(
+                refused(&format!("x={target}")),
+                format!("HEXASCOPE_SOURCE_ALIASES の今の名 {target} は、HEXASCOPE_SOURCES に無い")
+            );
+        }
+        // 前の名は、今あるデータソースの名（castlist も）を使えない。別名の先を、また別名の元にもしない。
+        for alias in ["b", "castlist"] {
+            assert_eq!(
+                refused(&format!("{alias}=a")),
+                format!(
+                    "HEXASCOPE_SOURCE_ALIASES の前の名 {alias} は、今あるデータソースの名と重なる"
+                )
+            );
+        }
+        assert_eq!(
+            refused("x=a,x=b"),
+            "HEXASCOPE_SOURCE_ALIASES の前の名 x が 2 度ある"
+        );
+        // データソースが無ければ、どの今の名も無い。
+        assert_eq!(
+            read(&[CASTLIST, ("HEXASCOPE_SOURCE_ALIASES", "x=a")]).unwrap_err(),
+            "HEXASCOPE_SOURCE_ALIASES の今の名 a は、HEXASCOPE_SOURCES に無い"
         );
     }
 }

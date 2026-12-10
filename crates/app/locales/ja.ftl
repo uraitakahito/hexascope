@@ -39,12 +39,14 @@ joined-failure-gone = 読んだ表のどれも、この結びを述べていま�
 joined-failure-unsearched = { $sources } を読めず、結びを探しきれませんでした
 failure-source-title = { $source } に届きません
 failure-source-unreadable-title = { $source } の答えを読めません
+failure-source-refused-title = { $source } が、この問いを断りました（{ $status }）
 failure-connect-title = サーバーにつながりません
 failure-busy-title = いまは読めません
 failure-unreadable-title = 読めません
 failure-connect = hexascope のサーバーにつながりません
 failure-source = サーバーが { $source } に聞けません
 failure-source-unreadable = サーバーが { $source } の答えを断りました（形・型・大きさ・問いとの照らしのどれか）
+failure-source-refused = 長い期間を断るデータソースがあります。短い期間で読み直してください
 failure-busy = サーバーが混んでいるか、時間がかかりすぎました
 failure-status = サーバーの答えが { $status } でした
 failure-unreadable = サーバーの答えを読めません
@@ -61,6 +63,12 @@ center-empty-joined = この期間に、結び「{ $join }」の点は有りま�
 side-source = データソース
 side-kind = 点の種類
 side-kind-source = データソースのまま
+side-unit-keys-bucket = 1 点 = { $keys } ごとの { $bucket }（UTC）
+side-unit-keys = 1 点 = { $keys } ごと
+side-unit-bucket = 1 点 = { $bucket }（UTC）
+side-unit-row = 1 点 = 1 行
+side-unit-join = ・
+side-unit-hidden-key = 隠した鍵
 side-unmatched = 結べなかった物
 side-unmatched-line = { $table }: 鍵の無い行 { $keyless }・相手の無い鍵 { $partnerless }（{ $by }）
 side-unmatched-sum = { $field } の和
@@ -197,3 +205,5 @@ strip-bars-points = 棒: 点の数・1 本 { $width }
 strip-days = { $count } 日
 strip-hours = { $count } 時間
 strip-minutes = { $count } 分
+strip-seconds = { $count } 秒
+strip-millis = { $count } ミリ秒

@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::*;
 use crate::gpu::{DEPTH_BITS, Gpu};
 use crate::i18n::Lang;
 use crate::state::{
-    Docs, Failure, Listed, Request, Rewrite, Status, Step, read, read_config, read_docs,
+    Docs, Failure, Listing, Request, Rewrite, Status, Step, read, read_config, read_docs,
     read_sources,
 };
 use crate::{App, theme};
@@ -35,7 +35,7 @@ type Inbox = Arc<Mutex<Option<Result<Frame, Failure>>>>;
 type DocsInbox = Arc<Mutex<Option<Docs>>>;
 
 /// データソースの一覧の読みの結果の置き場（読めなければ `None` を置く）。
-type SourcesInbox = Arc<Mutex<Option<Option<Vec<Listed>>>>>;
+type SourcesInbox = Arc<Mutex<Option<Option<Listing>>>>;
 
 /// JavaScript から起こす取っ手。
 #[wasm_bindgen]
@@ -157,7 +157,7 @@ impl eframe::App for Shell {
             None => {}
         }
         match self.sources.lock().ok().and_then(|mut names| names.take()) {
-            Some(Some(names)) => self.app.sources_loaded(names),
+            Some(Some(listing)) => self.app.listing_loaded(listing),
             Some(None) => self.app.sources_failed(),
             None => {}
         }
@@ -241,10 +241,11 @@ fn fetch(request: &Request, inbox: Inbox, ctx: egui::Context) {
     });
 }
 
-/// `/api/sources` を読み、データソースの名の並び（読めなければ無い。訳は console の警告に 1 行）を `inbox` に置いて、描き直しを求める。
+/// `/api/sources` を読み、データソースの一覧（名の並びと前の名の読み替え。読めなければ無い。訳は console の警告に 1 行）を `inbox` に置いて、
+/// 描き直しを求める。
 fn fetch_sources(inbox: SourcesInbox, ctx: egui::Context) {
     ehttp::fetch(ehttp::Request::get("/api/sources"), move |response| {
-        let names = response
+        let listing = response
             .map_err(|e| e.to_string())
             .and_then(|r| read_sources(r.status, &r.bytes))
             .inspect_err(|error| {
@@ -252,7 +253,7 @@ fn fetch_sources(inbox: SourcesInbox, ctx: egui::Context) {
             })
             .ok();
         if let Ok(mut inbox) = inbox.lock() {
-            *inbox = Some(names);
+            *inbox = Some(listing);
         }
         ctx.request_repaint();
     });

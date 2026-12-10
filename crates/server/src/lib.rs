@@ -143,6 +143,7 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
     let timeouts = guard::Timeouts::new(config.timeout).path(rows::PATH, config.rows_timeout);
     let answer_settings = Arc::new(settings.clone());
     let list_settings = answer_settings.clone();
+    let list_relay = relay.clone();
     let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route(rows::PATH, get(rows::frame))
@@ -152,7 +153,7 @@ pub fn app_with(settings: &Settings, config: Config) -> Router {
         )
         .route(
             sources::PATH,
-            get(move || async move { sources::list(&list_settings) }),
+            get(move || async move { sources::list(&list_settings, &list_relay.sources) }),
         );
     let licenses_dir = Arc::new(config.licenses_dir.clone());
     router =
