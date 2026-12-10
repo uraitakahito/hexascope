@@ -1002,9 +1002,14 @@ impl App {
 
     /// データソースの一覧の名を当てる（[`App::sources_loaded`]）。
     fn listed(&mut self, names: Vec<String>) {
-        // 入口のデータソースが前の名なら、今の名にする（URL は、今のデータソースから書き直される）。
+        // 入口のデータソースが前の名なら、今の名にする。URL に出ている字は前の名なので、開いて初めの答えの URL を元にせず、
+        // すぐ今の名で書き直す（[`App::mark`]）。
         if let Some(name) = self.source.take() {
-            self.source = Some(self.renamed(name));
+            let now = self.renamed(name.clone());
+            if now != name {
+                self.mark();
+            }
+            self.source = Some(now);
         }
         // 一覧が読めない間に castlist で読んでいた入口のデータソース: 在れば、そのデータソースに替えて読む。
         if let Some(Fallback::Unlisted(name)) = self.fallback.clone() {

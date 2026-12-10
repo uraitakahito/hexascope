@@ -4116,6 +4116,8 @@ fn source_の名が前の名なら_今の名で読み_url_も今の名にし_帯
     app.loaded(&stub_frame(runs()));
     let opened = harness(app);
     assert_eq!(url(&opened), "#days=7&source=e2e");
+    // URL に出ているのは前の名なので、開いた時の字を元にせず（書く物とみなし）、ブラウザの入口がすぐ書き替える。
+    assert_eq!(opened.state().url_base(), None);
     assert!(!shown(&opened, &dropped("e2e-old")));
     // 一覧が読めずに castlist で読んでいた: 一覧が届いたら今の名に替えて読む。
     let mut app = App::starting("#source=e2e-old");
