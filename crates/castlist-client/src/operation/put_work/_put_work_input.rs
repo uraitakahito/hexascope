@@ -7,7 +7,7 @@ pub struct PutWorkInput {
     pub work_id: ::std::option::Option<::std::string::String>,
     /// 出し手。`by` は出し手の中で引く。
     pub issuer: ::std::option::Option<::std::string::String>,
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub by: ::std::option::Option<::std::string::String>,
     /// 出来事の種類（`review`・`done`・`merged`・`incident`）。
     pub kind: ::std::option::Option<::std::string::String>,
@@ -41,7 +41,7 @@ impl PutWorkInput {
     pub fn issuer(&self) -> ::std::option::Option<&str> {
         self.issuer.as_deref()
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub fn by(&self) -> ::std::option::Option<&str> {
         self.by.as_deref()
     }
@@ -151,18 +151,18 @@ impl PutWorkInputBuilder {
     pub fn get_issuer(&self) -> &::std::option::Option<::std::string::String> {
         &self.issuer
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     /// This field is required.
     pub fn by(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
         self.by = ::std::option::Option::Some(input.into());
         self
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub fn set_by(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
         self.by = input;
         self
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub fn get_by(&self) -> &::std::option::Option<::std::string::String> {
         &self.by
     }

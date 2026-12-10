@@ -504,6 +504,9 @@ mod put_work_test {
             .set_actor_id(::std::option::Option::Some(
                 "019abcde-0000-7000-8000-000000000001".to_owned(),
             ))
+            .set_session_id(::std::option::Option::Some(
+                "019abcde-0000-7000-8000-000000000001".to_owned(),
+            ))
             .set_issuer(::std::option::Option::Some("tpm".to_owned()))
             .set_kind(::std::option::Option::Some("done".to_owned()))
             .set_occurred_at(::std::option::Option::Some(
@@ -523,7 +526,7 @@ mod put_work_test {
         let mut http_response = ::aws_smithy_runtime_api::http::Response::try_from(::http_1x::response::Builder::new()
         .header("Content-Type", "application/json")
         .status(201)
-                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"w-1\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"issuer\":\"tpm\",\"kind\":\"done\",\"occurredAt\":\"2026-11-24T10:05:00Z\",\"key\":\"t-ytmq\",\"sentAt\":\"2026-11-24T10:05:01Z\",\"receivedAt\":\"2026-11-24T10:05:02Z\",\"clockSkew\":false}"))
+                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"w-1\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"sessionId\":\"019abcde-0000-7000-8000-000000000001\",\"issuer\":\"tpm\",\"kind\":\"done\",\"occurredAt\":\"2026-11-24T10:05:00Z\",\"key\":\"t-ytmq\",\"sentAt\":\"2026-11-24T10:05:01Z\",\"receivedAt\":\"2026-11-24T10:05:02Z\",\"clockSkew\":false}"))
                     .unwrap()
                     ).unwrap();
         use ::aws_smithy_runtime_api::client::runtime_plugin::RuntimePlugin;
@@ -636,6 +639,11 @@ mod put_work_test {
             expected_output.status,
             "Unexpected value for `status`"
         );
+        ::pretty_assertions::assert_eq!(
+            parsed.session_id,
+            expected_output.session_id,
+            "Unexpected value for `session_id`"
+        );
     }
 
     /// 同じ id で同じ本文なら 200 で、前の行を返す
@@ -646,6 +654,9 @@ mod put_work_test {
         let expected_output = crate::operation::put_work::PutWorkOutput::builder()
             .set_id(::std::option::Option::Some("w-2".to_owned()))
             .set_actor_id(::std::option::Option::Some(
+                "019abcde-0000-7000-8000-000000000001".to_owned(),
+            ))
+            .set_session_id(::std::option::Option::Some(
                 "019abcde-0000-7000-8000-000000000001".to_owned(),
             ))
             .set_issuer(::std::option::Option::Some("tpm".to_owned()))
@@ -674,7 +685,7 @@ mod put_work_test {
         let mut http_response = ::aws_smithy_runtime_api::http::Response::try_from(::http_1x::response::Builder::new()
         .header("Content-Type", "application/json")
         .status(200)
-                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"w-2\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"issuer\":\"tpm\",\"kind\":\"review\",\"occurredAt\":\"2026-11-24T10:05:00Z\",\"key\":\"t-ytmq\",\"verdict\":\"approve\",\"round\":1,\"light\":false,\"target\":\"https://example.com/p\",\"targetKind\":\"page\",\"sentAt\":\"2026-11-24T10:05:01Z\",\"receivedAt\":\"2026-11-24T10:05:02Z\",\"clockSkew\":false}"))
+                    .body(::aws_smithy_types::body::SdkBody::from("{\"id\":\"w-2\",\"actorId\":\"019abcde-0000-7000-8000-000000000001\",\"sessionId\":\"019abcde-0000-7000-8000-000000000001\",\"issuer\":\"tpm\",\"kind\":\"review\",\"occurredAt\":\"2026-11-24T10:05:00Z\",\"key\":\"t-ytmq\",\"verdict\":\"approve\",\"round\":1,\"light\":false,\"target\":\"https://example.com/p\",\"targetKind\":\"page\",\"sentAt\":\"2026-11-24T10:05:01Z\",\"receivedAt\":\"2026-11-24T10:05:02Z\",\"clockSkew\":false}"))
                     .unwrap()
                     ).unwrap();
         use ::aws_smithy_runtime_api::client::runtime_plugin::RuntimePlugin;
@@ -786,6 +797,11 @@ mod put_work_test {
             parsed.status,
             expected_output.status,
             "Unexpected value for `status`"
+        );
+        ::pretty_assertions::assert_eq!(
+            parsed.session_id,
+            expected_output.session_id,
+            "Unexpected value for `session_id`"
         );
     }
 }

@@ -5,7 +5,7 @@ impl super::Client {
     /// - The fluent builder is configurable:
     ///   - [`work_id(impl Into<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::work_id) / [`set_work_id(Option<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_work_id):<br>required: **true**<br>送り手の決める id。<br>
     ///   - [`issuer(impl Into<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::issuer) / [`set_issuer(Option<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_issuer):<br>required: **true**<br>出し手。`by` は出し手の中で引く。<br>
-    ///   - [`by(impl Into<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::by) / [`set_by(Option<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_by):<br>required: **true**<br>仕事をしたアクター（鍵の付随する id）。<br>
+    ///   - [`by(impl Into<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::by) / [`set_by(Option<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_by):<br>required: **true**<br>仕事をしたセッション（鍵の付随する id）。<br>
     ///   - [`kind(impl Into<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::kind) / [`set_kind(Option<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_kind):<br>required: **true**<br>出来事の種類（`review`・`done`・`merged`・`incident`）。<br>
     ///   - [`occurred_at(DateTime)`](crate::operation::put_work::builders::PutWorkFluentBuilder::occurred_at) / [`set_occurred_at(Option<DateTime>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_occurred_at):<br>required: **true**<br>出来事の起きた時刻（送り手の時計）。castlist の受けた時刻より 5 分を越えて後にしない。<br>
     ///   - [`key(impl Into<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::key) / [`set_key(Option<String>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_key):<br>required: **true**<br>課題の Key（例 `t-ytmq`）。<br>
@@ -19,7 +19,7 @@ impl super::Client {
     ///   - [`sent_at(DateTime)`](crate::operation::put_work::builders::PutWorkFluentBuilder::sent_at) / [`set_sent_at(Option<DateTime>)`](crate::operation::put_work::builders::PutWorkFluentBuilder::set_sent_at):<br>required: **true**<br>送り手の時刻。<br>
     /// - On success, responds with [`PutWorkOutput`](crate::operation::put_work::PutWorkOutput) with field(s):
     ///   - [`id(String)`](crate::operation::put_work::PutWorkOutput::id): 送り手の id。
-    ///   - [`actor_id(String)`](crate::operation::put_work::PutWorkOutput::actor_id): アクターの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    ///   - [`actor_id(String)`](crate::operation::put_work::PutWorkOutput::actor_id): セッションの id（castlist が出す UUID v7 の字。小文字の 16 進）。
     ///   - [`issuer(String)`](crate::operation::put_work::PutWorkOutput::issuer): 出し手。
     ///   - [`kind(String)`](crate::operation::put_work::PutWorkOutput::kind): 仕事の出来事の種類（4 種）: `review`（レビューを返した）・`done`（仕事を終えた）・`merged`（merge した）・`incident`（台帳の件を起こした）。
     ///   - [`occurred_at(DateTime)`](crate::operation::put_work::PutWorkOutput::occurred_at): 出来事の起きた時刻（ミリ秒まで）。
@@ -35,6 +35,7 @@ impl super::Client {
     ///   - [`received_at(DateTime)`](crate::operation::put_work::PutWorkOutput::received_at): 時刻（RFC 3339）。
     ///   - [`clock_skew(bool)`](crate::operation::put_work::PutWorkOutput::clock_skew): (undocumented)
     ///   - [`status(i32)`](crate::operation::put_work::PutWorkOutput::status): 新しく足せば 201、同じ id で同じ本文なら 200。
+    ///   - [`session_id(Option<String>)`](crate::operation::put_work::PutWorkOutput::session_id): 行のセッションの id。actorId と同じ物
     /// - On failure, responds with [`SdkError<PutWorkError>`](crate::operation::put_work::PutWorkError)
     pub fn put_work(&self) -> crate::operation::put_work::builders::PutWorkFluentBuilder {
         crate::operation::put_work::builders::PutWorkFluentBuilder::new(self.handle.clone())

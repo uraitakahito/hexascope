@@ -143,13 +143,27 @@ mod get_health;
 
 mod get_lineage;
 
+mod get_request_interval_frame;
+
+mod get_session;
+
+mod get_session_lineage;
+
+mod get_session_setting_at;
+
 mod get_timeline;
+
+mod get_tool_use_frame;
 
 mod list_actor_settings;
 
 mod list_actors;
 
 mod list_events;
+
+mod list_session_settings;
+
+mod list_sessions;
 
 mod list_settings;
 
@@ -161,6 +175,8 @@ mod put_event;
 
 mod put_link;
 
+mod put_request_interval;
+
 mod put_setting;
 
 mod put_usage;
@@ -169,4 +185,8 @@ mod put_work;
 
 mod register_actor;
 
+mod register_session;
+
 mod resolve_actors;
+
+mod resolve_sessions;

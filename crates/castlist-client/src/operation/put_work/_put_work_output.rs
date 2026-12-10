@@ -6,7 +6,8 @@
 pub struct PutWorkOutput {
     /// 送り手の id。
     pub id: ::std::string::String,
-    /// アクターの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    /// セッションの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    #[deprecated(note = "sessionId を使う。5.0.0 で消す", since = "4.1.0")]
     pub actor_id: ::std::string::String,
     /// 出し手。
     pub issuer: ::std::string::String,
@@ -38,6 +39,8 @@ pub struct PutWorkOutput {
     pub clock_skew: bool,
     /// 新しく足せば 201、同じ id で同じ本文なら 200。
     pub status: i32,
+    /// 行のセッションの id。actorId と同じ物
+    pub session_id: ::std::option::Option<::std::string::String>,
 }
 impl PutWorkOutput {
     /// 送り手の id。
@@ -45,7 +48,8 @@ impl PutWorkOutput {
         use std::ops::Deref;
         self.id.deref()
     }
-    /// アクターの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    /// セッションの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    #[deprecated(note = "sessionId を使う。5.0.0 で消す", since = "4.1.0")]
     pub fn actor_id(&self) -> &str {
         use std::ops::Deref;
         self.actor_id.deref()
@@ -115,6 +119,10 @@ impl PutWorkOutput {
     pub fn status(&self) -> i32 {
         self.status
     }
+    /// 行のセッションの id。actorId と同じ物
+    pub fn session_id(&self) -> ::std::option::Option<&str> {
+        self.session_id.as_deref()
+    }
 }
 impl PutWorkOutput {
     /// Creates a new builder-style object to manufacture [`PutWorkOutput`](crate::operation::put_work::PutWorkOutput).
@@ -146,6 +154,7 @@ pub struct PutWorkOutputBuilder {
     pub(crate) received_at: ::std::option::Option<::aws_smithy_types::DateTime>,
     pub(crate) clock_skew: ::std::option::Option<bool>,
     pub(crate) status: ::std::option::Option<i32>,
+    pub(crate) session_id: ::std::option::Option<::std::string::String>,
 }
 impl PutWorkOutputBuilder {
     /// 送り手の id。
@@ -163,18 +172,21 @@ impl PutWorkOutputBuilder {
     pub fn get_id(&self) -> &::std::option::Option<::std::string::String> {
         &self.id
     }
-    /// アクターの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    /// セッションの id（castlist が出す UUID v7 の字。小文字の 16 進）。
     /// This field is required.
+    #[deprecated(note = "sessionId を使う。5.0.0 で消す", since = "4.1.0")]
     pub fn actor_id(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
         self.actor_id = ::std::option::Option::Some(input.into());
         self
     }
-    /// アクターの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    /// セッションの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    #[deprecated(note = "sessionId を使う。5.0.0 で消す", since = "4.1.0")]
     pub fn set_actor_id(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
         self.actor_id = input;
         self
     }
-    /// アクターの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    /// セッションの id（castlist が出す UUID v7 の字。小文字の 16 進）。
+    #[deprecated(note = "sessionId を使う。5.0.0 で消す", since = "4.1.0")]
     pub fn get_actor_id(&self) -> &::std::option::Option<::std::string::String> {
         &self.actor_id
     }
@@ -420,6 +432,21 @@ impl PutWorkOutputBuilder {
     pub fn get_status(&self) -> &::std::option::Option<i32> {
         &self.status
     }
+    /// 行のセッションの id。actorId と同じ物
+    /// This field is required.
+    pub fn session_id(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
+        self.session_id = ::std::option::Option::Some(input.into());
+        self
+    }
+    /// 行のセッションの id。actorId と同じ物
+    pub fn set_session_id(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
+        self.session_id = input;
+        self
+    }
+    /// 行のセッションの id。actorId と同じ物
+    pub fn get_session_id(&self) -> &::std::option::Option<::std::string::String> {
+        &self.session_id
+    }
     /// Consumes the builder and constructs a [`PutWorkOutput`](crate::operation::put_work::PutWorkOutput).
     /// This method will fail if any of the following fields are not set:
     /// - [`id`](crate::operation::put_work::builders::PutWorkOutputBuilder::id)
@@ -506,6 +533,7 @@ impl PutWorkOutputBuilder {
                     "status was not specified but it is required when building PutWorkOutput",
                 )
             })?,
+            session_id: self.session_id,
         })
     }
 }

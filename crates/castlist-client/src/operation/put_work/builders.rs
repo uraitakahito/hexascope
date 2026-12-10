@@ -22,7 +22,7 @@ impl crate::operation::put_work::builders::PutWorkInputBuilder {
 }
 /// Fluent builder constructing a request to `PutWork`.
 ///
-/// 仕事の出来事を 1 行足す（3.1.0 から）。同じ id で同じ本文なら 200（足さない）、同じ id で本文が違えば 409（前の行はそのまま）。 同じ id かは、`by` を引くより先に見る。 - 1 行は、アクター 1 人の、課題（`key`）の上の仕事の出来事 1 つ。種類（`kind`）は `review`（レビューを返した）・`done`（仕事を終えた）・ `merged`（merge した）・`incident`（台帳の件を起こした）の 4 つ。 - 種類ごとに付ける欄が決まっている。`verdict` は `review` に要り、ほかには付けない。`round`・`light` は `review` だけ、 `target` は `review`・`merged` だけ、`targetKind` は `target` と一緒にだけ。`incidentType` は `incident` に要り、ほかには付けない。 `tags` は `incident` だけ。外れれば 400。この決まりは、同じ id かを見るより先に見る。 - `occurredAt` は出来事の起きた時刻（送り手の時計。ミリ秒まで残し、それより下は切る）。castlist の受けた時刻より 5 分を越えて 後なら 400（同じ id かを見た後に見る）。
+/// 仕事の出来事を 1 行足す（3.1.0 から）。同じ id で同じ本文なら 200（足さない）、同じ id で本文が違えば 409（前の行はそのまま）。 同じ id かは、`by` を引くより先に見る。 - 1 行は、セッション 1 つの、課題（`key`）の上の仕事の出来事 1 つ。種類（`kind`）は `review`（レビューを返した）・`done`（仕事を終えた）・ `merged`（merge した）・`incident`（台帳の件を起こした）の 4 つ。 - 種類ごとに付ける欄が決まっている。`verdict` は `review` に要り、ほかには付けない。`round`・`light` は `review` だけ、 `target` は `review`・`merged` だけ、`targetKind` は `target` と一緒にだけ。`incidentType` は `incident` に要り、ほかには付けない。 `tags` は `incident` だけ。外れれば 400。この決まりは、同じ id かを見るより先に見る。 - `occurredAt` は出来事の起きた時刻（送り手の時計。ミリ秒まで残し、それより下は切る）。castlist の受けた時刻より 5 分を越えて 後なら 400（同じ id かを見た後に見る）。
 #[derive(::std::clone::Clone, ::std::fmt::Debug)]
 pub struct PutWorkFluentBuilder {
     handle: ::std::sync::Arc<crate::client::Handle>,
@@ -142,17 +142,17 @@ impl PutWorkFluentBuilder {
     pub fn get_issuer(&self) -> &::std::option::Option<::std::string::String> {
         self.inner.get_issuer()
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub fn by(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
         self.inner = self.inner.by(input.into());
         self
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub fn set_by(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
         self.inner = self.inner.set_by(input);
         self
     }
-    /// 仕事をしたアクター（鍵の付随する id）。
+    /// 仕事をしたセッション（鍵の付随する id）。
     pub fn get_by(&self) -> &::std::option::Option<::std::string::String> {
         self.inner.get_by()
     }
