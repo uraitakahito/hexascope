@@ -3,7 +3,7 @@
 Apple Container（`container` CLI）で、release の image を動かす。host（hexascope を動かす機械）の `127.0.0.1` だけに出し、LAN にもインターネットにも開かない。
 
 > [!WARNING]
-> hexascope の container を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer 担当だけ**がする（repo の `.claude/roles/config.jsonc` の `infra.hexascope` は `tpm`で、`--name hexascope`・`container start hexascope`・`container stop hexascope` などに当たる命令は、ほかの担当には断られる）。ほかの担当は `roster ask devops` で頼む。
+> hexascope の container を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer メンバーだけ**がする（repo の `.claude/roles/config.jsonc` の `infra.hexascope` は `tpm`で、`--name hexascope`・`container start hexascope`・`container stop hexascope` などに当たる命令は、ほかのメンバーには断られる）。ほかのメンバーは `roster ask devops` で頼む。
 > 機械を起こし直した後は、Product Manager の `roster setup` も、止まっている hexascope を起こす（`infra.hexascope` の `start`・`healthz` の宣言。roster の docs の運用の「[設定が宣言した container（段 8）](https://uraitakahito.github.io/roster/operations/#設定が宣言した-container段-8)」）。
 
 | 物 | 値 |
@@ -57,7 +57,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 - `HEXASCOPE_CASTLIST_GLOSSARY_URL` は、用語集の道具（OpenMetadata）の口。開くのは見る人のブラウザなので、host の口（`127.0.0.1:8808`）で書く（container の名ではない）。OpenMetadata が起きていない機械では書かない（書くと、開けない link が出る）。
 - `HEXASCOPE_CASTLIST_LINKS` は、値から、その値の記録の画面（課題のやりとりなど）へ結ぶ link の型。開くのは見る人のブラウザなので、型の host は host の口で書く（container の名ではない）。値は JSON なので、起こす行では `'…'` で囲む（`-e 'HEXASCOPE_CASTLIST_LINKS={"key":[…]}'`）。行き先の画面が起きていない機械では書かない（書くと、開けない link が出る）。
 - `HEXASCOPE_AGENT_DOCS_URL` は、agent type の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「agent type の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
-- **castlist は 2.5.0 から**（2.1.0 で足した `ListUsage`・2.3.0 で足した行の額の内訳・2.4.0 で足した行の `totalInputTokens`・2.5.0 で足した欄の新しい名 `apiRequestCount`・`peakTotalInputTokens` を使う。t-m4kv。0.21.0 までは 2.3.0 から）。2.3.0〜2.4.0 の castlist に向けると、リクエスト数と最大の total input tokens が 0 で出る。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/frame` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、frame の行は 0 で、画面は「この期間に、使用量の行は有りません。」と出す（[概要](index.md) の「額の内訳」）。仕事の表（点の種類「アクターごとの使用量と仕事」）は castlist 3.1.0 から（3.0.x までの castlist では、その結びだけが「表を読めません」になる）。
+- **castlist は 2.5.0 から**（2.1.0 で足した `ListUsage`・2.3.0 で足した行の額の内訳・2.4.0 で足した行の `totalInputTokens`・2.5.0 で足した欄の新しい名 `apiRequestCount`・`peakTotalInputTokens` を使う。t-m4kv。0.21.0 までは 2.3.0 から）。2.3.0〜2.4.0 の castlist に向けると、リクエスト数と最大の total input tokens が 0 で出る。2.1.0 より古い castlist に向けると、hexascope は起きるが、`/api/frame` が 502 になり、画面は「castlist に届きません」と出す。2.1.0 から 2.2.x の castlist では、行はどれも額の内訳を持たないので、frame の行は 0 で、画面は「この期間に、使用量の行は有りません。」と出す（[概要](index.md) の「額の内訳」）。仕事の表（点の種類「セッションごとの使用量と仕事」）は castlist 3.1.0 から（3.0.x までの castlist では、その結びだけが「表を読めません」になる）。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8804:8080` と書くと LAN に開く。

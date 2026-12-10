@@ -1,6 +1,6 @@
 //! 偽の castlist の `ListUsage`（`GET /api/usage`）と `ListEvents`（`GET /api/events`）と `ListWork`（`GET /api/work`）。形は
 //! castlist の API（restJson1。欄は camelCase）の答えと同じで、窓（使用量は `from <= toAt < to`、出来事は `from <= receivedAt <= to`、
-//! 仕事は `from <= occurredAt < to`）・頁（`maxResults`・`nextToken`）・頁ごとのアクターも、castlist と同じ決まりで答える。
+//! 仕事は `from <= occurredAt < to`）・頁（`maxResults`・`nextToken`）・頁ごとのセッションも、castlist と同じ決まりで答える。
 //! 3 つの道は、同時に捌く数を 1 つの [`Gauge`] で数える。
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,12 +59,12 @@ pub fn without_costs(mut row: Value) -> Value {
     row
 }
 
-/// 既定の値の行（アクターは [`SE`]）。
+/// 既定の値の行（セッションは [`SE`]）。
 pub fn row_at(id: &str, to_at: &str) -> Value {
     usage_row(id, SE, None, to_at, json!({}))
 }
 
-/// 出来事の 1 行（EventRow。出来事の欄に、アクターの名を足した物）。`received_at` は castlist が受けた時刻。
+/// 出来事の 1 行（EventRow。出来事の欄に、セッションの名を足した物）。`received_at` は castlist が受けた時刻。
 pub fn event_row(id: &str, actor: &str, name: &str, kind: &str, received_at: &str) -> Value {
     json!({
         "id": id, "actorId": actor, "actorName": name, "type": kind, "detail": {},
@@ -84,7 +84,7 @@ pub fn work_row(id: &str, actor: &str, kind: &str, occurred_at: &str, more: Valu
     row
 }
 
-/// 行に出てきたアクター（UsageActor・WorkActor）。
+/// 行に出てきたセッション（UsageActor・WorkActor）。
 pub fn usage_actor(id: &str, name: &str, labels: Value) -> Value {
     json!({"id": id, "name": name, "labels": labels})
 }
@@ -280,7 +280,7 @@ fn work_page(ledger: &Ledger, query: &HashMap<String, String>, n: usize) -> Resp
     windowed(ledger, &ledger.work, "occurredAt", "work", query, n)
 }
 
-/// 窓が `from <= <at> < to`（31 日まで）で、頁に行のアクターを付ける表（使用量と仕事）の 1 頁。行は `items` の欄に置く。
+/// 窓が `from <= <at> < to`（31 日まで）で、頁に行のセッションを付ける表（使用量と仕事）の 1 頁。行は `items` の欄に置く。
 fn windowed(
     ledger: &Ledger,
     all: &[Value],
@@ -316,7 +316,7 @@ fn windowed(
         })
         .collect();
     let rows: Vec<&Value> = inside.iter().skip(offset).take(size).copied().collect();
-    // その頁の行に出てきたアクターを 1 度ずつ（行に初めて出た順）。
+    // その頁の行に出てきたセッションを 1 度ずつ（行に初めて出た順）。
     let mut actors: Vec<&Value> = Vec::new();
     for row in &rows {
         if let Some(actor) = ledger.actors.iter().find(|a| a["id"] == row["actorId"])

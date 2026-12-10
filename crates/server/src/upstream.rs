@@ -81,7 +81,7 @@ impl Castlist {
     }
 
     /// `ListEvents`（`GET /api/events`）の 1 頁。窓は受けた時刻の `from <= receivedAt <= to`（両端を含む）。`next` は、前の答えの
-    /// 頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。ほかの絞り（種類・アクターなど）は付けない。
+    /// 頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。ほかの絞り（種類・セッションなど）は付けない。
     ///
     /// castlist が問いを断った時（4xx）も、聞けなかった側に入れる（訳は記録に残る）。
     pub(crate) async fn events_page(
@@ -108,7 +108,7 @@ impl Castlist {
 
     /// `ListWork`（`GET /api/work`。castlist 3.1.0 から）の 1 頁。窓は起きた時刻の `from <= occurredAt < to`（castlist が 1 度に
     /// 受けるのは 31 日まで）。`next` は、前の答えの頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。
-    /// ほかの絞り（ラベル・アクター・種類）は付けない。
+    /// ほかの絞り（ラベル・セッション・種類）は付けない。
     ///
     /// castlist が問いを断った時（4xx。3.1.0 より前の castlist の 404 も）も、聞けなかった側に入れる（訳は記録に残る）。
     pub(crate) async fn work_page(
