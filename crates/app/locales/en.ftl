@@ -72,6 +72,8 @@ center-empty-joined = No points of the join "{ $join }" in this period.
 ## 左の盤
 
 side-source = Data source
+# 切り替えの button: ほかのデータソースと題が重なった時の字。
+side-source-named = { $title } ({ $name })
 side-kind = Points
 side-kind-source = Data source rows
 side-unit-keys-bucket = 1 point = { $bucket } (UTC) per { $keys }

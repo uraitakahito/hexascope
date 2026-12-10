@@ -2021,8 +2021,8 @@ mod tests {
     fn 例の使用量の_frame_を読める() {
         let frame = Frame::parse(EXAMPLE).unwrap();
         assert_eq!(frame.source.name, "castlist");
-        assert_eq!(frame.source.title.ja.as_deref(), Some("AI の使用量"));
-        assert_eq!(frame.source.title.en.as_deref(), Some("AI usage"));
+        assert_eq!(frame.source.title.ja.as_deref(), Some("AI の記録"));
+        assert_eq!(frame.source.title.en.as_deref(), Some("AI records"));
         assert_eq!(frame.table.as_deref(), Some("usage"));
         assert_eq!(frame.from, "2026-12-04T00:00:00.000Z");
         assert_eq!(frame.to, "2026-12-05T00:00:00.000Z");
@@ -3823,7 +3823,7 @@ mod tests {
         assert_eq!(json["protocol"], PROTOCOL);
         assert_eq!(
             json["source"],
-            json!({"name": "castlist", "title": {"ja": "AI の使用量", "en": "AI usage"}})
+            json!({"name": "castlist", "title": {"ja": "AI の記録", "en": "AI records"}})
         );
         assert_eq!(json["next"], Value::Null);
         assert_eq!(json["truncated"], false);

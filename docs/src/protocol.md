@@ -28,7 +28,7 @@ GET <データソースの道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][
 ```json
 {
   "protocol": "hexascope/1",
-  "source": {"name": "castlist", "title": {"ja": "AI の使用量", "en": "AI usage"}},
+  "source": {"name": "castlist", "title": {"ja": "AI の記録", "en": "AI records"}},
   "table": "usage",
   "from": "2026-12-01T00:00:00.000Z",
   "to": "2026-12-05T00:00:00.000Z",

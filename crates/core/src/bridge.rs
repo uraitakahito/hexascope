@@ -333,13 +333,14 @@ fn cut_name(cut: Cut) -> String {
     .to_owned()
 }
 
-/// castlist の frame のデータソース（使用量の表も出来事の表も同じ）。
+/// castlist の frame のデータソース（使用量の表も出来事の表も同じ）。題は表でなく、データソースの全体を指す字にする
+/// （切り替えの button に出る。どの表を読んでいても合う）。
 fn source() -> Source {
     Source {
         name: "castlist".to_owned(),
         title: Text {
-            ja: Some("AI の使用量".to_owned()),
-            en: Some("AI usage".to_owned()),
+            ja: Some("AI の記録".to_owned()),
+            en: Some("AI records".to_owned()),
         },
     }
 }
