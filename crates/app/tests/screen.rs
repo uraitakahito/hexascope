@@ -3056,7 +3056,7 @@ fn 等間隔の入力と出力は潰れるので既定でそろえず_人が押�
         &harness,
         "xy",
         "aligned",
-        "X : Y = 1 : 1・X は 1/2000 に潰れる\n潰れた軸の向きの差は小さく見える。トークンの値段は欄で違う（cache の書きは読みより高い）ので、金額への効きまで小さいとは限らない。効きを見るには、その軸のチェックを外す",
+        "X : Y = 1 : 1・X は 1/2000 に潰れる\n潰れた軸の向きの差は小さく見える。トークンの値段は項目で違う（cache の書きは読みより高い）ので、金額への効きまで小さいとは限らない。効きを見るには、その軸のチェックを外す",
     );
     assert_square(&harness);
     assert_all_inside(&harness);
@@ -3758,7 +3758,7 @@ fn データソースが_2_つ以上なら左の盤の割り当ての上に切�
     assert_eq!(status.source, "castlist");
     assert_eq!(status.sources, "castlist,e2e");
     // 切り替えは左の盤（幅 236）の、欄の割り当ての題より上。
-    let fields = harness.get_by_label("欄の割り当て").rect();
+    let fields = harness.get_by_label("項目の割り当て").rect();
     for k in 0..2 {
         let at = source_at(&harness, k);
         assert!(at.x < 236.0 && at.y < fields.top(), "{k}: {at:?}");
@@ -4391,7 +4391,7 @@ fn 読んだ_frame_が結びを述べれば_データソースの段の下に点
     assert_eq!(status.sources, "castlist,e2e,tracker");
     assert_eq!((status.rows, status.points), (4, 4));
     // 段は左の盤（幅 236）の、データソースの切り替えの下・欄の割り当ての題の上。頭が「データソースのまま」。
-    let fields = harness.get_by_label("欄の割り当て").rect();
+    let fields = harness.get_by_label("項目の割り当て").rect();
     let source = source_at(&harness, 0);
     for k in 0..2 {
         let at = kind_at(&harness, k);

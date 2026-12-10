@@ -111,7 +111,7 @@ pub fn parse_castlist_links(text: &str) -> Result<CastlistLinks, String> {
                 });
                 if !fits {
                     return Err(format!(
-                        "{column} の {n} つ目の項の置き字 {name} が、{column} を持つ表の名の欄の字か整数の列でない"
+                        "{column} の {n} つ目の項の置き字 {name} が、{column} を持つ表の名の項目の字か整数の列でない"
                     ));
                 }
             }

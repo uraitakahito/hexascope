@@ -1,16 +1,16 @@
 # hexascope
 
-AI の使用量（トークンと額）を、見る人が選んだ欄（次元）で見る画面。
+AI の使用量（トークンと額）を、見る人が選んだ項目で見る画面。
 
 > [!IMPORTANT]
-> **hexascope はデータを持たない**（表示と分析に特化する。Product Manager の決まり、2026-12-04）。hexascope が持つのは、画面の言葉（`crates/app/locales/*.ftl`）・計算の仕方・URL の設定だけ。値とその意味（使用量の行・agent type の解説など）は、ほかの持ち主（castlist・roster の docs）から、開いている間だけ読んで出す（控えも cache も写しも持たない）。新しい欄や解説を足す時も、この決まりを守る（持ち主の側に置き、hexascope は読む）。
+> **hexascope はデータを持たない**（表示と分析に特化する。Product Manager の決まり、2026-12-04）。hexascope が持つのは、画面の言葉（`crates/app/locales/*.ftl`）・計算の仕方・URL の設定だけ。値とその意味（使用量の行・agent type の解説など）は、ほかの持ち主（castlist・roster の docs）から、開いている間だけ読んで出す（控えも cache も写しも持たない）。新しい項目や解説を足す時も、この決まりを守る（持ち主の側に置き、hexascope は読む）。
 
 - 画面は Rust と WebAssemblyで作り、hexascope のサーバーが配る。
 - データは castlist（アクターの台帳）から読む。設定で、受け渡しの frame をそのまま返す外のデータソースも足せる（下の「外のデータソース」）。hexascope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。
 
 今あるのは:
 
-- 画面（`GET /`）: 選んだ 4 つの欄（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの欄（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
+- 画面（`GET /`）: 選んだ 4 つの項目（X 軸・Y 軸・色・大きさ）の 2D の散布図と、5 つの項目（X 軸・Y 軸・Z 軸・色・大きさ）の回せる 3D の空間（点は GPU で描く）・時の帯（窓と再生）・点の表と字の絞り（[画面](ui.md)）。
 - 入口の守り（下の「守り」）。
 - 生きているかを答える道（`GET /healthz`。`{"status":"ok","version":…,"now":…,"web":…}`。`web` は、埋め込んだ画面が build した物（`built`）か、代わりの物（`placeholder`）か）。
 - `GET /api/frame`（castlist の使用量の行を、受け渡しの frame にして返す castlist の翻訳。画面が読む。下の「`/api/frame`」）。`?table=events` を付ければ、castlist の出来事の表（下の「出来事の表」）、`?table=work` なら仕事の表（下の「仕事の表」）。`?source=<名>` を付ければ、外のデータソースの frame の中継（下の「外のデータソース」）。
@@ -19,7 +19,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - agent type の解説（点の吹き出しと右の盤。[画面](ui.md) の「agent type の解説」）。解説の文は roster の docs の頁「[agent type](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
-要る castlist の版は 2.5.0 から（`ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の新しい名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv））。欄「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`）。仕事の表（`?table=work`）は castlist 3.1.0 から（`ListWork`。3.0.x までの castlist では、仕事の表だけが 502 になり、使用量と出来事の表は今までどおり読める）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
+要る castlist の版は 2.5.0 から（`ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の新しい名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv））。項目「total input tokens の和」と「1 リクエストあたりの total input tokens」は、castlist 2.4.0 から（行の `totalInputTokens`）。仕事の表（`?table=work`）は castlist 3.1.0 から（`ListWork`。3.0.x までの castlist では、仕事の表だけが 502 になり、使用量と出来事の表は今までどおり読める）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
 
 ## `/api/frame`
 
@@ -40,7 +40,7 @@ AI の使用量（トークンと額）を、見る人が選んだ欄（次元�
 - 引数 `table` は表を選ぶ。書かないか `usage` なら使用量の表（ここに書いた物）、`events` なら出来事の表（下の「出来事の表」）、`work` なら仕事の表（下の「仕事の表」）。ほかの名は 404 `NotFound`（`code` は `errors.table.unknown`）、英小文字・数字・`-` の名でなければ 400 `ValidationException`（`errors.source.table`）。どちらも castlist に聞かない。
 - アクターの id の列 `actorId` は `entity: "actor"`（アクターの鍵）を持ち、手がかりの `joined` に、出来事の表とアクターで結ぶ結び `usage-events`（下の「出来事の表」）と、仕事の表とアクターで結ぶ結び `usage-work`（下の「仕事の表」）を書く。
 
-名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。圧縮の窓（`compactWindow`。欄の名「圧縮の窓」）はラベル `tpm.compact-window` の字のまま（読み解かない）。どれも無ければ「（無し）」。アクター（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、アクターは隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。agent type（`agent`）は行の `agent` で、`agent` の無い行（subagent でない、アクターの本体の回）は `main` と出す。
+名の引き方は、callboard の使用量の画面と同じ: 役割（`role`）はアクターのラベル `tpm.role`、課題（`key`）は `tpm.subject`、無ければ `tpm.key`。圧縮の窓（`compactWindow`。項目の名「圧縮の窓」）はラベル `tpm.compact-window` の字のまま（読み解かない）。どれも無ければ「（無し）」。アクター（`actor`）はアクターの名（castlist の `<接頭辞>.<番号>`）で、castlist の答えにアクターが付いていない行は「（無し）」。出し手の違うアクターは同じ名を持ちうるので、アクターは隠した列 `actorId` で束ねる（[画面](ui.md) の「行のまとめ」）。agent type（`agent`）は行の `agent` で、`agent` の無い行（subagent でない、アクターの本体の回）は `main` と出す。
 
 ### 額の内訳
 

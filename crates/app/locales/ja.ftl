@@ -1,7 +1,7 @@
 # hexascope の画面の字（日本語）。鍵の名は `<所>-<名>`（英小文字・数字・-）。書き方は Fluent（https://projectfluent.org/）。
 # コードは鍵を字で書いて引く（crates/app/src/i18n.rs）。鍵を足す・消すときは、コードと、ほかの言語の file も一緒に直す
 # （crates/app/tests/locales.rs が、コードの鍵と file の鍵を比べる）。
-# 差し込む値: 数え上げ（$rows・$points・$count）は数で渡る。ほか（時刻・金額・欄の名）は字で渡る。
+# 差し込む値: 数え上げ（$rows・$points・$count）は数で渡る。ほか（時刻・金額・項目の名）は字で渡る。
 
 ## 上の帯
 
@@ -67,10 +67,10 @@ side-unmatched-sum = { $field } の和
 side-unmatched-rows = 行の数
 joined-table = { $title }・{ $table }
 joined-column = { $label }（{ $table }）
-side-fields = 欄の割り当て
-side-fields-hint = 欄を選んで、軸・色・大きさに置く
+side-fields = 項目の割り当て
+side-fields-hint = 項目を選んで、軸・色・大きさに置く
 side-no-plot = 図が見えていない
-side-no-plot-hint = 散布図か空間の tab を開くと、ここで欄を選べる
+side-no-plot-hint = 散布図か空間の tab を開くと、ここで項目を選べる
 slot-x = X 軸
 slot-y = Y 軸
 slot-z = Z 軸
@@ -89,13 +89,13 @@ spacing-log = log
 spacing-linear = 等間隔
 align-title = 同じ尺度にそろえる軸
 align-hover = { $axis } 軸をそろえる
-align-why-not-number = 数の欄でない
-align-why-no-unit = 単位の無い欄
+align-why-not-number = 数の項目でない
+align-why-no-unit = 単位の無い項目
 align-why-spacing = 刻み方が違う
 align-why-unit = 単位が違う
 align-stretched = ・{ $axis } は伸ばす
 align-squashed = ・{ $axis } は { $ratio } に潰れる
-align-squashed-price = 潰れた軸の向きの差は小さく見える。トークンの値段は欄で違う（cache の書きは読みより高い）ので、金額への効きまで小さいとは限らない。効きを見るには、その軸のチェックを外す
+align-squashed-price = 潰れた軸の向きの差は小さく見える。トークンの値段は項目で違う（cache の書きは読みより高い）ので、金額への効きまで小さいとは限らない。効きを見るには、その軸のチェックを外す
 align-free = どの軸も伸ばす（そろえていない）
 align-squash-free = そろえると { $axis } が { $ratio } に潰れるので、伸ばしています
 align-none = そろえられる軸が無い（単位と刻み方が同じ数の軸が 2 本要る）
@@ -107,7 +107,7 @@ legend-size-max = 点の中の最大（足した値ではない）
 legend-size-min = 点の中の最小（足した値ではない）
 legend-size-far = 遠い点ほど小さく描く
 
-## 欄の名と、名の無い印
+## 項目の名と、名の無い印
 
 dim-time = 時刻
 dim-model = モデル
