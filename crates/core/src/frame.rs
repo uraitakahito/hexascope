@@ -586,7 +586,7 @@ impl fmt::Display for FrameError {
                 write!(f, "列 {field} の bucket を長さとして読めない: {value:?}")
             }
             Self::KeyNotDimension(name) => {
-                write!(f, "名の欄でない列 {name} が鍵（key）になっている")
+                write!(f, "名の項目でない列 {name} が鍵（key）になっている")
             }
             Self::BadAgg(name) => write!(f, "列 {name} の agg の形が崩れている"),
             Self::AggRole { field, agg } => {

@@ -23,8 +23,8 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 | `HEXASCOPE_LISTEN` | 待ち受ける所 | `0.0.0.0:8080`（image の既定のままでよい） |
 | `HEXASCOPE_CASTLIST_URL` | castlist に聞く先 | 無い（必ず書く） |
 | `HEXASCOPE_AGENT_DOCS_URL` | agent type の解説の JSON（roster の docs の `agents.json`）の URL。画面（ブラウザ）が直に読む | 無い（解説を出さない） |
-| `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`。例 8804 では `http://127.0.0.1:8808`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書き、画面の欄の ℹ と右の盤に用語集への link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない | 無い（`term` を書かない） |
-| `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object。例 `{"key":[{"url":"https://tracker.example/tasks/{key}","label":{"ja":"課題の記録","en":"Task history"}}]}`）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書き、選んだ点の右の盤の、その欄の値の下に link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない。形が違えば起きない | 無い（`links` を書かない） |
+| `HEXASCOPE_CASTLIST_GLOSSARY_URL` | castlist の列を説明する用語集の道具（OpenMetadata）の URL（`http(s)://<host>[:<port>]`。例 8804 では `http://127.0.0.1:8808`）。castlist の翻訳が、列の `term` を `<URL>/glossary/<項>` で書き、画面の項目の ℹ と右の盤に用語集への link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない | 無い（`term` を書かない） |
+| `HEXASCOPE_CASTLIST_LINKS` | castlist の列の値からの link（列の id → 受け渡しの `links` の項の配列、の JSON の object。例 `{"key":[{"url":"https://tracker.example/tasks/{key}","label":{"ja":"課題の記録","en":"Task history"}}]}`）。castlist の翻訳が、その列を持つ表の frame の列に `links` を書き、選んだ点の右の盤の、その項目の値の下に link が出る。読むのは見る人のブラウザ（link を開く時）で、server も画面も先を読まない。形が違えば起きない | 無い（`links` を書かない） |
 | `HEXASCOPE_SOURCES` | 外のデータソース（受け渡しの frame をそのまま返す物）の一覧。`名=http://<host>:<port>/<path>` を `,` で並べる（例 `ci-runs=http://ci-frames.box:8080/frames/ci,deploys=http://deploys.box:9000`）。server が読み、`/api/frame?source=<名>` で中継する | 無い（データソースは castlist だけ） |
 | `HEXASCOPE_SOURCE_HOSTS` | 外のデータソースに送る `Host` の字。`名=<host>[:<port>]` を `,` で並べる（例 `castlist-cache=127.0.0.1`）。名は `HEXASCOPE_SOURCES` に在る物。`Host` で名を確かめる先（castlist の frame の口など）に、その先が受ける字を書く。つなぐ先は替えない | 無い（聞く先の `<host>:<port>` のまま送る） |
 
@@ -35,8 +35,8 @@ Apple Container（`container` CLI）で、release の image を動かす。host�
 - 外のデータソースの決まり（違えば、訳を出して起きない）:
   - 名は英小文字・数字・`-` だけで、英小文字か数字で始まる（frame の `source.name` と同じ決まり）。同じ名を 2 度書かない。`castlist` は組み込みのデータソース（castlist の翻訳）の名なので使えない。
   - 聞く先は `http://<host>:<port>` に道を付けた形（道は無くてよく、無ければ `/`。英数字と `/`・`-`・`_`・`.`・`~` だけで、段に `.`・`..`・空（`//`）を置かない。後ろの `/` 1 つはよい）。`https://`・port の無い形・`?`（引数）・`#`・利用者の名（`user@`）は受けない。
-  - 項目の間に空白を入れない。末尾の `,` も誤り。
-  - `HEXASCOPE_SOURCE_HOSTS` の名は `HEXASCOPE_SOURCES` に在る物だけで、同じ名を 2 度書かない。host は英数字と `.`・`-` だけで、port は書かなくてよい（書くなら 1〜65535）。項目の間の空白と末尾の `,` は、同じく誤り。
+  - 項の間に空白を入れない。末尾の `,` も誤り。
+  - `HEXASCOPE_SOURCE_HOSTS` の名は `HEXASCOPE_SOURCES` に在る物だけで、同じ名を 2 度書かない。host は英数字と `.`・`-` だけで、port は書かなくてよい（書くなら 1〜65535）。項の間の空白と末尾の `,` は、同じく誤り。
 - 外のデータソースへも container の中から聞くので、castlist と同じく、同じ network の container の名で書く。`Host` は、`HEXASCOPE_SOURCE_HOSTS` に書いた字で送る。書かなければ、聞く先の `<host>:<port>` のまま送る（castlist の翻訳のように、つなぐ先に関わらず `127.0.0.1` に替えはしない）。外のデータソースにも `GET` しか送らない。
 - 外のデータソースの聞く先は画面に出さない（`/api/sources` は名と種類だけ）。画面は外のデータソースを直に読まないので、CSP も変わらない。
 - 外のデータソースは、外のデータソースみなで 1 度に 1 つずつ読む（並んで待てるのは 4 つまで。castlist の翻訳の並びとは別）。データソースの答えは 4 MiB まで（越えれば 502）。データソースをいくつ書いても、server が同時に持つ外のデータソースの答えは 1 つ分なので、container の memory（200 MiB）は替えなくてよい（[概要](index.md) の「外のデータソース」）。
