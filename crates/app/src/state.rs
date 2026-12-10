@@ -280,11 +280,13 @@ fn fit(view: &View, id: &mut String, (default, role): (&str, Role)) -> bool {
     }
 }
 
-/// 名を替えた列の、前の id と今の id（castlist の名替え。t-m4kv）。前の URL（`#x=turns`・`#z=maxContext` など）の欄の引数を、
-/// 今の id で読む。前の URL を開けるように、ずっと残す。
-const RENAMED: [(&str, &str); 2] = [
+/// 名を替えた列の、前の id と今の id（castlist の名替え t-m4kv と、呼び名の替え t-2gjz）。前の URL（`#x=turns`・`#z=maxContext`・
+/// `#color=actor`・`#sort=-actor` など）の欄と表の並べの引数を、今の id で読む。前の URL を開けるように、ずっと残す。
+const RENAMED: [(&str, &str); 4] = [
     ("turns", "apiRequestCount"),
     ("maxContext", "peakTotalInputTokens"),
+    ("actor", "session"),
+    ("actorId", "sessionId"),
 ];
 
 /// URL の欄の id を、名を替えた列なら今の id にする（[`RENAMED`]）。ほかの id はそのまま。
@@ -293,6 +295,25 @@ fn renamed(id: &str) -> &str {
         .iter()
         .find(|(old, _)| *old == id)
         .map_or(id, |(_, new)| new)
+}
+
+/// URL の `#` から後ろの字が、欄（頭の付いた欄も）か表の並べに、名を替えた列の前の id（[`RENAMED`]）を書いているか。書いていれば、
+/// 画面は開いてすぐ URL を今の id で書き替える（[`crate::App::starting`]）。
+pub(crate) fn renames(hash: &str) -> bool {
+    let old = |id: &str| RENAMED.iter().any(|(before, _)| *before == id);
+    hash.strip_prefix('#')
+        .unwrap_or(hash)
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .any(|(name, value)| {
+            // 頭の付いた欄（`<画面の id>.<欄>`）も、欄として見る。
+            let name = name.split_once('.').map_or(name, |(_, rest)| rest);
+            match name {
+                "x" | "y" | "z" | "color" | "size" => old(value),
+                "sort" => old(value.strip_prefix('-').unwrap_or(value)),
+                _ => false,
+            }
+        })
 }
 
 /// `view` の選び（[`View::choices`]）に在る列の id か。
@@ -643,6 +664,7 @@ impl Start {
                         Some(column) => (column, true),
                         None => (value, false),
                     };
+                    let column = renamed(column);
                     if sort_id(column) {
                         start.sort = Some((column.to_owned(), descending));
                     }
@@ -1150,10 +1172,10 @@ fn unescape(text: &str) -> Option<String> {
 
 /// 選んだ点の鍵。選んだ点を、点の番号でなく、点のまとめの鍵（[`View::key`]: 時刻の列の枠と、frame の `key` の印の列
 /// （隠した列も含む）の値の字）で持つ（読み直しで点の並びがずれても、同じ点を選んだままにする。名の表の番号でなく名
-/// そのものなので、表の並びにも因らない）。使用量の frame では、アクターは隠した id の列（`actorId`）で引くので、名の同じ 2 つの
-/// アクターも別の点。
+/// そのものなので、表の並びにも因らない）。使用量の frame では、セッションは隠した id の列（`sessionId`）で引くので、名の同じ 2 つの
+/// セッションも別の点。
 ///
-/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `アクター|枠の初めの時刻|モデル|agent type` の形
+/// `data-selected` に書く字（[`Chosen::text`]）は、鍵とは別に、今の答えの点の `セッション|枠の初めの時刻|モデル|agent type` の形
 /// （使用量の frame の id の列。無い列は空の名。読み直しで引き直す時に作り直す）。
 #[derive(Clone, Debug)]
 pub struct Chosen {
@@ -1161,7 +1183,7 @@ pub struct Chosen {
     text: String,
 }
 
-/// 鍵が同じなら同じ点（字は、読み直しでアクターの名が替わっても、同じ点のまま）。
+/// 鍵が同じなら同じ点（字は、読み直しでセッションの名が替わっても、同じ点のまま）。
 impl PartialEq for Chosen {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
@@ -1179,7 +1201,7 @@ impl Chosen {
             .unwrap_or_default();
         let text = format!(
             "{}|{start}|{}|{}",
-            view.text("actor", i),
+            view.text("session", i),
             view.text("model", i),
             view.text("agent", i)
         );
@@ -1204,7 +1226,7 @@ impl Chosen {
         (0..view.len()).find(|i| view.key(*i).as_ref() == Some(&self.key))
     }
 
-    /// 1 つの字にした鍵（`アクター|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
+    /// 1 つの字にした鍵（`セッション|枠の初めの時刻|モデル|agent type`。時刻は UTC の RFC 3339 で、秒より下は書かない。時刻の無い
     /// 点は空）。`data-selected` に書く。
     pub fn text(&self) -> String {
         self.text.clone()
@@ -1661,12 +1683,12 @@ pub struct Status {
 mod tests {
     use super::*;
 
-    /// 試験の道具: 答えを使用量の frame（[`usage_frame`]）にして写す。アクターの id の表が無い答えは、アクターの名を id にする（行を
+    /// 試験の道具: 答えを使用量の frame（[`usage_frame`]）にして写す。セッションの id の表が無い答えは、セッションの名を id にする（行を
     /// 足しても id が替わらない）。
     fn usage_view(answer: &Answer) -> View {
         let mut answer = answer.clone();
-        if answer.actor_ids.is_empty() {
-            answer.actor_ids = answer.actors.clone();
+        if answer.session_ids.is_empty() {
+            answer.session_ids = answer.sessions.clone();
         }
         View::from_frame(&usage_frame(&answer, None))
     }
@@ -1910,10 +1932,10 @@ mod tests {
             }
         );
         assert_eq!(
-            Start::parse("#color=actor", usage()),
+            Start::parse("#color=session", usage()),
             Start {
                 slots: Slots {
-                    color: "actor".into(),
+                    color: "session".into(),
                     ..Slots::default()
                 },
                 pinned: Pinned {
@@ -2028,7 +2050,10 @@ mod tests {
             Start::parse("#hours=1&days=7", usage()).period,
             Period::Week
         );
-        assert_eq!(Start::parse("#x=model&x=actor", usage()).slots.x, "actor");
+        assert_eq!(
+            Start::parse("#x=model&x=session", usage()).slots.x,
+            "session"
+        );
     }
 
     #[test]
@@ -2142,7 +2167,7 @@ mod tests {
             },
             ..space(SpaceSlots {
                 x: "role".into(),
-                y: "actor".into(),
+                y: "session".into(),
                 z: "apiRequestCount".into(),
                 color: "model".into(),
                 size: "cost".into(),
@@ -2151,9 +2176,9 @@ mod tests {
             })
         };
         for hash in [
-            "#view=space&x=role&y=actor&z=apiRequestCount&color=model&size=cost",
-            "#x=role&y=actor&z=apiRequestCount&color=model&size=cost&view=space",
-            "size=cost&color=model&view=space&z=apiRequestCount&y=actor&x=role",
+            "#view=space&x=role&y=session&z=apiRequestCount&color=model&size=cost",
+            "#x=role&y=session&z=apiRequestCount&color=model&size=cost&view=space",
+            "size=cost&color=model&view=space&z=apiRequestCount&y=session&x=role",
         ] {
             let start = Start::parse(hash, usage());
             assert_eq!(start, want, "{hash}");
@@ -2240,6 +2265,52 @@ mod tests {
         // 今の id はそのまま、知らない id は読み飛ばす（大文字の違いも知らない id）。
         let start = Start::parse("#view=space&z=Turns", usage());
         assert_ne!(start.space.z, "Turns");
+    }
+
+    #[test]
+    fn hash_の前の列の名_actor_は_欄と頭の付いた欄と並べで_session_で読み_絞りと選んだ点の字は替えない()
+     {
+        // 呼び名の替え（t-2gjz）の前の URL: 列 actor は session。
+        let start = Start::parse("#x=actor&color=actor&sort=actor", usage());
+        assert_eq!(start.slots.x, "session");
+        assert_eq!(start.slots.color, "session");
+        assert_eq!(start.sort, Some(("session".to_owned(), false)));
+        let start = Start::parse("#sort=-actor", usage());
+        assert_eq!(start.sort, Some(("session".to_owned(), true)));
+        let start = Start::parse(
+            "#view=space&y=actor&scatter.x=actor&space.size=actor",
+            usage(),
+        );
+        assert_eq!(start.space.y, "session");
+        assert_eq!(start.space.size, "session");
+        assert_eq!(start.slots.x, "session");
+        // 隠した鍵の列 actorId は sessionId で並べる。
+        let start = Start::parse("#sort=actorId", usage());
+        assert_eq!(start.sort, Some(("sessionId".to_owned(), false)));
+        // 絞りの字は、見る人の書いた字のまま（列の id でない）。
+        let start = Start::parse("#filter=actor", usage());
+        assert_eq!(start.filter, "actor");
+        // 前の名を書いた URL か（開いたらすぐ今の名に書き替える）。頭の付いた欄も並べも見る。絞りの字は見ない。
+        for hash in [
+            "#x=actor",
+            "#color=actor",
+            "#space.x=actor",
+            "#sort=actor",
+            "#sort=-actor",
+            "#sort=actorId",
+            "#x=turns",
+        ] {
+            assert!(renames(hash), "{hash}");
+        }
+        for hash in [
+            "",
+            "#x=session",
+            "#filter=actor",
+            "#pick=1/actor",
+            "#source=actor",
+        ] {
+            assert!(!renames(hash), "{hash}");
+        }
     }
 
     #[test]
@@ -2433,15 +2504,15 @@ mod tests {
         assert_eq!(start.space, SpaceSlots::default());
     }
 
-    /// アクター・時刻・モデル・agent type の、行 1 つの答え。
-    fn one(actor: &str, t: &str, model: &str, agent: &str) -> Answer {
+    /// セッション・時刻・モデル・agent type の、行 1 つの答え。
+    fn one(session: &str, t: &str, model: &str, agent: &str) -> Answer {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null,
-            "actors": ["other.1", actor], "models": ["other", model], "roles": ["se"], "keys": ["t-1"],
+            "sessions": ["other.1", session], "models": ["other", model], "roles": ["se"], "keys": ["t-1"],
             "agents": ["other", agent],
             "rows": {
-                "t": ["2026-11-01T00:00:00Z", t], "actor": [0, 1], "model": [0, 1], "role": [0, 0],
+                "t": ["2026-11-01T00:00:00Z", t], "session": [0, 1], "model": [0, 1], "role": [0, 0],
                 "key": [0, 0], "agent": [0, 1], "costMicroUsd": [1, 2], "inputTokens": [0, 0],
                 "outputTokens": [0, 0], "cacheReadTokens": [0, 0], "cacheWriteTokens": [0, 0], "cacheReadCostMicroUsd": [0, 0], "cacheWriteCostMicroUsd": [0, 0], "outputCostMicroUsd": [0, 0], "inputCostMicroUsd": [0, 0],
                 "apiRequestCount": [1, 1], "peakTotalInputTokens": [0, 0]
@@ -2451,7 +2522,7 @@ mod tests {
     }
 
     #[test]
-    fn 選んだ点の鍵は_アクターと_10_分の枠と_モデルと_agent_type_の名で決まり_1_つの字にできる() {
+    fn 選んだ点の鍵は_セッションと_10_分の枠と_モデルと_agent_type_の名で決まり_1_つの字にできる() {
         let view = usage_view(&one("se.1", "2026-11-27T10:07:30Z", "m", "Explore"));
         // 時刻は、10 分の枠の初め（UTC）。
         assert_eq!(
@@ -2464,8 +2535,8 @@ mod tests {
         assert_eq!(Chosen::of(&view, 2), None, "無い点");
         // 同じ鍵の点は、名の表の番号や点の並びが違う答えでも見つかる（同じ枠の内の、違う時刻でも）。
         let mut other = one("se.1", "2026-11-27T10:01:00Z", "m", "Explore");
-        other.actors.reverse();
-        other.rows.actor = vec![1, 0];
+        other.sessions.reverse();
+        other.rows.session = vec![1, 0];
         assert_eq!(chosen.find(&usage_view(&other)), Some(1));
         // 鍵のどれかが違えば、別の点。
         for answer in [
@@ -2478,7 +2549,7 @@ mod tests {
         }
     }
 
-    /// アクター・モデル・agent type の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（アクターが違う）の frame。
+    /// セッション・モデル・agent type の列と、時刻の列（`time` が無ければ持たない。`bucket` はその枠）の、行 2 つ（セッションが違う）の frame。
     fn keyed(time: Option<Option<&str>>) -> View {
         let mut fields = Vec::new();
         let mut values = Vec::new();
@@ -2493,7 +2564,7 @@ mod tests {
                 "2026-12-01T10:05:00Z"
             ]));
         }
-        for name in ["actor", "model", "agent"] {
+        for name in ["session", "model", "agent"] {
             fields.push(
                 serde_json::json!({"name": name, "type": "string", "role": "dimension", "key": true}),
             );
@@ -2579,17 +2650,17 @@ mod tests {
     }
 
     #[test]
-    fn 名の同じ_2_つのアクターは_鍵の_id_の列で別の点として選ぶ() {
-        // 2 行とも名は se.1 で、時刻・モデル・agent type も同じ。castlist のアクターの id だけが違う。
+    fn 名の同じ_2_つのセッションは_鍵の_id_の列で別の点として選ぶ() {
+        // 2 行とも名は se.1 で、時刻・モデル・agent type も同じ。castlist のセッションの id だけが違う。
         let mut answer = one("se.1", "2026-11-27T10:01:00Z", "m", "main");
-        answer.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
-        answer.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        answer.sessions = vec!["se.1".to_owned(), "se.1".to_owned()];
+        answer.session_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
         let r = &mut answer.rows;
         r.t[0] = r.t[1].clone();
         r.model[0] = r.model[1];
         r.agent[0] = r.agent[1];
         let view = View::from_frame(&hexascope_core::usage_frame(&answer, None));
-        assert_eq!(view.len(), 2, "アクターの id で分かれる");
+        assert_eq!(view.len(), 2, "セッションの id で分かれる");
         let chosen = Chosen::of(&view, 1).unwrap();
         assert_ne!(Chosen::of(&view, 0), Some(chosen.clone()));
         assert_eq!(chosen.find(&view), Some(1));
@@ -2611,9 +2682,9 @@ mod tests {
         let rows = br#"{
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null,
-            "actors": [], "models": [], "roles": [], "keys": [], "agents": [],
+            "sessions": [], "models": [], "roles": [], "keys": [], "agents": [],
             "rows": {
-                "t": [], "actor": [], "model": [], "role": [], "key": [], "agent": [],
+                "t": [], "session": [], "model": [], "role": [], "key": [], "agent": [],
                 "costMicroUsd": [], "inputTokens": [], "outputTokens": [], "cacheReadTokens": [],
                 "cacheWriteTokens": [], "cacheReadCostMicroUsd": [], "cacheWriteCostMicroUsd": [],
                 "outputCostMicroUsd": [], "inputCostMicroUsd": [], "apiRequestCount": [], "peakTotalInputTokens": []
@@ -2915,7 +2986,7 @@ mod tests {
             "#view=space&x=role&z=cost&align=xz",
             "#view=space&z=cost&zscale=linear",
             "#color=role&space.x=role&space.size=cost&space.align=xyz",
-            "#view=space&y=actor&scatter.x=model&scatter.yscale=linear&scatter.align=y",
+            "#view=space&y=session&scatter.x=model&scatter.yscale=linear&scatter.align=y",
             "#z=cost",
             "#source=ci-runs",
             "#points=usage-events",
@@ -2979,11 +3050,11 @@ mod tests {
             ("role".into(), true)
         );
         assert_eq!(
-            space_x("#view=space&space.x=role&x=actor"),
-            ("actor".into(), true)
+            space_x("#view=space&space.x=role&x=session"),
+            ("session".into(), true)
         );
         assert_eq!(
-            space_x("#space.x=role&x=actor"),
+            space_x("#space.x=role&x=session"),
             ("role".into(), true),
             "x は散布図"
         );

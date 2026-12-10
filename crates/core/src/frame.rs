@@ -2038,8 +2038,8 @@ mod tests {
                 "role",
                 "key",
                 "compactWindow",
-                "actor",
-                "actorId",
+                "session",
+                "sessionId",
                 "agent",
                 "cost",
                 "costPerResponse",
@@ -2064,14 +2064,14 @@ mod tests {
         let time = at("time");
         assert_eq!((time.kind, time.role), (FieldType::Datetime, Role::Time));
         assert_eq!(time.bucket_ms, Some(10 * 60 * 1000));
-        for name in ["model", "actorId", "agent"] {
+        for name in ["model", "sessionId", "agent"] {
             assert!(at(name).key, "{name}");
             assert_eq!(at(name).role, Role::Dimension, "{name}");
         }
-        // アクターは id で束ね（画面には出さない）、名は遅い行の物を見せる。
-        assert!(at("actorId").hidden);
-        assert!(!at("actor").hidden);
-        for name in ["role", "key", "actor"] {
+        // セッションは id で束ね（画面には出さない）、名は遅い行の物を見せる。
+        assert!(at("sessionId").hidden);
+        assert!(!at("session").hidden);
+        for name in ["role", "key", "session"] {
             assert!(!at(name).key, "{name}");
             assert_eq!(at(name).agg, Agg::Latest, "{name}");
         }
@@ -3835,8 +3835,8 @@ mod tests {
             json!({"name": "time", "type": "datetime", "role": "time", "bucket": "PT10M"})
         );
         assert_eq!(
-            field("actorId"),
-            json!({"name": "actorId", "type": "string", "role": "dimension", "key": true, "entity": "actor", "hidden": true})
+            field("sessionId"),
+            json!({"name": "sessionId", "type": "string", "role": "dimension", "key": true, "entity": "session", "hidden": true})
         );
         assert_eq!(
             field("role"),
@@ -3885,21 +3885,21 @@ mod tests {
                 // 既定の require（all）でない結びは、require を書く。
                 "joined": [{
                     "id": "usage-events",
-                    "label": {"ja": "アクターごとの使用量と出来事の数", "en": "Usage and event count by actor"},
+                    "label": {"ja": "セッションごとの使用量と出来事の数", "en": "Usage and event count by session"},
                     "tables": [
                         {"source": "castlist", "table": "usage"},
                         {"source": "castlist", "table": "events"},
                     ],
-                    "on": "actor",
+                    "on": "session",
                     "require": {"left": 0},
                 }, {
                     "id": "usage-work",
-                    "label": {"ja": "アクターごとの使用量と仕事", "en": "Usage and work by actor"},
+                    "label": {"ja": "セッションごとの使用量と仕事", "en": "Usage and work by session"},
                     "tables": [
                         {"source": "castlist", "table": "usage"},
                         {"source": "castlist", "table": "work"},
                     ],
-                    "on": "actor",
+                    "on": "session",
                     "require": {"left": 0},
                 }],
             })

@@ -2,6 +2,18 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.30.0
+
+castlist の呼び名「アクター」を「セッション」に替えた版（t-2gjz）。castlist 4.1.0 が、答えのセッションを新しい名の欄で返し、前の名（`actor`）の操作と欄を `@deprecated` にしたのに合わせるため。**呼ぶ先の castlist は 4.1.0 から**要る（0.29.x までは 2.5.0 から）。口（8080）・受け渡しの形（`hexascope/1`）は 0.29.1 と同じ。
+
+- **列 `actor` を `session` に**: castlist の翻訳の表（使用量・出来事・仕事）の列 `actor` を `session`、隠した鍵の列 `actorId` を `sessionId`（`entity: "session"`）にし、結び（使用量と出来事・使用量と仕事）の `on` も `session` にした。見せる名は「セッション」（英語 “Session”）、点の種類の名は「セッションごとの使用量と出来事の数」・「セッションごとの使用量と仕事」。本と画面の字の「アクター」も「セッション」に替えた（`ci/check-wording.sh` が鉤括弧の外の「アクター」を止める）。
+- **画面: 前の名の URL**: URL の欄（頭の付いた欄も）と表の並べ（`sort=`）の `actor`・`actorId` を `session`・`sessionId` で読み、前の名を書いた URL で開いたら、開いてすぐ今の名に書き替える。絞りと選んだ点の字は替えない。
+- **用語集の項 `castlist.session`**: `HEXASCOPE_CASTLIST_GLOSSARY_URL` を書いた時、列 `session` の `term` を項 `castlist.session` に結ぶ（今までは列 `actor` → `castlist.actor`）。
+- **castlist の呼び**: castlist の client を castlist 4.1.0 の定義（`ci/gen.sh`・`ci/upstream.env`）で作り直し、答えのセッションを新しい名の欄（`ListUsage`・`ListWork` の行の `sessionId` と頁の `sessions`、`ListEvents` の行の `sessionId`・`sessionName`）で読むようにした。呼ぶ操作（`ListUsage`・`ListEvents`・`ListWork`）は替わらない。前の名（`actorId`・`actorName`・`actors`）は読まず、server の crate の lint `deprecated = "deny"` で読み残しを止める。
+- **新しい名の欄が無い・空の答えは誤り**: 行の `sessionId`、行が在る頁の `sessions`（出来事の表は行の `sessionId`・`sessionName` も）が無い・空の答えは、読めない答え（502 `BadGateway`）とする。4.1.0 より前の castlist はこれらの欄を返さないので、castlist の表はどれも 502 になり、画面は「castlist に届きません」と出す。e2e と image の試験の相手も castlist 4.1.0。
+- **設定 `HEXASCOPE_CASTLIST_LINKS` の鍵**: 列の id の鍵 `actor`・`actorId` は `session`・`sessionId` に替わった（型の置き字も `{session}`・`{sessionId}`）。前の鍵は読まない（castlist の表に無い列として、訳を出して起きない）。
+- **動かし方**: **先に castlist を 4.1.0 に上げ**、image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.30.0`。本の「動かす」の「版を上げる」）。`HEXASCOPE_CASTLIST_LINKS` に `actor`・`actorId` の鍵（置き字 `{actor}`・`{actorId}`）を書いていれば、`session`・`sessionId` に替える。ほかの設定は 0.29.1 と同じ。data が無いので、写しも移行も要らない。
+
 ## 0.29.1
 
 切り替えの button の字の直し（t-wbzy。0.29.0 のレビューの提案）。呼ぶ先の castlist の要る版・設定・口（8080）・URL・受け渡しの形は 0.29.0 と同じ。

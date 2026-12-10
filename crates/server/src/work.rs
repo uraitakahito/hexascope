@@ -1,12 +1,12 @@
 //! `GET /api/frame?table=work&from=<RFC 3339>&to=<RFC 3339>`: castlist の仕事の出来事（`ListWork`。castlist 3.1.0 から）を、
-//! 受け渡しの frame（`hexascope/1`。表 `work`）にして返す、castlist の翻訳の 3 つ目の表。使用量の表（`rows.rs`）と、アクターの id で
+//! 受け渡しの frame（`hexascope/1`。表 `work`）にして返す、castlist の翻訳の 3 つ目の表。使用量の表（`rows.rs`）と、セッションの id で
 //! 結ぶ相手（結び `usage-work`）。
 //!
 //! 聞かれるたびに castlist を読み、行を [`Works`] に移してから、翻訳（[`work_frame`]）に通して返す。何も覚えない。
 //!
 //! - `ListWork` の窓は起きた時刻の `from <= occurredAt < to`（問いの窓と同じ形）で、1 度に 31 日まで。使用量の表と同じく、期間を
 //!   31 日までの窓に分け（[`windows`]）、窓ごとに、頁の印が無くなるまで頁を読む。
-//! - アクターの名と圧縮の窓（ラベル `tpm.compact-window`）は、頁に付いてきたアクターから引く（頁に無いアクターは名が [`NO_NAME`]）。
+//! - セッションの名と圧縮の窓（ラベル `tpm.compact-window`）は、頁に付いてきたセッションから引く（頁に無いセッションは名が [`NO_NAME`]）。
 //! - 読む順（1 度に 1 つ）と、その並びは、使用量の表・出来事の表と分け合う（[`crate::rows::Queue`]）。
 //! - 1 頁の数・頁の上限（窓をまたいで合わせた数）・行の上限・時間の枠は、出来事の表と同じ値（[`crate::EVENTS_PAGE_SIZE`] など。
 //!   どちらも使用量の表に結ぶ相手の表）。上限で切れた時は、そこまでの行に切れた印を付けて返す。1 頁も読めずに枠が尽きれば 503、
@@ -24,7 +24,7 @@ use crate::EVENTS_PAGE_SIZE;
 use crate::rows::{
     Params, Refusal, Relay, bad_gateway, json, logged, smithy, text, unavailable, utc, window,
 };
-use crate::upstream::Failed;
+use crate::upstream::{Failed, required, sessions};
 
 /// 仕事の表の答え。断る時は、その答え（400・502・503）。
 pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Response {
@@ -74,7 +74,7 @@ pub(crate) async fn frame(relay: &Relay, params: &Params) -> axum::response::Res
     response
 }
 
-/// 仕事の frame を JSON で返す。用語集の設定があれば、ほかの表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `actor`。[`castlist_terms`]）。
+/// 仕事の frame を JSON で返す。用語集の設定があれば、ほかの表と同じく、列の `term` を書き、link の設定があれば `links` を書く（欄 `session`。[`castlist_terms`]）。
 fn answer(relay: &Relay, works: &Works) -> axum::response::Response {
     let mut frame = work_frame(works);
     if let Some(glossary) = relay.castlist_glossary.as_deref() {
@@ -114,28 +114,26 @@ async fn read(
             let page = page?;
             pages += 1;
             works.as_of = Some(text(&page.as_of)?);
-            // この頁のアクター → （名, 圧縮の窓）。アクターは頁ごとに付いてくるので、頁をまたいで持たない。
-            let actors: HashMap<&str, (&str, Option<&str>)> = page
-                .actors
-                .iter()
-                .map(|actor| {
-                    (
-                        actor.id.as_str(),
-                        (actor.name.as_str(), compact_window(&actor.labels)),
-                    )
-                })
-                .collect();
+            // この頁のセッション → （名, 圧縮の窓）。セッションは頁ごとに付いてくるので、頁をまたいで持たない。
+            let sessions: HashMap<&str, (&str, Option<&str>)> =
+                sessions(page.sessions.as_deref(), page.work.len())?
+                    .iter()
+                    .map(|session| {
+                        (
+                            session.id.as_str(),
+                            (session.name.as_str(), compact_window(&session.labels)),
+                        )
+                    })
+                    .collect();
             // 頼んだより多く返った分は入れない（行の上限を守る）。
             let over = page.work.len() > left;
             for row in page.work.iter().take(left) {
-                let (name, window) = actors
-                    .get(row.actor_id.as_str())
-                    .copied()
-                    .unwrap_or((NO_NAME, None));
+                let session_id = required(row.session_id.as_deref(), "sessionId")?;
+                let (name, window) = sessions.get(session_id).copied().unwrap_or((NO_NAME, None));
                 works.rows.push(Work {
                     t: text(&row.occurred_at)?,
-                    actor_id: row.actor_id.clone(),
-                    actor: name.to_owned(),
+                    session_id: session_id.to_owned(),
+                    session: name.to_owned(),
                     compact_window: window.map(str::to_owned),
                     key: row.key.clone(),
                     kind: row.kind.clone(),

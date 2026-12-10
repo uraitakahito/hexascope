@@ -10,8 +10,8 @@ use axum::Router;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::routing::get as route;
 use common::castlist::{
-    BARE, Ledger, SE, TPM, as_of, error, row_at, token, usage_actor, usage_routes, usage_row,
-    without_costs,
+    BARE, Ledger, SE, TPM, as_of, error, fixed, row_at, token, usage_routes, usage_row,
+    usage_session, without_costs,
 };
 use common::{Fake, Stalled, get, json, nowhere, refused, send, settings, with_host};
 use hexascope::Config;
@@ -72,7 +72,7 @@ fn times(json: &Value, frame: &Frame) -> Vec<String> {
 
 const DAY: (&str, &str) = ("2026-11-22T00:00:00Z", "2026-11-23T00:00:00Z");
 
-/// アクター・役割・課題・agent type の違う 5 行と、額の内訳の無い 2 行と、そのアクター。
+/// セッション・役割・課題・agent type の違う 5 行と、額の内訳の無い 2 行と、そのセッション。
 fn ledger() -> Ledger {
     Ledger::new(vec![
         usage_row(
@@ -125,22 +125,22 @@ fn ledger() -> Ledger {
             json!({}),
         ),
     ])
-    .actors(vec![
+    .sessions(vec![
         // tpm.subject が在る時: tpm.key が在っても、subject を取る。
-        usage_actor(
+        usage_session(
             SE,
             "se.1",
             json!({"tpm.role": "software-engineer", "tpm.subject": "t-new", "tpm.key": "t-old", "tpm.compact-window": "200k", "project": "x"}),
         ),
-        // tpm.subject が無い時: tpm.key。出し手の違うアクターが、同じ名を持つ（id で分ける）。
-        usage_actor(TPM, "se.1", json!({"tpm.role": "tpm", "tpm.key": "t-key"})),
+        // tpm.subject が無い時: tpm.key。出し手の違うセッションが、同じ名を持つ（id で分ける）。
+        usage_session(TPM, "se.1", json!({"tpm.role": "tpm", "tpm.key": "t-key"})),
         // どれも無い時。
-        usage_actor(BARE, "x.1", json!({"project": "x"})),
+        usage_session(BARE, "x.1", json!({"project": "x"})),
     ])
 }
 
 #[tokio::test]
-async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_内訳の無い行は入れず_中身は翻訳と同じ()
+async fn セッションの名と_役割_tpm_role_課題_tpm_subject_無ければ_tpm_key_を引き_内訳の無い行は入れず_中身は翻訳と同じ()
  {
     let fake = start(ledger()).await;
     let app = with_docs(&fake);
@@ -165,10 +165,10 @@ async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_t
         ]
     );
     let some = |names: [&str; 5]| names.map(|n| Some(n.to_owned())).to_vec();
-    // アクターの id の列は、castlist のアクターの id。名の列は、同じ名（se.1）でも id ごとに分かれる。
-    assert_eq!(texts(&got, "actorId"), some([SE, SE, TPM, BARE, TPM]));
+    // セッションの id の列は、castlist のセッションの id。名の列は、同じ名（se.1）でも id ごとに分かれる。
+    assert_eq!(texts(&got, "sessionId"), some([SE, SE, TPM, BARE, TPM]));
     assert_eq!(
-        texts(&got, "actor"),
+        texts(&got, "session"),
         some(["se.1", "se.1", "se.1", "x.1", "se.1"])
     );
     assert_eq!(
@@ -211,11 +211,11 @@ async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_t
     // 数の列は、castlist の行の数を移した答えを、翻訳に通した物と同じ。
     let mut answer: Answer = serde_json::from_value(json!({
         "asOf": as_of(0), "from": DAY.0, "to": DAY.1, "truncated": false, "truncatedBy": null,
-        "actors": ["se.1", "se.1", "x.1"],
+        "sessions": ["se.1", "se.1", "x.1"],
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "tpm", "（無し）"],
         "keys": ["t-new", "t-key", "（無し）"],
-        // 圧縮の窓（ラベル tpm.compact-window）。無いアクターは「（無し）」。
+        // 圧縮の窓（ラベル tpm.compact-window）。無いセッションは「（無し）」。
         "compactWindows": ["200k", "（無し）"],
         "agents": ["main", "Explore", "general-purpose"],
         "rows": {
@@ -223,7 +223,7 @@ async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_t
                 "2026-11-22T22:18:20.906Z", "2026-11-22T22:20:00Z", "2026-11-22T22:30:00Z",
                 "2026-11-22T22:40:00Z", "2026-11-22T22:50:00Z",
             ],
-            "actor": [0, 0, 1, 2, 1],
+            "session": [0, 0, 1, 2, 1],
             "model": [0, 1, 0, 0, 0],
             "role": [0, 0, 1, 2, 1],
             "key": [0, 0, 1, 2, 1],
@@ -247,7 +247,7 @@ async fn アクターの名と_役割_tpm_role_課題_tpm_subject_無ければ_t
         },
     }))
     .unwrap();
-    answer.actor_ids = [SE, TPM, BARE].map(str::to_owned).to_vec();
+    answer.session_ids = [SE, TPM, BARE].map(str::to_owned).to_vec();
     assert_eq!(got, usage_frame(&answer, Some(DOCS)));
 }
 
@@ -745,6 +745,53 @@ fn bad_gateway(status: StatusCode, headers: &HeaderMap, body: &str, what: &str) 
 }
 
 #[tokio::test]
+async fn castlist_の答えに新しい名の_session_id_sessions_が無い_空なら_読めない答えとして_502() {
+    let day = frame(DAY.0, DAY.1);
+    let session = usage_session(SE, "se.1", json!({}));
+    let row = row_at("u-1", "2026-11-22T01:00:00Z");
+    let mut old = row.clone();
+    old["actorId"] = old.as_object_mut().unwrap().remove("sessionId").unwrap();
+    let mut empty = row.clone();
+    empty["sessionId"] = json!("");
+    let page = |usage: Value, sessions: Option<Value>| {
+        let mut body = json!({"asOf": as_of(0), "usage": usage});
+        if let Some(sessions) = sessions {
+            body["sessions"] = sessions;
+        }
+        body
+    };
+    let answers = [
+        // castlist 4.1.0 より前の答え（前の名だけ）。
+        (
+            "前の名だけ",
+            json!({"asOf": as_of(0), "usage": [old], "actors": [session]}),
+        ),
+        (
+            "行の sessionId が無い",
+            page(json!([old]), Some(json!([session]))),
+        ),
+        (
+            "行の sessionId が空",
+            page(json!([empty]), Some(json!([session]))),
+        ),
+        ("行が在るのに sessions が無い", page(json!([row]), None)),
+        (
+            "行が在るのに sessions が空",
+            page(json!([row]), Some(json!([]))),
+        ),
+    ];
+    for (what, body) in answers {
+        let fake = Fake::start(fixed("/api/usage", &body)).await;
+        let (status, headers, body) = send(&fake.app(), get(&day)).await;
+        bad_gateway(status, &headers, &body, what);
+    }
+    // 行が無ければ、sessions が空でも（無くても）読める。
+    let fake = Fake::start(fixed("/api/usage", &page(json!([]), None))).await;
+    let (_, _, got) = ok(&fake.app(), &day).await;
+    assert_eq!(got.rows(), 0);
+}
+
+#[tokio::test]
 async fn castlist_が_5xx_4xx_壊れた_json_を返す_つながらない_答えない時は_502() {
     let day = frame(DAY.0, DAY.1);
     type Reply = fn() -> axum::response::Response;
@@ -979,7 +1026,7 @@ fn gzip(body: &[u8]) -> usize {
     encoder.finish().unwrap().len()
 }
 
-/// 見本の行（1 日に散らした `n` 行。アクター 12・モデル 3・agent type 4・数はばらつかせる）とアクター。
+/// 見本の行（1 日に散らした `n` 行。セッション 12・モデル 3・agent type 4・数はばらつかせる）とセッション。
 fn typical(n: usize) -> Ledger {
     let ids: Vec<String> = (0..12)
         .map(|i| format!("019a{i:04x}-0000-7000-8000-0000000000{i:02}"))
@@ -1013,18 +1060,18 @@ fn typical(n: usize) -> Ledger {
             )
         })
         .collect();
-    let actors = ids
+    let sessions = ids
         .iter()
         .enumerate()
         .map(|(i, id)| {
-            usage_actor(
+            usage_session(
                 id,
                 &format!("t-uh{i}-swe.1"),
                 json!({"tpm.role": "software-engineer", "tpm.subject": format!("t-uh{i}")}),
             )
         })
         .collect();
-    Ledger::new(rows).actors(actors)
+    Ledger::new(rows).sessions(sessions)
 }
 
 /// 答えの大きさの見積もり（10 万行の上限を考えるため）。`--nocapture` で数を出す。
@@ -1076,8 +1123,8 @@ async fn 用語集の_url_を設定すると_castlist_の列に用語の項の_u
         Some("http://127.0.0.1:8808/glossary/castlist.total-input-tokens")
     );
     assert_eq!(
-        term("actor").as_deref(),
-        Some("http://127.0.0.1:8808/glossary/castlist.actor")
+        term("session").as_deref(),
+        Some("http://127.0.0.1:8808/glossary/castlist.session")
     );
     assert_eq!(term("cost"), None);
     let turns = json["fields"]

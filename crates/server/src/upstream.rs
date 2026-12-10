@@ -7,6 +7,9 @@
 //! - castlist は、`Host` が 127.0.0.1・localhost でない要求を断る。だから、つなぐ先がどこでも `Host: 127.0.0.1` で送り、
 //!   `Origin` は付けない（callboard が castlist に聞く時と同じ）。browser から来た header は、何も渡さない。
 //! - 聞けなかった時は、聞く先と訳を記録（stdout）に 1 行残す。答えには、決まった字だけを出す（聞く先の URL と中の誤りの字は出さない）。
+//! - 答えのセッションは、castlist 4.1.0 の新しい名の欄（`sessionId`・`sessionName`・`sessions`）で読む。前の名（`actorId` など。
+//!   `@deprecated`）は読まない（crate の lint `deprecated = "deny"` で止める）。新しい名の欄が無い・空の答えは、読めない答え（[`required`]・
+//!   [`sessions`]）。
 use std::time::Duration;
 
 use aws_smithy_types::DateTime;
@@ -22,6 +25,29 @@ use castlist_client::operation::list_work::ListWorkOutput;
 /// 呼ぶ先に聞けなかった（つながらない・答えない・2xx でない・読めない答え）。訳は、記録に書いてある。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Failed;
+
+/// castlist 4.1.0 で足した、新しい名の欄（`@required @clientOptional`。生成した client では `Option`）の字。
+/// 生成した client は、答えに無い `@required` の欄を既定の値（`Some` の空の字）で埋めるので、空の字も無い物とし、
+/// 読めない答えにする（既定の値のまま使わない）。`field` は記録に書く欄の名。
+pub(crate) fn required<S: AsRef<str>>(value: Option<S>, field: &'static str) -> Result<S, Failed> {
+    value
+        .filter(|v| !v.as_ref().is_empty())
+        .ok_or_else(|| missing(field))
+}
+
+/// 頁の行に出てきたセッション（castlist 4.1.0 の `sessions`。`@required @clientOptional`）。答えに無ければ、生成した client が
+/// 空の並びで埋めるので、行（`rows` 個）が在るのに空なら、読めない答えにする。
+pub(crate) fn sessions<T>(value: Option<&[T]>, rows: usize) -> Result<&[T], Failed> {
+    value
+        .filter(|s| !s.is_empty() || rows == 0)
+        .ok_or_else(|| missing("sessions"))
+}
+
+/// 答えに要る欄が無い時: 欄の名を記録に 1 行残す。
+fn missing(field: &'static str) -> Failed {
+    tracing::warn!(upstream = "castlist", field, "呼ぶ先の答えに要る欄が無い");
+    Failed
+}
 
 /// castlist の居場所と、呼ぶ client。
 #[derive(Clone, Debug)]
@@ -81,7 +107,7 @@ impl Castlist {
     }
 
     /// `ListEvents`（`GET /api/events`）の 1 頁。窓は受けた時刻の `from <= receivedAt <= to`（両端を含む）。`next` は、前の答えの
-    /// 頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。ほかの絞り（種類・アクターなど）は付けない。
+    /// 頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。ほかの絞り（種類・セッションなど）は付けない。
     ///
     /// castlist が問いを断った時（4xx）も、聞けなかった側に入れる（訳は記録に残る）。
     pub(crate) async fn events_page(
@@ -108,7 +134,7 @@ impl Castlist {
 
     /// `ListWork`（`GET /api/work`。castlist 3.1.0 から）の 1 頁。窓は起きた時刻の `from <= occurredAt < to`（castlist が 1 度に
     /// 受けるのは 31 日まで）。`next` は、前の答えの頁の印（そのまま返す）。1 頁の数（`max`）は必ず付ける（castlist の既定は 100）。
-    /// ほかの絞り（ラベル・アクター・種類）は付けない。
+    /// ほかの絞り（ラベル・セッション・種類）は付けない。
     ///
     /// castlist が問いを断った時（4xx。3.1.0 より前の castlist の 404 も）も、聞けなかった側に入れる（訳は記録に残る）。
     pub(crate) async fn work_page(

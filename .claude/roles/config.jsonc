@@ -1,4 +1,4 @@
-// この repo（とその上の folder）で、roster で担当を起こしたときの設定。書いていない欄は既定のまま。
+// この repo（とその上の folder）で、roster でメンバーを起こしたときの設定。書いていない欄は既定のまま。
 {
   // roster push が、push の前に流す確かめ（書き方は roster の docs-site の設定のページの「push の前の確かめ」）。
   // CI（ci.yml の test と docs.yml）の中で手元で速く流せる物。試験と、依存の弱点・license の検査は CI に任せる。
@@ -37,7 +37,7 @@
   "infra": {
     // 使用量の画面のサーバー（hexascope の container）。止めると、Product Manager が開いている画面が出なくなる。
     // data も volume も持たないので、起こし直しても失う物は無い。起こす・止める・版を上げるのは、callboard と同じ
-    // 「TPM に相談」（guard: tpm。DevOps Engineer 担当だけが打てる。Product Manager の答え）。
+    // 「TPM に相談」（guard: tpm。DevOps Engineer メンバーだけが打てる。Product Manager の答え）。
     // 起こし方は docs の「動かす」（docs/src/run.md）。
     // roster の guard の当て方（roster の docs-site の設定のページの「環境の手続き」）のうち、要るところだけ:
     // - 項目は命令の語で当てる。間に旗や値が挟まってもよい（container rm -f hexascope・container stop -t 5 hexascope も

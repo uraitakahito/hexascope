@@ -30,7 +30,7 @@ use crate::space::{Lens, Raw, Renderer, Room};
 use crate::state::{
     Aligned, Aligns, CASTLIST, Chosen, Docs, Failure, Listed, Listing, Period, Pinned, REFRESH_MS,
     Request, Screen, Slots, SpaceSlots, Spacings, Start, Status, eye_marks, eye_of, letters,
-    scale_id, usage,
+    renames, scale_id, usage,
 };
 use crate::strip::{self, Strip};
 use crate::table::{self, Sheet};
@@ -57,7 +57,7 @@ const LISTED: [&str; 20] = [
     "time",
     "model",
     "agent",
-    "actor",
+    "session",
     "role",
     "key",
     "cost",
@@ -219,7 +219,7 @@ fn item_name(joined: &Joined, table: usize) -> String {
 }
 
 /// 左の盤のデータソースの下の 1 行: 1 点が何を束ねた物か（時刻の列の枠 `bucket_ms` と、束ねる鍵の列 `key` から。frame の字だけで決まる）。
-/// 鍵の名は列の見せる名。隠した鍵の列は、結びの名（`entity`）と同じ名の見せる列が在れば、その列の名にする（`actorId` → アクター）。
+/// 鍵の名は列の見せる名。隠した鍵の列は、結びの名（`entity`）と同じ名の見せる列が在れば、その列の名にする（`sessionId` → セッション）。
 /// 在らなければ出さない（隠した列の名は、どこにも出さない）。
 fn point_unit(view: &View) -> String {
     let fields = view.fields();
@@ -516,6 +516,9 @@ impl App {
             filter: start.filter,
             source: start.source,
             points: start.points,
+            // 前の列の名で開いた: URL に出ている字は前の名なので、開いて初めの答えの URL を元にせず、すぐ今の名で書き直す
+            // （[`App::mark`]。データソースの前の名と同じ）。
+            early: renames(hash),
             ..Self::default()
         }
     }
@@ -3447,7 +3450,7 @@ fn hover_lines(view: &View, i: usize) -> Vec<(Option<usize>, String)> {
             ("time", field("time")),
             ("model", field("model")),
             ("agent", field("agent")),
-            ("actor", field("actor")),
+            ("session", field("session")),
             ("role", field("role")),
             ("key", field("key")),
             ("cost", field("cost")),
@@ -3538,9 +3541,9 @@ mod tests {
         let body = serde_json::json!({
             "asOf": null, "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
             "truncated": false, "truncatedBy": null,
-            "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+            "sessions": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
             "rows": {
-                "t": ["2026-11-01T00:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
+                "t": ["2026-11-01T00:00:00Z"], "session": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                 "costMicroUsd": [1000], "inputTokens": [0], "outputTokens": [10], "cacheReadTokens": [0],
                 "cacheWriteTokens": [0], "cacheReadCostMicroUsd": [0], "cacheWriteCostMicroUsd": [0], "outputCostMicroUsd": [0], "inputCostMicroUsd": [0], "apiRequestCount": [1], "peakTotalInputTokens": [100]
             }
@@ -3754,11 +3757,11 @@ mod tests {
     #[test]
     fn 吹き出しは_2_行目の下に解説の行を足し_読めていなければ足さない() {
         crate::i18n::set(Lang::Ja);
-        let text = "時刻\nモデル ・ main\nアクター ・ 役割\n金額";
+        let text = "時刻\nモデル ・ main\nセッション ・ 役割\n金額";
         let lines_of = tagged(text, 1);
         let doc = hexascope_core::AgentDoc {
             url: "https://docs.example/a/#main".to_owned(),
-            summary: "アクターの本体の会話。".to_owned(),
+            summary: "セッションの本体の会話。".to_owned(),
         };
         let lines = |job: &egui::text::LayoutJob| {
             job.text.split('\n').map(str::to_owned).collect::<Vec<_>>()
@@ -3779,12 +3782,12 @@ mod tests {
             [
                 "時刻",
                 "モデル ・ main",
-                "└ アクターの本体の会話。",
-                "アクター ・ 役割",
+                "└ セッションの本体の会話。",
+                "セッション ・ 役割",
                 "金額"
             ]
         );
-        assert_eq!(color_of(&job, "└ アクター"), ACCENT);
+        assert_eq!(color_of(&job, "└ セッション"), ACCENT);
         assert_eq!(color_of(&job, "金額"), FG);
         // docs に無い名: 「└ docs に解説なし」（薄字）。
         let job = hover_job(&lines_of, Some((EXPLAINED, None)), 1000.0);
@@ -3849,7 +3852,7 @@ mod tests {
         let view = View::from_frame(&Frame::parse(&frame.to_string()).unwrap());
         let doc = hexascope_core::AgentDoc {
             url: "https://docs.example/a/#main".to_owned(),
-            summary: "アクターの本体の会話。".to_owned(),
+            summary: "セッションの本体の会話。".to_owned(),
         };
         let lane = view.index("lane").unwrap();
         let job = point_job(&view, 0, Some((lane, Some(&doc))), 1000.0);
@@ -3886,7 +3889,7 @@ mod tests {
         let wrap = 260.0;
         let galley = ctx.fonts_mut(|f| {
             f.layout_job(hover_job(
-                &tagged("time\nmodel ・ main\nactor", 1),
+                &tagged("time\nmodel ・ main\nsession", 1),
                 Some((EXPLAINED, Some(&doc))),
                 wrap,
             ))

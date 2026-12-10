@@ -123,7 +123,7 @@ dim-time = 時刻
 dim-model = モデル
 dim-role = 役割
 dim-key = 課題
-dim-actor = アクター
+dim-session = セッション
 dim-agent = agent type
 dim-cost = 金額 (USD)
 dim-cost-per-response = 1 リクエストあたりの金額 (USD)
@@ -161,7 +161,7 @@ unit-tenfold = 10 倍
 point-hover =
     { $time }
     { $model } ・ { $agent }
-    { $actor } ・ { $role } ・ { $key }
+    { $session } ・ { $role } ・ { $key }
     { $cost } ・ { $api-request-count } リクエスト ・ 1 リクエスト { $cost-per-response }
     入力 { $input } ・ 出力 { $output }
     cache 読み { $cache-read } ・ 書き { $cache-write }
@@ -191,7 +191,7 @@ agent-docs-page = 解説の頁 ↗
 ## 表と、しまった帯
 
 table-filter = 絞り
-table-filter-hint = モデル・役割・課題・アクター・agent type の名で絞る
+table-filter-hint = モデル・役割・課題・セッション・agent type の名で絞る
 table-shut = ▼ しまう
 table-open = ▲ 表を出す
 table-count = { $count } 点

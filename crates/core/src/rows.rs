@@ -1,6 +1,6 @@
 //! castlist の `ListUsage` の行から組んだ答え（server の `/api/frame` の翻訳の元）の形と、行をその形（列ごとの配列）に移す計算。
 //!
-//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。アクター・model・役割・課題・
+//! 答えは、行ごとの object ではなく、列ごとの配列で持つ（行の数は、どの列も同じ）。セッション・model・役割・課題・
 //! 圧縮の窓・agent type は、名の表（[`Answer::models`] など）への番号で持つ（同じ名を行ごとに繰り返さない）。
 //! ラベルの引き方は callboard の使用量の画面と同じ: 役割は `tpm.role`、課題は `tpm.subject`、無ければ `tpm.key`。
 //! 圧縮の窓は `tpm.compact-window`（値の字のまま。読み解かない）。
@@ -13,7 +13,7 @@ const ROLE: &str = "tpm.role";
 const SUBJECT: &str = "tpm.subject";
 const KEY: &str = "tpm.key";
 
-/// 圧縮の窓を読むラベルの鍵（roster がアクターに付ける、文脈を圧縮する窓の設定）。
+/// 圧縮の窓を読むラベルの鍵（roster がセッションに付ける、文脈を圧縮する窓の設定）。
 const COMPACT_WINDOW: &str = "tpm.compact-window";
 
 /// 役割・課題・圧縮の窓のラベルが無い行の、名の表の字（callboard の画面の「（無し）」と同じ字）。
@@ -65,17 +65,17 @@ pub struct Answer {
     pub truncated: bool,
     pub truncated_by: Option<Cut>,
     /// 名の表（行に初めて出た順）。[`Columns`] の同じ名の列が、ここへの番号を持つ。
-    /// `actors` はアクターの名（castlist の `<接頭辞>.<番号>`）。番号はアクターの id ごとに振るので、
-    /// 同じ名が 2 度出うる（出し手の違うアクター）。
-    pub actors: Vec<String>,
-    /// アクターの id の表（[`Answer::actors`] と同じ並び。castlist のアクターの id。`/api/frame` の列 `actorId`）。
+    /// `sessions` はセッションの名（castlist の `<接頭辞>.<番号>`）。番号はセッションの id ごとに振るので、
+    /// 同じ名が 2 度出うる（出し手の違うセッション）。
+    pub sessions: Vec<String>,
+    /// セッションの id の表（[`Answer::sessions`] と同じ並び。castlist のセッションの id。`/api/frame` の列 `sessionId`）。
     /// JSON からは読まない（読んだ答えでは空）。
     #[serde(skip)]
-    pub actor_ids: Vec<String>,
+    pub session_ids: Vec<String>,
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub keys: Vec<String>,
-    /// 圧縮の窓の名の表（ラベル `tpm.compact-window` の字。無いアクターは [`NO_NAME`]）。JSON に無ければ空。
+    /// 圧縮の窓の名の表（ラベル `tpm.compact-window` の字。無いセッションは [`NO_NAME`]）。JSON に無ければ空。
     #[serde(default)]
     pub compact_windows: Vec<String>,
     pub agents: Vec<String>,
@@ -88,8 +88,8 @@ pub struct Answer {
 pub struct Columns {
     /// 区間の終わりの時刻（castlist の行の `toAt`。RFC 3339）。
     pub t: Vec<String>,
-    /// 名の表（[`Answer::actors`]・`models`・`roles`・`keys`・`agents`）への番号。
-    pub actor: Vec<u32>,
+    /// 名の表（[`Answer::sessions`]・`models`・`roles`・`keys`・`agents`）への番号。
+    pub session: Vec<u32>,
     pub model: Vec<u32>,
     pub role: Vec<u32>,
     pub key: Vec<u32>,
@@ -135,7 +135,7 @@ impl Columns {
 /// castlist の行 1 つ（[`Builder::page`] に渡す。要る欄だけ）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row<'a> {
-    pub actor_id: &'a str,
+    pub session_id: &'a str,
     pub model: &'a str,
     /// agent type の名。main の API リクエストなら無い。
     pub agent: Option<&'a str>,
@@ -165,9 +165,9 @@ pub struct Costs {
     pub cache_write_1h: i64,
 }
 
-/// 頁に付いてきたアクター（役割・課題・圧縮の窓を、ラベルから引く）。
+/// 頁に付いてきたセッション（役割・課題・圧縮の窓を、ラベルから引く）。
 #[derive(Clone, Copy, Debug)]
-pub struct Actor<'a> {
+pub struct Session<'a> {
     pub id: &'a str,
     /// 名（`<接頭辞>.<番号>`）。
     pub name: &'a str,
@@ -205,16 +205,16 @@ impl Table {
     }
 }
 
-/// アクターの名の表。番号は、アクターの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
+/// セッションの名の表。番号は、セッションの id ごとに振る（初めて出た順）。同じ名でも、id が違えば別の番号。
 #[derive(Debug, Default)]
-struct ActorNames {
+struct SessionNames {
     names: Vec<String>,
     /// 番号ごとの id（`names` と同じ並び）。
     ids: Vec<String>,
     index: HashMap<String, u32>,
 }
 
-impl ActorNames {
+impl SessionNames {
     /// id の番号。初めての id なら、`name` で表に足す。
     fn number(&mut self, id: &str, name: &str) -> u32 {
         if let Some(n) = self.index.get(id) {
@@ -231,7 +231,7 @@ impl ActorNames {
 /// 行を足していく物。頁を受けるたびに、行を列に移す（元の行は持たない）。
 #[derive(Debug, Default)]
 pub struct Builder {
-    actors: ActorNames,
+    sessions: SessionNames,
     models: Table,
     roles: Table,
     keys: Table,
@@ -254,23 +254,23 @@ impl Builder {
         self.rows.is_empty()
     }
 
-    /// castlist の 1 頁（行と、その頁の行に出てきたアクター）を足す。castlist は、頁ごとに、その頁のアクターを付けるので、
-    /// アクターは頁をまたいで持たない（アクターの番号だけは、id ごとに、頁をまたいで同じ）。`actors` に無いアクターの行は、
-    /// アクターの名も役割も課題も圧縮の窓も [`NO_NAME`]。ラベルの無い行は、役割も課題も圧縮の窓も [`NO_NAME`]。
+    /// castlist の 1 頁（行と、その頁の行に出てきたセッション）を足す。castlist は、頁ごとに、その頁のセッションを付けるので、
+    /// セッションは頁をまたいで持たない（セッションの番号だけは、id ごとに、頁をまたいで同じ）。`sessions` に無いセッションの行は、
+    /// セッションの名も役割も課題も圧縮の窓も [`NO_NAME`]。ラベルの無い行は、役割も課題も圧縮の窓も [`NO_NAME`]。
     /// 額の内訳の無い行（castlist 2.3.0 より前に送った行）は足さない。
-    pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, actors: &[Actor<'a>]) {
-        // この頁のアクター → （アクターの名, 役割, 課題, 圧縮の窓）。番号は、行が初めて指した時に振る（行の無いアクターの名を、
+    pub fn page<'a>(&mut self, rows: impl IntoIterator<Item = Row<'a>>, sessions: &[Session<'a>]) {
+        // この頁のセッション → （セッションの名, 役割, 課題, 圧縮の窓）。番号は、行が初めて指した時に振る（行の無いセッションの名を、
         // 表に入れない）。
-        let names: HashMap<&str, (&str, &str, &str, &str)> = actors
+        let names: HashMap<&str, (&str, &str, &str, &str)> = sessions
             .iter()
-            .map(|actor| {
+            .map(|session| {
                 (
-                    actor.id,
+                    session.id,
                     (
-                        actor.name,
-                        role(actor.labels).unwrap_or(NO_NAME),
-                        key(actor.labels).unwrap_or(NO_NAME),
-                        compact_window(actor.labels).unwrap_or(NO_NAME),
+                        session.name,
+                        role(session.labels).unwrap_or(NO_NAME),
+                        key(session.labels).unwrap_or(NO_NAME),
+                        compact_window(session.labels).unwrap_or(NO_NAME),
                     ),
                 )
             })
@@ -280,15 +280,15 @@ impl Builder {
                 continue;
             };
             let (name, role, key, window) = names
-                .get(row.actor_id)
+                .get(row.session_id)
                 .copied()
                 .unwrap_or((NO_NAME, NO_NAME, NO_NAME, NO_NAME));
-            let number = self.actors.number(row.actor_id, name);
+            let number = self.sessions.number(row.session_id, name);
             let (role, key) = (self.roles.number(role), self.keys.number(key));
             let window = self.compact_windows.number(window);
             let columns = &mut self.rows;
             columns.t.push(row.t);
-            columns.actor.push(number);
+            columns.session.push(number);
             columns.model.push(self.models.number(row.model));
             columns.role.push(role);
             columns.key.push(key);
@@ -326,8 +326,8 @@ impl Builder {
             to: meta.to,
             truncated: meta.cut.is_some(),
             truncated_by: meta.cut,
-            actors: self.actors.names,
-            actor_ids: self.actors.ids,
+            sessions: self.sessions.names,
+            session_ids: self.sessions.ids,
             models: self.models.names,
             roles: self.roles.names,
             keys: self.keys.names,
@@ -349,9 +349,9 @@ mod tests {
             .collect()
     }
 
-    fn row<'a>(actor_id: &'a str, model: &'a str, agent: Option<&'a str>, t: &str) -> Row<'a> {
+    fn row<'a>(session_id: &'a str, model: &'a str, agent: Option<&'a str>, t: &str) -> Row<'a> {
         Row {
-            actor_id,
+            session_id,
             model,
             agent,
             t: t.to_owned(),
@@ -430,18 +430,18 @@ mod tests {
         ]);
         let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
         let bare = labels(&[("project", "castlist")]);
-        let actors = [
-            Actor {
+        let sessions = [
+            Session {
                 id: "a",
                 name: "se.1",
                 labels: &se,
             },
-            Actor {
+            Session {
                 id: "b",
                 name: "tpm.1",
                 labels: &tpm,
             },
-            Actor {
+            Session {
                 id: "c",
                 name: "x.1",
                 labels: &bare,
@@ -465,10 +465,10 @@ mod tests {
                     "2026-11-22T22:30:00Z",
                 ),
                 row("c", "claude-opus-5-5", None, "2026-11-22T22:40:00Z"),
-                // 頁のアクターに無い行。
+                // 頁のセッションに無い行。
                 row("z", "claude-haiku-5", None, "2026-11-22T22:50:00Z"),
             ],
-            &actors,
+            &sessions,
         );
         assert_eq!(builder.len(), 5);
         let answer = builder.finish(Meta {
@@ -484,13 +484,13 @@ mod tests {
         );
         assert_eq!(answer.roles, ["se", "tpm", "（無し）"]);
         assert_eq!(answer.keys, ["t-1", "t-2", "（無し）"]);
-        // 圧縮の窓のラベルが無いアクター・頁のアクターに無い行は「（無し）」（役割と同じ）。
+        // 圧縮の窓のラベルが無いセッション・頁のセッションに無い行は「（無し）」（役割と同じ）。
         assert_eq!(answer.compact_windows, ["200k", "（無し）"]);
         assert_eq!(answer.agents, ["main", "Explore"]);
-        // アクターの名。頁のアクターに無い行（z）は「（無し）」。
-        assert_eq!(answer.actors, ["se.1", "tpm.1", "x.1", "（無し）"]);
+        // セッションの名。頁のセッションに無い行（z）は「（無し）」。
+        assert_eq!(answer.sessions, ["se.1", "tpm.1", "x.1", "（無し）"]);
         let rows = &answer.rows;
-        assert_eq!(rows.actor, [0, 1, 0, 2, 3]);
+        assert_eq!(rows.session, [0, 1, 0, 2, 3]);
         assert_eq!(
             rows.t,
             [
@@ -554,31 +554,31 @@ mod tests {
     }
 
     #[test]
-    fn 名の表は_行に初めて出た順で_行の無いアクターの名は入らない() {
+    fn 名の表は_行に初めて出た順で_行の無いセッションの名は入らない() {
         let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
         let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-2")]);
         let idle = labels(&[("tpm.role", "auditor"), ("tpm.key", "t-9")]);
         let mut builder = Builder::new();
-        // アクターの並びは idle・tpm・se。行は se が先で、idle の行は無い。
+        // セッションの並びは idle・tpm・se。行は se が先で、idle の行は無い。
         builder.page(
             [
                 row("a", "m1", None, "2026-11-22T00:00:00Z"),
                 row("b", "m1", None, "2026-11-22T01:00:00Z"),
             ],
             &[
-                Actor {
+                Session {
                     id: "c",
-                    name: "actor-c",
+                    name: "session-c",
                     labels: &idle,
                 },
-                Actor {
+                Session {
                     id: "b",
-                    name: "actor-b",
+                    name: "session-b",
                     labels: &tpm,
                 },
-                Actor {
+                Session {
                     id: "a",
-                    name: "actor-a",
+                    name: "session-a",
                     labels: &se,
                 },
             ],
@@ -588,37 +588,37 @@ mod tests {
         assert_eq!(answer.keys, ["t-1", "t-2"]);
         assert_eq!(answer.rows.role, [0, 1]);
         assert_eq!(answer.rows.key, [0, 1]);
-        // アクターの表も同じ（行の無いアクター c は入らない）。
-        assert_eq!(answer.actors, ["actor-a", "actor-b"]);
-        assert_eq!(answer.rows.actor, [0, 1]);
+        // セッションの表も同じ（行の無いセッション c は入らない）。
+        assert_eq!(answer.sessions, ["session-a", "session-b"]);
+        assert_eq!(answer.rows.session, [0, 1]);
     }
 
     #[test]
-    fn 頁をまたいでも_表の番号は続き_アクターは頁ごとの物で引く() {
+    fn 頁をまたいでも_表の番号は続き_セッションは頁ごとの物で引く() {
         let se = labels(&[("tpm.role", "se"), ("tpm.key", "t-1")]);
         let tpm = labels(&[("tpm.role", "tpm"), ("tpm.key", "t-1")]);
         let mut builder = Builder::new();
         builder.page(
             [row("a", "m1", None, "2026-11-22T00:00:00Z")],
-            &[Actor {
+            &[Session {
                 id: "a",
                 name: "se.1",
                 labels: &se,
             }],
         );
-        // 2 頁目: 同じアクターがまた付く。新しいアクターも出る。
+        // 2 頁目: 同じセッションがまた付く。新しいセッションも出る。
         builder.page(
             [
                 row("b", "m2", None, "2026-11-22T01:00:00Z"),
                 row("a", "m1", None, "2026-11-22T02:00:00Z"),
             ],
             &[
-                Actor {
+                Session {
                     id: "b",
                     name: "tpm.1",
                     labels: &tpm,
                 },
-                Actor {
+                Session {
                     id: "a",
                     name: "se.1",
                     labels: &se,
@@ -633,9 +633,9 @@ mod tests {
             ..Meta::default()
         });
         assert_eq!(answer.models, ["m1", "m2"]);
-        // 2 頁目にまた付いたアクター（a）は、同じ番号。
-        assert_eq!(answer.actors, ["se.1", "tpm.1"]);
-        assert_eq!(answer.rows.actor, [0, 1, 0]);
+        // 2 頁目にまた付いたセッション（a）は、同じ番号。
+        assert_eq!(answer.sessions, ["se.1", "tpm.1"]);
+        assert_eq!(answer.rows.session, [0, 1, 0]);
         assert_eq!(answer.roles, ["se", "tpm"]);
         assert_eq!(answer.keys, ["t-1"]);
         assert_eq!(answer.rows.model, [0, 1, 0]);
@@ -647,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn アクターの番号は_アクターの_id_ごと_同じ名でも_id_が違えば別の番号() {
+    fn セッションの番号は_セッションの_id_ごと_同じ名でも_id_が違えば別の番号() {
         let none = labels(&[]);
         let mut builder = Builder::new();
         builder.page(
@@ -655,19 +655,19 @@ mod tests {
                 row("a", "m1", None, "2026-11-22T00:00:00Z"),
                 row("b", "m1", None, "2026-11-22T00:10:00Z"),
                 row("a", "m1", None, "2026-11-22T00:20:00Z"),
-                // 頁のアクターに無い行は、id ごとに「（無し）」。
+                // 頁のセッションに無い行は、id ごとに「（無し）」。
                 row("y", "m1", None, "2026-11-22T00:30:00Z"),
                 row("z", "m1", None, "2026-11-22T00:40:00Z"),
                 row("y", "m1", None, "2026-11-22T00:50:00Z"),
             ],
             &[
-                // 出し手の違うアクターは、同じ名を持ちうる。
-                Actor {
+                // 出し手の違うセッションは、同じ名を持ちうる。
+                Session {
                     id: "a",
                     name: "se.1",
                     labels: &none,
                 },
-                Actor {
+                Session {
                     id: "b",
                     name: "se.1",
                     labels: &none,
@@ -675,10 +675,10 @@ mod tests {
             ],
         );
         let answer = builder.finish(Meta::default());
-        assert_eq!(answer.actors, ["se.1", "se.1", "（無し）", "（無し）"]);
-        assert_eq!(answer.rows.actor, [0, 1, 0, 2, 3, 2]);
-        // アクターの id の表は、名の表と同じ並び（頁のアクターに無い行も、行の id）。
-        assert_eq!(answer.actor_ids, ["a", "b", "y", "z"]);
+        assert_eq!(answer.sessions, ["se.1", "se.1", "（無し）", "（無し）"]);
+        assert_eq!(answer.rows.session, [0, 1, 0, 2, 3, 2]);
+        // セッションの id の表は、名の表と同じ並び（頁のセッションに無い行も、行の id）。
+        assert_eq!(answer.session_ids, ["a", "b", "y", "z"]);
     }
 
     #[test]
@@ -688,10 +688,10 @@ mod tests {
                 "asOf": "2026-11-23T00:00:00Z", "from": "2026-11-22T00:00:00Z", "to": "2026-11-23T00:00:00Z",
                 "truncated": true, "truncatedBy": word,
                 // 前の答えに在った鍵と、id の表は読まない。
-                "windows": 1, "castlistCalls": 2, "withoutCosts": 3, "actorIds": ["a"],
-                "actors": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
+                "windows": 1, "castlistCalls": 2, "withoutCosts": 3, "sessionIds": ["a"],
+                "sessions": ["se.1"], "models": ["m"], "roles": ["se"], "keys": ["t-1"], "agents": ["main"],
                 "rows": {
-                    "t": ["2026-11-22T01:00:00Z"], "actor": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
+                    "t": ["2026-11-22T01:00:00Z"], "session": [0], "model": [0], "role": [0], "key": [0], "agent": [0],
                     "costMicroUsd": [1], "inputTokens": [2], "outputTokens": [3], "cacheReadTokens": [4],
                     "cacheWriteTokens": [5], "cacheReadCostMicroUsd": [6], "cacheWriteCostMicroUsd": [7],
                     "outputCostMicroUsd": [8], "inputCostMicroUsd": [9], "apiRequestCount": [10], "peakTotalInputTokens": [11],
@@ -700,8 +700,8 @@ mod tests {
             let answer: Answer = serde_json::from_value(json).unwrap();
             assert!(answer.truncated);
             assert_eq!(answer.truncated_by, Some(cut));
-            assert!(answer.actor_ids.is_empty());
-            assert_eq!(answer.actors, ["se.1"]);
+            assert!(answer.session_ids.is_empty());
+            assert_eq!(answer.sessions, ["se.1"]);
             assert_eq!(answer.rows.len(), 1);
             assert_eq!(answer.rows.peak_total_input_tokens, [11]);
         }

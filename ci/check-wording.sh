@@ -7,10 +7,14 @@
 # 呼び方は、兄弟（castlist・callboard）の画面で決まった字にそろえる（callboard の ci/check-wording.sh と同じ決まり）:
 # 鍵と値の組（labels）は「ラベル」（前の呼び方の「札」は書かない）、使用量の画面とデータの名は「使用量」（前の「費え」は書かない）。
 # データを渡す相手（castlist・外の server）は「データソース」（前の呼び方の「データ源」「源」は書かない。t-tbj5）。
-# castlist のアクター（roster が名を付けた Claude Code 1 つ）は「アクター」（前の呼び方の「席」は書かない。castlist・callboard と同じ。t-65wy）。
-# CHANGELOG.md は、出した版の節に前の呼び方「源」「席」が残る（出した版の記録は書き替えない）ので、「源」「席」だけは見ない。
-# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源・席・値からの link の行き先（/messages/tasks・/actors/・
-# /graph/network・「メッセージの記録」。源と席と行き先は CHANGELOG.md のほか）
+# castlist のセッション（roster が名を付けた Claude Code の session 1 つ）は「セッション」。Claude Code が付ける id は
+# 「Claude Code の session id」（前の呼び方の「席」「アクター」は書かない。castlist・callboard と同じ。t-65wy・t-2gjz）。
+# 人の役目（roster の担当）は「メンバー」（前の呼び方の「担当」は書かない。t-2gjz）。「アクター」「担当」は、前の名を述べる
+# 鉤括弧の中（「アクター」）でだけ書ける。
+# CHANGELOG.md は、出した版の節に前の呼び方「源」「席」「アクター」「担当」が残る（出した版の記録は書き替えない）ので、
+# それらだけは見ない。
+# 見る形: 語の Mac（macOS は当てない）・/Users/<名>・札・費え・源・席・鉤括弧の外のアクター・担当・値からの link の行き先
+# （/messages/tasks・/actors/・/graph/network・「メッセージの記録」。源と席とアクターと担当と行き先は CHANGELOG.md のほか）
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
 # crates/app/src・crates/app/locales・crates/server/web-src・e2e/tests）
@@ -54,12 +58,31 @@ if [ "${#source_files[@]}" -gt 0 ]; then
   status=0
   grep -HnE '源|席' "${source_files[@]}" >&2 || status=$?
   if [ "$status" -eq 0 ]; then
-    echo "NG: 公開する字に、前の呼び方「源」「データ源」か「席」がある（上の行）。データを渡す相手は「データソース」、castlist のアクターは「アクター」と書く（資源・電源・出席などのふつうの熟語も当たるので、言い換える）" >&2
+    echo "NG: 公開する字に、前の呼び方「源」「データ源」か「席」がある（上の行）。データを渡す相手は「データソース」、castlist のセッションは「セッション」と書く（資源・電源・出席などのふつうの熟語も当たるので、言い換える）" >&2
     exit 1
   fi
   if [ "$status" -ne 1 ]; then
     echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
     exit 1
+  fi
+fi
+
+# 前の呼び方「アクター」「担当」は、CHANGELOG.md のほかの file で、鉤括弧（「」）の外にある物を見る（t-2gjz）。
+if [ "${#source_files[@]}" -gt 0 ]; then
+  status=0
+  hits=$(grep -HnE 'アクター|担当' "${source_files[@]}") || status=$?
+  if [ "$status" -gt 1 ]; then
+    echo "NG: 見る file を読めなかった（grep の終了コード ${status}）" >&2
+    exit 1
+  fi
+  if [ "$status" -eq 0 ]; then
+    # 行から鉤括弧の中を除いて、まだ残る物だけを挙げる。
+    hits=$(printf '%s\n' "$hits" | perl -CSD -Mutf8 -ne 'print if (s/「[^」]*」//gr) =~ /アクター|担当/')
+    if [ -n "$hits" ]; then
+      printf '%s\n' "$hits" >&2
+      echo "NG: 公開する字に、前の呼び方「アクター」か「担当」が鉤括弧の外にある（上の行）。castlist のセッションは「セッション」、Claude Code が付ける id は「Claude Code の session id」、人の役目は「メンバー」と書く（前の名を述べる時だけ「アクター」のように鉤括弧で囲む）" >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -78,4 +101,4 @@ if [ "${#source_files[@]}" -gt 0 ]; then
     exit 1
   fi
 fi
-echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」「費え」「源」「席」）と、値からの link の行き先は無い"
+echo "ok: 公開する字に、1 台の機械やある人の手元を指す言い方と、前の呼び方（「札」「費え」「源」「席」「アクター」「担当」）と、値からの link の行き先は無い"

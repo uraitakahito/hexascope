@@ -1001,9 +1001,9 @@ impl View {
     }
 
     /// 絞りの字 `needle` に合う名を、列ごとに 1 度だけ引いておく。点が合うのは、隠していない名の列（使用量の frame なら
-    /// モデル・役割・課題・圧縮の窓・アクター・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
+    /// モデル・役割・課題・圧縮の窓・セッション・agent type）の名のどれかが、その字を含む時（大文字と小文字は見ない。前後の空白は見ない）。
     /// 空の字は、みな合う。名の無い印 [`NO_NAME`]（「（無し）」）は、どの字にも合わない（「無し」で引いても、名の無い点を
-    /// みな拾わない）。隠した列（`hidden`。アクターの id など）の名には合わない。
+    /// みな拾わない）。隠した列（`hidden`。セッションの id など）の名には合わない。
     pub fn matcher(&self, needle: &str) -> Matcher {
         let needle = needle.trim().to_lowercase();
         if needle.is_empty() {
@@ -1108,14 +1108,14 @@ fn written(field: &Field, x: f64) -> String {
     }
 }
 
-/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。アクターの id の表が無い答えは、アクターの名を id にする
-/// （行を足しても id が替わらない。名の同じ別のアクターを見る試験は、id の表を自分で書く）。
+/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。セッションの id の表が無い答えは、セッションの名を id にする
+/// （行を足しても id が替わらない。名の同じ別のセッションを見る試験は、id の表を自分で書く）。
 #[cfg(test)]
 impl View {
     pub(crate) fn of_answer(answer: &crate::rows::Answer) -> Self {
         let mut answer = answer.clone();
-        if answer.actor_ids.is_empty() {
-            answer.actor_ids = answer.actors.clone();
+        if answer.session_ids.is_empty() {
+            answer.session_ids = answer.sessions.clone();
         }
         Self::from_frame(&crate::usage_frame(&answer, None))
     }
@@ -1245,7 +1245,7 @@ mod tests {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     struct Point {
         t_ms: i64,
-        actor: u32,
+        session: u32,
         model: u32,
         role: u32,
         key: u32,
@@ -1272,7 +1272,7 @@ mod tests {
     #[derive(Clone, Copy)]
     struct R {
         t: &'static str,
-        actor: &'static str,
+        session: &'static str,
         model: &'static str,
         role: &'static str,
         key: &'static str,
@@ -1291,7 +1291,7 @@ mod tests {
     /// 既定の行（1 リクエスト・どの数も 0）。
     const BASE: R = R {
         t: "2026-11-22T10:05:00Z",
-        actor: "se.1",
+        session: "se.1",
         model: "m1",
         role: "se",
         key: "t-1",
@@ -1319,7 +1319,7 @@ mod tests {
         let mut a = Answer::default();
         for r in rows {
             a.rows.t.push(r.t.to_owned());
-            a.rows.actor.push(number(&mut a.actors, r.actor));
+            a.rows.session.push(number(&mut a.sessions, r.session));
             a.rows.model.push(number(&mut a.models, r.model));
             a.rows.role.push(number(&mut a.roles, r.role));
             a.rows.key.push(number(&mut a.keys, r.key));
@@ -1357,7 +1357,7 @@ mod tests {
         (0..view.len())
             .map(|i| Point {
                 t_ms: view.t_ms(i).unwrap(),
-                actor: name(&a.actors, "actor", i),
+                session: name(&a.sessions, "session", i),
                 model: name(&a.models, "model", i),
                 role: name(&a.roles, "role", i),
                 key: name(&a.keys, "key", i),
@@ -1382,7 +1382,8 @@ mod tests {
     }
 
     #[test]
-    fn 同じアクター_時の枠_モデル_agent_type_の行をまとめ_数は足し_peak_は大きい方_時刻は遅い方() {
+    fn 同じセッション_時の枠_モデル_agent_type_の行をまとめ_数は足し_peak_は大きい方_時刻は遅い方()
+    {
         let full = R {
             cost: 100,
             input: 1,
@@ -1415,10 +1416,10 @@ mod tests {
                 t: "2026-11-22T10:10:00Z",
                 ..full
             },
-            // 3〜5: アクター・モデル・agent type のどれかが違えば、同じ枠でも別の点。
+            // 3〜5: セッション・モデル・agent type のどれかが違えば、同じ枠でも別の点。
             R {
                 t: "2026-11-22T10:05:00Z",
-                actor: "se.2",
+                session: "se.2",
                 ..full
             },
             R {
@@ -1445,7 +1446,7 @@ mod tests {
             points[0],
             Point {
                 t_ms: ms("2026-11-22T10:09:59.999Z"),
-                actor: 0,
+                session: 0,
                 model: 0,
                 // 遅い方の行（1）の役割と課題。
                 role: 1,
@@ -1468,7 +1469,7 @@ mod tests {
         assert_eq!(points[1].t_ms, ms("2026-11-22T10:10:00Z"));
         assert_eq!(points[1].cost_micro_usd, 100);
         assert_eq!(
-            points[1..].iter().map(|p| p.actor).collect::<Vec<_>>(),
+            points[1..].iter().map(|p| p.session).collect::<Vec<_>>(),
             [0, 1, 0, 0]
         );
         assert_eq!(
@@ -1514,11 +1515,11 @@ mod tests {
             BASE,
             R {
                 t: "きのう",
-                actor: "se.2",
+                session: "se.2",
                 ..BASE
             },
             R {
-                actor: "se.3",
+                session: "se.3",
                 ..BASE
             },
         ]);
@@ -1526,7 +1527,7 @@ mod tests {
         a.rows.api_request_count.pop();
         let points = merge(&a);
         assert_eq!(points.len(), 1, "{points:#?}");
-        assert_eq!(points[0].actor, 0);
+        assert_eq!(points[0].session, 0);
         // 行の無い答え。
         assert!(merge(&Answer::default()).is_empty());
         assert!(View::of_answer(&Answer::default()).is_empty());
@@ -1579,7 +1580,7 @@ mod tests {
         // ほかのカテゴリの欄も、同じ決まり（ここでは、どれも 1 つ）。
         assert_eq!(view.categories("role"), ["se"]);
         assert_eq!(view.categories("key"), ["t-1"]);
-        assert_eq!(view.categories("actor"), ["se.1"]);
+        assert_eq!(view.categories("session"), ["se.1"]);
         assert_eq!(view.categories("agent"), ["main"]);
         assert_eq!(view.range("role"), (-0.5, 0.5));
         // カテゴリでない欄には、名の並びは無い。
@@ -1592,7 +1593,7 @@ mod tests {
         let a = answer(&[
             R {
                 t: "2026-11-22T10:05:00Z",
-                actor: "a",
+                session: "a",
                 cost: 2_000_000,
                 input: 0,
                 output: 1000,
@@ -1605,7 +1606,7 @@ mod tests {
             // 金額: 下の端（$0.001）より小さい額・0・負は、どれも下の端。
             R {
                 t: "2026-11-22T10:15:00.500Z",
-                actor: "b",
+                session: "b",
                 cost: 500,
                 input: -3,
                 turns: 0,
@@ -1613,18 +1614,18 @@ mod tests {
                 ..BASE
             },
             R {
-                actor: "c",
+                session: "c",
                 cost: 0,
                 ..BASE
             },
             R {
-                actor: "d",
+                session: "d",
                 cost: -5,
                 ..BASE
             },
             // 下の端ちょうど。
             R {
-                actor: "e",
+                session: "e",
                 cost: 1000,
                 ..BASE
             },
@@ -1663,19 +1664,19 @@ mod tests {
     fn 幅は_点の座標の小さい方と大きい方_幅が無ければ上下に_0_5_点が無ければ_0_から_1() {
         let a = answer(&[
             R {
-                actor: "a",
+                session: "a",
                 cost: 1_000_000,
                 context: 100,
                 ..BASE
             },
             R {
-                actor: "b",
+                session: "b",
                 cost: 100_000_000,
                 context: 300,
                 ..BASE
             },
             R {
-                actor: "c",
+                session: "c",
                 cost: 10_000_000,
                 context: 200,
                 ..BASE
@@ -1828,7 +1829,7 @@ mod tests {
             .enumerate()
             .map(|(n, key)| R {
                 key,
-                actor: key,
+                session: key,
                 cost: 10_i64.pow(8 - u32::try_from(n).unwrap()),
                 context: i64::try_from(n).unwrap() * 100,
                 ..BASE
@@ -1854,17 +1855,17 @@ mod tests {
     fn 点の大きさは_幅の内の位置の半径_下と上の限りの内() {
         let a = answer(&[
             R {
-                actor: "a",
+                session: "a",
                 output: 10,
                 ..BASE
             },
             R {
-                actor: "b",
+                session: "b",
                 output: 1000,
                 ..BASE
             },
             R {
-                actor: "c",
+                session: "c",
                 output: 100_000,
                 ..BASE
             },
@@ -1888,26 +1889,26 @@ mod tests {
         let a = answer(&[
             // $2 ÷ 10 リクエスト = $0.2。
             R {
-                actor: "a.1",
+                session: "a.1",
                 cost: 2_000_000,
                 turns: 10,
                 ..BASE
             },
             // $0.0005 ÷ 1 リクエスト（安い model の 1 リクエスト。0.001 ドルより小さい）。
             R {
-                actor: "b.1",
+                session: "b.1",
                 cost: 500,
                 ..BASE
             },
             // $0.00003 ÷ 1 リクエスト: 下の端（0.0001 ドル）に寄せる。
             R {
-                actor: "c.1",
+                session: "c.1",
                 cost: 30,
                 ..BASE
             },
             // リクエスト数が 0 の点（castlist の行では起きない）: 値は無く、log の軸では下の端、等間隔の軸では 0。
             R {
-                actor: "d.1",
+                session: "d.1",
                 cost: 100,
                 turns: 0,
                 ..BASE
@@ -1970,7 +1971,7 @@ mod tests {
         let a = answer(&[
             R {
                 t: "2026-11-22T10:05:59Z",
-                actor: "se.1",
+                session: "se.1",
                 model: "m-big",
                 role: "software-engineer",
                 key: "t-1",
@@ -1986,14 +1987,14 @@ mod tests {
             },
             R {
                 t: "2026-11-23T00:00:00Z",
-                actor: "tpm.1",
+                session: "tpm.1",
                 model: "m-small",
                 cost: 1200,
                 input: -1234,
                 ..BASE
             },
             R {
-                actor: "x.1",
+                session: "x.1",
                 cost: 0,
                 ..BASE
             },
@@ -2003,7 +2004,7 @@ mod tests {
         assert_eq!(view.text("model", 0), "m-big");
         assert_eq!(view.text("role", 0), "software-engineer");
         assert_eq!(view.text("key", 0), "t-1");
-        assert_eq!(view.text("actor", 0), "se.1");
+        assert_eq!(view.text("session", 0), "se.1");
         assert_eq!(view.text("agent", 0), "Explore");
         assert_eq!(view.text("cost", 0), "$12.34");
         // 1 セントより小さい額は、4 桁まで。0 は $0.00。
@@ -2359,19 +2360,19 @@ mod tests {
     fn 等間隔の刻み方は_値そのものを座標にし_0_も寄せず_幅も字も目盛りも刻み方ごと() {
         let view = View::of_answer(&answer(&[
             R {
-                actor: "a",
+                session: "a",
                 cost: 20_000_000,
                 turns: 0,
                 ..BASE
             },
             R {
-                actor: "b",
+                session: "b",
                 cost: 0,
                 turns: 40,
                 ..BASE
             },
             R {
-                actor: "c",
+                session: "c",
                 cost: 500,
                 turns: 3,
                 ..BASE
@@ -2424,7 +2425,7 @@ mod tests {
     fn 絞りの字は_カテゴリの名のどれかに含めば合い_大文字小文字を見ない() {
         let view = View::of_answer(&answer(&[
             R {
-                actor: "t-sf5x-swe.1",
+                session: "t-sf5x-swe.1",
                 model: "claude-opus-5-5",
                 role: "software-engineer",
                 key: "AI-46",
@@ -2433,7 +2434,7 @@ mod tests {
             },
             R {
                 t: "2026-11-22T11:05:00Z",
-                actor: "tpm",
+                session: "tpm",
                 model: "claude-haiku-5-5",
                 role: "tpm",
                 key: "t-1",
@@ -2451,7 +2452,7 @@ mod tests {
         assert!(view.matches(haiku, ""));
         assert!(view.matches(opus, "OPUS"), "モデル・大文字");
         assert!(!view.matches(haiku, "opus"));
-        assert!(view.matches(opus, "swe.1"), "アクター");
+        assert!(view.matches(opus, "swe.1"), "セッション");
         assert!(view.matches(opus, "software"), "役割");
         assert!(view.matches(opus, "ai-46"), "課題");
         assert!(view.matches(haiku, "explore"), "agent type");
@@ -2464,7 +2465,7 @@ mod tests {
     fn 絞りは名を_1_度だけ引き_無しの印には合わず_日本語と前後の空白も見る() {
         let view = View::of_answer(&answer(&[
             R {
-                actor: "swe.1",
+                session: "swe.1",
                 model: "claude-opus-5-5",
                 role: "software-engineer",
                 key: "課題-七",
@@ -2473,7 +2474,7 @@ mod tests {
             },
             R {
                 t: "2026-11-28T09:00:00Z",
-                actor: "（無し）",
+                session: "（無し）",
                 model: "claude-haiku-5-5",
                 role: "（無し）",
                 key: "（無し）",
@@ -2699,7 +2700,7 @@ mod tests {
                 "role",
                 "key",
                 "compactWindow",
-                "actor",
+                "session",
                 "agent",
                 "cost",
                 "costPerResponse",
@@ -2738,19 +2739,19 @@ mod tests {
     }
 
     #[test]
-    fn 名の同じ_2_つのアクターは_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
-        // 出し手の違う 2 つのアクターが、同じ名を持つ（答えのアクターの表に同じ名が 2 つ。翻訳は castlist のアクターの id を、
-        // 隠した id の列 `actorId` にする）。アクターは id で束ねるので 2 点。名の列 `actor` のカテゴリ（凡例・軸の並び・色）は
-        // 名で引くので 1 つ（段 1-3a までの画面は、アクターの表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
+    fn 名の同じ_2_つのセッションは_隠した_id_で別の点になり_凡例のカテゴリは_1_つ() {
+        // 出し手の違う 2 つのセッションが、同じ名を持つ（答えのセッションの表に同じ名が 2 つ。翻訳は castlist のセッションの id を、
+        // 隠した id の列 `sessionId` にする）。セッションは id で束ねるので 2 点。名の列 `session` のカテゴリ（凡例・軸の並び・色）は
+        // 名で引くので 1 つ（段 1-3a までの画面は、セッションの表の番号ごとに別の名として、同じ名が凡例と軸に 2 つ出た）。
         let mut a = answer(&[BASE, BASE]);
-        a.actors = vec!["se.1".to_owned(), "se.1".to_owned()];
-        a.actor_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
-        a.rows.actor = vec![0, 1];
+        a.sessions = vec!["se.1".to_owned(), "se.1".to_owned()];
+        a.session_ids = vec!["id-a".to_owned(), "id-b".to_owned()];
+        a.rows.session = vec![0, 1];
         let view = View::of_answer(&a);
         assert_eq!(view.len(), 2);
-        assert_eq!(view.categories("actor"), ["se.1"]);
-        assert_eq!(view.text("actor", 0), view.text("actor", 1));
-        assert_eq!(view.color("actor", 0), view.color("actor", 1));
+        assert_eq!(view.categories("session"), ["se.1"]);
+        assert_eq!(view.text("session", 0), view.text("session", 1));
+        assert_eq!(view.color("session", 0), view.color("session", 1));
     }
 
     #[test]
@@ -2764,7 +2765,7 @@ mod tests {
             ("role", Kind::Category, false, None),
             ("key", Kind::Category, false, None),
             ("compactWindow", Kind::Category, false, None),
-            ("actor", Kind::Category, false, None),
+            ("session", Kind::Category, false, None),
             ("agent", Kind::Category, false, None),
             ("cost", Kind::Number, true, usd),
             ("costPerResponse", Kind::Number, true, usd),

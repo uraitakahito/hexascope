@@ -24,12 +24,12 @@ use hexascope_core::{
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
 
-/// 行が 5 つの答え（初めの 2 行は、同じアクター・同じ 10 分・同じモデル・同じ種類なので、1 つの点にまとまる → 点は 4 つ）。
+/// 行が 5 つの答え（初めの 2 行は、同じセッション・同じ 10 分・同じモデル・同じ種類なので、1 つの点にまとまる → 点は 4 つ）。
 fn sample() -> Value {
     json!({
         "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
         "truncated": false, "truncatedBy": null,
-        "actors": ["se.1", "tpm.1"],
+        "sessions": ["se.1", "tpm.1"],
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "tpm"],
         "keys": ["t-1", "t-2"],
@@ -39,7 +39,7 @@ fn sample() -> Value {
                 "2026-11-27T10:01:00Z", "2026-11-27T10:07:00Z", "2026-11-27T11:00:00Z",
                 "2026-11-28T09:00:00Z", "2026-11-28T09:30:00Z",
             ],
-            "actor": [0, 0, 0, 1, 1],
+            "session": [0, 0, 0, 1, 1],
             "model": [0, 0, 1, 0, 0],
             "role": [0, 0, 0, 1, 1],
             "key": [0, 0, 0, 1, 1],
@@ -60,11 +60,11 @@ fn sample() -> Value {
     })
 }
 
-/// 使用量の答えの JSON（`hexascope_core::Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする。アクターの id は
-/// アクターの名（server は castlist のアクターの id を書く）、解説の結びは解説の見本の URL（[`DOCS_URL`]。server の設定の URL）。
+/// 使用量の答えの JSON（`hexascope_core::Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする。セッションの id は
+/// セッションの名（server は castlist のセッションの id を書く）、解説の結びは解説の見本の URL（[`DOCS_URL`]。server の設定の URL）。
 fn answer(json: Value) -> Frame {
     let mut answer: Answer = serde_json::from_value(json).unwrap();
-    answer.actor_ids = answer.actors.clone();
+    answer.session_ids = answer.sessions.clone();
     usage_frame(&answer, Some(DOCS_URL))
 }
 
@@ -74,7 +74,7 @@ fn empty() -> Frame {
     for (_, column) in json["rows"].as_object_mut().unwrap() {
         *column = json!([]);
     }
-    for table in ["actors", "models", "roles", "keys", "agents"] {
+    for table in ["sessions", "models", "roles", "keys", "agents"] {
         json[table] = json!([]);
     }
     answer(json)
@@ -420,7 +420,7 @@ fn 読めた行を図にし_data_の欄に書く今の状態を持つ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events,usage-work".to_owned(),
-            kinds_at: "53.2,84.0;158.5,84.0;66.2,107.0".to_owned(),
+            kinds_at: "53.2,84.0;161.8,84.0;69.5,107.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -883,13 +883,16 @@ fn turned(harness: &mut Harness<'_, App>) -> Eye {
     eye
 }
 
-/// 見本の答えの JSON の、前に行を 1 つ足す（新しいアクター `new.1`。前から在った点の並びの番号が 1 つずれる）。
+/// 見本の答えの JSON の、前に行を 1 つ足す（新しいセッション `new.1`。前から在った点の並びの番号が 1 つずれる）。
 fn with_new_row_first() -> Frame {
     let mut json = sample();
-    json["actors"].as_array_mut().unwrap().push(json!("new.1"));
+    json["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("new.1"));
     let row = [
         ("t", json!("2026-11-28T08:00:00Z")),
-        ("actor", json!(2)),
+        ("session", json!(2)),
         ("model", json!(1)),
         ("role", json!(0)),
         ("key", json!(0)),
@@ -996,9 +999,9 @@ fn 行き来しても_割り当ては画面ごとに残る() {
     press(&mut harness, "空間");
     // 空間は、空間の既定の割り当てで始まる（散布図で選んだ物は効かない）。
     assert!(shown(&harness, "X: モデル"));
-    choose(&mut harness, "X 軸", "アクター");
+    choose(&mut harness, "X 軸", "セッション");
     choose(&mut harness, "Z 軸", "最大の total input tokens");
-    assert!(shown(&harness, "X: アクター") && shown(&harness, "Z: 最大の total input tokens"));
+    assert!(shown(&harness, "X: セッション") && shown(&harness, "Z: 最大の total input tokens"));
     press(&mut harness, "散布図");
     assert!(shown(&harness, "横: リクエスト数"));
     assert_eq!(
@@ -1014,11 +1017,11 @@ fn 行き来しても_割り当ては画面ごとに残る() {
         ("scatter", "apiRequestCount", "")
     );
     press(&mut harness, "空間");
-    assert!(shown(&harness, "X: アクター") && shown(&harness, "Z: 最大の total input tokens"));
+    assert!(shown(&harness, "X: セッション") && shown(&harness, "Z: 最大の total input tokens"));
     assert_eq!(
         harness.state().space_slots(),
         SpaceSlots {
-            x: "actor".into(),
+            x: "session".into(),
             z: "peakTotalInputTokens".into(),
             ..SpaceSlots::default()
         }
@@ -1031,7 +1034,7 @@ fn 行き来しても_割り当ては画面ごとに残る() {
             status.y.as_str(),
             status.z.as_str()
         ),
-        ("space", "actor", "role", "peakTotalInputTokens")
+        ("space", "session", "role", "peakTotalInputTokens")
     );
 }
 
@@ -1085,7 +1088,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             joined: String::new(),
             // castlist の使用量の frame は、出来事の表との結び usage-events を述べる（点の種類の段に出る）。
             kinds: "usage-events,usage-work".to_owned(),
-            kinds_at: "53.2,84.0;158.5,84.0;66.2,107.0".to_owned(),
+            kinds_at: "53.2,84.0;161.8,84.0;69.5,107.0".to_owned(),
             unmatched: String::new(),
             raw_rows: String::new(),
             join_failure: "",
@@ -1130,7 +1133,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
     }
 }
 
-/// アクターが `n` 人の答え（アクターごとに 1 行。モデルは 2 つを回して当てる）。
+/// セッションが `n` 人の答え（セッションごとに 1 行。モデルは 2 つを回して当てる）。
 fn cast(n: usize) -> Frame {
     let mut json = sample();
     let ts: Vec<String> = (0..n)
@@ -1143,13 +1146,13 @@ fn cast(n: usize) -> Frame {
             )
         })
         .collect();
-    json["actors"] = json!((0..n).map(|k| format!("a.{k}")).collect::<Vec<_>>());
+    json["sessions"] = json!((0..n).map(|k| format!("a.{k}")).collect::<Vec<_>>());
     let rows = json["rows"].as_object_mut().unwrap();
-    let names = ["actor", "model", "role", "key", "agent", "t"];
+    let names = ["session", "model", "role", "key", "agent", "t"];
     for (name, column) in rows.iter_mut() {
         *column = match name.as_str() {
             "t" => json!(ts),
-            "actor" => json!((0..n).collect::<Vec<_>>()),
+            "session" => json!((0..n).collect::<Vec<_>>()),
             "model" => json!((0..n).map(|k| k % 2).collect::<Vec<_>>()),
             _ if names.contains(&name.as_str()) => json!(vec![0; n]),
             _ => json!((0..n).map(|k| 1000 * (k + 1)).collect::<Vec<_>>()),
@@ -1175,15 +1178,15 @@ fn 空間のカテゴリの軸に帯を描き_軸の名に散らしの注_回し
 
 #[test]
 fn 空間の名の多い軸には帯を描かないが_注は出す() {
-    let mut app = App::starting("#view=space&x=actor&y=model&z=cost");
+    let mut app = App::starting("#view=space&x=session&y=model&z=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(40));
     let many = harness(app);
-    // アクター 40 人の X は区画が細いので描かない。モデル 2 つの Y は描く。
+    // セッション 40 人の X は区画が細いので描かない。モデル 2 つの Y は描く。
     assert_eq!(many.state().status().bands, "y");
-    assert!(shown(&many, "X: アクター（名の周りに散らす）"));
-    // アクターが 3 人なら描く。
-    let mut app = App::starting("#view=space&x=actor&y=model&z=cost");
+    assert!(shown(&many, "X: セッション（名の周りに散らす）"));
+    // セッションが 3 人なら描く。
+    let mut app = App::starting("#view=space&x=session&y=model&z=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(3));
     let few = harness(app);
@@ -1224,18 +1227,18 @@ fn 散布図のカテゴリの軸は名の周りに散らし_帯を描き_軸の
 
 #[test]
 fn 散布図の名の字が出ない軸には帯を描かず_寄せて字が出ると描く() {
-    // アクター 3 人は、区画が広く名の字が出るので描く。
-    let mut app = App::starting("#x=actor&y=cost");
+    // セッション 3 人は、区画が広く名の字が出るので描く。
+    let mut app = App::starting("#x=session&y=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(3));
     assert_eq!(harness(app).state().status().scatter_bands, "x");
-    // アクター 40 人は、区画が横 60 点に満たず名の字が出ないので描かない（注は出す）。
-    let mut app = App::starting("#x=actor&y=cost");
+    // セッション 40 人は、区画が横 60 点に満たず名の字が出ないので描かない（注は出す）。
+    let mut app = App::starting("#x=session&y=cost");
     assert!(app.poll(NOW).is_some());
     app.loaded(&cast(40));
     let mut many = harness(app);
     assert_eq!(many.state().status().scatter_bands, "");
-    assert!(shown(&many, "横: アクター（名の周りに散らす）"));
+    assert!(shown(&many, "横: セッション（名の周りに散らす）"));
     // 寄せると、区画が広がって字が出るので、帯も出る（今の範囲で量る。空間と違う）。
     let frame = many.state().scatter_frame().expect("散布図の枠");
     let before = many.state().bounds().expect("図の範囲");
@@ -2371,7 +2374,7 @@ fn tab_を開くと最後に触った図になり_左の盤はその図の割り
     harness.get_by_label(SPACE_TAB).click();
     harness.run();
     let opened = (harness.state().screen(), harness.state().status().panes);
-    choose(&mut harness, "X 軸", "アクター");
+    choose(&mut harness, "X 軸", "セッション");
     let space = harness.state().space_slots().x;
     let scatter = harness.state().slots().x;
     harness.get_by_label(SCATTER_TAB).click();
@@ -2385,7 +2388,7 @@ fn tab_を開くと最後に触った図になり_左の盤はその図の割り
         ),
         (
             (Screen::Space, "space".to_owned()),
-            "actor",
+            "session",
             "time",
             Screen::Scatter
         )
@@ -2652,10 +2655,10 @@ fn 欄の名を押すと_その欄で並べ_もう_1_度で向きが替わる() 
     let newest = table_rows(&harness);
     press(&mut harness, "並べる: 時刻");
     let oldest = table_rows(&harness);
-    press(&mut harness, "並べる: アクター");
-    let actors = table_rows(&harness);
+    press(&mut harness, "並べる: セッション");
+    let sessions = table_rows(&harness);
     assert_eq!(
-        (newest, oldest, actors[..2].to_vec()),
+        (newest, oldest, sessions[..2].to_vec()),
         (
             vec![KEY_3, KEY_2, KEY_1, KEY_0],
             vec![KEY_0, KEY_1, KEY_2, KEY_3],
@@ -3157,7 +3160,7 @@ fn docs() -> hexascope_core::AgentDocs {
         "agents": [{
             "name": "main",
             "url": "https://docs.example/roster/agents/#main",
-            "summary": "アクターの本体の会話。subagent でない回。"
+            "summary": "セッションの本体の会話。subagent でない回。"
         }]
     }))
     .unwrap();
@@ -3204,7 +3207,10 @@ fn 右の盤は_agent_type_の下に_docs_の要約と_link_を出し_無い名�
     // 読めた: 点 2 は main なので、要約と、節への link。
     harness.state_mut().docs_loaded(Docs::Ready(docs()));
     harness.run();
-    assert!(shown(&harness, "アクターの本体の会話。subagent でない回。"));
+    assert!(shown(
+        &harness,
+        "セッションの本体の会話。subagent でない回。"
+    ));
     let link = harness.get_by_label(DOCS_LINK);
     assert_eq!(link.accesskit_node().role(), Role::Link);
     assert!(!shown(&harness, DOCS_NONE));
@@ -3258,8 +3264,8 @@ fn castlist_の使用量の_frame_は結び_usage_events_を述べるので_点�
     for label in [
         "点の種類",
         "データソースのまま",
-        "アクターごとの使用量と出来事の数",
-        "アクターごとの使用量と仕事",
+        "セッションごとの使用量と出来事の数",
+        "セッションごとの使用量と仕事",
     ] {
         assert!(shown(&harness, label), "{label}");
     }
@@ -3626,7 +3632,7 @@ fn explained(frame: &str) -> Harness<'static, App> {
     harness
 }
 
-const MAIN_SUMMARY: &str = "アクターの本体の会話。subagent でない回。";
+const MAIN_SUMMARY: &str = "セッションの本体の会話。subagent でない回。";
 
 #[test]
 fn 解説は_explain_の列に結び_explain_の_url_が設定と違うか_explain_が無ければ出さない() {
@@ -4203,11 +4209,11 @@ fn 切り替えの_button_は一覧の題を知れば題を出し_読めた_fram
 
 #[test]
 fn データソースの下に_1_点が何を束ねた物かを出す() {
-    // castlist: 隠した鍵の列（actorId）は、結びの名の見せる列（アクター）の名にする。
+    // castlist: 隠した鍵の列（sessionId）は、結びの名の見せる列（セッション）の名にする。
     let harness = started("");
     assert_eq!(
         unit_line(&harness),
-        ["1 点 = モデル・アクター・agent type ごとの 10 分（UTC）"]
+        ["1 点 = モデル・セッション・agent type ごとの 10 分（UTC）"]
     );
     // 英語は、鍵の名を「, 」でつなぐ。
     let mut en = App::starting("").with_lang(Lang::En);
@@ -4216,7 +4222,7 @@ fn データソースの下に_1_点が何を束ねた物かを出す() {
     let en = crate::harness(en);
     assert_eq!(
         unit_line(&en),
-        ["1 point = 10 minutes (UTC) per Model, Actor, Agent type"]
+        ["1 point = 10 minutes (UTC) per Model, Session, Agent type"]
     );
     // 隠した鍵の列（hostId）に見せる列が結べなくても、鍵が在ることは落とさない（label が無ければ「隠した鍵」。隠した列の名は出さない）。
     let harness = framed("", &hosts(), Lang::Ja);
@@ -4886,12 +4892,12 @@ fn 結びの表のどれかが途中までなら_どの表かを帯に出す() {
 
 // ---- review-48: castlist の結び usage-events・探しきれない結び・tables の替わり・一覧の後の集め直し・もう 1 度・表の一覧 ----
 
-/// castlist の出来事の表（アクター se.1 に 2 つ・tpm.1 に 1 つ・使用量に無いアクター qa.1 に 1 つ）。
+/// castlist の出来事の表（セッション se.1 に 2 つ・tpm.1 に 1 つ・使用量に無いセッション qa.1 に 1 つ）。
 fn events() -> Frame {
-    let row = |t: &str, actor: &str, kind: &str| hexascope_core::Event {
+    let row = |t: &str, session: &str, kind: &str| hexascope_core::Event {
         t: t.to_owned(),
-        actor_id: actor.to_owned(),
-        actor: actor.to_owned(),
+        session_id: session.to_owned(),
+        session: session.to_owned(),
         kind: kind.to_owned(),
     };
     events_frame(&Events {
@@ -4909,9 +4915,9 @@ fn events() -> Frame {
 }
 
 #[test]
-fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来事の表を読んでアクターで結ぶ() {
+fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来事の表を読んでセッションで結ぶ() {
     let mut harness = loaded(answer(sample()));
-    press(&mut harness, "アクターごとの使用量と出来事の数");
+    press(&mut harness, "セッションごとの使用量と出来事の数");
     let status = harness.state().status();
     assert_eq!(
         (status.kind, status.joined.as_str()),
@@ -4935,7 +4941,7 @@ fn castlist_の既定の画面で_usage_events_を選ぶと_使用量と出来�
     );
     harness.state_mut().loaded(&events());
     harness.run();
-    // 点は使用量のアクターごと（se.1・tpm.1）。行は 5 + 4。出来事の表の qa.1 は相手の無い鍵（出来事の数 1）。
+    // 点は使用量のセッションごと（se.1・tpm.1）。行は 5 + 4。出来事の表の qa.1 は相手の無い鍵（出来事の数 1）。
     let status = harness.state().status();
     assert_eq!(
         (
@@ -5072,7 +5078,7 @@ fn データソースの一覧が届いたら_出している_frame_の手がか
                 within: None,
             },
         ],
-        on: "actor".to_owned(),
+        on: "session".to_owned(),
         require: Require::Left(0),
     });
     let mut app = App::new();
@@ -5315,6 +5321,35 @@ fn 選んだ点が答えに無ければ選ばずに開き_url_の_pick_は元に
     assert_eq!(harness.state().status().selected, "");
     assert_eq!(url(&harness), "");
     assert_eq!(harness.state().url_base(), Some(""));
+}
+
+#[test]
+fn 前の列の名_actor_で開くと_session_の項目で開き_url_を今の名に書き替える() {
+    // 呼び名の替え（t-2gjz）の前の URL。欄・頭の付いた欄・並べ。
+    let harness = started("#x=actor");
+    assert_eq!(harness.state().status().x, "session");
+    assert_eq!(url(&harness), "#x=session");
+    // URL に出ているのは前の名なので、開いた時の字を元にせず（書く物とみなし）、ブラウザの入口がすぐ書き替える。
+    assert_eq!(harness.state().url_base(), None);
+    let harness = started("#color=actor");
+    assert_eq!(harness.state().status().color, "session");
+    assert_eq!(url(&harness), "#color=session");
+    assert_eq!(harness.state().url_base(), None);
+    let harness = started("#view=space&scatter.x=actor");
+    assert_eq!(url(&harness), "#view=space&scatter.x=session");
+    assert_eq!(harness.state().url_base(), None);
+    for (hash, sort) in [("#sort=actor", "session"), ("#sort=-actor", "-session")] {
+        let harness = started(hash);
+        assert_eq!(harness.state().status().sort, sort, "{hash}");
+        assert_eq!(url(&harness), format!("#sort={sort}"), "{hash}");
+        assert_eq!(harness.state().url_base(), None, "{hash}");
+    }
+    // 今の名で開いた URL は、開いただけでは書かない。
+    let harness = started("#x=session");
+    assert_eq!(harness.state().url_base(), Some("#x=session"));
+    // 絞りの字は列の id でないので、前の名と同じ字でも替えない。
+    let harness = started("#filter=actor");
+    assert_eq!(harness.state().url_base(), Some("#filter=actor"));
 }
 
 #[test]

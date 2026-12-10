@@ -1056,7 +1056,7 @@ mod tests {
         assert_eq!(join(&s, &[&b, &a], open), Err(JoinError::Table(0)));
         // on の entity の列が無い。
         let mut other = s.clone();
-        other.on = "actor".into();
+        other.on = "session".into();
         assert_eq!(join(&other, &[&a, &b], open), Err(JoinError::Entity(0)));
         // within の列が無いか、datetime でない。
         for field in ["nothing", "cost"] {

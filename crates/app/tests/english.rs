@@ -23,12 +23,12 @@ const SIDE: f32 = 236.0;
 /// 上の帯の高さ。
 const TOP: f32 = 40.0;
 
-/// 行が 5 つ（点は 4 つ）の答え。2 つ目のアクターは、役割と課題の無いアクター（名の無い印「（無し）」）。
+/// 行が 5 つ（点は 4 つ）の答え。2 つ目のセッションは、役割と課題の無いセッション（名の無い印「（無し）」）。
 fn sample() -> Value {
     json!({
         "asOf": "2026-11-28T12:34:56.789Z", "from": "2026-10-28T12:34:56Z", "to": "2026-11-28T12:34:56Z",
         "truncated": false, "truncatedBy": null,
-        "actors": ["se.1", "other.1"],
+        "sessions": ["se.1", "other.1"],
         "models": ["claude-opus-5-5", "claude-haiku-5"],
         "roles": ["software-engineer", "（無し）"],
         "keys": ["t-1", "（無し）"],
@@ -38,7 +38,7 @@ fn sample() -> Value {
                 "2026-11-27T10:01:00Z", "2026-11-27T10:07:00Z", "2026-11-27T11:00:00Z",
                 "2026-11-28T09:00:00Z", "2026-11-28T09:30:00Z",
             ],
-            "actor": [0, 0, 0, 1, 1],
+            "session": [0, 0, 0, 1, 1],
             "model": [0, 0, 1, 0, 0],
             "role": [0, 0, 0, 1, 1],
             "key": [0, 0, 0, 1, 1],
@@ -64,11 +64,11 @@ fn single() -> Value {
     json
 }
 
-/// 使用量の答えの JSON（`Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする（アクターの id はアクターの名、解説の
+/// 使用量の答えの JSON（`Answer` の形）を、server の翻訳（[`usage_frame`]）で使用量の frame にする（セッションの id はセッションの名、解説の
 /// 結びは解説の見本の URL）。
 fn answer(json: Value) -> Frame {
     let mut answer: Answer = serde_json::from_value(json).unwrap();
-    answer.actor_ids = answer.actors.clone();
+    answer.session_ids = answer.sessions.clone();
     usage_frame(&answer, Some("https://docs.example/roster/agents.json"))
 }
 
