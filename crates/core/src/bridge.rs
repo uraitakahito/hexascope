@@ -329,6 +329,7 @@ fn cut_name(cut: Cut) -> String {
     match cut {
         Cut::Pages => "pages",
         Cut::Time => "time",
+        Cut::Size => "size",
     }
     .to_owned()
 }

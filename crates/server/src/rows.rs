@@ -308,6 +308,7 @@ pub(crate) fn logged(
         None => "-",
         Some(Cut::Pages) => "pages",
         Some(Cut::Time) => "time",
+        Some(Cut::Size) => "size",
     };
     tracing::info!(
         table = %table,

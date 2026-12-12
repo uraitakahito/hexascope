@@ -181,8 +181,8 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 
 設定 `HEXASCOPE_SOURCES` に書いたデータソース（受け渡しの frame をそのまま返す物。作り方は [データソースを作る](sources.md)、設定の書き方は [動かす](run.md) の「設定」）を、`GET /api/frame?source=<名>&from=<RFC 3339>&to=<RFC 3339>[&table=<表の名>][&next=<頁の印>]` で中継する。`source` が無いか `castlist` なら、今までどおり castlist の翻訳（上の「`/api/frame`」）。
 
-- hexascope は、聞かれるたびにデータソースへ 1 度 `GET <データソースの道>?from=…&to=…[&table=…][&next=…]` を送る。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま。設定 `HEXASCOPE_SOURCE_HOSTS` にそのデータソースの字があれば、その字）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
-- 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。行は覚えない（控えも cache も持たない）。覚えるのは、データソースごとに最後に読めた（問いと合った）、題の在る frame の題 `source.title` だけで（題の無い frame を読んでも前の題を消さない）、下の「`/api/sources`」の `title` に出す（memory に持つだけで、起こし直すと消える）。
+- hexascope は、聞かれるたびにデータソースへ `GET <データソースの道>?from=…&to=…[&table=…][&next=…]` を送る（答えに `next` があれば、続きの頁も。下の「頁を辿る」）。`from`・`to` は UTC のミリ秒にそろえた字、`table`・`next` は問いに書かれた時だけ、もらった字のまま渡す。送る header は `Host`（聞く先の `<host>:<port>` のまま。設定 `HEXASCOPE_SOURCE_HOSTS` にそのデータソースの字があれば、その字）と `Accept` だけで、browser から来た header（`Origin`・`Cookie` など）は渡さない。移した先（3xx）へは、ついて行かない。
+- 返った本文は、型が `application/json`（`; charset=utf-8` などの引数は可）で、受け渡しの形（`hexascope/1`）として読め、問いと合う（frame の `source.name` が設定の名と同じ・`from`・`to` が問いと同じ時刻（字でなく時刻で比べる。`+09:00` の字やミリ秒を書かない字でもよい）・問いに `table` を書いた時は frame の `table` が同じ）かを確かめてから、字を変えずに返す（頁を継いだ時は、列の値の字を変えずに継ぐ。`application/json`・`Cache-Control: no-store`。`Accept-Encoding: gzip` の問いには gzip）。行は覚えない（控えも cache も持たない）。覚えるのは、データソースごとに最後に読めた（問いと合った）、題の在る frame の題 `source.title` だけで（題の無い frame を読んでも前の題を消さない）、下の「`/api/sources`」の `title` に出す（memory に持つだけで、起こし直すと消える）。
 - 引数の誤り（`from`・`to` が無い・読めない・366 日を超える）は、castlist の翻訳と同じ 400 `ValidationException`。`table` が英小文字・数字・`-` の名でなければ 400。どちらもデータソースには聞かない。
 - 知らないデータソースの名は 404 `NotFound`（`code` は `errors.source.unknown`。データソースに聞かない）。設定 `HEXASCOPE_SOURCE_ALIASES` の前の名も、知らない名（server は前の名を今の名に読み替えない。読み替えるのは画面）。
 - データソースに聞けない時（つながらない・期限までに読み終えない・`200` でない答え。404・410・401・403・429 などの 4xx も）は 502 `BadGateway`（`code` は `errors.source.upstream`）、データソースが問いの中身を断る番号（400・413・414・422）で答えれば、問いを断ったとして 502（`errors.source.refused`。`values.n` はデータソースの答えた状態の番号。長い期間を断るデータソースがある。道が無い・守り・混みの 4xx は、短い期間では直らないので含めない）、答えが大きすぎれば 502（`errors.source.tooLarge`）、型が `application/json` でなければ 502（`errors.source.type`）、frame として読めなければ 502（`errors.source.invalid`）、問いと合わなければ 502（`errors.source.mismatch`）。訳は記録（stdout）に 1 行残し、答えにはデータソースの字（誤りの字・聞く先）を出さない。
@@ -190,14 +190,28 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 
 | 上限 | 数 | 当たった時 |
 |---|---|---|
-| データソースを読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで。問いを受けた時から数える） | 15 秒（castlist を読む全体と同じ） | 502 `BadGateway`（並ぶ内に期限が来れば 503 `Unavailable`） |
-| 答えの本文 | 4 MiB（データソースごと。読みながら数える。大きさを言う答えは読む前に断る） | 502 `BadGateway` |
-| 同時に外のデータソースを読む問い | 外のデータソースみなで 1 度に 1 つ（どのデータソースへの問いも、1 つの並びで待つ。castlist の翻訳の並びとは別なので、castlist と外のデータソース 1 つは同時に読む） | 並んだ順に読む |
-| 並んで待つ問い | 外のデータソースみなで 4 つ | 5 つ目は、どのデータソースへの問いでも、待たせずに 503 `Unavailable` |
+| データソースを読む全体（並んで待つ時間・つなぐ・どの頁も読み終えるまで。問いを受けた時から数える） | 15 秒（castlist を読む全体と同じ） | 1 頁目なら 502 `BadGateway`（並ぶ内に期限が来れば 503 `Unavailable`）。続きの頁なら、読めた頁までを `truncatedBy: "time"` で返す |
+| 頁 1 つの本文 | 4 MiB（データソースごと。読みながら数える。大きさを言う答えは読む前に断る） | 502 `BadGateway` |
+| 継ぐ行 | 10 万（castlist の翻訳と同じ。頁の境で数える） | そこまでの行を `truncatedBy: "pages"` で返す |
+| 辿る頁 | 64 | 行と同じ |
+| 継いだ本文の大きさ | 48 MiB（次の頁が 4 MiB でも越えない時だけ、続きを読む） | そこまでの行を `truncatedBy: "size"` で返す |
+| 同時に外のデータソースを読む問い | 外のデータソースみなで 1 度に 1 つ（どのデータソースへの問いも、1 つの並びで待つ。頁を辿る問いは、みな読み終えるまで順を握る。castlist の翻訳の並びとは別なので、castlist と外のデータソース 1 つは同時に読む） | 並んだ順に読む |
+| 並んで待つ問い | 外のデータソースみなで 8 つ（頁を辿る問いが順を長く握るので、castlist の翻訳の 4 つより多い） | 9 つ目は、どのデータソースへの問いでも、待たせずに 503 `Unavailable` |
 
 並びを外のデータソースみなで 1 つにし、答えを 4 MiB までにするのは、server の memory を抑えるため（同時に持つ外のデータソースの答えと、それを確かめるために読んだ frame は 1 つ分だけ。castlist の翻訳の上限ちょうどの答えと同時でも、container の memory 200 MiB に余りを残す。試験 `rows_memory` の `上限ちょうどの_castlist_と外のデータソースを同時に読んだ時の_memory_の山` で測る。castlist の翻訳が返るまで外のデータソースを読み続けて、2 つの山を重ねる。2026-12-05 に測った山は 124.1〜136.1 MiB（外のデータソースを 49〜57 度読んだ間）で、castlist の翻訳だけの時は 94.9 MiB）。
 
-`/api/frame` の 1 つの問い合わせの時間切れ（20 秒）は、外のデータソースの中継にも同じに掛かる。外のデータソースの答えは 1 度で読み切る（`next` を辿って次の頁を読みには行かない。frame の `next` は、そのまま画面に返る）。
+`/api/frame` の 1 つの問い合わせの時間切れ（20 秒）は、外のデータソースの中継にも同じに掛かる。
+
+### 頁を辿る
+
+答えに `next`（頁の印）があれば、hexascope は同じ問い（`from`・`to`・`table`）に `next` を付けて続きを聞き、`next` の無い頁まで辿って、列ごとに継いだ 1 つの frame を返す（画面は頁を知らない）。辿るかどうかの設定は無い。
+
+- 頁ごとに、上の確かめ（型・受け渡しの形・問いと合うか）をする。2 頁目からは、列の記述（`fields`）が 1 頁目と同じかも見る。続きの頁が読めない・合わない・聞けない時は、1 頁目と同じ 502（読めた頁の行も返さない。切れた印の無い途中までを見せないため）。
+- 継いだ frame の題・列・手がかり・`asOf` などは 1 頁目の物。値は、頁の本文の列の中身の字を、変えずに頁の順に並べる（数の字の書き方も、そのまま）。`next` の無い 1 頁だけの答えは、今までどおり本文をそのまま返す。
+- 上限（上の表の行・頁・継いだ大きさ・全体の時間）に届いたら、頁の境で止める（読んだ頁は捨てず、頁の途中では切らない）。答えは 200 で、`truncated: true`・`truncatedBy`（`pages`・`size`・`time`）と、最後に読めた頁の `next`（続きの頁の印）を付ける。
+- データソースが自分で切った頁（`truncated: true`）に当たったら、そこで止め、その印・訳・`next` をそのまま返す。
+- 問いに `next` を書けば、その頁から辿る。
+- 2 頁より多く読んだ時と、hexascope が切った時は、記録（stdout）に 1 行残す（`データソースの頁を辿った`。`source`・`pages`・`rows`・`bytes`・`end`）。
 
 ## `/api/sources`
 

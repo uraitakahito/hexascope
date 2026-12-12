@@ -37,6 +37,7 @@ notice-source-unlisted = Cannot read the data source list, so showing castlist i
 notice-source-dropped = { $source } from #source is not in the data source list, so showing castlist.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the { $source } time limit. Shorten the period or reload later.
+notice-cut-size = Partial: stopped at the size limit. Shorten the period to read all rows.
 notice-cut-joined = Partial: the data source cut table { $table } short (keys without a partner and unmatched counts may grow).
 notice-joined-failure = { $title }: { $text }
 notice-points-missing = No table describes the #points join "{ $join }", so the data source's own rows are shown.
