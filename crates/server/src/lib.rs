@@ -1,4 +1,4 @@
-//! hexascope の server: AI の使用量（トークンと額）を見る画面を配る所。
+//! hexascope の server: 多次元のデータを見て探る画面を配る所。
 //!
 //! 今あるのは: 設定（[`config`]）・入口の守りの層（[`guard`]）・`/healthz`・画面を配る道（`/` と、その script・style・wasm・tab の印。
 //! `web.rs`）・画面と一緒に配る物の許しの文（`/licenses/<名>`。`licenses.rs`）と、API 3 つ:

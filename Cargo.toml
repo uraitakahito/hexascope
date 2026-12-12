@@ -1,4 +1,4 @@
-# AI の使用量（トークンと額）を見る画面と、それを配るサーバー（hexascope-server）。server は crates/server、
+# 多次元のデータを見て探る画面と、それを配るサーバー（hexascope-server）。server は crates/server、
 # 画面（egui。WebAssembly にして server が配る）は crates/app、答えの形と純な計算（server と画面の両方が使う）は crates/core。
 # castlist は、その定義（Smithy。model/ に release の tag から取って置く）から作った呼ぶ側の crate
 # （crates/castlist-client/）で呼ぶ。
