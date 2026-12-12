@@ -390,18 +390,26 @@ mod get_tool_use_frame_test {
                 ))
                 .set_fields(::std::option::Option::Some(vec![
                     crate::types::FrameField::builder()
-                        .set_name(::std::option::Option::Some("session".to_owned()))
-                        .set_type(::std::option::Option::Some("string".to_owned()))
-                        .set_role(::std::option::Option::Some("dimension".to_owned()))
+                        .set_name(::std::option::Option::Some("toolCalls".to_owned()))
+                        .set_type(::std::option::Option::Some("integer".to_owned()))
+                        .set_role(::std::option::Option::Some("measure".to_owned()))
                         .set_label(::std::option::Option::Some(
                             crate::types::FrameText::builder()
-                                .set_ja(::std::option::Option::Some("セッション".to_owned()))
-                                .set_en(::std::option::Option::Some("Session".to_owned()))
+                                .set_ja(::std::option::Option::Some("道具の呼び".to_owned()))
+                                .set_en(::std::option::Option::Some("Tool calls".to_owned()))
                                 .build()
                                 .unwrap(),
                         ))
                         .set_agg(::std::option::Option::Some({
-                            let json_bytes = br#""latest""#;
+                            let json_bytes = br#""sum""#;
+                            let mut tokens =
+                                ::aws_smithy_json::deserialize::json_token_iter(json_bytes)
+                                    .peekable();
+                            ::aws_smithy_json::deserialize::token::expect_document(&mut tokens)
+                                .expect("well formed json")
+                        }))
+                        .set_decimals(::std::option::Option::Some({
+                            let json_bytes = br#"0"#;
                             let mut tokens =
                                 ::aws_smithy_json::deserialize::json_token_iter(json_bytes)
                                     .peekable();
@@ -413,7 +421,7 @@ mod get_tool_use_frame_test {
                 ]))
                 .set_values(::std::option::Option::Some(vec![vec![
                     ::std::option::Option::Some({
-                        let json_bytes = br#""t-x7k2-swe.1""#;
+                        let json_bytes = br#"3"#;
                         let mut tokens =
                             ::aws_smithy_json::deserialize::json_token_iter(json_bytes).peekable();
                         ::aws_smithy_json::deserialize::token::expect_document(&mut tokens)
@@ -441,7 +449,7 @@ mod get_tool_use_frame_test {
         let mut http_response = ::aws_smithy_runtime_api::http::Response::try_from(::http_1x::response::Builder::new()
         .header("Content-Type", "application/json")
         .status(200)
-                    .body(::aws_smithy_types::body::SdkBody::from("{\"protocol\":\"hexascope/1\",\"source\":{\"name\":\"tool-use\",\"title\":{\"ja\":\"道具の呼び\",\"en\":\"Tool use\"}},\"from\":\"2026-11-24T00:00:00Z\",\"to\":\"2026-11-25T00:00:00Z\",\"asOf\":\"2026-11-24T12:00:00Z\",\"fields\":[{\"name\":\"session\",\"type\":\"string\",\"role\":\"dimension\",\"label\":{\"ja\":\"セッション\",\"en\":\"Session\"},\"agg\":\"latest\"}],\"values\":[[\"t-x7k2-swe.1\"]],\"truncated\":false,\"hints\":{\"primary\":\"callsPerRequest\"},\"notes\":{\"unboundRows\":0}}"))
+                    .body(::aws_smithy_types::body::SdkBody::from("{\"protocol\":\"hexascope/1\",\"source\":{\"name\":\"tool-use\",\"title\":{\"ja\":\"道具の呼び\",\"en\":\"Tool use\"}},\"from\":\"2026-11-24T00:00:00Z\",\"to\":\"2026-11-25T00:00:00Z\",\"asOf\":\"2026-11-24T12:00:00Z\",\"fields\":[{\"name\":\"toolCalls\",\"type\":\"integer\",\"role\":\"measure\",\"label\":{\"ja\":\"道具の呼び\",\"en\":\"Tool calls\"},\"agg\":\"sum\",\"decimals\":0}],\"values\":[[3]],\"truncated\":false,\"hints\":{\"primary\":\"callsPerRequest\"},\"notes\":{\"unboundRows\":0}}"))
                     .unwrap()
                     ).unwrap();
         use ::aws_smithy_runtime_api::client::runtime_plugin::RuntimePlugin;

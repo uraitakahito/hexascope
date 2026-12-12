@@ -27,6 +27,9 @@ export const FRAME_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_FRAME_ST
 /** 外のデータソースを 2 つ（frame-stub.mjs の e2e と tracker）設定した hexascope（castlist は上と同じ。playwright.config.ts の 8 つ目）。 */
 export const WITH_JOINS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_JOINS_PORT}`;
 
+/** castlist を外のデータソースとして読む hexascope（castlist の frame の口に中継する。組み込みの翻訳を通らない。playwright.config.ts の 9 つ目）。 */
+export const EXTERNAL = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_EXTERNAL_PORT}`;
+
 /**
  * frame-stub.mjs の tracker の表が述べる結び（tracker の課題の見積もりの表と、e2e の usage の表を、課題で結ぶ。課題の表の
  * 課題をみな残す）を、画面が結んだ時の数。

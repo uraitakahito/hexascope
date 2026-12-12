@@ -147,6 +147,29 @@ where
                                     ::aws_smithy_json::deserialize::token::expect_document(tokens)?,
                                 ));
                             }
+                            "decimals" => {
+                                builder = builder.set_decimals(Some(
+                                    ::aws_smithy_json::deserialize::token::expect_document(tokens)?,
+                                ));
+                            }
+                            "term" => {
+                                builder = builder.set_term(
+                                    ::aws_smithy_json::deserialize::token::expect_string_or_null(
+                                        tokens.next(),
+                                    )?
+                                    .map(|s| s.to_unescaped().map(|u| u.into_owned()))
+                                    .transpose()?,
+                                );
+                            }
+                            "links" => {
+                                builder = builder.set_links(
+                                    crate::protocol_serde::shape_frame_links::de_frame_links(
+                                        tokens,
+                                        _value,
+                                        depth + 1,
+                                    )?,
+                                );
+                            }
                             _ => ::aws_smithy_json::deserialize::token::skip_value(tokens)?,
                         }
                     }
