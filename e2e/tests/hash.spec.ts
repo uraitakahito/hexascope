@@ -160,7 +160,7 @@ test('開き直す（reload）と、同じ引数のまま読み直す', async ({
   await expect(body(page)).toHaveAttribute('data-state', 'ready');
   await expectSlots(page, 'time', 'cost', 'session', 'outputTokens');
   await expectCounts(page, SAMPLE.week);
-  // 読み直したので、最後に読めた時刻（castlist の答えの時刻。ミリ秒まで）が進む。
+  // 読み直したので、最後に読めた時刻（データソースの答えの時刻。ミリ秒まで）が進む。
   const after = await body(page).getAttribute('data-as-of');
   expect(Date.parse(after ?? '')).toBeGreaterThan(Date.parse(before ?? ''));
   expect(problems).toEqual([]);

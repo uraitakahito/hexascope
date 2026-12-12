@@ -1,4 +1,4 @@
-//! 外のデータソースの頁を辿る: 答えに `next`（頁の印）があれば、hexascope が同じ問いに `next` を付けて続きを聞き、列ごとに継いで
+//! データソースの頁を辿る: 答えに `next`（頁の印）があれば、hexascope が同じ問いに `next` を付けて続きを聞き、列ごとに継いで
 //! 1 つの frame で返す。偽のデータソース（頁の印ごとに決まった答えを返す server）を process の中に立てて見る。
 //! 頁が 1 つの答え（`next` の無い答え）の中継は `sources.rs` で見る。
 mod common;
@@ -11,9 +11,8 @@ use axum::Router;
 use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::routing::get as route;
-use common::{Fake, get, json, refused, send};
+use common::{Fake, get, json, refused, send, settings};
 use hexascope::Config;
-use hexascope::config::Settings;
 use hexascope_core::frame::{Column, Frame};
 use serde_json::Value;
 use tower::ServiceExt;
@@ -122,14 +121,7 @@ async fn three_pages() -> Fake {
 }
 
 fn app(fake: &Fake, config: Config) -> Router {
-    let sources = format!("{NAME}={}{PATH}", fake.url());
-    let settings = Settings::read(|name| match name {
-        "HEXASCOPE_CASTLIST_URL" => Some("http://127.0.0.1:9".to_owned()),
-        "HEXASCOPE_SOURCES" => Some(sources.clone()),
-        _ => None,
-    })
-    .unwrap();
-    hexascope::app_with(&settings, config)
+    hexascope::app_with(&settings(&format!("{NAME}={}{PATH}", fake.url())), config)
 }
 
 /// `/api/frame` に、データソースの名を付けて聞く path。

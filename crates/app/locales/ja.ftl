@@ -22,8 +22,11 @@ period-year = 1 年
 ## 知らせの帯と、読めない時の画面
 
 notice-failure = { $title }（{ $text }）。出しているのは、{ $time } に読めた行です。
-notice-source-unlisted = データソースの一覧を読めないので、#source の { $source } の代わりに castlist を出しています。読み直すと、一覧も読み直します。
-notice-source-dropped = #source の { $source } はデータソースの一覧に無いので、castlist を出しています。
+# 既定のデータソースを言う字（名をまだ知らない時と、知っている時）。
+source-default = 既定のデータソース
+source-default-named = 既定のデータソース（{ $name }）
+notice-source-unlisted = データソースの一覧を読めないので、#source の { $source } の代わりに{ $default }を出しています。読み直すと、一覧も読み直します。
+notice-source-dropped = #source の { $source } はデータソースの一覧に無いので、{ $default }を出しています。
 notice-cut-pages = 途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。
 notice-cut-time = 途中まで: { $source } を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
 notice-cut-size = 途中まで: 読む大きさの上限で止めました。期間を短くすると、全部を読めます。
@@ -53,7 +56,7 @@ failure-status = サーバーの答えが { $status } でした
 failure-unreadable = サーバーの答えを読めません
 retry = もう 1 度
 center-loading = { $source } の行を読んでいます…
-center-empty = この期間に、使用量の行は有りません。
+center-empty = この期間に、行は有りません。
 center-empty-source = この期間に、{ $source } の行は有りません。
 center-seeking = 結び「{ $join }」を探しています…
 center-loading-joined = 結び「{ $join }」の表を読んでいます…

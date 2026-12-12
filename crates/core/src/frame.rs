@@ -56,6 +56,18 @@ pub struct Frame {
     pub hints: Hints,
 }
 
+/// 行を途中までで切った訳のうち、画面が言い分ける物（[`Frame::truncated_by`] の字 `pages`・`time`・`size`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cut {
+    /// 読む頁の上限に当たった。
+    Pages,
+    /// データソースを読む全体の期限が来た。
+    Time,
+    /// データソースの頁を継いだ大きさの上限に当たった。
+    Size,
+}
+
 /// 答えたデータソースの名と、見せる名。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {

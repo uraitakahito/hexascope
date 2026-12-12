@@ -1,49 +1,41 @@
-// 画面のブラウザの試験の設定。出した版の castlist-server と、同じ commit の hexascope-server を、それぞれが自分で取った port
-// （127.0.0.1:0）で起こして向ける。
-//   HEXASCOPE_E2E_CASTLIST  起こす castlist-server の binary（必ず書く。ci/castlist-binary.sh が、出した版の image から取り出す。
-//                            手元では、castlist の同じ版の tag を build した物）
+// 画面のブラウザの試験の設定。データソースの代わり（frame-stub.mjs。受け渡しの frame を返す）と、同じ commit の hexascope-server を、
+// それぞれが自分で取った port（127.0.0.1:0）で起こして向ける。ほかのサービスも DB も要らない。
 //   HEXASCOPE_E2E_SERVER    起こす hexascope-server の binary（既定は ../target/debug/hexascope-server を cargo build してから）。
-//                            画面を埋め込んだ物でなければならない（先に ci/build-web.sh を流す。tests/seed.setup.ts が /healthz で確かめる）
+//                            画面を埋め込んだ物でなければならない（先に ci/build-web.sh を流す。tests/ready.setup.ts が /healthz で確かめる）
 //   HEXASCOPE_E2E_CHANNEL   この機械に入っているブラウザを使う時の名（chrome など）。無ければ Playwright の Chromium
-// castlist は一時の DB で起こし、見本の行は tests/seed.setup.ts が castlist の API で置く（ほかの試験より先に 1 度だけ）。
-// castlist には、frame の口（GET /api/frames/usage。5.1.0 から）の設定 3 つ（CASTLIST_FRAME_GLOSSARY_URL・CASTLIST_FRAME_LINKS・
-// CASTLIST_FRAME_AGENT_DOCS_URL）を、下の「設定した hexascope」と同じ値で渡す（並べ比べ。tests/compare.spec.ts）。
-// hexascope は 6 つ起こす: 上の castlist に向けた物（baseURL。agent type の解説の設定も外のデータソースも無い）と、だれも待ち受けていない
-// port（127.0.0.1:1）に向けた物（castlist に届かない時の画面を見る。tests/unreachable.spec.ts）と、上の castlist に向け、
-// 解説の JSON の URL（docs の代わりの docs-stub.mjs）と用語集の道具の URL と値からの link の型（HEXASCOPE_CASTLIST_LINKS。行き先は
-// 起こさない）を設定した物（tests/docs.spec.ts・tests/terms.spec.ts・tests/links.spec.ts）と、上の castlist に向け、外のデータソース
-// （frame を返す frame-stub.mjs。名は e2e。前の名 e2e-old を HEXASCOPE_SOURCE_ALIASES に）を HEXASCOPE_SOURCES に書いた物（tests/sources.spec.ts）と、上の castlist に向け、
-// frame-stub.mjs の 2 つのデータソース（e2e と tracker。tracker の表が、e2e の usage の表との結びを述べる）を書いた物（tests/joins.spec.ts）と、
-// castlist を外のデータソースとして読む物（HEXASCOPE_SOURCES の castlist=…/api/frames/usage。組み込みの翻訳を通らない。tests/compare.spec.ts）。
+// 見本の行は、frame-stub.mjs が、起きた時の「今」から作る（道 /records と /records-configured。データソースの名は records。
+// 数は tests/helpers.ts の SAMPLE）。
+// hexascope は 5 つ起こす。どれも HEXASCOPE_SOURCES の初め（既定のデータソース）が records:
+//   - 見本の /records に向けた物（baseURL。データソースは 1 つ。用語の項も値からの link も agent type の解説も無い）
+//   - だれも待ち受けていない port（127.0.0.1:1）に向けた物（データソースに届かない時の画面を見る。tests/unreachable.spec.ts）
+//   - 見本の /records-configured（列の用語の項・値からの link・解説の結びを frame が持つ。行き先は起こさない）に向け、解説の JSON の
+//     URL（docs の代わりの docs-stub.mjs）を HEXASCOPE_AGENT_DOCS_URL に設定した物（tests/docs.spec.ts・tests/terms.spec.ts・
+//     tests/links.spec.ts）
+//   - records に続けて、使用量でない形のデータソース（frame-stub.mjs の道 /。名は e2e。前の名 e2e-old を HEXASCOPE_SOURCE_ALIASES に）を
+//     書いた物（tests/sources.spec.ts）
+//   - records に続けて、frame-stub.mjs の 2 つのデータソース（e2e と tracker。tracker の表が、e2e の usage の表との結びを述べる）を
+//     書いた物（tests/joins.spec.ts）
 import { defineConfig } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 // port は、server が 127.0.0.1:0 で待ち受けて自分で取り、起きた行（listen=127.0.0.1:<port>）で知らせる。webServer の wait が
 // その行から port を読み、環境変数（名は wait の組の名を大文字にした物）に置く。後に起こす server と、試験を流す worker は、
 // その環境変数を読む（webServer は並びの順に 1 つずつ起き、worker はみな起きた後に起きる）。
 // 試験の側で空いた port を取って放してから渡すと、渡すまでの間に、ほかの物に同じ port が渡ることがある（t-x36a）。
-// port の後に、空白か行の終わりが要る（届きかけの行の頭の数字だけを port と読まないため）。:0 の行（castlist 2.2.0 までが
-// 出していた設定の字）には当たらない。
+// port の後に、空白か行の終わりが要る（届きかけの行の頭の数字だけを port と読まないため）。
 const listening = (name: string) => ({ stdout: new RegExp(` listen=127\\.0\\.0\\.1:(?<${name}>[1-9][0-9]*)\\s`) });
 // だれも待ち受けていない port。番号 1 は、OS が 127.0.0.1:0 で渡す帯の外なので、並ぶ物に取られない（AI-56）。
 const nowhere = 'http://127.0.0.1:1';
-// 設定は、試験を流す worker の中でも読み直される。DB は初めの 1 度だけ決め、環境変数で worker に渡す。
-process.env.HEXASCOPE_E2E_DB ??= join(mkdtempSync(join(tmpdir(), 'hexascope-e2e-')), 'castlist.db');
-const db = process.env.HEXASCOPE_E2E_DB;
-const castlist = process.env.HEXASCOPE_E2E_CASTLIST;
-if (!castlist) throw new Error('HEXASCOPE_E2E_CASTLIST に、起こす castlist-server の binary を書く（docs/src/development.md）');
 const server = process.env.HEXASCOPE_E2E_SERVER;
 const build = server ? `exec "${server}"` : 'cargo build --locked --bin hexascope-server && exec ../target/debug/hexascope-server';
 
-// 値からの link の型（tests/links.spec.ts）。行き先は、どの機械にも無い host（画面は link を開くだけで、先を読まない）。
-const LINKS = JSON.stringify({
-  key: [{ url: 'https://tracker.example/tasks/{key}', label: { ja: '課題の記録', en: 'Task history' } }],
-});
-// 用語集の道具の URL（起こさない。画面は link を開くだけ）と、解説の JSON の URL（docs-stub.mjs。port は、起こす時の shell が読む）。
-const GLOSSARY = 'http://127.0.0.1:8808';
+// 解説の JSON の URL（docs-stub.mjs。port は、起こす時の shell が読む）。
 const AGENT_DOCS = 'http://127.0.0.1:$HEXASCOPE_E2E_DOCS_STUB_PORT/agents.json';
+// データソースの代わり（frame-stub.mjs）の道の URL（port は、起こす時の shell が読む）。
+const stub = (path: string) => `http://127.0.0.1:$HEXASCOPE_E2E_FRAME_STUB_PORT${path}`;
+// hexascope-server を起こす命令（HEXASCOPE_SOURCES に、名=URL を並びの順に書く。初めが既定のデータソース）。先に起きた物の port
+// （wait が置いた環境変数）は、起こす時の shell が読む。hexascope-server は、取った port を自分で起きた行に出す。
+const hexascope = (sources: string[], more: Record<string, string> = {}) =>
+  [`export HEXASCOPE_SOURCES="${sources.join(',')}"`, ...Object.entries(more).map(([name, value]) => `export ${name}="${value}"`), build].join(' && ');
 
 export default defineConfig({
   testDir: 'tests',
@@ -67,36 +59,31 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'seed', testMatch: /seed\.setup\.ts/ },
-    { name: 'chromium', testMatch: /\.spec\.ts/, dependencies: ['seed'] },
+    { name: 'ready', testMatch: /ready\.setup\.ts/ },
+    { name: 'chromium', testMatch: /\.spec\.ts/, dependencies: ['ready'] },
   ],
   webServer: [
     {
-      // roster の docs の代わり（agent type の解説の JSON を、GitHub Pages と同じく CORS を許して返す）。castlist に URL を渡すので、先に起こす。
+      // roster の docs の代わり（agent type の解説の JSON を、GitHub Pages と同じく CORS を許して返す）。データソースの代わりに URL を
+      // 渡すので、先に起こす。
       command: 'exec node docs-stub.mjs',
       wait: listening('hexascope_e2e_docs_stub_port'),
       timeout: 60_000,
       reuseExistingServer: false,
     },
     {
-      // 前の回の DB を消してから起こす（試験は、いつも空の台帳から始まる）。
-      // castlist-server も、取った port を自分で起きた行に出す（2.2.1 から。t-q4kd）。
-      // frame の口の設定 3 つは、下の「解説の JSON の URL を設定した hexascope」と同じ値（違えば、並べ比べが落ちる）。
-      command: `rm -f "${db}" "${db}-wal" "${db}-shm" && export CASTLIST_FRAME_AGENT_DOCS_URL="${AGENT_DOCS}" && exec "${castlist}"`,
-      env: {
-        CASTLIST_LISTEN: '127.0.0.1:0',
-        CASTLIST_DB: db,
-        CASTLIST_FRAME_GLOSSARY_URL: GLOSSARY,
-        CASTLIST_FRAME_LINKS: LINKS,
-      },
-      wait: listening('hexascope_e2e_castlist_port'),
+      // データソースの代わり（受け渡しの frame を返す。使用量の見本の records と、使用量でない形の e2e と、課題の tracker）。
+      // /records-configured の frame が述べる解説の JSON の URL は、下の「設定した hexascope」の HEXASCOPE_AGENT_DOCS_URL と同じ値
+      // （違えば、画面は解説を取りに行けない。CSP の connect-src）。
+      command: `export FRAME_STUB_AGENT_DOCS_URL="${AGENT_DOCS}" && exec node frame-stub.mjs`,
+      env: { FRAME_STUB_LISTEN: '127.0.0.1:0' },
+      wait: listening('hexascope_e2e_frame_stub_port'),
       timeout: 60_000,
       reuseExistingServer: false,
     },
     {
-      // hexascope-server は、取った port を自分で起きた行に出す。先に起きた castlist の port（wait が置いた環境変数）は、
-      // 起こす時の shell が読む。
-      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && ${build}`,
+      // 見本を読む hexascope（baseURL。データソースは records の 1 つ）。
+      command: hexascope([`records=${stub('/records')}`]),
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_port'),
       // cargo build の分も待つ。
@@ -104,52 +91,37 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      // castlist に届かない hexascope（/healthz は、呼ぶ先に依らずに答える）。
-      command: build,
-      env: { HEXASCOPE_LISTEN: '127.0.0.1:0', HEXASCOPE_CASTLIST_URL: nowhere },
+      // データソースに届かない hexascope（/healthz は、呼ぶ先に依らずに答える）。
+      command: hexascope([`records=${nowhere}/records`]),
+      env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_down_port'),
       timeout: 600_000,
       reuseExistingServer: false,
     },
     {
-      // 解説の JSON の URL を設定した hexascope（CSP の connect-src に、その URL だけが足される）。
-      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_AGENT_DOCS_URL="${AGENT_DOCS}" && export HEXASCOPE_CASTLIST_GLOSSARY_URL="${GLOSSARY}" && export HEXASCOPE_CASTLIST_LINKS='${LINKS}' && ${build}`,
+      // 用語の項・値からの link・解説の結びを持つ見本を読み、解説の JSON の URL を設定した hexascope（CSP の connect-src に、その URL
+      // だけが足される）。
+      command: hexascope([`records=${stub('/records-configured')}`], { HEXASCOPE_AGENT_DOCS_URL: AGENT_DOCS }),
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_docs_port'),
       timeout: 600_000,
       reuseExistingServer: false,
     },
     {
-      // 外のデータソースの代わり（受け渡しの frame を返す。使用量でない形）。
-      command: 'exec node frame-stub.mjs',
-      wait: listening('hexascope_e2e_frame_stub_port'),
-      timeout: 60_000,
-      reuseExistingServer: false,
-    },
-    {
-      // 外のデータソース（上の frame-stub。名は e2e）を設定した hexascope（データソースが 2 つなので、画面は左の盤にデータソースの切り替えを出す）。
-      // 前の名 e2e-old は、画面が e2e に読み替える（HEXASCOPE_SOURCE_ALIASES）。
-      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_SOURCES="e2e=http://127.0.0.1:$HEXASCOPE_E2E_FRAME_STUB_PORT/" && export HEXASCOPE_SOURCE_ALIASES="e2e-old=e2e" && ${build}`,
+      // データソースを 2 つ（見本の records と、frame-stub の道 / の e2e）設定した hexascope（データソースが 2 つなので、画面は左の盤に
+      // データソースの切り替えを出す）。前の名 e2e-old は、画面が e2e に読み替える（HEXASCOPE_SOURCE_ALIASES）。
+      command: hexascope([`records=${stub('/records')}`, `e2e=${stub('/')}`], { HEXASCOPE_SOURCE_ALIASES: 'e2e-old=e2e' }),
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_sources_port'),
       timeout: 600_000,
       reuseExistingServer: false,
     },
     {
-      // 外のデータソースを 2 つ（上の frame-stub の / が e2e、/tracker が tracker）設定した hexascope（tracker の表が結びを述べるので、
-      // 画面は左の盤に点の種類の段を出す。データソースをまたぐ結び）。
-      command: `export HEXASCOPE_CASTLIST_URL="http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT" && export HEXASCOPE_SOURCES="e2e=http://127.0.0.1:$HEXASCOPE_E2E_FRAME_STUB_PORT/,tracker=http://127.0.0.1:$HEXASCOPE_E2E_FRAME_STUB_PORT/tracker" && ${build}`,
+      // データソースを 3 つ（見本の records と、frame-stub の道 / の e2e と、/tracker の tracker）設定した hexascope（tracker の表が
+      // 結びを述べるので、画面は左の盤に点の種類の段を出す。データソースをまたぐ結び）。
+      command: hexascope([`records=${stub('/records')}`, `e2e=${stub('/')}`, `tracker=${stub('/tracker')}`]),
       env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
       wait: listening('hexascope_e2e_joins_port'),
-      timeout: 600_000,
-      reuseExistingServer: false,
-    },
-    {
-      // castlist を外のデータソースとして読む hexascope（castlist の frame の口に中継する。HEXASCOPE_CASTLIST_URL は書かない）。
-      // castlist は Host で名を確かめる（127.0.0.1・localhost だけを通す）ので、送る Host も書く。
-      command: `export HEXASCOPE_SOURCES="castlist=http://127.0.0.1:$HEXASCOPE_E2E_CASTLIST_PORT/api/frames/usage" && export HEXASCOPE_SOURCE_HOSTS="castlist=127.0.0.1" && export HEXASCOPE_AGENT_DOCS_URL="${AGENT_DOCS}" && ${build}`,
-      env: { HEXASCOPE_LISTEN: '127.0.0.1:0' },
-      wait: listening('hexascope_e2e_external_port'),
       timeout: 600_000,
       reuseExistingServer: false,
     },

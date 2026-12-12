@@ -18,7 +18,7 @@
 # 1 つでも当たれば、file と行を出して exit 1。見る file を読めない時も exit 1（黙って通さない）。
 # 使い方: ci/check-wording.sh [path…]（既定は README.md・CHANGELOG.md・docs/src・crates/server/src・crates/core/src・
 # crates/app/src・crates/app/locales・crates/server/web-src・e2e/tests）
-# 生成した crate（crates/castlist-client）と、build した画面（crates/server/web。git は無視）は見ない。
+# build した画面（crates/server/web。git は無視）は見ない。
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -93,7 +93,7 @@ if [ "${#source_files[@]}" -gt 0 ]; then
   status=0
   grep -HnE '/messages/tasks|/actors/|/graph/network|メッセージの記録' "${source_files[@]}" >&2 || status=$?
   if [ "$status" -eq 0 ]; then
-    echo "NG: 公開する字に、値からの link の行き先（/messages/tasks・/actors/・/graph/network の path か、その link の名「メッセージの記録」）がある（上の行）。行き先は hexascope の外（起こす行の設定 HEXASCOPE_CASTLIST_LINKS の値）にだけ書き、本と試験の例は tracker.example のような行き先でない host で書く" >&2
+    echo "NG: 公開する字に、値からの link の行き先（/messages/tasks・/actors/・/graph/network の path か、その link の名「メッセージの記録」）がある（上の行）。行き先は hexascope の外（データソースの frame の links）にだけ書き、本と試験の例は tracker.example のような行き先でない host で書く" >&2
     exit 1
   fi
   if [ "$status" -ne 1 ]; then

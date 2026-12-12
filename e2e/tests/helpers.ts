@@ -3,32 +3,32 @@ import { expect, type Page } from '@playwright/test';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { inflateSync } from 'node:zlib';
 
-/** 試験の castlist（playwright.config.ts が起こす）。見本の行を置く時に、直に送る（hexascope は書く道を持たない）。 */
-export const CASTLIST = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_CASTLIST_PORT}`;
+/** 既定のデータソース（どの hexascope でも、HEXASCOPE_SOURCES の初め）の名。使用量の見本（e2e/frame-stub.mjs の道 /records）。 */
+export const RECORDS = 'records';
 
-/** 見本の行を読める hexascope（baseURL と同じ）。 */
+/** 見本の行を読める hexascope（baseURL と同じ。データソースは records の 1 つ）。 */
 export const HEXASCOPE = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_PORT}`;
 
-/** castlist に届かない hexascope（だれも待ち受けていない port に向けて起こした物）。 */
+/** データソースに届かない hexascope（だれも待ち受けていない port に向けて起こした物）。 */
 export const DOWN = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOWN_PORT}`;
 
-/** agent type の解説の JSON の URL を設定した hexascope（castlist は上と同じ。playwright.config.ts の 5 つ目）。 */
+/**
+ * agent type の解説の JSON の URL を設定した hexascope（playwright.config.ts の 5 つ目）。既定のデータソースは、列の用語の項・
+ * 値からの link・解説の結びを frame が持つ見本（frame-stub.mjs の道 /records-configured。行は上と同じ）。
+ */
 export const WITH_DOCS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_PORT}`;
 
 /** roster の docs の代わり（e2e/docs-stub.mjs）。 */
 export const DOCS_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_DOCS_STUB_PORT}`;
 
-/** 外のデータソース（e2e/frame-stub.mjs。名は e2e）を設定した hexascope（castlist は上と同じ。playwright.config.ts の 7 つ目）。 */
+/** データソースを 2 つ（records と、frame-stub.mjs の e2e）設定した hexascope（playwright.config.ts の 6 つ目）。 */
 export const WITH_SOURCES = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_SOURCES_PORT}`;
 
-/** 外のデータソースの代わり（e2e/frame-stub.mjs）。 */
+/** データソースの代わり（e2e/frame-stub.mjs）。 */
 export const FRAME_STUB = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_FRAME_STUB_PORT}`;
 
-/** 外のデータソースを 2 つ（frame-stub.mjs の e2e と tracker）設定した hexascope（castlist は上と同じ。playwright.config.ts の 8 つ目）。 */
+/** データソースを 3 つ（records と、frame-stub.mjs の e2e と tracker）設定した hexascope（playwright.config.ts の 7 つ目）。 */
 export const WITH_JOINS = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_JOINS_PORT}`;
-
-/** castlist を外のデータソースとして読む hexascope（castlist の frame の口に中継する。組み込みの翻訳を通らない。playwright.config.ts の 9 つ目）。 */
-export const EXTERNAL = `http://127.0.0.1:${process.env.HEXASCOPE_E2E_EXTERNAL_PORT}`;
 
 /**
  * frame-stub.mjs の tracker の表が述べる結び（tracker の課題の見積もりの表と、e2e の usage の表を、課題で結ぶ。課題の表の
@@ -49,7 +49,7 @@ export const JOINED = {
   unmatched: '1/0,0.25/4',
 };
 
-/** 外のデータソース（frame-stub.mjs）の frame を、画面が数えた時の数と、手がかりの初めの割り当て（散布図）。 */
+/** 使用量でない形のデータソース（frame-stub.mjs の e2e）の frame を、画面が数えた時の数と、手がかりの初めの割り当て（散布図）。 */
 export const STUB = {
   name: 'e2e',
   /** 5 行・4 点（同じ 1 時間の枠・同じ repo の初めの 2 行が、1 点にまとまる）。 */
@@ -58,8 +58,8 @@ export const STUB = {
 };
 
 /**
- * 見本の行（tests/seed.setup.ts が置く）を、画面が数えた時の数。
- * 置くのは 8 行: 直近の 6 行（うち 2 行は、同じセッション・同じ 10 分の枠・同じモデル・同じ agent type で、1 点にまとまる）と、
+ * 見本の行（frame-stub.mjs の records の使用量の表。stub が、起きた時の「今」から作る）を、画面が数えた時の数。
+ * 在るのは 8 行: 直近の 6 行（うち 2 行は、同じセッション・同じ 10 分の枠・同じモデル・同じ agent type で、1 点にまとまる）と、
  * 10 日前の 1 行と、40 日前の 1 行。
  */
 export const SAMPLE = {

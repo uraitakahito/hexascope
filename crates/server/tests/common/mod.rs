@@ -1,8 +1,6 @@
-//! 試験の道具: castlist の代わりに、決めた答えを返す偽の server を process の中に立て、hexascope の Router を直に呼ぶ。
+//! 試験の道具: データソースの代わりに、決めた答えを返す偽の server を process の中に立て、hexascope の Router を直に呼ぶ。
 // 試験ごとに使う物が違う。
 #![allow(dead_code)]
-
-pub mod castlist;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -26,7 +24,7 @@ use tower::ServiceExt;
 #[derive(Clone, Debug)]
 pub struct Seen {
     pub method: String,
-    /// path と引数（`/api/usage?from=…`）。
+    /// path と引数（`/frames/ci?from=…`）。
     pub uri: String,
     pub headers: HeaderMap,
 }
@@ -48,7 +46,7 @@ impl Seen {
     }
 }
 
-/// 偽の castlist。127.0.0.1 の空いた port で待ち、受けた要求を残す。落とすと止まる。
+/// 偽の server。127.0.0.1 の空いた port で待ち、受けた要求を残す。落とすと止まる。
 pub struct Fake {
     pub addr: SocketAddr,
     seen: Arc<Mutex<Vec<Seen>>>,
@@ -91,15 +89,6 @@ impl Fake {
     pub fn seen(&self) -> Vec<Seen> {
         self.seen.lock().unwrap().clone()
     }
-
-    /// この偽の castlist に聞く hexascope の Router。
-    pub fn app(&self) -> Router {
-        hexascope::app(&settings(&self.url()))
-    }
-
-    pub fn app_with(&self, config: hexascope::Config) -> Router {
-        hexascope::app_with(&settings(&self.url()), config)
-    }
 }
 
 /// だれも待っていない所（`127.0.0.1:1`）。
@@ -139,25 +128,52 @@ pub fn json(status: StatusCode, body: &str) -> Response {
         .into_response()
 }
 
-pub fn settings(castlist: &str) -> Settings {
-    Settings {
-        listen: "127.0.0.1:0".to_owned(),
-        castlist: Some(castlist.to_owned()),
-        agent_docs: None,
-        castlist_glossary: None,
-        castlist_links: Vec::new(),
-        sources: Vec::new(),
-        aliases: Vec::new(),
-    }
+/// つながない所を聞く先にした、データソース 1 つ（名 [`SPARE`]）の設定の字。データソースを読まない道の試験が使う。
+pub const SPARE: &str = "spare";
+
+/// 環境変数 `HEXASCOPE_SOURCES` の字から読んだ設定（ほかは既定）。
+pub fn settings(sources: &str) -> Settings {
+    Settings::read(|name| (name == "HEXASCOPE_SOURCES").then(|| sources.to_owned())).unwrap()
 }
 
-/// castlist を呼ばない道（守りの層・入口・`/healthz`）の試験の Router。聞く先は書くだけで、つながない。
+/// データソースを読まない道（守りの層・入口・`/healthz`）の試験の Router。聞く先は書くだけで、つながない。
 pub fn app() -> Router {
     app_with(hexascope::Config::default())
 }
 
 pub fn app_with(config: hexascope::Config) -> Router {
-    hexascope::app_with(&settings("http://127.0.0.1:9"), config)
+    hexascope::app_with(&settings(&format!("{SPARE}=http://127.0.0.1:9")), config)
+}
+
+/// いちばん小さい frame（本の「データソースを作る」の例。名は [`NAME`]）。
+pub const MINIMAL: &str = include_str!("../../../../docs/src/protocol/example-minimal.json");
+
+/// [`MINIMAL`] の `source.name`。
+pub const NAME: &str = "ci-runs";
+
+/// [`echo`] の偽のデータソースの道。
+pub const FRAMES: &str = "/frames/ci";
+
+/// 問いの `from`・`to` を書き込んだ [`MINIMAL`] を、`delay` 待ってから返す偽のデータソース（道は [`FRAMES`]）。
+pub async fn echo(delay: Duration) -> Fake {
+    let routes = Router::new().route(
+        FRAMES,
+        axum::routing::get(
+            move |Query(query): Query<HashMap<String, String>>| async move {
+                tokio::time::sleep(delay).await;
+                let body = MINIMAL
+                    .replace("2026-12-01T00:00:00.000Z", &query["from"])
+                    .replace("2026-12-08T00:00:00.000Z", &query["to"]);
+                json(StatusCode::OK, &body)
+            },
+        ),
+    );
+    Fake::start(routes).await
+}
+
+/// 偽のデータソース 1 つ（道 [`FRAMES`]）を、名 [`NAME`] で書いた `HEXASCOPE_SOURCES` の字。
+pub fn listed(fake: &Fake) -> String {
+    format!("{NAME}={}{FRAMES}", fake.url())
 }
 
 pub async fn send(router: &Router, request: Request) -> (StatusCode, HeaderMap, String) {

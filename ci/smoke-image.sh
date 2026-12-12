@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # image が、空の image の中で起き、/healthz に答え（埋め込んだ画面が build した物で）、外の Host と browser からの書き込みを断り、
-# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、castlist に名で届いて /api/frame が castlist の API を通して動き、
-# castlist を止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
-# 呼ぶ先は、出した版の castlist の image（ghcr.io の物を digest で取る。ci/upstream.env）を、同じ network に起こす。
+# 入口の HTML が CSP の決まりどおりに出て、画面の wasm が本物で、画面と一緒に配る物の許しの文が /licenses/ で読めて、/api/config が設定を返し、
+# データソースに届いて /api/frame がその frame を中継し、データソースを止めると 502 を返し、止める合図で自分から終わり、起こし直しても答えるかを見る。
+# データソースは、ブラウザの試験と同じ偽の物（e2e/frame-stub.mjs。Node で動く）を、この機械（container の外）に起こす。
+# container からは、名 host.docker.internal（docker の host-gateway）で届く。
 # 使い方: ci/smoke-image.sh <image>
-# container の名は smoke-hexascope で始める（hexascope・castlist の設定の守りの match（--name hexascope など）に当てないため）。
-# 手元で流す時は、名と port を SMOKE_NAME・SMOKE_PORT で替えられる（既定は smoke-hexascope と 18814。
-# 動いている pagetray・castlist・callboard・hexascope の port（8801〜8804）とは別の port にする）。
+# container の名は smoke-hexascope で始める（動いている hexascope の設定の守りの match（--name hexascope など）に当てないため）。
+# 手元で流す時は、名と port を SMOKE_NAME・SMOKE_PORT・SMOKE_SOURCE_PORT で替えられる（既定は smoke-hexascope と 18814・18815。
+# 動いているサービスの port（8801〜8804）とは別の port にする）。
 set -euo pipefail
 
 usage='使い方: ci/smoke-image.sh <image>'
@@ -20,16 +21,11 @@ port=${SMOKE_PORT:-18814}
 url=http://127.0.0.1:$port
 tmp=${RUNNER_TEMP:-/tmp}
 here=$(cd "$(dirname "$0")" && pwd)
-# 呼ぶ先（出した版の image と版。ci/upstream.env）。版は、定義を取った tag（ci/gen.sh）と同じにする（下で突き合わせる）。
-# upstream.env は shellcheck に渡す file（ci/*.sh）の外なので、中を追わせない。
-# shellcheck disable=SC1091
-. "$here/upstream.env"
-# 定義を取った版と、ここで起こす image の版がずれていないか（片方だけ上げると、古い image を相手に通ってしまう）。
-tag=$(sed -n 's/^CASTLIST_TAG=v\(.*\)$/\1/p' "$here/gen.sh")
-if [ "$tag" != "$CASTLIST_VERSION" ]; then
-  echo "NG: ci/gen.sh の CASTLIST_TAG（v${tag}）と、ci/upstream.env の版（${CASTLIST_VERSION}）が違う" >&2
-  exit 1
-fi
+# 偽のデータソース（e2e/frame-stub.mjs）の port・設定に書く名・道。
+source_port=${SMOKE_SOURCE_PORT:-18815}
+source_name=records
+source_path=/records
+stub_pid=
 
 ng() {
   echo "NG: $*" >&2
@@ -42,21 +38,33 @@ up() {
   done
   return 1
 }
-# 後片付け: container と network を消す（落ちた時は、消す前に log を出す）。
+# 偽のデータソースを止める（起こした pid だけ）。
+stop_stub() {
+  if [ -n "$stub_pid" ]; then
+    kill "$stub_pid" 2>/dev/null || true
+    wait "$stub_pid" 2>/dev/null || true
+    stub_pid=
+  fi
+}
+# 後片付け: container を消し、偽のデータソースを止める（落ちた時は、消す前に log を出す）。
 cleanup() {
-  for c in "$name" "$name-castlist"; do
-    if docker inspect "$c" >/dev/null 2>&1; then docker logs "$c" || true; fi
-    docker rm -f -v "$c" >/dev/null 2>&1 || true
-  done
-  docker network rm "$name-net" >/dev/null 2>&1 || true
+  if docker inspect "$name" >/dev/null 2>&1; then docker logs "$name" || true; fi
+  docker rm -f -v "$name" >/dev/null 2>&1 || true
+  stop_stub
 }
 trap cleanup EXIT
 
-# 同じ network の container は、名で引ける。castlist は host に出さない（hexascope だけが聞く）。
-docker network create "$name-net" >/dev/null
-docker run -d --name "$name-castlist" --network "$name-net" "$CASTLIST_IMAGE"
-docker run -d --name "$name" --network "$name-net" -p "127.0.0.1:$port:8080" \
-  -e "HEXASCOPE_CASTLIST_URL=http://$name-castlist:8080" \
+# 偽のデータソースを起こす。container から届くよう、どの口でも待ち受ける（この試しの間だけ。返すのは作り物の見本だけ）。
+FRAME_STUB_LISTEN="0.0.0.0:$source_port" node "$here/../e2e/frame-stub.mjs" >"$tmp/frame-stub.log" 2>&1 &
+stub_pid=$!
+for _ in $(seq 1 40); do
+  if curl -fsS -o /dev/null "http://127.0.0.1:$source_port$source_path"; then break; fi
+  kill -0 "$stub_pid" 2>/dev/null || ng "偽のデータソースが起きなかった: $(cat "$tmp/frame-stub.log")"
+  sleep 0.25
+done
+# データソースは、設定で渡す（hexascope は、設定が無ければ起きない）。host.docker.internal は、container から見たこの機械。
+docker run -d --name "$name" --add-host host.docker.internal:host-gateway -p "127.0.0.1:$port:8080" \
+  -e "HEXASCOPE_SOURCES=$source_name=http://host.docker.internal:$source_port$source_path" \
   "$image"
 up | tee "$tmp/healthz.json"
 jq -e '.status == "ok" and (.version | length > 0) and (.now | length > 0)' "$tmp/healthz.json" >/dev/null
@@ -68,7 +76,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 test "$(code -H 'Host: evil.example' "$url/healthz")" = 403
 test "$(code -X POST -H 'Origin: https://evil.example' --data '{}' "$url/")" = 403
 test "$(code -X POST --data '{}' "$url/")" = 405
-# 断る答えは、castlist・pagetray・callboard の誤りと同じ restJson1 の形（header に型の名・本文は JSON の message）。
+# 断る答えは、restJson1 の形（header に型の名・本文は JSON の message）。
 for header in 'Host: evil.example' 'Origin: https://evil.example'; do
   curl -s -D "$tmp/forbidden-head.txt" -o "$tmp/forbidden.json" -X POST -H "$header" --data '{}' "$url/"
   tr -d '\r' <"$tmp/forbidden-head.txt" | grep -qix 'x-amzn-errortype: forbidden'
@@ -124,23 +132,25 @@ tr -d '\r' <"$tmp/config-head.txt" | grep -qix 'content-type: application/json' 
 jq -e '. == {"agentDocs": null}' "$tmp/config.json" >/dev/null || ng "/api/config が agentDocs（null）だけの形でない: $(cat "$tmp/config.json")"
 grep -qF 'href="licenses/hexascope-web.third-party.txt"' "$tmp/index.html" || ng "入口が許しの文の一覧を指していない"
 
-# castlist を読む道（/api/frame）: castlist に container の名で届き、Host: 127.0.0.1 で聞けている（castlist は、ほかの Host を断る）。
-# 直近 1 日の窓。空の台帳なので、行は 0 でよい。時刻の作り方は、GNU の date と BSD の date の両方で通る形にする。
+# データソースの一覧（/api/sources）: 設定に書いた名が 1 つで、それが既定。
+curl -fsS -o "$tmp/sources.json" "$url/api/sources"
+jq -e --arg name "$source_name" '.default == $name and ([.sources[].name] == [$name])' "$tmp/sources.json" >/dev/null ||
+  ng "/api/sources が、設定の名 1 つと既定の名の形でない: $(cat "$tmp/sources.json")"
+
+# データソースを読む道（/api/frame）: source を書かない問いは、既定のデータソースへ中継する。container の外のデータソースに届く。
+# 直近 1 日の窓。時刻の作り方は、GNU の date と BSD の date の両方で通る形にする。
 to=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 from=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-1d +%Y-%m-%dT%H:%M:%SZ)
 frame="$url/api/frame?from=$from&to=$to"
-# castlist が起きるまで、少し待つ（それまでは 502）。
-status=000
-for _ in $(seq 1 40); do
-  status=$(curl -s -D "$tmp/frame-head.txt" -o "$tmp/frame.json" -w '%{http_code}' "$frame")
-  if [ "$status" = 200 ]; then break; fi
-  sleep 0.5
-done
-test "$status" = 200 || ng "/api/frame が $status を返した（castlist に届いていない）: $(cat "$tmp/frame.json")"
+status=$(curl -s -D "$tmp/frame-head.txt" -o "$tmp/frame.json" -w '%{http_code}' "$frame")
+test "$status" = 200 || ng "/api/frame が $status を返した（データソースに届いていない）: $(cat "$tmp/frame.json")"
 tr -d '\r' <"$tmp/frame-head.txt" | grep -qix 'content-type: application/json'
 tr -d '\r' <"$tmp/frame-head.txt" | grep -qix 'cache-control: no-store'
-jq -e '.protocol == "hexascope/1" and .truncated == false and (.asOf | length > 0) and (.values | type == "array") and (.fields | type == "array")' "$tmp/frame.json" >/dev/null
-# 引数の誤りは 400（castlist には聞かない）。
+jq -e '.protocol == "hexascope/1" and .truncated == false and (.asOf | length > 0) and (.values | type == "array") and (.fields | length > 0)' "$tmp/frame.json" >/dev/null
+# 名を書いた問いも、同じデータソースへ届く。一覧に無い名は 404（データソースには聞かない）。
+test "$(code "$frame&source=$source_name")" = 200
+test "$(code "$frame&source=nope")" = 404
+# 引数の誤りは 400（データソースには聞かない）。
 test "$(code "$url/api/frame")" = 400
 
 # 止める合図（SIGTERM）で、自分から終わるか（PID 1 は受け口が無いと合図を無視し、docker が 10 秒後に SIGKILL で落とす:
@@ -150,15 +160,15 @@ test "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0
 docker start "$name"
 up | tee "$tmp/healthz.json"
 jq -e '.status == "ok" and .web == "built"' "$tmp/healthz.json" >/dev/null
-# 起きた時の行に、版と聞く先が出る（grep -q に pipe でつながない: grep が先に終わると、書く側が SIGPIPE で落ちる）。
+# 起きた時の行に、版・待ち受ける所・データソースの名・既定の名が出る（grep -q に pipe でつながない: grep が先に終わると、書く側が SIGPIPE で落ちる）。
 logs=$(mktemp)
 docker logs "$name" >"$logs" 2>&1
-grep -q "hexascope .* listen=0.0.0.0:8080 castlist=http://$name-castlist:8080" "$logs"
+grep -q "hexascope .* listen=0.0.0.0:8080 agent_docs=- sources=$source_name default=$source_name" "$logs"
 grep -q 'signal SIGTERM' "$logs"
 rm -f "$logs"
 
-# castlist を止めても、hexascope は生きていると答え、入口は出る。castlist を読む道は 502（restJson1 の形の BadGateway）。
-docker stop "$name-castlist" >/dev/null
+# データソースを止めても、hexascope は生きていると答え、入口は出る。データソースを読む道は 502（restJson1 の形の BadGateway）。
+stop_stub
 curl -fsS "$url/healthz" >/dev/null
 curl -fsS -o /dev/null "$url/"
 test "$(curl -s -D "$tmp/frame-head.txt" -o "$tmp/frame.json" -w '%{http_code}' --max-time 25 "$frame")" = 502

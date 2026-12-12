@@ -46,7 +46,7 @@ RUN cargo fetch --locked && mkdir /licenses \
 FROM scratch
 COPY --from=build /src/target/release/hexascope-server /hexascope-server
 COPY --from=build /licenses /licenses
-# 聞く先（HEXASCOPE_CASTLIST_URL）は、動かす時に渡す（docs/src/run.md）。
+# データソース（HEXASCOPE_SOURCES）は、動かす時に渡す（docs/src/run.md）。
 ENV HEXASCOPE_LISTEN=0.0.0.0:8080
 EXPOSE 8080
 ENTRYPOINT ["/hexascope-server"]

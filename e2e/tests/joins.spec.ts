@@ -1,11 +1,11 @@
-// 結びの点の種類（docs/src/ui.md の「点の種類」）。castlist だけの hexascope（baseURL）でも、castlist の使用量の表が出来事の表
-// との結び usage-events を述べるので、段が出る（相手の castlist は出した版の castlist-server。出来事は、見本のセッションを置いた時に
-// castlist が残す物）。ほかの相手は、外のデータソースを 2 つ（e2e/frame-stub.mjs の e2e と tracker）設定した
-// hexascope（playwright.config.ts の 8 つ目）。tracker の既定の表（課題の見積もり）が、自分の表と e2e の usage の表（課題を
+// 結びの点の種類（docs/src/ui.md の「点の種類」）。データソースが既定の records だけの hexascope（baseURL）でも、records の使用量の
+// 表が出来事の表との結び usage-events を述べるので、段が出る（見本の出来事は e2e/frame-stub.mjs）。ほかの相手は、records に続けて
+// データソースを 2 つ（frame-stub.mjs の e2e と tracker）設定した
+// hexascope（playwright.config.ts の 7 つ目）。tracker の既定の表（課題の見積もり）が、自分の表と e2e の usage の表（課題を
 // 持つ使用量）の結び issue-cost を述べる（データソースをまたぐ結び）。点の種類の button と右の盤の字は canvas の中なので、画面が
 // data-kinds-at に書く中心を押し、data- の欄で確かめる。
 import { expect, test, type Page } from '@playwright/test';
-import { HEXASCOPE, JOINED, SAMPLE, WITH_JOINS, body, collectProblems, expectCounts, expectSlots, openReady } from './helpers';
+import { HEXASCOPE, JOINED, RECORDS, SAMPLE, WITH_JOINS, body, collectProblems, expectCounts, expectSlots, openReady } from './helpers';
 
 /** 点の種類の段の `k` 番目の button の中心（`data-kinds-at`。0 は「データソースのまま」）。 */
 async function kindAt(page: Page, k: number): Promise<{ x: number; y: number }> {
@@ -15,7 +15,7 @@ async function kindAt(page: Page, k: number): Promise<{ x: number; y: number }> 
   return { x, y };
 }
 
-/** `/api/frame` の問いで、データソース `source`（castlist は無い）の表 `table`（既定の表は無い）の物か。 */
+/** `/api/frame` の問いで、データソース `source`（既定のデータソースは無い）の表 `table`（既定の表は無い）の物か。 */
 const frameOf = (source: string | null, table: string | null) => (r: { url(): string }) => {
   const url = new URL(r.url());
   return url.pathname === '/api/frame' && url.searchParams.get('source') === source && url.searchParams.get('table') === table;
@@ -25,7 +25,7 @@ test('結びを述べるデータソースなら点の種類の段を出し、�
   const problems = collectProblems(page);
   await openReady(page, `${WITH_JOINS}/#source=tracker&view=space`);
   await expect(body(page)).toHaveAttribute('data-source', 'tracker');
-  await expect(body(page)).toHaveAttribute('data-sources', 'castlist,e2e,tracker');
+  await expect(body(page)).toHaveAttribute('data-sources', `${RECORDS},e2e,tracker`);
   await expect(body(page)).toHaveAttribute('data-kind', 'source');
   await expect(body(page)).toHaveAttribute('data-joined', '');
   await expect(body(page)).toHaveAttribute('data-kinds', JOINED.id);
@@ -67,7 +67,7 @@ test('結びを述べるデータソースなら点の種類の段を出し、�
   await expect(body(page)).toHaveAttribute('data-kind', 'source');
   await expect(body(page)).toHaveAttribute('data-joined', '');
   await expectCounts(page, JOINED.source);
-  await expect(body(page)).toHaveAttribute('data-sources', 'castlist,e2e,tracker');
+  await expect(body(page)).toHaveAttribute('data-sources', `${RECORDS},e2e,tracker`);
   await expect(body(page)).toHaveAttribute('data-unmatched', '');
   await expect(body(page)).toHaveAttribute('data-raw-rows', '');
   // データソースのままに戻すと、URL の # も戻る（書く並びの字）。
@@ -102,27 +102,27 @@ test('#points=<結びの id> で開くと、データソースの既定の表か
   expect(problems).toEqual([]);
 });
 
-test('#points= の結びがどのデータソースにも無ければ、データソースのまま（castlist）で開き、data-join-failure は missing', async ({ page }) => {
+test('#points= の結びがどのデータソースにも無ければ、データソースのまま（既定のデータソース）で開き、data-join-failure は missing', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${WITH_JOINS}/#points=nope`);
   await expect(body(page)).toHaveAttribute('data-kind', 'source');
   await expect(body(page)).toHaveAttribute('data-joined', '');
   await expect(body(page)).toHaveAttribute('data-join-failure', 'missing');
-  await expect(body(page)).toHaveAttribute('data-source', 'castlist');
+  await expect(body(page)).toHaveAttribute('data-source', RECORDS);
   await expectCounts(page, SAMPLE.month);
   expect(problems).toEqual([]);
 });
 
-test('castlist だけでも、点の種類に「セッションごとの使用量と出来事の数」が出て、選ぶと使用量と出来事の表を読んでセッションで結ぶ', async ({ page }) => {
+test('既定のデータソースだけでも、点の種類に「セッションごとの使用量と出来事の数」が出て、選ぶと使用量と出来事の表を読んでセッションで結ぶ', async ({ page }) => {
   const problems = collectProblems(page);
   await openReady(page, `${HEXASCOPE}/`);
   await expect(body(page)).toHaveAttribute('data-sources', '');
   await expect(body(page)).toHaveAttribute('data-kind', 'source');
-  // 仕事の表との結び usage-work（castlist 3.1.0 から）も並ぶ。段の 1 つ目の結びが usage-events。
+  // 仕事の表との結び usage-work も並ぶ。段の 1 つ目の結びが usage-events。
   await expect(body(page)).toHaveAttribute('data-kinds', 'usage-events,usage-work');
   await expectCounts(page, SAMPLE.month);
 
-  // castlist には source を付けず、表の名（usage・events）を付けて読む。
+  // 結びは表のデータソースを records と述べるが、既定のデータソースなので、source を付けず、表の名（usage・events）を付けて読む。
   const usage = page.waitForResponse(frameOf(null, 'usage'));
   const events = page.waitForResponse(frameOf(null, 'events'));
   const join = await kindAt(page, 1);
@@ -135,6 +135,6 @@ test('castlist だけでも、点の種類に「セッションごとの使用�
   // 点は、31 日の内に使用量の在るセッション（se.1・tpm.1・other.1）ごと。結べなかった物は 2 つの表の分。
   await expect(body(page)).toHaveAttribute('data-points', '3');
   await expect(body(page)).toHaveAttribute('data-unmatched', /^[^,]+\/[^,]+,[^,]+\/[^,]+$/);
-  await test.info().attach('joins-castlist', { body: await page.screenshot(), contentType: 'image/png' });
+  await test.info().attach('joins-default', { body: await page.screenshot(), contentType: 'image/png' });
   expect(problems).toEqual([]);
 });

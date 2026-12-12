@@ -52,6 +52,8 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "DomStringMap", "Location", "History"] }
 
 [dev-dependencies]
+# 試験の見本の frame の作り手（芯の feature `sample`）。試験だけが使い、本番の build（wasm）には入らない。
+hexascope-core = { path = "../core", features = ["sample"] }
 # 訳の file を読んで、鍵と変数の名を拾う（tests/locales.rs。fluent-bundle が使う物と同じ版）。
 fluent-syntax = "0.12"
 

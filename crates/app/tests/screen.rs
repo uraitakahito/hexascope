@@ -13,13 +13,20 @@ use std::sync::{Arc, Mutex};
 
 use hexascope_app::{
     Aligns, App, Docs, Failure, Lang, Listed, Listing, Period, REFRESH_MS, Renderer, Request,
-    Scene, Screen, Slots, SpaceSlots, Spacings, Status, usage,
+    Scene, Screen, Slots, SpaceSlots, Spacings, Status,
 };
 use hexascope_core::frame::{JoinTable, Joined, Link, Require, Text};
 use hexascope_core::{
-    Answer, Events, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, Window, events_frame, project,
-    usage_frame,
+    Answer, Events, Eye, Frame, Matrix, ORIGIN, Rect, Spacing, Span, View, Window, events_frame,
+    project, usage_frame,
 };
+
+/// 試験の道具: 行の無い見本の使用量の frame の写し（欄の id と刻み方を読む試験の列）。
+fn usage() -> &'static View {
+    static USAGE: std::sync::LazyLock<View> =
+        std::sync::LazyLock::new(|| View::from_frame(&usage_frame(&Answer::default(), None)));
+    &USAGE
+}
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;
@@ -179,9 +186,10 @@ fn press(harness: &mut Harness<'_, App>, label: &str) {
     harness.run();
 }
 
-const READING: &str = "castlist の行を読んでいます…";
-const NO_ROWS: &str = "この期間に、使用量の行は有りません。";
-const UNREACHABLE: &str = "castlist に届きません";
+/// 既定のデータソースの名をまだ知らない間（一覧も初めの答えも届く前）の、読んでいる字と届かない時の題。
+const READING: &str = "既定のデータソース の行を読んでいます…";
+const NO_ROWS: &str = "この期間に、行は有りません。";
+const UNREACHABLE: &str = "既定のデータソース に届きません";
 const RELOAD: &str = "読み直す";
 const RETRY: &str = "もう 1 度";
 
@@ -225,7 +233,8 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             size: "outputTokens".to_owned(),
             z: "".to_owned(),
             x_scale: "",
-            y_scale: "log",
+            // 列をまだ知らないので、刻み方は出さない（初めの答えが届いてから）。
+            y_scale: "",
             z_scale: "",
             bands: String::new(),
             scatter_bands: String::new(),
@@ -252,7 +261,8 @@ fn 初めは_読んでいる字を出し_期間は_31_日_割り当ては既定(
             as_of: String::new(),
             lang: "ja",
             docs: "off",
-            source: "castlist".to_owned(),
+            // 既定のデータソースの名は、一覧か初めの答えが届くまで知らない。
+            source: String::new(),
             sources: String::new(),
             sources_at: String::new(),
             kind: "source",
@@ -301,17 +311,8 @@ fn 期間の_1_時間と_1_日は_今から_1_時間と_1_日を遡って読む(
 fn 初めの状態を渡すと_その期間で読み_その割り当てで出す() {
     let mut app = App::starting("#days=7&x=model&y=cost&color=role&size=apiRequestCount");
     assert_eq!(app.period(), Period::Week);
-    assert_eq!(
-        app.slots(),
-        Slots {
-            x: "model".into(),
-            y: "cost".into(),
-            color: "role".into(),
-            size: "apiRequestCount".into(),
-            spacing: Spacings::default(),
-            align: Aligns::default(),
-        }
-    );
+    // 列をまだ知らないので、欄の引数は初めの答えが届くまで当てない（既定の割り当てのまま）。
+    assert_eq!(app.slots(), Slots::default());
     // まだ何も読んでいない。初めに読むのは、渡した期間（今から 7 日遡る）。
     assert!(!app.loading());
     assert_eq!(
@@ -323,19 +324,20 @@ fn 初めの状態を渡すと_その期間で読み_その割り当てで出す
             table: None,
         })
     );
-    let status = app.status();
-    assert_eq!(status.state, "loading");
-    assert_eq!(
-        (
-            status.x.as_str(),
-            status.y.as_str(),
-            status.color.as_str(),
-            status.size.as_str()
-        ),
-        ("model", "cost", "role", "apiRequestCount")
-    );
+    assert_eq!(app.status().state, "loading");
     // 読めたら、渡した割り当ての図（軸の名と凡例の題）を出す。
     app.loaded(&answer(sample()));
+    assert_eq!(
+        app.slots(),
+        Slots {
+            x: "model".into(),
+            y: "cost".into(),
+            color: "role".into(),
+            size: "apiRequestCount".into(),
+            spacing: Spacings::default(),
+            align: Aligns::default(),
+        }
+    );
     let harness = harness(app);
     for label in [
         "横: モデル",
@@ -576,18 +578,19 @@ fn 帯と題は_読めなかった訳ごと_castlist_の名は_castlist_に聞�
             "読めません（サーバーの答えを読めません）。出しているのは、2026-11-28 12:34 UTC に読めた行です。",
         ),
     ] {
-        assert_eq!(why.title(), title, "{why:?}");
+        assert_eq!(why.title_for("castlist"), title, "{why:?}");
         // 前に読めた行が在る時: 帯。
         let mut with_rows = loaded(answer(sample()));
         assert!(with_rows.state_mut().poll(NOW + REFRESH_MS).is_some());
         with_rows.state_mut().failed(why);
         with_rows.run();
         assert!(shown(&with_rows, line), "{why:?}");
-        // 初めて開いた時: 題。
+        // 初めて開いた時: 題（既定のデータソースの名をまだ知らないので、一般の語で言う）。
         let mut app = App::new();
         assert!(app.poll(NOW).is_some());
         app.failed(why);
-        assert!(shown(&harness(app), title), "{why:?}");
+        let title = why.title_for("既定のデータソース");
+        assert!(shown(&harness(app), &title), "{why:?}");
     }
 }
 
@@ -1105,11 +1108,13 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
         !opened.state().status().origin.is_empty(),
         "空間では原点の印を書く"
     );
-    // 初めの状態で空間を開く（まだ読んでいない）。x などは空間の割り当てに効く。
+    // 初めの状態で空間を開く。x などは空間の割り当てに効く（列を知ってから、初めの答えが届いた時に当てる）。
     let mut app = App::starting("#view=space&x=role&z=apiRequestCount");
     assert_eq!(app.screen(), Screen::Space);
     assert_eq!(app.slots(), Slots::default());
     assert!(app.poll(NOW).is_some());
+    assert_eq!(app.status().state, "loading");
+    app.loaded(&answer(sample()));
     let status = app.status();
     assert_eq!(
         (
@@ -1123,7 +1128,7 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             status.renderer
         ),
         (
-            "loading",
+            "ready",
             "space",
             "role",
             "role",
@@ -1133,7 +1138,6 @@ fn 空間の今の状態の印_画面と_z_と描き手は空間の時だけ() {
             "painter"
         )
     );
-    app.loaded(&answer(sample()));
     let harness = harness(app);
     for label in ["X: 役割", "Y: 役割", "Z: リクエスト数"] {
         assert!(shown(&harness, label), "{label}");
@@ -3992,13 +3996,93 @@ fn 入口の_source_はデータソースの一覧が届くまで読まず_在�
     assert_eq!(app.poll(NOW), None);
     app.sources_failed();
     assert_eq!(app.poll(NOW + 1000).expect("castlist で読む").source, None);
+    // 既定のデータソースの名は、まだ知らない（初めの答えが届くと、その frame の名）。
+    assert_eq!(app.status().source, "");
+    app.loaded(&answer(sample()));
     assert_eq!(app.status().source, "castlist");
 
-    // castlist の名・名の無い source は、一覧を待たずに castlist で読む。
-    for hash in ["#source=castlist", "#source="] {
-        let mut app = App::starting(hash);
-        assert_eq!(app.poll(NOW).expect("すぐ読む").source, None, "{hash}");
-    }
+    // 名の無い source は、一覧を待たずに既定のデータソースで読む。
+    let mut app = App::starting("#source=");
+    assert_eq!(app.poll(NOW).expect("すぐ読む").source, None);
+}
+
+#[test]
+fn source_が既定のデータソースの名なら_一覧を待ってから_source_を付けずに読み_帯は出さない() {
+    // 既定の名かは一覧で知るので、一覧が届くまで読まない。届いたら、名の無い時と同じ（`source` を付けない）。
+    let mut app = App::starting("#source=castlist&days=7");
+    assert_eq!(app.poll(NOW), None);
+    app.sources_loaded(two());
+    assert_eq!(app.poll(NOW + 1000).expect("既定で読む").source, None);
+    assert_eq!(app.status().source, "castlist");
+    app.loaded(&answer(sample()));
+    let opened = harness(app);
+    assert!(opened.query_by_label_contains("#source").is_none());
+    // URL には、既定のデータソースの名を書かない（名の無い時と同じ）。
+    assert_eq!(url(&opened), "#days=7");
+
+    // 既定のデータソースが並びの初めでない時も、`default` の名なら同じ。初めの名は、選んだデータソースとして読む。
+    let listing = || Listing {
+        sources: two().into_iter().map(Listed::from).collect(),
+        default: Some(STUB.to_owned()),
+        aliases: Vec::new(),
+    };
+    let mut app = App::starting("#source=e2e");
+    app.listing_loaded(listing());
+    assert_eq!(app.poll(NOW).expect("既定で読む").source, None);
+    assert_eq!(app.status().source, STUB);
+    let mut app = App::starting("#source=castlist");
+    app.listing_loaded(listing());
+    let request = app.poll(NOW).expect("選んだデータソースで読む");
+    assert_eq!(request.source.as_deref(), Some("castlist"));
+
+    // 一覧が読めずに既定のデータソースで読んでいた: 一覧が届いて既定の名と分かれば、読み直さずに帯を消す。
+    let mut app = App::starting("#source=castlist");
+    assert!(app.sources_request());
+    app.sources_failed();
+    assert_eq!(app.poll(NOW).expect("既定で読む").source, None);
+    app.loaded(&answer(sample()));
+    let mut late = harness(app);
+    assert!(shown(&late, &unlisted("castlist")));
+    late.state_mut().sources_loaded(two());
+    late.run();
+    assert!(late.query_by_label_contains("#source").is_none());
+    assert_eq!(late.state().status().state, "ready");
+    assert_eq!(late.state().status().source, "castlist");
+}
+
+#[test]
+fn 一覧は書かれた順のまま出し_既定のデータソースは_default_の名_無ければ初めの名() {
+    // 並びは渡した順のまま（castlist を頭に足さない）。
+    let mut app = App::new();
+    app.sources_loaded(vec![STUB.to_owned(), "ci-runs".to_owned()]);
+    assert_eq!(app.status().sources, "e2e,ci-runs");
+    // `default` が無ければ、初めの名が既定のデータソース。
+    assert_eq!(app.status().source, STUB);
+    assert_eq!(app.poll(NOW).expect("既定で読む").source, None);
+
+    // `default` が在れば、その名（並びの初めでなくても）。
+    let listing = || Listing {
+        sources: vec![Listed::from(STUB), Listed::from("ci-runs")],
+        default: Some("ci-runs".to_owned()),
+        aliases: Vec::new(),
+    };
+    let mut app = App::new();
+    app.listing_loaded(listing());
+    assert_eq!(app.status().sources, "e2e,ci-runs");
+    assert_eq!(app.status().source, "ci-runs");
+    assert_eq!(app.poll(NOW).expect("既定で読む").source, None);
+
+    // 一覧に無い #source は、既定のデータソースに落とし、帯に既定の名を出す。
+    let mut app = App::starting("#source=nope");
+    app.listing_loaded(listing());
+    assert_eq!(app.poll(NOW).expect("既定で読む").source, None);
+    let mut json = runs();
+    json["source"]["name"] = json!("ci-runs");
+    app.loaded(&stub_frame(json));
+    assert!(shown(
+        &harness(app),
+        "#source の nope はデータソースの一覧に無いので、既定のデータソース（ci-runs）を出しています。"
+    ));
 }
 
 #[test]
@@ -4051,13 +4135,15 @@ fn 外のデータソースの読み込み中と届かない時と行が無い�
 /// 一覧が読めなかった時の帯の字（`#source` の名を castlist に替えて読んでいる時）。
 fn unlisted(name: &str) -> String {
     format!(
-        "データソースの一覧を読めないので、#source の {name} の代わりに castlist を出しています。読み直すと、一覧も読み直します。"
+        "データソースの一覧を読めないので、#source の {name} の代わりに既定のデータソース（castlist）を出しています。読み直すと、一覧も読み直します。"
     )
 }
 
 /// 一覧に無い名で落とした時の帯の字。
 fn dropped(name: &str) -> String {
-    format!("#source の {name} はデータソースの一覧に無いので、castlist を出しています。")
+    format!(
+        "#source の {name} はデータソースの一覧に無いので、既定のデータソース（castlist）を出しています。"
+    )
 }
 
 #[test]
@@ -4146,6 +4232,7 @@ fn source_の名が一覧に無ければ_castlist_で読み_帯に出し_デー�
 fn source_の名が前の名なら_今の名で読み_url_も今の名にし_帯は出さない() {
     let listing = || Listing {
         sources: two().into_iter().map(Listed::from).collect(),
+        default: Some("castlist".to_owned()),
         aliases: vec![("e2e-old".to_owned(), STUB.to_owned())],
     };
     // 一覧が先に届いた: 初めの問いから今の名。
@@ -4195,6 +4282,7 @@ fn 切り替えの_button_は一覧の題を知れば題を出し_読めた_fram
                 }),
             },
         ],
+        default: Some("castlist".to_owned()),
         aliases: Vec::new(),
     });
     assert!(app.poll(NOW).is_some());

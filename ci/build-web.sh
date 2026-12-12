@@ -31,7 +31,7 @@ sha_for() {
     *) return 1 ;;
   esac
 }
-# つなぎの一時の失敗は、少し待って送り直す（ci/gen.sh と同じ）。
+# つなぎの一時の失敗は、少し待って送り直す。
 CURL_RETRY=(--retry 5 --retry-connrefused --retry-delay 5 --connect-timeout 20)
 
 root=$(cd "$(dirname "$0")/.." && pwd)

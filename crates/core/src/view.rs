@@ -8,11 +8,11 @@ use time::OffsetDateTime;
 
 use crate::dim::{Axis, Kind, Spacing, Unit};
 use crate::frame::{Column, Decimals, Field, FieldType, Frame, Role};
+use crate::points::NO_NAME;
 use crate::points::{self, Merged, MergedColumn};
-use crate::rows::NO_NAME;
 use crate::timeline::{self, Bars, Span};
 
-/// 使用量の frame の列の、log の軸の下の端（列の `floor`。値は [`crate::usage_frame`] の列の記述が持ち、ここは試験と説明のための写し）。
+/// 使用量の frame の列の、log の軸の下の端（列の `floor`。値は frame の列の記述が持ち、ここは試験と説明のための写し）。
 /// 金額（USD）。
 pub const COST_FLOOR: f64 = 0.001;
 
@@ -1108,23 +1108,23 @@ fn written(field: &Field, x: f64) -> String {
     }
 }
 
-/// 試験の道具: 答えを使用量の frame（[`crate::usage_frame`]）にして作る。セッションの id の表が無い答えは、セッションの名を id にする
+/// 試験の道具: 見本の答えを使用量の frame（[`crate::sample::usage_frame`]）にして作る。セッションの id の表が無い答えは、セッションの名を id にする
 /// （行を足しても id が替わらない。名の同じ別のセッションを見る試験は、id の表を自分で書く）。
 #[cfg(test)]
 impl View {
-    pub(crate) fn of_answer(answer: &crate::rows::Answer) -> Self {
+    pub(crate) fn of_answer(answer: &crate::sample::Answer) -> Self {
         let mut answer = answer.clone();
         if answer.session_ids.is_empty() {
             answer.session_ids = answer.sessions.clone();
         }
-        Self::from_frame(&crate::usage_frame(&answer, None))
+        Self::from_frame(&crate::sample::usage_frame(&answer, None))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rows::{Answer, Columns};
+    use crate::sample::{Answer, Columns};
 
     /// 課題の列（link の型を持つ）・整数の名の列・数の列の frame。2 行目の課題は無い値。
     fn linked() -> View {

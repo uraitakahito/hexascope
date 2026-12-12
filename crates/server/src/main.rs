@@ -26,11 +26,24 @@ async fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_CASTLIST_URL・HEXASCOPE_AGENT_DOCS_URL・HEXASCOPE_CASTLIST_GLOSSARY_URL・HEXASCOPE_SOURCES で起きる）";
+const USAGE: &str = "使い方: hexascope-server（環境変数 HEXASCOPE_LISTEN・HEXASCOPE_SOURCES・HEXASCOPE_DEFAULT_SOURCE・HEXASCOPE_AGENT_DOCS_URL で起きる）";
+
+/// 前の版（0.31.0 まで）が読み、今は読まない設定の名。
+const UNREAD: [&str; 3] = [
+    "HEXASCOPE_CASTLIST_URL",
+    "HEXASCOPE_CASTLIST_GLOSSARY_URL",
+    "HEXASCOPE_CASTLIST_LINKS",
+];
 
 /// 起きて、止める合図まで受け続ける。
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Settings::from_env()?;
+    // 前の版が読んだ名が環境に残っていれば、読まないことを 1 行ずつ知らせる（起きるのは止めない）。
+    for name in UNREAD {
+        if std::env::var_os(name).is_some() {
+            eprintln!("{name} は読まない（0.32.0 から。データソースは HEXASCOPE_SOURCES に書く）");
+        }
+    }
     // container の中では PID 1 になる。PID 1 は、受け口を作らないと止める合図を無視する。
     // 合図が来たら新しい問い合わせを断り、走っている物を終えてから閉じる。
     // 受け口は、待ち受ける前に作る。起きた行を見てすぐ合図を送る物（試験など）の合図も、受けてから閉じる（受け口の無い
@@ -46,7 +59,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             )
         })?;
     // 待ち受けた所を出す（port を 0 にして空いた port を取らせた時も、取れた port が読める）。
-    // 外のデータソースは、名を書いた順に出す（無ければ -。聞く先は出さない）。送る Host を替えた物だけ、`名(host=<字>)` と添える。
+    // データソースは、名を書いた順に出す（聞く先は出さない）。送る Host を替えた物だけ、`名(host=<字>)` と添える。
     let sources: Vec<String> = settings
         .sources
         .iter()
@@ -58,29 +71,13 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .collect();
-    // 値からの link は、列の id だけを出す（型の URL は出さない。無ければ -）。
-    let links: Vec<&str> = settings
-        .castlist_links
-        .iter()
-        .map(|(c, _)| c.as_str())
-        .collect();
     tracing::info!(
-        "hexascope {} listen={} castlist={} agent_docs={} castlist_glossary={} castlist_links={} sources={}",
+        "hexascope {} listen={} agent_docs={} sources={} default={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
-        settings.castlist.as_deref().unwrap_or("-"),
         settings.agent_docs.as_deref().unwrap_or("-"),
-        settings.castlist_glossary.as_deref().unwrap_or("-"),
-        if links.is_empty() {
-            "-".to_owned()
-        } else {
-            links.join(",")
-        },
-        if sources.is_empty() {
-            "-".to_owned()
-        } else {
-            sources.join(",")
-        },
+        sources.join(","),
+        settings.default_source,
     );
     axum::serve(listener, hexascope::app(&settings))
         .with_graceful_shutdown(async move {
