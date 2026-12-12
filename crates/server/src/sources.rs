@@ -6,9 +6,10 @@
 //!
 //! 頁を辿る: 答えに `next`（頁の印）があれば、同じ問い（`from`・`to`・`table`）に `next` を付けて続きを聞き、列ごとに継いで 1 つの frame
 //! にして返す（画面は頁を知らなくてよい）。
-//! - 頁ごとに、1 頁目と同じ確かめをする。2 頁目からは、列の記述が 1 頁目と同じかも見る（違えば 502）。題・列・手がかり・`asOf` は 1 頁目の物。
+//! - 頁ごとに、1 頁目と同じ確かめをする。2 頁目からは、列の記述（本文に書かれたままの `fields`。hexascope の知らない型の列も
+//!   含む）と表の名（`table`）が 1 頁目と同じかも見る（違えば 502）。題・列・手がかり・`asOf` は 1 頁目の物。
 //! - 行は解釈しない。頁の本文から列の中身の字を切り出し（写さず、本文を指す）、列ごとに頁の順に流す。`next` の無い 1 頁だけの答えは、
-//!   今までどおり本文をそのまま返す。
+//!   今までどおり本文をそのまま返す（列も切り出さない）。
 //! - 上限に届いたら、頁の境で止め、そこまでの行に切れた印（`truncated`・`truncatedBy`）と、最後に読めた頁の `next` を付けて返す:
 //!   行（[`crate::SOURCE_MAX_ROWS`]）と頁（[`crate::SOURCE_MAX_PAGES`]）は `pages`、継いだ大きさ（[`crate::SOURCE_MAX_JOINED`]。次の頁が
 //!   上限いっぱいでも越えない時だけ読む）は `size`、続きを読む内に来た全体の期限は `time`。期限のほかの訳で続きが読めなければ 502
@@ -21,14 +22,15 @@
 //!   数え、読む内に過ぎれば 502、並ぶ内に過ぎれば 503（読む順は先に並んだ物から空くので、ふつうは読み始めてから 502 になる）。
 //! - 外のデータソースを読むのは、データソースみなで 1 度に 1 つ（castlist の翻訳と同じ形の並びを、外のデータソースみなで 1 つ持つ。castlist の並びとは別。
 //!   [`crate::SOURCE_MAX_WAITING`] を超えた問いは、すぐ 503）。読む順は、頁をみな読み終えるまで握る。読む内に memory に持つ
-//!   外のデータソースの頁と、読んだ frame を、1 つの問いの分に抑えるため。
+//!   外のデータソースの頁と、読んだ frame を、1 つの問いの分に抑えるため。継いだ答えは、送り先が本文を読み終えるまで握るが、
+//!   限りの長さ（[`crate::SOURCE_DRAIN`]）を過ぎれば、本文を誤りで終えて頁を捨て、順を次へ回す（読まない送り先が、外のデータソースへの
+//!   問いをみな止め続けない）。
 //! - 頁 1 つの本文は、読みながら数え、上限（[`crate::SOURCE_MAX_BYTES`]）を越えれば切って 502。
 //! - 200 でない答え（4xx は `errors.source.refused`、ほかは `errors.source.upstream`）・型が `application/json` でない答え・読めない frame・問いと合わない frame（データソースの名・`from`・`to`・問いに
 //!   書いた `table`）は 502。訳は記録（stdout）に 1 行残し、答えにはデータソースの字（誤りの字・聞く先）を出さない。
 use std::collections::VecDeque;
-use std::convert::Infallible;
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -36,7 +38,7 @@ use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use hexascope_core::bridge::TABLES;
-use hexascope_core::frame::{Field, Frame, Text as Title, slug};
+use hexascope_core::frame::{Frame, Text as Title, slug};
 use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper_util::rt::TokioIo;
 use time::OffsetDateTime;
@@ -126,6 +128,7 @@ impl Sources {
                     max_rows: config.source_max_rows,
                     max_pages: config.source_max_pages,
                     max_joined: config.source_max_joined,
+                    drain: config.source_drain,
                     title: Mutex::new(Title::default()),
                 })
                 .collect(),
@@ -156,6 +159,8 @@ struct Upstream {
     max_rows: usize,
     max_pages: usize,
     max_joined: usize,
+    /// 継いだ答えの本文を、送り先が読み終えるまで待つ長さ。
+    drain: Duration,
     /// 最後に読めた frame の題（読めていなければ空）。
     title: Mutex<Title>,
 }
@@ -206,14 +211,17 @@ impl Upstream {
             );
         }
         // 読む順は、頁をみな読み、確かめ終えるまで握る（読む内の頁と frame を、同時に 2 つの問いの分は持たない）。
-        // 継いだ答えは、本文を流し終えるまで握る（下）。
+        // 継いだ答えは、本文を流し終えるまで（長くても [`SOURCE_DRAIN`](crate::SOURCE_DRAIN)）握る（下）。
         let turn = match queue.enter(deadline).await {
             Ok(turn) => turn,
             Err(Refusal::Busy) => return self.unavailable("errors.source.busy"),
             Err(Refusal::Waited) => return self.unavailable("errors.source.waited"),
         };
-        let mut pages: Vec<Page> = Vec::new();
-        let mut fields: Vec<Field> = Vec::new();
+        // 読めた頁の本文。
+        let mut pages: Vec<Bytes> = Vec::new();
+        // 1 頁目の表の名と、本文に書かれたままの列の記述（続きの頁を読む時に、初めて切り出す）。
+        let mut first_table: Option<String> = None;
+        let mut first_fields: Option<serde_json::Value> = None;
         let (mut rows, mut bytes) = (0, 0);
         // 次に聞く頁の印。止めた時は、最後に読めた頁の `next`（そのまま返す）。
         let mut next = params.next.clone();
@@ -229,21 +237,32 @@ impl Upstream {
                 Ok(frame) => frame,
                 Err(refused) => return *refused,
             };
-            let Some(columns) = columns(&body) else {
-                return self.unreadable("列の値を切り出せない");
-            };
-            if pages.is_empty() {
+            if let Some(first) = pages.first() {
+                // 問いに `table` が無い時も、続きの頁は 1 頁目と同じ表でなければならない。
+                if frame.table != first_table {
+                    return self.mismatch(&format!(
+                        "続きの頁の table が {:?}（1 頁目は {first_table:?}）",
+                        frame.table
+                    ));
+                }
+                // 列は、読んだ後の物（知らない型の列を捨てた後）でなく、本文に書かれたままの記述で比べる。継ぐのは本文の
+                // 値の並びの位置なので、続きの頁だけが列を足すと、値がずれる。
+                if first_fields.is_none() {
+                    first_fields = fields_of(first);
+                }
+                if first_fields.is_none() || fields_of(&body) != first_fields {
+                    return self.unreadable("続きの頁の列の記述が 1 頁目と違う");
+                }
+            } else {
                 if !frame.source.title.is_empty() {
                     *self.title.lock().unwrap_or_else(|e| e.into_inner()) = frame.source.title;
                 }
-                fields = frame.fields;
-            } else if frame.fields != fields {
-                return self.unreadable("続きの頁の列の記述が 1 頁目と違う");
+                first_table = frame.table;
             }
             rows += frame.columns.first().map_or(0, |column| column.len());
             bytes += body.len();
             next = frame.next;
-            pages.push(Page { body, columns });
+            pages.push(body);
             if frame.truncated {
                 break End::Source(frame.truncated_by);
             }
@@ -270,12 +289,12 @@ impl Upstream {
         }
         match (pages.len(), &end) {
             // 1 頁だけで、hexascope が切っていない答えは、本文をそのまま返す。
-            (1, End::Whole | End::Source(_)) => json(pages.remove(0).body),
+            (1, End::Whole | End::Source(_)) => json(pages.remove(0)),
             // 継いだ答え（[`SOURCE_MAX_JOINED`](crate::SOURCE_MAX_JOINED) まで）は、読む順を本文に持たせ、流し終える（か、
-            // 送り先が切る）まで握る。遅い送り先がいくつ並んでも、server が持つ継いだ答えは 1 つ分。
-            _ => match joined(&pages, next.as_deref(), &end, turn) {
+            // 送り先が切る・限りの長さが過ぎる）まで握る。遅い送り先がいくつ並んでも、server が持つ継いだ答えは 1 つ分。
+            _ => match joined(&pages, next.as_deref(), &end, turn, self.drain) {
                 Some(body) => json(body),
-                None => self.unreadable("1 頁目の欄を切り出せない"),
+                None => self.unreadable("頁の欄・列の値を切り出せない"),
             },
         }
     }
@@ -293,15 +312,20 @@ impl Upstream {
             .and_then(|text| Frame::parse(text).map_err(|e| e.to_string()))
             .map_err(|error| Box::new(self.unreadable(&error)))?;
         if let Some(error) = self.differs(&frame, from, to, table) {
-            tracing::warn!(
-                source = self.source.name,
-                api = self.source.url(),
-                error,
-                "データソースの答えが問いと合わない"
-            );
-            return Err(Box::new(bad_gateway(&Text::new("errors.source.mismatch"))));
+            return Err(Box::new(self.mismatch(&error)));
         }
         Ok(frame)
+    }
+
+    /// 問い（か 1 頁目）と合わない答え: 記録に 1 行残し、決まった字の 502 を返す。
+    fn mismatch(&self, error: &str) -> Response {
+        tracing::warn!(
+            source = self.source.name,
+            api = self.source.url(),
+            error,
+            "データソースの答えが問いと合わない"
+        );
+        bad_gateway(&Text::new("errors.source.mismatch"))
     }
 
     /// frame として読めない答え: 記録に 1 行残し、決まった字の 502 を返す。
@@ -457,15 +481,6 @@ fn bad_gateway(message: &Text) -> Response {
     reply(StatusCode::BAD_GATEWAY, "BadGateway", message)
 }
 
-/// 読めた頁 1 つ。
-#[derive(Debug)]
-struct Page {
-    /// 頁の本文。
-    body: Bytes,
-    /// 列ごとの、値の並びの中身の字（外の `[` `]` を除いた所。`body` を指す。行が無ければ空）。
-    columns: Vec<Bytes>,
-}
-
 /// 頁を辿り終えた訳。
 #[derive(Debug)]
 enum End {
@@ -480,8 +495,19 @@ enum End {
 /// JSON の空白。
 const BLANK: [char; 4] = [' ', '\t', '\n', '\r'];
 
-/// 頁の本文から、列ごとの値の並びの中身の字を切り出す（写さず、本文を指す）。[`Frame::parse`] が通った本文に使う。
-/// 切り出せなければ `None`（`values` を 2 度書いた本文など）。
+/// 頁の本文に書かれたままの列の記述（`fields`。値の並びは読み捨てる）。切り出せなければ `None`（`fields` を 2 度書いた本文など）。
+fn fields_of(body: &[u8]) -> Option<serde_json::Value> {
+    #[derive(Deserialize)]
+    struct Listed {
+        fields: serde_json::Value,
+    }
+    serde_json::from_slice::<Listed>(body)
+        .ok()
+        .map(|listed| listed.fields)
+}
+
+/// 頁の本文から、列ごとの値の並びの中身の字（外の `[` `]` を除いた所。行が無ければ空）を切り出す（写さず、本文を指す）。
+/// [`Frame::parse`] が通った、継ぐ頁の本文に使う。切り出せなければ `None`（`values` を 2 度書いた本文など）。
 fn columns(body: &Bytes) -> Option<Vec<Bytes>> {
     #[derive(Deserialize)]
     struct Values<'a> {
@@ -533,10 +559,17 @@ impl<'de: 'a, 'a> Deserialize<'de> for Members<'a> {
 
 /// 頁を継いだ frame の本文: 1 頁目の欄（`values`・`next`・`truncated`・`truncatedBy` のほか）をそのまま書き、`values` は列ごとに
 /// 頁の中身の字を順に流す（字を写さない）。`next` は止めた所の頁の印、切れた印は止めた訳から書く。`turn`（読む順）は、本文が
-/// 持つ。
-fn joined(pages: &[Page], next: Option<&str>, end: &End, turn: Turn) -> Option<Body> {
+/// 持つ（`drain` まで）。
+fn joined(
+    pages: &[Bytes],
+    next: Option<&str>,
+    end: &End,
+    turn: Turn,
+    drain: Duration,
+) -> Option<Body> {
     const COMMA: Bytes = Bytes::from_static(b",");
-    let first = std::str::from_utf8(&pages.first()?.body).ok()?;
+    let first = std::str::from_utf8(pages.first()?).ok()?;
+    let pages: Vec<Vec<Bytes>> = pages.iter().map(columns).collect::<Option<_>>()?;
     let Members(members) = serde_json::from_str(first).ok()?;
     let text = |text: &str| serde_json::Value::from(text).to_string();
     let mut head = String::from("{");
@@ -553,10 +586,10 @@ fn joined(pages: &[Page], next: Option<&str>, end: &End, turn: Turn) -> Option<B
     }
     head.push_str("\"values\":[");
     let mut chunks = VecDeque::from([Bytes::from(head)]);
-    for column in 0..pages[0].columns.len() {
+    for column in 0..pages[0].len() {
         chunks.push_back(Bytes::from_static(if column == 0 { b"[" } else { b",[" }));
         let mut filled = false;
-        for inner in pages.iter().filter_map(|page| page.columns.get(column)) {
+        for inner in pages.iter().filter_map(|page| page.get(column)) {
             if inner.is_empty() {
                 continue;
             }
@@ -587,39 +620,95 @@ fn joined(pages: &[Page], next: Option<&str>, end: &End, turn: Turn) -> Option<B
     }
     tail.push('}');
     chunks.push_back(Bytes::from(tail));
-    Some(Body::new(Chunks {
-        chunks,
-        _turn: turn,
-    }))
+    Some(Body::new(Chunks::new(chunks, turn, drain)))
 }
 
-/// 切れ端を順に流す本文。読む順を持ち、流し終えて捨てられる（か、送り先が切って捨てられる）時に、次の問いへ回す。
-struct Chunks {
+/// 継いだ本文が持つ物: まだ流していない切れ端と、読む順。
+struct Held {
     chunks: VecDeque<Bytes>,
     _turn: Turn,
 }
 
+/// 切れ端を順に流す本文。読む順を持ち、流し終えて捨てられる（か、送り先が切って捨てられる）時に、次の問いへ回す。
+/// 限りの長さ（`drain`）の内に流し終えなければ、見張りが切れ端と読む順を捨て、本文は誤りで終わる（送り先が読まずに
+/// 止まっていても、memory と順が空く）。
+struct Chunks {
+    held: Arc<Mutex<Option<Held>>>,
+    /// みな流した。
+    done: bool,
+    /// 限りの長さを見張る task。
+    watch: tokio::task::JoinHandle<()>,
+}
+
+/// 持っている物を取り上げる（もう無ければ `None`）。
+fn take(held: &Mutex<Option<Held>>) -> Option<Held> {
+    held.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+impl Chunks {
+    fn new(chunks: VecDeque<Bytes>, turn: Turn, drain: Duration) -> Self {
+        let held = Arc::new(Mutex::new(Some(Held {
+            chunks,
+            _turn: turn,
+        })));
+        let watch = tokio::spawn({
+            let held = Arc::clone(&held);
+            async move {
+                tokio::time::sleep(drain).await;
+                drop(take(&held));
+            }
+        });
+        Self {
+            held,
+            done: false,
+            watch,
+        }
+    }
+}
+
+impl Drop for Chunks {
+    fn drop(&mut self) {
+        self.watch.abort();
+        drop(take(&self.held));
+    }
+}
+
 impl http_body::Body for Chunks {
     type Data = Bytes;
-    type Error = Infallible;
+    type Error = std::io::Error;
 
     fn poll_frame(
         mut self: Pin<&mut Self>,
         _cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Infallible>>> {
-        Poll::Ready(
-            self.chunks
-                .pop_front()
-                .map(|chunk| Ok(http_body::Frame::data(chunk))),
-        )
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        if self.done {
+            return Poll::Ready(None);
+        }
+        let next = match self.held.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            Some(held) => held.chunks.pop_front(),
+            // 見張りが捨てた: 切れた答えを、終わりまで届いた物に見せない。
+            None => {
+                return Poll::Ready(Some(Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "送り先が、限りの長さの内に本文を読み終えなかった",
+                ))));
+            }
+        };
+        self.done = next.is_none();
+        Poll::Ready(next.map(|chunk| Ok(http_body::Frame::data(chunk))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.chunks.is_empty()
+        self.done
     }
 
     fn size_hint(&self) -> http_body::SizeHint {
-        http_body::SizeHint::with_exact(self.chunks.iter().map(|chunk| chunk.len() as u64).sum())
+        match self.held.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(held) => http_body::SizeHint::with_exact(
+                held.chunks.iter().map(|chunk| chunk.len() as u64).sum(),
+            ),
+            None => http_body::SizeHint::default(),
+        }
     }
 }
 

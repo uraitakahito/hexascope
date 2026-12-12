@@ -494,15 +494,201 @@ async fn 上限ちょうどの_castlist_と外のデータソースを同時に�
 /// 頁の印の置き字（偽のデータソースが、頁ごとに次の印へ書き替える）。
 const NEXT: &str = "@next@";
 
-/// 上限（[`SOURCE_LIMIT`]）を越えない、いちばん多い行（100 行きざみ）の、次の頁の印を持つ頁（行の数と本文）。
-fn page_at_limit(pad: usize) -> (usize, String) {
-    let sample = frame_of(100, pad, Some(NEXT)).len() - frame_of(0, pad, Some(NEXT)).len();
-    let mut n = (SOURCE_LIMIT - frame_of(0, pad, Some(NEXT)).len()) / sample * 100;
-    let mut body = frame_of(n, pad, Some(NEXT));
+/// castlist の 1 頁の大きさ（3.5 MiB。castlist の `GetUsageFrame` が頁を切る所）。
+const CASTLIST_PAGE: usize = 3_670_016;
+
+/// castlist の使用量の frame と同じ 22 列の、`n` 行の frame（列の名と型は castlist の `usage_fields`。値は本物に近い長さ）。
+fn usage_frame_of(n: usize, next: Option<&str>) -> String {
+    let strings = |f: &dyn Fn(usize) -> String| json!((0..n).map(f).collect::<Vec<_>>());
+    let numbers = |f: &dyn Fn(usize) -> f64| json!((0..n).map(f).collect::<Vec<_>>());
+    let counts = |f: &dyn Fn(usize) -> usize| json!((0..n).map(f).collect::<Vec<_>>());
+    let roles = [
+        "software-engineer",
+        "staff-engineer",
+        "tpm",
+        "devops-engineer",
+        "auditor",
+    ];
+    let short = ["swe", "staff", "tpm", "devops", "audit"];
+    let columns: Vec<(&str, &str, &str, Value)> = vec![
+        ("time", "datetime", "time", strings(&at)),
+        (
+            "model",
+            "string",
+            "dimension",
+            strings(&|i| {
+                ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"][i % 3].to_owned()
+            }),
+        ),
+        (
+            "role",
+            "string",
+            "dimension",
+            strings(&|i| roles[i % 5].to_owned()),
+        ),
+        (
+            "key",
+            "string",
+            "dimension",
+            strings(&|i| format!("t-{:04}", i % 12)),
+        ),
+        (
+            "compactWindow",
+            "string",
+            "dimension",
+            strings(&|i| ["200000", "（無し）"][i % 2].to_owned()),
+        ),
+        (
+            "session",
+            "string",
+            "dimension",
+            strings(&|i| format!("t-{:04}-{}.{}", i % 12, short[i % 5], i % 3 + 1)),
+        ),
+        ("sessionId", "string", "dimension", strings(&session_id)),
+        (
+            "agent",
+            "string",
+            "dimension",
+            strings(&|i| ["main", "Explore", "Plan"][i % 3].to_owned()),
+        ),
+        (
+            "cost",
+            "number",
+            "measure",
+            numbers(&|i| 0.000_001 * (12_345_678 + i) as f64),
+        ),
+        (
+            "costPerResponse",
+            "number",
+            "measure",
+            numbers(&|i| 0.000_001 * (1_028_806 + i) as f64),
+        ),
+        (
+            "cacheReadCost",
+            "number",
+            "measure",
+            numbers(&|i| 0.000_001 * (3_000_000 + i) as f64),
+        ),
+        (
+            "cacheWriteCost",
+            "number",
+            "measure",
+            numbers(&|i| 0.000_001 * (7_344_678 + i) as f64),
+        ),
+        (
+            "outputCost",
+            "number",
+            "measure",
+            numbers(&|i| 0.000_001 * (2_000_000 + i) as f64),
+        ),
+        (
+            "inputCost",
+            "number",
+            "measure",
+            numbers(&|i| 0.000_001 * (1_000 + i % 9_000) as f64),
+        ),
+        (
+            "inputTokens",
+            "integer",
+            "measure",
+            counts(&|i| 1_234 + i % 9_000),
+        ),
+        (
+            "outputTokens",
+            "integer",
+            "measure",
+            counts(&|i| 45_678 + i % 9_000),
+        ),
+        (
+            "cacheReadTokens",
+            "integer",
+            "measure",
+            counts(&|i| 9_876_543 + i),
+        ),
+        (
+            "cacheWriteTokens",
+            "integer",
+            "measure",
+            counts(&|i| 777_777 + i),
+        ),
+        (
+            "apiRequestCount",
+            "integer",
+            "measure",
+            counts(&|i| 12 + i % 7),
+        ),
+        (
+            "peakTotalInputTokens",
+            "integer",
+            "measure",
+            counts(&|i| 187_654 + i),
+        ),
+        (
+            "totalInputTokens",
+            "integer",
+            "measure",
+            counts(&|i| 10_655_554 + i),
+        ),
+        (
+            "totalInputTokensPerRequest",
+            "integer",
+            "measure",
+            counts(&|i| 887_962 + i),
+        ),
+    ];
+    assert_eq!(columns.len(), 22);
+    let fields: Vec<Value> = columns
+        .iter()
+        .map(|(name, kind, role, _)| json!({"name": name, "type": kind, "role": role}))
+        .collect();
+    let values: Vec<&Value> = columns.iter().map(|(_, _, _, values)| values).collect();
+    json!({
+        "protocol": "hexascope/1",
+        "source": {"name": SOURCE, "title": {"ja": "大きなデータソース", "en": "Big data source"}},
+        "from": WINDOW.0,
+        "to": WINDOW.1,
+        "fields": fields,
+        "values": values,
+        "next": next,
+    })
+    .to_string()
+}
+
+/// 頁で返す外のデータソースの行の形。
+#[derive(Clone, Copy)]
+enum Shape {
+    /// 6 列の行。セッションの名に、この数の字を足す（外のデータソースの答えの上限 [`SOURCE_LIMIT`] までの頁）。
+    Padded(usize),
+    /// castlist の使用量の frame と同じ 22 列の行（castlist の 1 頁 [`CASTLIST_PAGE`] までの頁）。
+    Usage,
+}
+
+impl Shape {
+    fn frame(self, n: usize) -> String {
+        match self {
+            Self::Padded(pad) => frame_of(n, pad, Some(NEXT)),
+            Self::Usage => usage_frame_of(n, Some(NEXT)),
+        }
+    }
+
+    fn limit(self) -> usize {
+        match self {
+            Self::Padded(_) => SOURCE_LIMIT,
+            Self::Usage => CASTLIST_PAGE,
+        }
+    }
+}
+
+/// 上限（[`Shape::limit`]）を越えない、いちばん多い行（100 行きざみ）の、次の頁の印を持つ頁（行の数と本文）。
+fn page_at_limit(shape: Shape) -> (usize, String) {
+    let limit = shape.limit();
+    let sample = shape.frame(100).len() - shape.frame(0).len();
+    let mut n = (limit - shape.frame(0).len()) / sample * 100;
+    let mut body = shape.frame(n);
     // 印は、置き字より長くなる（`p` と頁の番号。8 桁まで）。
-    while body.len() + 8 > SOURCE_LIMIT {
+    while body.len() + 8 > limit {
         n -= 100;
-        body = frame_of(n, pad, Some(NEXT));
+        body = shape.frame(n);
     }
     (n, body)
 }
@@ -537,9 +723,15 @@ fn paged_path() -> String {
     )
 }
 
-/// 頁で返す外のデータソースの 2 つの形: 小さな行（行の上限 10 万に先に届く）と、大きな行（継いだ大きさの上限に先に届く）。
-/// 返すのは、形の名・セッションの名に足す字の数・切れる訳。
-const SHAPES: [(&str, usize, &str); 2] = [("小さな行", 0, "pages"), ("大きな行", 2000, "size")];
+/// 頁で返す外のデータソースの 3 つの形: 小さな行（行の上限 10 万に先に届く）・大きな行（継いだ大きさの上限に先に届く）・
+/// castlist の使用量と同じ 22 列の行（castlist の 1 頁の大きさで返す）。返すのは、形の名・行の形・切れる訳。
+/// castlist の使用量の行（1 行 266 byte ほど）は、行の上限 10 万より先に、継いだ大きさの上限に届く（6 頁・82,200 行・20.9 MiB。
+/// 2026-12-12 に 3 度測った山は、頁を辿るだけで 36.0〜40.0 MiB、castlist の翻訳と同時で 136.3〜142.0 MiB）。
+const SHAPES: [(&str, Shape, &str); 3] = [
+    ("小さな行", Shape::Padded(0), "pages"),
+    ("大きな行", Shape::Padded(2000), "size"),
+    ("castlist の使用量の行", Shape::Usage, "size"),
+];
 
 /// 継いだ答えを確かめ、行の数を返す: hexascope が上限で切り、次の頁の印を付けている。
 fn cut_rows(body: &[u8], per_page: usize, by: &str) -> usize {
@@ -566,8 +758,8 @@ async fn 頁で返す外のデータソースを上限まで辿った時の_memo
     assert_eq!(hexascope::SOURCE_MAX_BYTES, SOURCE_LIMIT);
     let (castlist, _) = castlist_at_limit().await;
     let castlist = castlist.url();
-    for (name, pad, by) in SHAPES {
-        let (per_page, page) = page_at_limit(pad);
+    for (name, shape, by) in SHAPES {
+        let (per_page, page) = page_at_limit(shape);
         let page_bytes = page.len();
         let (source, asked) = endless(page).await;
         let sources = format!("{SOURCE}={}/frames/paged", source.url());
@@ -584,8 +776,9 @@ async fn 頁で返す外のデータソースを上限まで辿った時の_memo
 
         println!("hexascope-server (pid {pid})・{name}");
         println!(
-            "  頁: {per_page} 行・{:.2} MiB（{page_bytes} byte）を {} 頁",
+            "  頁: {per_page} 行・{:.2} MiB（{page_bytes} byte。1 行 {} byte ほど）を {} 頁",
             mib(page_bytes as u64),
+            page_bytes / per_page,
             asked.load(Ordering::SeqCst)
         );
         println!(
@@ -609,10 +802,10 @@ async fn 頁で返す外のデータソースを上限まで辿った時の_memo
 #[ignore = "memory の測り。遅いので、手で流す（file の頭の命令）"]
 async fn 上限ちょうどの_castlist_と_頁を辿る外のデータソースを同時に読んだ時の_memory_の山() {
     assert_eq!(hexascope::SOURCE_MAX_BYTES, SOURCE_LIMIT);
-    for (name, pad, by) in SHAPES {
+    for (name, shape, by) in SHAPES {
         let (castlist, _) = castlist_at_limit().await;
         let castlist = castlist.url();
-        let (per_page, page) = page_at_limit(pad);
+        let (per_page, page) = page_at_limit(shape);
         let (source, _) = endless(page).await;
         let sources = format!("{SOURCE}={}/frames/paged", source.url());
         let (pid, before, (castlist_took, castlist_body), relays, slowest, body, peak) =

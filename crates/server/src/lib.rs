@@ -100,6 +100,11 @@ pub const SOURCE_MAX_PAGES: usize = 64;
 /// 小さいので、上げる時は測り直す）。継いだ答えは、流し終えるまで読む順を握るので、同時に持つのは 1 つ分。
 pub const SOURCE_MAX_JOINED: usize = 24 * 1024 * 1024;
 
+/// 継いだ答えの本文を、送り先が読み終えるまで待つ長さ（継ぎ終えた時から数える）。過ぎれば、本文を誤りで終え（持っていた頁を捨てる）、
+/// 読む順を次の問いへ回す。頭だけ読んで止まった送り先が、外のデータソースへの問いをみな止め続けないため。並んで待つ問いの期限
+/// （[`SOURCE_BUDGET`]）より短くする（前の問いが切られるのを待って、まだ読める）。
+pub const SOURCE_DRAIN: Duration = Duration::from_secs(5);
+
 /// 外のデータソースを読む順を、並んで待てる問いの数。頁を辿る問いは順を長く握るので、castlist の翻訳の並び（[`MAX_WAITING`]）より多い。
 pub const SOURCE_MAX_WAITING: usize = 8;
 
@@ -128,6 +133,8 @@ pub struct Config {
     pub source_max_pages: usize,
     /// 外のデータソースの頁を継いだ本文の大きさの上限（既定は [`SOURCE_MAX_JOINED`]）。
     pub source_max_joined: usize,
+    /// 継いだ答えの本文を、送り先が読み終えるまで待つ長さ（既定は [`SOURCE_DRAIN`]）。
+    pub source_drain: Duration,
     /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。仕事の表も同じ値で読む。
     pub events_budget: Duration,
     /// 出来事の表で、1 つの問いで読む頁の上限（既定は [`EVENTS_MAX_PAGES`]）。仕事の表も同じ値（窓をまたいで合わせた数）。
@@ -150,6 +157,7 @@ impl Default for Config {
             source_max_rows: SOURCE_MAX_ROWS,
             source_max_pages: SOURCE_MAX_PAGES,
             source_max_joined: SOURCE_MAX_JOINED,
+            source_drain: SOURCE_DRAIN,
             events_budget: EVENTS_BUDGET,
             events_max_pages: EVENTS_MAX_PAGES,
             events_max_rows: EVENTS_MAX_ROWS,
