@@ -16,6 +16,7 @@ use hexascope::Config;
 use hexascope::config::Settings;
 use hexascope_core::frame::{Column, Frame};
 use serde_json::Value;
+use tower::ServiceExt;
 
 /// 偽のデータソースの道。
 const PATH: &str = "/frames/ci";
@@ -483,4 +484,46 @@ async fn データソースが自分で切った頁で止め_その印と訳を�
         &["repo-1a", "repo-1b", "repo-2a", "repo-2b"],
     );
     assert_eq!(asked(&fake).len(), 2);
+}
+
+#[tokio::test]
+async fn 継いだ答えを流し終えるまで_次の問いは読み始めない() {
+    let fake = three_pages().await;
+    let router = app(&fake, Config::default());
+    // 1 つ目: 答えの頭までを受け、本文は読まずに持つ（遅い送り先の形）。
+    let first = router.clone().oneshot(get(&ask())).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(asked(&fake).len(), 3);
+
+    // 2 つ目は、1 つ目の本文が残っている間は、並んで待つ（継いだ答えを、同時に 2 つの問いの分は持たない）。
+    let second = tokio::spawn({
+        let router = router.clone();
+        async move { send(&router, get(&ask())).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        asked(&fake).len(),
+        3,
+        "1 つ目の本文を流し終える前に、2 つ目が読み始めた"
+    );
+
+    // 1 つ目の本文を読み終える（か、送り先が切る）と、2 つ目に順が回る。
+    drop(first);
+    let (status, _, body) = second.await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(repos(&body).len(), 6);
+    assert_eq!(asked(&fake).len(), 6);
+}
+
+#[tokio::test]
+async fn 頁が_1_つの答えは_本文を流し終える前に_次の問いへ順を回す() {
+    let fake = pages(vec![(None, ok(two_rows(1, "")))]).await;
+    let router = app(&fake, Config::default());
+    let first = router.clone().oneshot(get(&ask())).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    // 1 頁（4 MiB まで）の答えは、今までどおり、本文を持たれていても次の問いが読める。
+    let (status, _, body) = send(&router, get(&ask())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(asked(&fake).len(), 2);
+    drop(first);
 }
