@@ -413,9 +413,39 @@ mod tests {
         ] {
             assert_eq!(
                 read(pairs).unwrap_err(),
-                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
+                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く。HEXASCOPE_SOURCES に名 castlist を書けば、要らない）"
             );
         }
+    }
+
+    #[test]
+    fn データソースに_castlist_の名を書ける_その時は_聞く先が無くても起きる() {
+        let sources = (
+            "HEXASCOPE_SOURCES",
+            "castlist=http://castlist.box:8080/api/frames/usage,ci=http://h:1/x",
+        );
+        let hosts = ("HEXASCOPE_SOURCE_HOSTS", "castlist=127.0.0.1");
+        // 聞く先（組み込みの翻訳）を書いても書かなくても起きる。
+        for pairs in [&[sources, hosts][..], &[CASTLIST, sources, hosts][..]] {
+            let settings = read(pairs).unwrap();
+            let names: Vec<&str> = settings.sources.iter().map(|s| s.name.as_str()).collect();
+            assert_eq!(names, ["castlist", "ci"]);
+            assert_eq!(
+                settings.sources[0].url(),
+                "http://castlist.box:8080/api/frames/usage"
+            );
+            assert_eq!(settings.sources[0].host, "127.0.0.1");
+        }
+        // 名 castlist が外のデータソースに無ければ、聞く先が要る。
+        assert_eq!(
+            read(&[("HEXASCOPE_SOURCES", "ci=http://h:1/x")]).unwrap_err(),
+            "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く。HEXASCOPE_SOURCES に名 castlist を書けば、要らない）"
+        );
+        // 前の名（別名）には、今も使えない。
+        assert_eq!(
+            read(&[sources, ("HEXASCOPE_SOURCE_ALIASES", "castlist=ci")]).unwrap_err(),
+            "HEXASCOPE_SOURCE_ALIASES の前の名 castlist は、今あるデータソースの名と重なる"
+        );
     }
 
     #[test]
@@ -657,11 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn データソースの名が重なれば_castlist_と同じ名も_断る() {
-        assert_eq!(
-            read(&[CASTLIST, ("HEXASCOPE_SOURCES", "castlist=http://h:1/x")]).unwrap_err(),
-            "HEXASCOPE_SOURCES の名 castlist は、組み込みのデータソース（castlist）の名と重なる"
-        );
+    fn データソースの名が重なれば_断る() {
         assert_eq!(
             read(&[
                 CASTLIST,
