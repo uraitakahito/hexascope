@@ -764,9 +764,9 @@ async fn データソースを読む全体の期限は_並んだ時から数え_
             (answer, started.elapsed())
         })
     };
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    // 2 つ目は 500 ms 並んで待ち、初めの問いが期限（1 秒）で退いてから読み始める。期限は、並んだ時から数えるので、
-    // 読めるのは残りの 500 ms だけ（読み始めてから 1 秒なら 1.5 秒かかる）。
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    // 2 つ目は 300 ms 並んで待ち、初めの問いが期限（1 秒）で退いてから読み始める。期限は、並んだ時から数えるので、
+    // 読めるのは残りの 700 ms だけ（読み始めてから 1 秒なら 1.7 秒かかる）。並んだ長さより読んだ長さが長いので、503 でなく 502。
     let started = Instant::now();
     let (status, headers, body) = send(&app, get(&frame(NAME))).await;
     let took = started.elapsed();
@@ -785,6 +785,41 @@ async fn データソースを読む全体の期限は_並んだ時から数え_
         "{took:?}"
     );
     // どちらも、データソースに 1 度ずつ聞き始めている（送り直さない）。
+    assert_eq!(fake.seen().len(), 2);
+}
+
+#[tokio::test]
+async fn 頁を_1_つも読めずに期限が来ても_並んだ長さが読んだ長さより長ければ_503() {
+    // どの問いにも 5 秒かかるデータソース。期限は 1 秒。
+    let fake = slow_source(Duration::from_secs(5)).await;
+    let app = app(
+        &ci(&fake),
+        Config {
+            source_budget: Duration::from_secs(1),
+            ..Config::default()
+        },
+    );
+    let first = {
+        let app = app.clone();
+        tokio::spawn(async move { send(&app, get(&frame(NAME))).await })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // 2 つ目は 700 ms 並んで待ち、初めの問いが期限で退いてから 300 ms 読む。期限を使ったのは並びなので、データソースに
+    // 聞けない（502）でなく、順が回ってこなかった（503）。
+    let started = Instant::now();
+    let (status, headers, body) = send(&app, get(&frame(NAME))).await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let (_, code) = refused(&headers, &body, "Unavailable");
+    assert_eq!(code, "errors.source.waited");
+    assert!(
+        took >= Duration::from_millis(900) && took < Duration::from_millis(1300),
+        "並んだ時から 1 秒で返る: {took:?}"
+    );
+    // 1 つ目は、並ばずに読む間に期限が来たので 502。
+    let (status, headers, body) = first.await.unwrap();
+    bad_gateway(status, &headers, &body, "errors.source.upstream");
+    // どちらも、データソースに 1 度ずつ聞き始めている。
     assert_eq!(fake.seen().len(), 2);
 }
 
