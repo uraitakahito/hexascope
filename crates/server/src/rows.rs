@@ -15,7 +15,8 @@
 //! - castlist に聞けなかった時は 502。途中まで読めていても、行は返さない（どこが欠けたかを言えないので）。
 //! - castlist を読み終えたら、表・頁の数・行の数・並んで待った長さ・読んだ長さを記録に 1 行残す（[`logged`]。castlist への重さを測る）。
 //!
-//! 引数 `source` が castlist でない名なら、ここでは読まず、外のデータソースの中継（`sources.rs`）に渡す。castlist の知らない表は 404。
+//! 引数 `source` が castlist でない名なら、ここでは読まず、外のデータソースの中継（`sources.rs`）に渡す。設定 `HEXASCOPE_SOURCES` に
+//! 名 `castlist` が在れば、castlist の問い（`source` が無い・`castlist`）も中継に渡す（ここの翻訳は使わない）。castlist の知らない表は 404。
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -142,7 +143,8 @@ impl Queue {
 /// frame の道が持つ物。
 #[derive(Debug)]
 pub(crate) struct Relay {
-    pub(crate) castlist: Castlist,
+    /// 組み込みの翻訳が読む castlist。無いのは、名 `castlist` を外のデータソースに書いた時だけ（その時、組み込みの翻訳は使わない）。
+    pub(crate) castlist: Option<Castlist>,
     /// castlist を読む順（使用量の表・出来事の表・仕事の表で 1 つ）。
     pub(crate) queue: Queue,
     budget: Duration,
@@ -167,7 +169,10 @@ impl Relay {
     /// 聞く先（`http://<host>:<port>`）と解説の URL は `settings` から。
     pub(crate) fn new(settings: &Settings, config: &Config) -> Self {
         Self {
-            castlist: Castlist::new(&settings.castlist, config.upstream_timeout),
+            castlist: settings
+                .castlist
+                .as_deref()
+                .map(|api| Castlist::new(api, config.upstream_timeout)),
             queue: Queue::new(MAX_WAITING),
             budget: config.upstream_budget,
             max_pages: config.max_pages,
@@ -182,8 +187,9 @@ impl Relay {
     }
 }
 
-/// 引数。`source` が無いか `castlist` なら castlist の翻訳（`table` は表を選ぶ。無ければ使用量）、ほかは外のデータソースの中継（`table`・
-/// `next` をデータソースに渡す）。castlist の翻訳は `next` を読まない（1 度の答えで読み切る）。
+/// 引数。`source` が無ければ `castlist`。名が外のデータソース（設定 `HEXASCOPE_SOURCES`）に在れば、その中継（`table`・`next` をデータソースに
+/// 渡す）。`castlist` が外のデータソースに無ければ、castlist の翻訳（`table` は表を選ぶ。無ければ使用量。`next` は読まない: 1 度の答えで
+/// 読み切る）。
 #[derive(Debug, Deserialize)]
 pub(crate) struct Params {
     from: Option<String>,
@@ -255,11 +261,10 @@ pub(crate) async fn frame(
     let Ok(Query(params)) = params else {
         return invalid(&Text::new("errors.rows.time"));
     };
-    match params.source.as_deref() {
-        None | Some(CASTLIST_SOURCE) => {}
-        Some(name) => {
-            return relay.sources.relay(name, &params).await;
-        }
+    // 名 castlist を外のデータソースに書いてあれば、castlist も中継で読む（組み込みの翻訳は使わない）。
+    let name = params.source.as_deref().unwrap_or(CASTLIST_SOURCE);
+    if name != CASTLIST_SOURCE || relay.sources.has(CASTLIST_SOURCE) {
+        return relay.sources.relay(name, &params).await;
     }
     match params.table.as_deref() {
         None | Some(USAGE) => usage(&relay, &params).await,
@@ -428,6 +433,7 @@ async fn read(
     builder: &mut Builder,
     meta: &mut Meta,
 ) -> Result<(), Failed> {
+    let castlist = relay.castlist.as_ref().ok_or(Failed)?;
     let mut calls = 0usize;
     for (from, to) in windows {
         let mut next = None;
@@ -437,9 +443,7 @@ async fn read(
                 meta.cut = Some(Cut::Pages);
                 return Ok(());
             }
-            let call = relay
-                .castlist
-                .usage_page(smithy(*from), smithy(*to), PAGE_SIZE, next);
+            let call = castlist.usage_page(smithy(*from), smithy(*to), PAGE_SIZE, next);
             let Ok(page) = tokio::time::timeout_at(deadline, call).await else {
                 meta.cut = Some(Cut::Time);
                 return Ok(());

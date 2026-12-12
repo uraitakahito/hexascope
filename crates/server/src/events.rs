@@ -85,6 +85,7 @@ async fn read(
     deadline: Instant,
     events: &mut Events,
 ) -> Result<usize, Failed> {
+    let castlist = relay.castlist.as_ref().ok_or(Failed)?;
     let last = to - time::Duration::milliseconds(1);
     let mut pages = 0usize;
     let mut next = None;
@@ -97,9 +98,7 @@ async fn read(
         }
         // 行の上限までの残りしか頼まない。
         let size = EVENTS_PAGE_SIZE.min(i32::try_from(left).unwrap_or(i32::MAX));
-        let call = relay
-            .castlist
-            .events_page(smithy(from), smithy(last), size, next);
+        let call = castlist.events_page(smithy(from), smithy(last), size, next);
         let Ok(page) = tokio::time::timeout_at(deadline, call).await else {
             events.cut = Some(Cut::Time);
             return Ok(pages);

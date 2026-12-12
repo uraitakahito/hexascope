@@ -226,7 +226,7 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 
 ## hexascope の中の翻訳
 
-castlist は、この形で答えない。hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` に、`?table=work` なら、castlist の `ListWork` の仕事の出来事を表 `work` にして渡す。castlist の repo は変えない。
+castlist は、5.1.0 から、この形で自分でも答える（`GET /api/frames/usage`）。hexascope の設定 `HEXASCOPE_SOURCES` に名 `castlist` を書けば、hexascope はそれを外のデータソースとして中継する（[動かす](run.md) の「設定」）。書かなければ、hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` に、`?table=work` なら、castlist の `ListWork` の仕事の出来事を表 `work` にして渡す。
 
 server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外のデータソースの frame を、確かめてからそのまま返す。[概要](index.md) の「外のデータソース」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。セッションの id（`sessionId`）は castlist のセッションの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
 

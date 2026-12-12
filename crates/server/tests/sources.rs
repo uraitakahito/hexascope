@@ -1,6 +1,7 @@
 //! 外のデータソース（設定 `HEXASCOPE_SOURCES`）: データソースの一覧の道 `GET /api/sources` と、`GET /api/frame?source=<名>` の中継。
 //! 偽のデータソース（frame をそのまま返す server）を process の中に立て、hexascope の Router を直に呼び、答えと、偽のデータソースが受けた要求
 //! （`fake.seen()`）の両方を見る。castlist の翻訳（`source` が無い・`castlist`）の中身は `frame.rs` で見る。
+//! 設定に名 `castlist` を書いた時（castlist も外の道で読む）は、ここで見る。
 mod common;
 
 use std::pin::Pin;

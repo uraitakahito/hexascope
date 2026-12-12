@@ -308,7 +308,7 @@ fn castlist_に聞く先が無ければ_訳を出して起きない() {
         assert!(out.contains("ERROR"), "{out}");
         assert!(
             out.contains(
-                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く）"
+                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く。HEXASCOPE_SOURCES に名 castlist を書けば、要らない）"
             ),
             "{out}"
         );
@@ -413,10 +413,6 @@ fn 外のデータソースの一覧が読めない値なら_訳を出して起�
         (
             "CI=http://127.0.0.1:9",
             "HEXASCOPE_SOURCES の名は 英小文字・数字・- だけで、英小文字か数字で始まる（CI）",
-        ),
-        (
-            "castlist=http://127.0.0.1:9",
-            "HEXASCOPE_SOURCES の名 castlist は、組み込みのデータソース（castlist）の名と重なる",
         ),
         (
             "a=http://127.0.0.1:9,a=http://127.0.0.1:10",
