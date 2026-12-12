@@ -689,8 +689,13 @@ async fn 頁を辿る問いを_5_つ同時に聞いて期限に収まらない�
                     whole += 1;
                 }
             }
-            // 順が回る前に期限が来た問い（読めないのは、このデータソースだけ）。
-            StatusCode::SERVICE_UNAVAILABLE => waited += 1,
+            // 順が回る前か、順を受け取った間際に期限が来た問い（読めないのは、このデータソースだけ）。前の問いは自分の期限まで
+            // 順を握るので、同じころに聞いた後ろの問いは、自分の期限の間際に順を受け取る（並んだ長さの方が長いので 502 でなく 503）。
+            StatusCode::SERVICE_UNAVAILABLE => {
+                let code: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(code["code"], "errors.source.waited", "{body}");
+                waited += 1;
+            }
             other => panic!("思わぬ答え {other}: {body}"),
         }
     }
@@ -700,4 +705,42 @@ async fn 頁を辿る問いを_5_つ同時に聞いて期限に収まらない�
         cut + waited >= 3,
         "whole {whole}・cut {cut}・waited {waited}"
     );
+}
+
+#[tokio::test]
+async fn 頁を辿る問いを_20_ms_ずつずらして_5_つ聞いて期限に収まらない時_後ろの問いは_502_でなく_503()
+ {
+    // ブラウザから届く問いは、同時でも ms ずつずれる。前の問いは自分の期限まで順を握るので、後ろの問いは自分の期限の
+    // 20 ms ほど前に順を受け取り、1 頁目（0.2 秒）を読む内に期限が来る。並んだ長さの方が長いので、データソースに聞けない
+    // （502）でなく、順が回ってこなかった（503）。
+    // 問いの間（20 ms）が 1 頁の遅さ（200 ms）より短いことに頼る（後ろの問いが読める長さは、ほぼ前の問いとの間）。間を広げない。
+    let fake = slow_pages(Duration::from_millis(200)).await;
+    let app = app(
+        &fake,
+        Config {
+            source_budget: Duration::from_secs(1),
+            ..Config::default()
+        },
+    );
+    let mut asks = Vec::new();
+    for _ in 0..5 {
+        let app = app.clone();
+        asks.push(tokio::spawn(async move { send(&app, get(&ask())).await }));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut out = Vec::new();
+    for ask in asks {
+        let (status, _, body) = ask.await.unwrap();
+        out.push((status, body));
+    }
+    // 1 つ目は終わりまで、2 つ目は読めた頁まで（期限の間際に 2 頁目を読み終えるかで、2 行か 4 行）。
+    assert_eq!(out[0].0, StatusCode::OK, "{}", out[0].1);
+    assert!(!Frame::parse(&out[0].1).unwrap().truncated, "{}", out[0].1);
+    assert_eq!(out[1].0, StatusCode::OK, "{}", out[1].1);
+    assert!(Frame::parse(&out[1].1).unwrap().truncated, "{}", out[1].1);
+    for (status, body) in &out[2..] {
+        assert_eq!(*status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        let code: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(code["code"], "errors.source.waited", "{body}");
+    }
 }

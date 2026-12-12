@@ -19,7 +19,8 @@
 //! - `GET` だけを送る。送る header は `Host`（設定 `HEXASCOPE_SOURCE_HOSTS` に書いた字。書かなければ聞く先の `<host>:<port>` のまま）と
 //!   `Accept` だけで、browser から来た header は何も渡さない。移した先（3xx）へは、ついて行かない。接続は使い回さない。
 //! - 読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）に期限（[`crate::SOURCE_BUDGET`]）を置く。期限は問いを受けた時から
-//!   数え、読む内に過ぎれば 502、並ぶ内に過ぎれば 503（読む順は先に並んだ物から空くので、ふつうは読み始めてから 502 になる）。
+//!   数え、並ぶ内に過ぎれば 503。1 頁目を読む内に過ぎれば 502 だが、並んで待った長さが読んだ長さより長ければ、期限を使ったのは
+//!   並びなので 503（前の問いが期限まで順を握ると、同じころに並んだ後ろの問いは、自分の期限の間際に順を受け取る）。
 //! - 外のデータソースを読むのは、データソースみなで 1 度に 1 つ（castlist の翻訳と同じ形の並びを、外のデータソースみなで 1 つ持つ。castlist の並びとは別。
 //!   [`crate::SOURCE_MAX_WAITING`] を超えた問いは、すぐ 503）。読む順は、頁をみな読み終えるまで握る。読む内に memory に持つ
 //!   外のデータソースの頁と、読んだ frame を、1 つの問いの分に抑えるため。継いだ答えは、送り先が本文を読み終えるまで握るが、
@@ -197,7 +198,8 @@ impl Upstream {
     /// （400・502・503）。
     async fn relay(&self, queue: &Queue, params: &Params) -> Response {
         // 期限は、問いを受けた時から数える（並んで待つ時間も、どの頁も、この内）。
-        let deadline = Instant::now() + self.budget;
+        let started = Instant::now();
+        let deadline = started + self.budget;
         let (from, to) = match window(params) {
             Ok(window) => window,
             Err(refused) => return *refused,
@@ -217,6 +219,7 @@ impl Upstream {
             Err(Refusal::Busy) => return self.unavailable("errors.source.busy"),
             Err(Refusal::Waited) => return self.unavailable("errors.source.waited"),
         };
+        let entered = Instant::now();
         // 読めた頁の本文。
         let mut pages: Vec<Bytes> = Vec::new();
         // 1 頁目の表の名と、本文に書かれたままの列の記述（続きの頁を読む時に、初めて切り出す）。
@@ -230,7 +233,25 @@ impl Upstream {
             let body = match tokio::time::timeout_at(deadline, self.fetch(&target)).await {
                 Ok(Ok(body)) => body,
                 Ok(Err(fault)) => return self.failed(&fault),
-                Err(_) if pages.is_empty() => return self.failed(&Fault::Slow),
+                // 1 頁も読めずに期限が来た。並んで待った長さが読んだ長さより長ければ、期限を使ったのは並びなので 503
+                // （前の問いが期限まで順を握ると、後ろの問いは自分の期限の間際に順を受け取る）。さもなくば、データソースが遅いので 502。
+                Err(_) if pages.is_empty() => {
+                    let waited = entered.saturating_duration_since(started);
+                    let read = deadline.saturating_duration_since(entered);
+                    return if waited > read {
+                        // 答えは 503 でも、データソースに聞き始めて間に合わなかったことは記録に残す（並んだだけの問いと見分ける）。
+                        tracing::warn!(
+                            source = self.source.name,
+                            api = self.source.url(),
+                            waited = ?waited,
+                            read = ?read,
+                            "データソースに聞けない（期限の多くを並びで使った）"
+                        );
+                        self.unavailable("errors.source.waited")
+                    } else {
+                        self.failed(&Fault::Slow)
+                    };
+                }
                 Err(_) => break End::Cut("time"),
             };
             let frame = match self.checked(&body, from, to, table) {

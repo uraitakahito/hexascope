@@ -55,7 +55,7 @@ fn ja(key: &'static str) -> &'static str {
         "errors.source.table" => "table は 英小文字・数字・- だけで、英小文字か数字で始まる名",
         "errors.source.busy" => "データソースを読む問いが並びすぎている。少し待ってから送り直す",
         "errors.source.waited" => {
-            "データソースを読む順が、期限までに回ってこなかった。少し待ってから送り直す"
+            "データソースを読む順が、期限までに回ってこなかったか、回ったのが期限の間際だった。少し待ってから送り直す"
         }
         "errors.source.upstream" => "データソースに聞けない",
         "errors.source.refused" => "データソースが問いを断った（{{n}}）",
