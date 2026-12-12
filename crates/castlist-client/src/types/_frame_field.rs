@@ -26,12 +26,18 @@ pub struct FrameField {
     pub bucket: ::std::option::Option<::std::string::String>,
     /// `dimension` の列だけ。真なら、束ねる時の鍵。
     pub key: ::std::option::Option<bool>,
-    /// `dimension` の列の値が何の鍵か（例 `actor`）。hexascope が同じ印の列どうしで表を結ぶ。
+    /// `dimension` の列の値が何の鍵か（例 `session`）。hexascope が同じ印の列どうしで表を結ぶ。
     pub entity: ::std::option::Option<::std::string::String>,
     /// 真なら、束ねと結びの鍵には使うが、画面の欄の選び・絞り・表には出さない。
     pub hidden: ::std::option::Option<bool>,
     /// 束ねる時のまとめ方（`sum` などの字か、`{"ratio": \[分子, 分母\]}`）。
     pub agg: ::std::option::Option<::aws_smithy_types::Document>,
+    /// 数を見せる時の小数の桁（数 n なら n 桁に固定、`{"min": n, "max": m}` なら n 桁から m 桁）。
+    pub decimals: ::std::option::Option<::aws_smithy_types::Document>,
+    /// 列を説明する用語集の項の URL（http(s) の絶対 URL）。設定 `CASTLIST_FRAME_GLOSSARY_URL` が在る時だけ。
+    pub term: ::std::option::Option<::std::string::String>,
+    /// 値からの link（4 つまで）。設定 `CASTLIST_FRAME_LINKS` に、この列を書いた時だけ。
+    pub links: ::std::option::Option<::std::vec::Vec<crate::types::FrameLink>>,
 }
 impl FrameField {
     #[allow(missing_docs)] // documentation missing in model
@@ -81,7 +87,7 @@ impl FrameField {
     pub fn key(&self) -> ::std::option::Option<bool> {
         self.key
     }
-    /// `dimension` の列の値が何の鍵か（例 `actor`）。hexascope が同じ印の列どうしで表を結ぶ。
+    /// `dimension` の列の値が何の鍵か（例 `session`）。hexascope が同じ印の列どうしで表を結ぶ。
     pub fn entity(&self) -> ::std::option::Option<&str> {
         self.entity.as_deref()
     }
@@ -92,6 +98,20 @@ impl FrameField {
     /// 束ねる時のまとめ方（`sum` などの字か、`{"ratio": \[分子, 分母\]}`）。
     pub fn agg(&self) -> ::std::option::Option<&::aws_smithy_types::Document> {
         self.agg.as_ref()
+    }
+    /// 数を見せる時の小数の桁（数 n なら n 桁に固定、`{"min": n, "max": m}` なら n 桁から m 桁）。
+    pub fn decimals(&self) -> ::std::option::Option<&::aws_smithy_types::Document> {
+        self.decimals.as_ref()
+    }
+    /// 列を説明する用語集の項の URL（http(s) の絶対 URL）。設定 `CASTLIST_FRAME_GLOSSARY_URL` が在る時だけ。
+    pub fn term(&self) -> ::std::option::Option<&str> {
+        self.term.as_deref()
+    }
+    /// 値からの link（4 つまで）。設定 `CASTLIST_FRAME_LINKS` に、この列を書いた時だけ。
+    ///
+    /// If no value was sent for this field, a default will be set. If you want to determine if no value was sent, use `.links.is_none()`.
+    pub fn links(&self) -> &[crate::types::FrameLink] {
+        self.links.as_deref().unwrap_or_default()
     }
 }
 impl FrameField {
@@ -121,6 +141,9 @@ pub struct FrameFieldBuilder {
     pub(crate) entity: ::std::option::Option<::std::string::String>,
     pub(crate) hidden: ::std::option::Option<bool>,
     pub(crate) agg: ::std::option::Option<::aws_smithy_types::Document>,
+    pub(crate) decimals: ::std::option::Option<::aws_smithy_types::Document>,
+    pub(crate) term: ::std::option::Option<::std::string::String>,
+    pub(crate) links: ::std::option::Option<::std::vec::Vec<crate::types::FrameLink>>,
 }
 impl FrameFieldBuilder {
     #[allow(missing_docs)] // documentation missing in model
@@ -283,17 +306,17 @@ impl FrameFieldBuilder {
     pub fn get_key(&self) -> &::std::option::Option<bool> {
         &self.key
     }
-    /// `dimension` の列の値が何の鍵か（例 `actor`）。hexascope が同じ印の列どうしで表を結ぶ。
+    /// `dimension` の列の値が何の鍵か（例 `session`）。hexascope が同じ印の列どうしで表を結ぶ。
     pub fn entity(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
         self.entity = ::std::option::Option::Some(input.into());
         self
     }
-    /// `dimension` の列の値が何の鍵か（例 `actor`）。hexascope が同じ印の列どうしで表を結ぶ。
+    /// `dimension` の列の値が何の鍵か（例 `session`）。hexascope が同じ印の列どうしで表を結ぶ。
     pub fn set_entity(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
         self.entity = input;
         self
     }
-    /// `dimension` の列の値が何の鍵か（例 `actor`）。hexascope が同じ印の列どうしで表を結ぶ。
+    /// `dimension` の列の値が何の鍵か（例 `session`）。hexascope が同じ印の列どうしで表を結ぶ。
     pub fn get_entity(&self) -> &::std::option::Option<::std::string::String> {
         &self.entity
     }
@@ -324,6 +347,60 @@ impl FrameFieldBuilder {
     /// 束ねる時のまとめ方（`sum` などの字か、`{"ratio": \[分子, 分母\]}`）。
     pub fn get_agg(&self) -> &::std::option::Option<::aws_smithy_types::Document> {
         &self.agg
+    }
+    /// 数を見せる時の小数の桁（数 n なら n 桁に固定、`{"min": n, "max": m}` なら n 桁から m 桁）。
+    pub fn decimals(mut self, input: ::aws_smithy_types::Document) -> Self {
+        self.decimals = ::std::option::Option::Some(input);
+        self
+    }
+    /// 数を見せる時の小数の桁（数 n なら n 桁に固定、`{"min": n, "max": m}` なら n 桁から m 桁）。
+    pub fn set_decimals(
+        mut self,
+        input: ::std::option::Option<::aws_smithy_types::Document>,
+    ) -> Self {
+        self.decimals = input;
+        self
+    }
+    /// 数を見せる時の小数の桁（数 n なら n 桁に固定、`{"min": n, "max": m}` なら n 桁から m 桁）。
+    pub fn get_decimals(&self) -> &::std::option::Option<::aws_smithy_types::Document> {
+        &self.decimals
+    }
+    /// 列を説明する用語集の項の URL（http(s) の絶対 URL）。設定 `CASTLIST_FRAME_GLOSSARY_URL` が在る時だけ。
+    pub fn term(mut self, input: impl ::std::convert::Into<::std::string::String>) -> Self {
+        self.term = ::std::option::Option::Some(input.into());
+        self
+    }
+    /// 列を説明する用語集の項の URL（http(s) の絶対 URL）。設定 `CASTLIST_FRAME_GLOSSARY_URL` が在る時だけ。
+    pub fn set_term(mut self, input: ::std::option::Option<::std::string::String>) -> Self {
+        self.term = input;
+        self
+    }
+    /// 列を説明する用語集の項の URL（http(s) の絶対 URL）。設定 `CASTLIST_FRAME_GLOSSARY_URL` が在る時だけ。
+    pub fn get_term(&self) -> &::std::option::Option<::std::string::String> {
+        &self.term
+    }
+    /// Appends an item to `links`.
+    ///
+    /// To override the contents of this collection use [`set_links`](Self::set_links).
+    ///
+    /// 値からの link（4 つまで）。設定 `CASTLIST_FRAME_LINKS` に、この列を書いた時だけ。
+    pub fn links(mut self, input: crate::types::FrameLink) -> Self {
+        let mut v = self.links.unwrap_or_default();
+        v.push(input);
+        self.links = ::std::option::Option::Some(v);
+        self
+    }
+    /// 値からの link（4 つまで）。設定 `CASTLIST_FRAME_LINKS` に、この列を書いた時だけ。
+    pub fn set_links(
+        mut self,
+        input: ::std::option::Option<::std::vec::Vec<crate::types::FrameLink>>,
+    ) -> Self {
+        self.links = input;
+        self
+    }
+    /// 値からの link（4 つまで）。設定 `CASTLIST_FRAME_LINKS` に、この列を書いた時だけ。
+    pub fn get_links(&self) -> &::std::option::Option<::std::vec::Vec<crate::types::FrameLink>> {
+        &self.links
     }
     /// Consumes the builder and constructs a [`FrameField`](crate::types::FrameField).
     /// This method will fail if any of the following fields are not set:
@@ -366,6 +443,9 @@ impl FrameFieldBuilder {
             entity: self.entity,
             hidden: self.hidden,
             agg: self.agg,
+            decimals: self.decimals,
+            term: self.term,
+            links: self.links,
         })
     }
 }
