@@ -26,6 +26,7 @@ notice-source-unlisted = データソースの一覧を読めないので、#sou
 notice-source-dropped = #source の { $source } はデータソースの一覧に無いので、castlist を出しています。
 notice-cut-pages = 途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。
 notice-cut-time = 途中まで: { $source } を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。
+notice-cut-size = 途中まで: 読む大きさの上限で止めました。期間を短くすると、全部を読めます。
 notice-cut-joined = 途中まで: 表 { $table } はデータソースが途中で切りました（相手の無い鍵と、結べなかった物の数が増えることがあります）。
 notice-joined-failure = { $title }: { $text }
 notice-points-missing = #points の結び「{ $join }」を述べた表が見つからないので、データソースのままで出しています。

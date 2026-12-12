@@ -38,7 +38,7 @@ sha2 = "0.11"
 # /api/frame の引数の形。
 serde = { version = "1", features = ["derive"] }
 # /healthz と、守りの層が断る答えと、/api/frame・/api/config の答えの JSON。
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 # /healthz の今の時刻と、/api/frame の引数の時刻（RFC 3339）。
 time = { version = "0.3", features = ["formatting", "parsing"] }
 # sync は、castlist を読む順（1 度に 1 つ）の semaphore。

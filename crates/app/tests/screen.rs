@@ -687,6 +687,13 @@ fn 途中までの答えには_訳ごとの帯を出す() {
     assert!(!shown(&harness, pages));
     assert_eq!(harness.state().status().truncated, "time");
 
+    // 外のデータソースの頁を継いだ大きさの上限で止めた答え。
+    let size = "途中まで: 読む大きさの上限で止めました。期間を短くすると、全部を読めます。";
+    let harness = loaded(cut("size"));
+    assert!(shown(&harness, size));
+    assert!(!shown(&harness, pages));
+    assert_eq!(harness.state().status().truncated, "size");
+
     let harness = loaded(answer(sample()));
     assert!(harness.query_by_label_contains("途中まで").is_none());
 }

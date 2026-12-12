@@ -19,7 +19,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -619,10 +621,16 @@ impl std::error::Error for FrameError {}
 
 impl Frame {
     /// 答えの本文（JSON）を読み、確かめる。
+    ///
+    /// 値の列（`values`）は、JSON の木（[`Value`]）にせず、本文の字のまま列ごとに読む（行の多い frame でも、
+    /// 一時に持つのは読んでいる値 1 つ分。木にすると、本文の数倍の memory を持つ）。
     pub fn parse(body: &str) -> Result<Self, FrameError> {
-        let top: Value = serde_json::from_str(body).map_err(|e| FrameError::Json(e.to_string()))?;
-        let Value::Object(top) = top else {
-            return Err(FrameError::NotObject);
+        let Ok(Top { rest: top, values }) = serde_json::from_str::<Top>(body) else {
+            // 誤りの字は、今までどおり木に読んだ時の物（JSON でない・object でない）。
+            return Err(match serde_json::from_str::<Value>(body) {
+                Err(e) => FrameError::Json(e.to_string()),
+                Ok(_) => FrameError::NotObject,
+            });
         };
         match get(&top, "protocol") {
             Some(Value::String(seen)) if seen == PROTOCOL => {}
@@ -667,7 +675,15 @@ impl Frame {
         }
 
         let fields = array(&top, "fields")?;
-        let values = array(&top, "values")?;
+        let values = match values.map(RawValue::get) {
+            None | Some("null") => return Err(FrameError::Missing("values".into())),
+            Some(text) => {
+                serde_json::from_str::<Vec<&RawValue>>(text).map_err(|_| FrameError::Type {
+                    at: "values".into(),
+                    want: "配列",
+                })?
+            }
+        };
         let drafts = drafts(fields)?;
         if drafts.len() != values.len() {
             return Err(FrameError::Count {
@@ -675,24 +691,25 @@ impl Frame {
                 values: values.len(),
             });
         }
-        let mut lists = Vec::with_capacity(values.len());
+        // 列ごとの値の数（値は読まずに数える）。
+        let mut lists: Vec<(&RawValue, usize)> = Vec::with_capacity(values.len());
         for (i, (draft, list)) in drafts.iter().zip(values).enumerate() {
-            let Value::Array(list) = list else {
+            let Ok(Count(len)) = serde_json::from_str(list.get()) else {
                 return Err(FrameError::Type {
                     at: format!("values[{i}]"),
                     want: "配列",
                 });
             };
-            if let Some(first) = lists.first().map(|first: &&Vec<Value>| first.len())
-                && list.len() != first
+            if let Some(&(_, first)) = lists.first()
+                && len != first
             {
                 return Err(FrameError::Length {
                     field: draft.field.name.clone(),
-                    len: list.len(),
+                    len,
                     want: first,
                 });
             }
-            lists.push(list);
+            lists.push((list, len));
         }
         let (mut fields, kept) = resolve(drafts)?;
         // 同じ entity の列が 2 つ以上なら、前の列だけを鍵にする。
@@ -727,7 +744,7 @@ impl Frame {
         let columns = fields
             .iter()
             .zip(kept.iter().map(|&i| lists[i]))
-            .map(|(field, list)| column(field, list))
+            .map(|(field, (list, len))| column(field, list, len))
             .collect::<Result<Vec<_>, _>>()?;
         let hints = hints(top.get("hints"), &fields, &name, table.as_deref());
 
@@ -1549,10 +1566,106 @@ fn resolve(mut drafts: Vec<Draft>) -> Result<(Vec<Field>, Vec<usize>), FrameErro
     Ok((fields, kept))
 }
 
-/// 列の値を、型に合わせて読む。比の列は、送られた値を捨てる。
-fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
+/// 本文のいちばん外の object。値の列（`values`）だけは、木にせず、本文の字を借りたまま持つ。
+struct Top<'a> {
+    rest: Object,
+    values: Option<&'a RawValue>,
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for Top<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Top<'de>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut top = Top {
+                    rest: Object::new(),
+                    values: None,
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    // 同じ欄が 2 度あれば、後ろの物（木に読む時と同じ）。
+                    if key == "values" {
+                        top.values = Some(map.next_value()?);
+                    } else {
+                        top.rest.insert(key, map.next_value()?);
+                    }
+                }
+                Ok(top)
+            }
+        }
+        deserializer.deserialize_map(Read)
+    }
+}
+
+/// 配列の値の数（値は読み捨てる）。
+struct Count(usize);
+
+impl<'de> Deserialize<'de> for Count {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Count;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("array")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut len = 0;
+                while seq.next_element::<IgnoredAny>()?.is_some() {
+                    len += 1;
+                }
+                Ok(Count(len))
+            }
+        }
+        deserializer.deserialize_seq(Read)
+    }
+}
+
+/// 列 1 つの値の配列を、頭から 1 つずつ読んで `read`（行の番号・値）に渡す。`read` が `None` を返した行（型の違う値）で止める。
+struct Cells<'f, T>(&'f mut dyn FnMut(usize, Value) -> Option<T>, usize);
+
+impl<'de, T> de::DeserializeSeed<'de> for Cells<'_, T> {
+    /// 読めた値か、型の違う値の行の番号。
+    type Value = Result<Vec<T>, usize>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de, T> Visitor<'de> for Cells<'_, T> {
+    type Value = Result<Vec<T>, usize>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("array")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut out = Vec::with_capacity(self.1);
+        let mut wrong = None;
+        while let Some(value) = seq.next_element::<Value>()? {
+            if wrong.is_some() {
+                continue;
+            }
+            match (self.0)(out.len(), value) {
+                Some(cell) => out.push(cell),
+                None => wrong = Some(out.len()),
+            }
+        }
+        Ok(wrong.map_or(Ok(out), Err))
+    }
+}
+
+/// 列の値（本文の字。`len` つの配列）を、型に合わせて読む。比の列は、送られた値を捨てる。
+fn column(field: &Field, list: &RawValue, len: usize) -> Result<Column, FrameError> {
     if matches!(field.agg, Agg::Ratio { .. }) {
-        return Ok(Column::Number(vec![None; list.len()]));
+        return Ok(Column::Number(vec![None; len]));
     }
     let want = match field.kind {
         FieldType::Datetime => "RFC 3339 の時刻",
@@ -1565,38 +1678,35 @@ fn column(field: &Field, list: &[Value]) -> Result<Column, FrameError> {
         row,
         want,
     };
-    let cells = list.iter().enumerate().filter(|(_, v)| !v.is_null());
+    /// 無い値（`null`）はそのまま、ほかは `read` で読む。
+    fn cells<T>(
+        list: &RawValue,
+        len: usize,
+        mut read: impl FnMut(&Value) -> Option<T>,
+    ) -> Result<Vec<Option<T>>, usize> {
+        let mut cell = |_, value: Value| match value {
+            Value::Null => Some(None),
+            value => read(&value).map(Some),
+        };
+        let mut de = serde_json::Deserializer::from_str(list.get());
+        // 配列であることと値の数は、もう確かめてある。
+        de::DeserializeSeed::deserialize(Cells(&mut cell, len), &mut de).unwrap_or(Err(0))
+    }
     Ok(match field.kind {
         FieldType::Datetime => {
-            let mut out = vec![None; list.len()];
-            for (row, value) in cells {
-                out[row] = Some(
-                    value
-                        .as_str()
-                        .and_then(timestamp)
-                        .ok_or_else(|| wrong(row))?,
-                );
-            }
-            Column::Time(out)
+            Column::Time(cells(list, len, |v| v.as_str().and_then(timestamp)).map_err(wrong)?)
         }
         FieldType::String => {
-            let mut out = vec![None; list.len()];
-            for (row, value) in cells {
-                out[row] = Some(value.as_str().ok_or_else(|| wrong(row))?.to_owned());
-            }
-            Column::Text(out)
+            Column::Text(cells(list, len, |v| v.as_str().map(str::to_owned)).map_err(wrong)?)
         }
         FieldType::Integer | FieldType::Number => {
             let integer = field.kind == FieldType::Integer;
-            let mut out = vec![None; list.len()];
-            for (row, value) in cells {
-                let n = value
-                    .as_f64()
-                    .filter(|n| !integer || n.fract() == 0.0)
-                    .ok_or_else(|| wrong(row))?;
-                out[row] = Some(n);
-            }
-            Column::Number(out)
+            Column::Number(
+                cells(list, len, |v| {
+                    v.as_f64().filter(|n| !integer || n.fract() == 0.0)
+                })
+                .map_err(wrong)?,
+            )
         }
     })
 }

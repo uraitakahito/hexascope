@@ -197,11 +197,12 @@ fn ask(base: &Request, source: &str, table: Option<String>) -> Request {
     }
 }
 
-/// frame の途中までの訳（`truncatedBy` の `pages`・`time` だけを読む）。
+/// frame の途中までの訳（`truncatedBy` の `pages`・`time`・`size` だけを読む）。
 fn cut_of(frame: &Frame) -> Option<Cut> {
     match frame.truncated_by.as_deref() {
         Some("pages") => Some(Cut::Pages),
         Some("time") => Some(Cut::Time),
+        Some("size") => Some(Cut::Size),
         _ => None,
     }
 }
@@ -1435,6 +1436,7 @@ impl App {
             truncated: match loaded.and_then(|l| l.cut) {
                 Some(Cut::Pages) => "pages",
                 Some(Cut::Time) => "time",
+                Some(Cut::Size) => "size",
                 None => "false",
             },
             z: if seen {
@@ -1799,6 +1801,7 @@ impl App {
             (None, Some(Cut::Time)) => {
                 lines.push(t_args("notice-cut-time", &[("source", source.into())]));
             }
+            (None, Some(Cut::Size)) => lines.push(t("notice-cut-size")),
             (None, None) => {}
         }
         if let Some(why) = &self.unjoined {

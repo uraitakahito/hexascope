@@ -48,6 +48,8 @@ pub enum Cut {
     Pages,
     /// castlist を読む全体の期限が来た。
     Time,
+    /// 外のデータソースの頁を継いだ大きさの上限に当たった（castlist の翻訳は、この訳を書かない）。
+    Size,
 }
 
 /// castlist の行から組んだ答え（server の `/api/frame` の翻訳の元。[`crate::usage_frame`]）。
@@ -682,8 +684,12 @@ mod tests {
     }
 
     #[test]
-    fn json_から読む_切った訳は_pages_か_time_の字_id_の表と知らない鍵は読み捨てる() {
-        for (word, cut) in [("pages", Cut::Pages), ("time", Cut::Time)] {
+    fn json_から読む_切った訳は_pages_か_time_か_size_の字_id_の表と知らない鍵は読み捨てる() {
+        for (word, cut) in [
+            ("pages", Cut::Pages),
+            ("time", Cut::Time),
+            ("size", Cut::Size),
+        ] {
             let json = serde_json::json!({
                 "asOf": "2026-11-23T00:00:00Z", "from": "2026-11-22T00:00:00Z", "to": "2026-11-23T00:00:00Z",
                 "truncated": true, "truncatedBy": word,

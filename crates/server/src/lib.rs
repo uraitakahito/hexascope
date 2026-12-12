@@ -84,8 +84,29 @@ pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
 
 /// 外のデータソースの答えの本文の上限。読みながら数え、越えれば切って 502。castlist の翻訳の答え（上限ちょうどで memory の山が
-/// 約 95 MiB）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
+/// 約 110 MiB。2026-12-12）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
 pub const SOURCE_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+/// 外のデータソースの頁を辿って継ぐ行の上限。届いたら、頁の境で止め、そこまでの行に切れた印（`truncatedBy: "pages"`）を付ける。
+/// castlist の出来事の表の上限（[`EVENTS_MAX_ROWS`]）と同じ。
+pub const SOURCE_MAX_ROWS: usize = 100_000;
+
+/// 外のデータソースの 1 つの問いで辿る頁の上限。届いたら、行の上限と同じに止める。
+pub const SOURCE_MAX_PAGES: usize = 64;
+
+/// 外のデータソースの頁を継いだ本文の大きさの上限。次の頁が上限（[`SOURCE_MAX_BYTES`]）いっぱいでも越えない時だけ、続きを読む。
+/// 越えるなら、頁の境で止め、切れた印（`truncatedBy: "size"`）を付ける。castlist の翻訳の答えと同時に持っても、memory の山が
+/// 150 MiB を越えない大きさ（試験 `rows_memory`。2026-12-12 に 3 度測った山は、上限で切れる大きな行で 129.7〜148.0 MiB。線までの余りは
+/// 小さいので、上げる時は測り直す）。継いだ答えは、流し終えるまで読む順を握るので、同時に持つのは 1 つ分。
+pub const SOURCE_MAX_JOINED: usize = 24 * 1024 * 1024;
+
+/// 継いだ答えの本文を、送り先が読み終えるまで待つ長さ（継ぎ終えた時から数える）。過ぎれば、本文を誤りで終え（持っていた頁を捨てる）、
+/// 読む順を次の問いへ回す。頭だけ読んで止まった送り先が、外のデータソースへの問いをみな止め続けないため。並んで待つ問いの期限
+/// （[`SOURCE_BUDGET`]）より短くする（前の問いが切られるのを待って、まだ読める）。
+pub const SOURCE_DRAIN: Duration = Duration::from_secs(5);
+
+/// 外のデータソースを読む順を、並んで待てる問いの数。頁を辿る問いは順を長く握るので、castlist の翻訳の並び（[`MAX_WAITING`]）より多い。
+pub const SOURCE_MAX_WAITING: usize = 8;
 
 /// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
 #[derive(Clone, Debug)]
@@ -106,6 +127,14 @@ pub struct Config {
     pub source_budget: Duration,
     /// 外のデータソースの答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
     pub source_max_bytes: usize,
+    /// 外のデータソースの頁を辿って継ぐ行の上限（既定は [`SOURCE_MAX_ROWS`]）。
+    pub source_max_rows: usize,
+    /// 外のデータソースの 1 つの問いで辿る頁の上限（既定は [`SOURCE_MAX_PAGES`]）。
+    pub source_max_pages: usize,
+    /// 外のデータソースの頁を継いだ本文の大きさの上限（既定は [`SOURCE_MAX_JOINED`]）。
+    pub source_max_joined: usize,
+    /// 継いだ答えの本文を、送り先が読み終えるまで待つ長さ（既定は [`SOURCE_DRAIN`]）。
+    pub source_drain: Duration,
     /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。仕事の表も同じ値で読む。
     pub events_budget: Duration,
     /// 出来事の表で、1 つの問いで読む頁の上限（既定は [`EVENTS_MAX_PAGES`]）。仕事の表も同じ値（窓をまたいで合わせた数）。
@@ -125,6 +154,10 @@ impl Default for Config {
             licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
             source_budget: SOURCE_BUDGET,
             source_max_bytes: SOURCE_MAX_BYTES,
+            source_max_rows: SOURCE_MAX_ROWS,
+            source_max_pages: SOURCE_MAX_PAGES,
+            source_max_joined: SOURCE_MAX_JOINED,
+            source_drain: SOURCE_DRAIN,
             events_budget: EVENTS_BUDGET,
             events_max_pages: EVENTS_MAX_PAGES,
             events_max_rows: EVENTS_MAX_ROWS,

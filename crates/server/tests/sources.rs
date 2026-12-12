@@ -789,8 +789,10 @@ async fn データソースを読む全体の期限は_並んだ時から数え_
 }
 
 #[tokio::test]
-async fn 外のデータソースを読むのは_データソースみなで_1_度に_1_つ_待ちが_4_つを超えたら_すぐ_503()
+async fn 外のデータソースを読むのは_データソースみなで_1_度に_1_つ_待ちが_8_つを超えたら_すぐ_503()
 {
+    // 頁を辿る問いは順を長く握るので、castlist の翻訳の並び（4）より多く待たせる。
+    assert_eq!(hexascope::SOURCE_MAX_WAITING, 8);
     assert_eq!(hexascope::MAX_WAITING, 4);
     // 2 つのデータソース（ci-runs・deploys）。どちらも 300 ms かかる。同時に捌く数は、2 つを合わせて数える。
     let gauge = Arc::new(Gauge::default());
@@ -800,9 +802,9 @@ async fn 外のデータソースを読むのは_データソースみなで_1_�
         &format!("{NAME}={}{PATH},deploys={}{PATH}", a.url(), b.url()),
         Config::default(),
     );
-    // 1 つが読み、4 つが待つ（データソースを交互に）。
+    // 1 つが読み、8 つが待つ（データソースを交互に）。
     let mut waiting = Vec::new();
-    for n in 0..5 {
+    for n in 0..9 {
         let app = app.clone();
         let name = [NAME, "deploys"][n % 2];
         waiting.push(tokio::spawn(async move {
@@ -811,7 +813,7 @@ async fn 外のデータソースを読むのは_データソースみなで_1_�
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     tokio::time::sleep(Duration::from_millis(50)).await;
-    // 6 つ目は、ほかのデータソースへの問いでも、並ばせずに断る。
+    // 10 個目は、ほかのデータソースへの問いでも、並ばせずに断る。
     for name in ["deploys", NAME] {
         let started = Instant::now();
         let (status, headers, body) = send(&app, get(&frame(name))).await;
@@ -837,7 +839,7 @@ async fn 外のデータソースを読むのは_データソースみなで_1_�
         assert_eq!(status, StatusCode::OK, "{name}: {body}");
         assert_eq!(body, MINIMAL.replace(NAME, name));
     }
-    assert_eq!(a.seen().len() + b.seen().len(), 5);
+    assert_eq!(a.seen().len() + b.seen().len(), 9);
     assert_eq!(
         gauge.most.load(Ordering::SeqCst),
         1,

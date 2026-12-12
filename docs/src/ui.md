@@ -293,6 +293,7 @@ http://127.0.0.1:<port>/#view=space&x=model&scatter.color=role
 | 時 | 出る物 |
 |---|---|
 | 答えが途中まで（`truncated`）で、訳が `pages` | 「途中まで: 読む頁の上限で止めました。期間を短くすると、全部を読めます。」 |
+| 答えが途中まで（`truncated`）で、訳が `size`（外のデータソースの頁を継いだ大きさの上限） | 「途中まで: 読む大きさの上限で止めました。期間を短くすると、全部を読めます。」 |
 | 答えが途中まで（`truncated`）で、訳が `time` | 「途中まで: castlist を読む時間の上限で止めました。期間を短くするか、少し待って読み直します。」 |
 | 読めなかった（前に読めた行が在る） | 「（題）（訳）。出しているのは、（最後に読めた時刻）に読めた行です。」前の行は出したまま。次に読めたら消える |
 | 初めて開いて読めなかった | 図の代わりに、題と訳と、「もう 1 度」の button |
@@ -350,7 +351,7 @@ http://127.0.0.1:<port>/#view=space&x=model&scatter.color=role
 | `data-inside` | 時の窓の内で、絞りに合う点の数。窓が無く絞りも空なら `data-points` と同じ |
 | `data-listed` | 表の行の数（時の窓の内で、絞りに合う点。`data-inside` と同じ数になる） |
 | `data-filter` | 絞りの字（書いたまま。空なら空） |
-| `data-truncated` | 途中までなら、その訳（`pages`・`time`）。全部なら `false` |
+| `data-truncated` | 途中までなら、その訳（`pages`・`time`・`size`）。全部なら `false` |
 | `data-as-of` | 最後に読めた時刻（答えの `asOf`）。まだ読めていなければ空 |
 | `data-lang` | 画面の言語（`ja`・`en`。上の「言語」） |
 | `data-docs` | agent type の解説の読みの状態（`off`: 設定が無い・`loading`: 読んでいる・`ready`: 読めた・`failed`: 読めなかった。下の「agent type の解説」） |

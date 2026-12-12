@@ -36,7 +36,7 @@ use hexascope_core::{
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 use crate::Config;
@@ -99,32 +99,36 @@ pub(crate) enum Refusal {
 #[derive(Debug)]
 pub(crate) struct Queue {
     /// 読んでいる 1 つと、並んで待つ物の枠。
-    slots: Semaphore,
+    slots: Arc<Semaphore>,
     /// 読む順（1 つだけ。待つ物は、並んだ順に通る）。
-    gate: Semaphore,
+    gate: Arc<Semaphore>,
 }
 
-/// 読む順が来た印。落とすと、次の問いに順が回る。
+/// 読む順が来た印。落とすと、次の問いに順が回る（並びを借りないので、答えの本文に持たせて、流し終えるまで握れる）。
 #[derive(Debug)]
-pub(crate) struct Turn<'a> {
-    _slot: SemaphorePermit<'a>,
-    _gate: SemaphorePermit<'a>,
+pub(crate) struct Turn {
+    _slot: OwnedSemaphorePermit,
+    _gate: OwnedSemaphorePermit,
 }
 
 impl Queue {
     /// 読むのは 1 度に 1 つ。`waiting` 個まで並んで待てる。
     pub(crate) fn new(waiting: usize) -> Self {
         Self {
-            slots: Semaphore::new(1 + waiting),
-            gate: Semaphore::new(1),
+            slots: Arc::new(Semaphore::new(1 + waiting)),
+            gate: Arc::new(Semaphore::new(1)),
         }
     }
 
     /// 読む順を待つ。並びが一杯なら、待たずに断る。`deadline` までに順が来なければ、断る。
     /// 待っている間に問いが捨てられれば（送り手が切った・時間切れ）、枠は空く。
-    pub(crate) async fn enter(&self, deadline: Instant) -> Result<Turn<'_>, Refusal> {
-        let slot = self.slots.try_acquire().map_err(|_| Refusal::Busy)?;
-        match tokio::time::timeout_at(deadline, self.gate.acquire()).await {
+    pub(crate) async fn enter(&self, deadline: Instant) -> Result<Turn, Refusal> {
+        let slot = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Refusal::Busy)?;
+        match tokio::time::timeout_at(deadline, self.gate.clone().acquire_owned()).await {
             Ok(Ok(gate)) => Ok(Turn {
                 _slot: slot,
                 _gate: gate,
@@ -308,6 +312,7 @@ pub(crate) fn logged(
         None => "-",
         Some(Cut::Pages) => "pages",
         Some(Cut::Time) => "time",
+        Some(Cut::Size) => "size",
     };
     tracing::info!(
         table = %table,
@@ -354,10 +359,7 @@ pub(crate) fn window(params: &Params) -> Result<(OffsetDateTime, OffsetDateTime)
 
 /// 引数を確かめ、読む順を待って castlist を読み、答えにする。読む順（読んだ時は在る）は返し、呼ぶ側が答えを JSON にし終えるまで握る。
 /// 断る時は、その答え（400・502・503。大きいので箱に入れる）。
-async fn collect<'a>(
-    relay: &'a Relay,
-    params: &Params,
-) -> Result<(Answer, Option<Turn<'a>>), Box<Response>> {
+async fn collect(relay: &Relay, params: &Params) -> Result<(Answer, Option<Turn>), Box<Response>> {
     // 期限は、問いを受けた時から数える（並んで待つ時間も、この内）。
     let started = Instant::now();
     let deadline = started + relay.budget;
