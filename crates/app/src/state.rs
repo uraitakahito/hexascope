@@ -4,21 +4,18 @@ use hexascope_core::agent_docs;
 use hexascope_core::align::{self, Note};
 use hexascope_core::frame::{self, Role, ViewName};
 use hexascope_core::{
-    AgentDocs, Answer, Axes, Axis, ColumnRef, Eye, Frame, Key, Kind, Spacing, View, Window,
-    usage_frame,
+    AgentDocs, Axes, Axis, ColumnRef, Eye, Frame, Key, Kind, Spacing, View, Window,
 };
 use time::OffsetDateTime;
 
 use crate::i18n::{t, t_args};
 use time::format_description::well_known::Rfc3339;
 
-/// 読めた答えの無い間に使う列: 使用量の frame（[`usage_frame`]）の、行の無い時の列。初めの答えが届くまでの欄の割り当てと
-/// 刻み方は、この列で決めて出す（入口の URL の欄の id も、まずこの列で読み、初めの答えが届いたら、その frame の列で読み直す。
-/// [`crate::App::starting`]）。
-pub fn usage() -> &'static View {
-    static USAGE: std::sync::LazyLock<View> =
-        std::sync::LazyLock::new(|| View::from_frame(&usage_frame(&Answer::default(), None)));
-    &USAGE
+/// 読めた答えの無い間に使う写し: 列も行も無い。初めの答えが届くまでは、どの列も知らないので、入口の URL の欄の id は
+/// 読まずに既定の割り当てのまま出し、初めの答えが届いたら、その frame の列で読み直す（[`crate::App::starting`]）。
+pub fn blank() -> &'static View {
+    static BLANK: std::sync::LazyLock<View> = std::sync::LazyLock::new(View::default);
+    &BLANK
 }
 
 /// 自動で読み直す間（ミリ秒）。10 分。前に読み始めた時から数える。
@@ -506,9 +503,6 @@ impl SpaceSlots {
     }
 }
 
-/// 組み込みのデータソース（castlist の翻訳）の名（`/api/sources` の `builtin`）。`/api/frame` に `source` を付けずに読むデータソース。
-pub const CASTLIST: &str = "castlist";
-
 /// 入口の URL が決めた置き場（frame の手がかりの初めの割り当てより強い。[`Slots::hint`]）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pinned {
@@ -535,7 +529,7 @@ pub struct Start {
     pub filter: String,
     /// 入口の URL が決めた置き場（欄の引数の在った置き場）。
     pub pinned: Pinned,
-    /// 入口のデータソース（`source=<名>`）。無いか `castlist` なら無い（castlist）。
+    /// 入口のデータソース（`source=<名>`）。無ければ既定のデータソース。
     pub source: Option<String>,
     /// 入口の点の種類（`points=<結びの id>`）。無ければデータソースのまま。
     pub points: Option<String>,
@@ -562,14 +556,14 @@ impl Start {
     /// 欄・刻み方・そろえの名の頭に画面の id を付けた物（`space.x`・`scatter.color`・`space.align` など）は、`view` に依らず
     /// その画面に効く（開かない方の図の割り当て。[`Start::hash`] が書く）。頭の無い物と同じ置き場なら、後に書いた方。
     /// `space.z` は `z` と同じ。`scatter.z` と知らない頭は読み飛ばす。
-    /// `source` は入口のデータソースの名（英小文字・数字・`-`。`castlist` は無いのと同じ）。在るデータソースかは、ここでは見ない（画面が
-    /// `/api/sources` の一覧で見て、無い名なら castlist に落とす。[`crate::App::sources_loaded`]）。
+    /// `source` は入口のデータソースの名（英小文字・数字・`-`）。在るデータソースか・既定のデータソースかは、ここでは見ない（画面が
+    /// `/api/sources` の一覧で見て、無い名なら既定のデータソースに落とし、既定の名なら無いのと同じにする。[`crate::App::sources_loaded`]）。
     /// `points` は入口の点の種類の結びの id（英小文字で始まり、英小文字・数字・`-`）。在る結びかは、ここでは見ない（画面が
     /// データソースの既定の表の手がかりで探し、在れば `source` を読み飛ばす。[`crate::App::starting`]）。
     /// 知らない名・知らない値・`=` の無い物は読み飛ばし、そこは既定のまま。同じ名が 2 度在れば、後の物。
     ///
-    /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、行の無い使用量の列 [`usage`] で読み、初めの答えが
-    /// 届いたら、その frame の列で読み直す。[`crate::App::starting`]）。既定の欄の id が答えの frame に無い時は、答えが届いた
+    /// 欄の id と刻み方は、`view` の列で読む（入口では、まだ答えが無いので、列の無い写し [`blank`] で読み（欄の引数はみな
+    /// 知らない値）、初めの答えが届いたら、その frame の列で読み直す。[`crate::App::starting`]）。既定の欄の id が答えの frame に無い時は、答えが届いた
     /// 時に埋める（[`Slots::fit`]）。`view` の選びに在る id の欄の引数の置き場は [`Start::pinned`] に控え、初めの答えの手がかりの
     /// 割り当て（[`Slots::hint`]）を当てない（URL が手がかりに勝つ）。
     pub fn parse(hash: &str, view: &View) -> Self {
@@ -637,10 +631,8 @@ impl Start {
                     }
                 }
                 "source" => {
-                    // データソースの名の形でない字は読み飛ばす。castlist（組み込みのデータソース）は無い（`source` を付けずに読む）。
-                    if value == CASTLIST {
-                        start.source = None;
-                    } else if frame::slug(value) {
+                    // データソースの名の形でない字は読み飛ばす。
+                    if frame::slug(value) {
                         start.source = Some(value.to_owned());
                     }
                 }
@@ -1248,7 +1240,7 @@ fn start_ms(view: &View, i: usize) -> Option<i64> {
 pub struct Request {
     pub from: String,
     pub to: String,
-    /// 読むデータソース（外のデータソースの名）。castlist なら無い（`source` を付けない）。
+    /// 読むデータソースの名。既定のデータソースなら無い（`source` を付けない）。
     pub source: Option<String>,
     /// 読む表の名（結びの表）。データソースの既定の表なら無い（`table` を付けない）。
     pub table: Option<String>,
@@ -1266,7 +1258,7 @@ impl Request {
         }
     }
 
-    /// 読む先の path と引数（`/api/frame?from=…&to=…`。外のデータソースなら `&source=<名>` を、既定でない表なら `&table=<名>` を
+    /// 読む先の path と引数（`/api/frame?from=…&to=…`。既定でないデータソースなら `&source=<名>` を、既定でない表なら `&table=<名>` を
     /// 足す）。時刻は UTC の `Z` の字、データソースの名と表の名は英小文字・数字・`-` なので、そのまま書ける。
     pub fn path(&self) -> String {
         let mut path = format!("/api/frame?from={}&to={}", self.from, self.to);
@@ -1293,12 +1285,12 @@ fn utc(seconds: i64) -> String {
 pub enum Failure {
     /// hexascope のサーバーにつながらない。
     Connect,
-    /// サーバーがデータソース（castlist か外のデータソース）に聞けなかった（`/api/frame` の 502）。
+    /// サーバーがデータソースに聞けなかった（`/api/frame` の 502）。
     Source,
-    /// 外のデータソースに届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
+    /// データソースに届いたが、サーバーが答えを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.type`・
     /// `errors.source.invalid`・`errors.source.mismatch`・`errors.source.tooLarge`。型・形・問いとの照らし・大きさ）。
     SourceUnreadable,
-    /// 外のデータソースが、問いを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.refused`。値はデータソースの
+    /// データソースが、問いを断った（`/api/frame` の 502 で、本文の `code` が `errors.source.refused`。値はデータソースの
     /// 答えた 4xx の状態の番号）。長い期間を断るデータソースがある。
     SourceRefused(u16),
     /// サーバーが混んでいるか、時間がかかりすぎた（503）。
@@ -1310,12 +1302,7 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// castlist を読んだ時の、帯と初めて届かない時の画面の題（[`Failure::title_for`]）。
-    pub fn title(self) -> String {
-        self.title_for(CASTLIST)
-    }
-
-    /// データソース `source`（castlist か外のデータソースの名）を読んだ時の、帯と初めて届かない時の画面の題（訳ごと）。
+    /// データソース `source`（データソースの名。名を知らない既定のデータソースなら、一般の語）を読んだ時の、帯と初めて届かない時の画面の題（訳ごと）。
     pub fn title_for(self, source: &str) -> String {
         match self {
             // データソースの名を出すのは、データソースに聞けなかった時だけ（ほかの訳で出すと、見る人をデータソースに向けてしまう）。
@@ -1338,11 +1325,6 @@ impl Failure {
         }
     }
 
-    /// castlist を読んだ時の、画面に出す訳の字（[`Failure::text_for`]）。
-    pub fn text(self) -> String {
-        self.text_for(CASTLIST)
-    }
-
     /// データソース `source` を読んだ時の、画面に出す訳の字。
     pub fn text_for(self, source: &str) -> String {
         match self {
@@ -1363,7 +1345,7 @@ impl Failure {
 }
 
 /// `/api/frame` の答え（状態と本文）を、frame か、読めなかった訳にする。502 は、本文の `code` で、データソースに届かない
-/// （[`Failure::Source`]。castlist の翻訳の `errors.upstream`・`errors.source.upstream`・知らない code・読めない本文）と、
+/// （[`Failure::Source`]。`errors.source.upstream`・知らない code・読めない本文）と、
 /// 届いたが答えを断った（[`Failure::SourceUnreadable`]）と、データソースが問いを断った（[`Failure::SourceRefused`]。`values.n` が
 /// 4xx の番号でなければ届かない）に分ける。200 と 502 のほかは、本文を読まない。
 pub fn read(status: u16, body: &[u8]) -> Result<Frame, Failure> {
@@ -1479,11 +1461,14 @@ impl From<String> for Listed {
     }
 }
 
-/// データソースの一覧（`/api/sources` の答え）: データソースの並び（castlist が頭）と、前の名から今の名への読み替え（`aliases`。
-/// 書いた順）。
+/// データソースの一覧（`/api/sources` の答え）: データソースの並び（server の設定に書いた順）と、既定のデータソースの名（`default`）と、
+/// 前の名から今の名への読み替え（`aliases`。書いた順）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listing {
     pub sources: Vec<Listed>,
+    /// 既定のデータソースの名（`/api/frame` に `source` を付けない問いが読むデータソース）。答えの `default` が並びに在る名なら
+    /// それ、そうでなければ並びの初めの名。並びが空なら無い。
+    pub default: Option<String>,
     pub aliases: Vec<(String, String)>,
 }
 
@@ -1493,8 +1478,9 @@ impl From<&str> for Listed {
     }
 }
 
-/// `/api/sources` の答えを、データソースの並びにする（castlist が頭。無ければ足す）。200 のほか・読めない本文は誤り（画面は、
-/// castlist だけとみなす）。データソースの名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。データソースごとの
+/// `/api/sources` の答えを、データソースの並び（書かれた順のまま）と既定のデータソースの名にする。200 のほか・読めない本文は誤り
+/// （画面は、既定のデータソースだけを読む）。データソースの名の形でない名・2 度目の名・名の無い物は捨てる（種類 `kind` は読まない）。
+/// 既定の名は `default`（並びに在る名だけ。無ければ並びの初めの名）。データソースごとの
 /// `tables` は、表の名の並びにする（見せる名 `label` は読まない）。`title` は、日本語か英語の字が在る時だけ読む。`aliases`（前の名 → 今の名）は、
 /// 両方がデータソースの名の形で、今の名が並びに在り、前の名が並びに無い物だけを読む（ほかは捨てる。無ければ空）。
 pub fn read_sources(status: u16, body: &[u8]) -> Result<Listing, String> {
@@ -1506,7 +1492,7 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Listing, String> {
     let Some(list) = answer.get("sources").and_then(|s| s.as_array()) else {
         return Err("/api/sources の sources が並びでない".to_owned());
     };
-    let mut names: Vec<Listed> = vec![CASTLIST.into()];
+    let mut names: Vec<Listed> = Vec::new();
     for source in list {
         let Some(name) = source.get("name").and_then(|n| n.as_str()) else {
             continue;
@@ -1535,20 +1521,20 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Listing, String> {
             }
         });
         let title = title.filter(|t| !t.is_empty());
-        match names.iter_mut().find(|n| n.name == name) {
-            // castlist は頭に置いてある。一覧の castlist の項の表の一覧と題は、そこに書く（ほかの 2 度目の名は捨てる）。
-            Some(listed) if name == CASTLIST && listed.tables.is_none() => {
-                listed.tables = tables;
-                listed.title = title;
-            }
-            Some(_) => {}
-            None => names.push(Listed {
+        if !names.iter().any(|n| n.name == name) {
+            names.push(Listed {
                 name: name.to_owned(),
                 tables,
                 title,
-            }),
+            });
         }
     }
+    let default = answer
+        .get("default")
+        .and_then(|d| d.as_str())
+        .filter(|d| names.iter().any(|n| n.name == *d))
+        .or(names.first().map(|n| n.name.as_str()))
+        .map(str::to_owned);
     let mut aliases: Vec<(String, String)> = Vec::new();
     if let Some(map) = answer.get("aliases").and_then(|a| a.as_object()) {
         for (old, now) in map {
@@ -1563,6 +1549,7 @@ pub fn read_sources(status: u16, body: &[u8]) -> Result<Listing, String> {
     }
     Ok(Listing {
         sources: names,
+        default,
         aliases,
     })
 }
@@ -1654,7 +1641,7 @@ pub struct Status {
     pub lang: &'static str,
     /// agent type の解説の読みの状態（[`Docs::id`]）。
     pub docs: &'static str,
-    /// 今のデータソースの名（`data-source`。castlist か、外のデータソースの名）。
+    /// 今のデータソースの名（`data-source`。既定のデータソースを読んでいて、その名をまだ知らなければ空）。
     pub source: String,
     /// 左の盤のデータソースの切り替えに出しているデータソースの名（`data-sources`。`,` でつなぐ）。切り替えを出していなければ空。
     pub sources: String,
@@ -1682,6 +1669,14 @@ pub struct Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hexascope_core::{Answer, usage_frame};
+
+    /// 試験の道具: 行の無い見本の使用量の frame の写し（欄の id と刻み方を読む試験の列）。
+    fn usage() -> &'static View {
+        static USAGE: std::sync::LazyLock<View> =
+            std::sync::LazyLock::new(|| View::from_frame(&usage_frame(&Answer::default(), None)));
+        &USAGE
+    }
 
     /// 試験の道具: 答えを使用量の frame（[`usage_frame`]）にして写す。セッションの id の表が無い答えは、セッションの名を id にする（行を
     /// 足しても id が替わらない）。
@@ -1696,32 +1691,26 @@ mod tests {
     use crate::i18n::Lang;
 
     #[test]
-    fn 入口の_source_はデータソースの名の形だけを読み_castlist_と空は無い() {
+    fn 入口の_source_はデータソースの名の形だけを読み_空と形の悪い字は無い() {
         let source = |hash: &str| Start::parse(hash, usage()).source;
         assert_eq!(source("#source=e2e"), Some("e2e".to_owned()));
         assert_eq!(
             source("#source=ci-runs2&days=7"),
             Some("ci-runs2".to_owned())
         );
-        // castlist（組み込みのデータソース）・空・データソースの名の形でない字は無い（castlist）。
-        for hash in [
-            "",
-            "#source=castlist",
-            "#source=",
-            "#source=E2E",
-            "#source=-a",
-            "#source=a%20b",
-        ] {
+        // 既定のデータソースの名かは、ここでは見ない（一覧が届いてから、画面が見る）。
+        assert_eq!(source("#source=castlist"), Some("castlist".to_owned()));
+        // 空・データソースの名の形でない字は無い（既定のデータソース）。
+        for hash in ["", "#source=", "#source=E2E", "#source=-a", "#source=a%20b"] {
             assert_eq!(source(hash), None, "{hash}");
         }
         // 同じ名が 2 度在れば、後の物（読めない字は読み飛ばし、前の物のまま）。
         assert_eq!(source("#source=a&source=b"), Some("b".to_owned()));
         assert_eq!(source("#source=a&source=B"), Some("a".to_owned()));
-        assert_eq!(source("#source=a&source=castlist"), None);
     }
 
     #[test]
-    fn 外のデータソースの問いには_source_を付け_castlist_には付けない() {
+    fn 選んだデータソースの問いには_source_を付け_既定のデータソースには付けない() {
         let mut request = Request::back(NOW, 7 * DAY);
         assert_eq!(request.source, None);
         assert_eq!(
@@ -1752,20 +1741,26 @@ mod tests {
     }
 
     #[test]
-    fn データソースの一覧は名の並びで_castlist_を頭に置き_読めなければ誤り() {
-        let body = br#"{"sources":[{"name":"castlist","kind":"builtin"},{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]}"#;
+    fn データソースの一覧は書かれた順の名の並びで_何も足さず_読めなければ誤り() {
+        let body = br#"{"sources":[{"name":"e2e","kind":"external"},{"name":"castlist","kind":"external"},{"name":"ci-runs","kind":"external"}],"default":"castlist","aliases":{}}"#;
         assert_eq!(
             read_sources(200, body).map(|l| l.sources),
-            Ok(vec!["castlist".into(), "e2e".into(), "ci-runs".into()])
+            Ok(vec!["e2e".into(), "castlist".into(), "ci-runs".into()])
         );
-        // castlist が無ければ頭に足し、データソースの名の形でない名・2 度目の名・名の無い物は捨てる。
-        let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"castlist"}]}"#;
+        // castlist が無くても足さない。データソースの名の形でない名・2 度目の名・名の無い物は捨てる。
+        let body = br#"{"sources":[{"name":"e2e"},{"name":"Bad"},{"name":"e2e"},{"kind":"external"},{"name":"ci-runs"}]}"#;
         assert_eq!(
             read_sources(200, body),
             Ok(Listing {
-                sources: vec![Listed::from("castlist"), "e2e".into()],
+                sources: vec![Listed::from("e2e"), "ci-runs".into()],
+                default: Some("e2e".to_owned()),
                 aliases: Vec::new(),
             })
+        );
+        // 並びが空なら、既定のデータソースの名も無い。
+        assert_eq!(
+            read_sources(200, br#"{"sources":[],"default":"e2e"}"#),
+            Ok(Listing::default())
         );
         assert!(read_sources(404, b"{}").is_err());
         assert!(read_sources(200, b"not json").is_err());
@@ -1773,10 +1768,29 @@ mod tests {
     }
 
     #[test]
+    fn 既定のデータソースは一覧の_default_で_無いか並びに無い名なら初めの名() {
+        let default = |body: &str| read_sources(200, body.as_bytes()).unwrap().default;
+        let sources =
+            r#""sources":[{"name":"e2e","kind":"external"},{"name":"ci-runs","kind":"external"}]"#;
+        assert_eq!(
+            default(&format!(r#"{{{sources},"default":"ci-runs"}}"#)).as_deref(),
+            Some("ci-runs")
+        );
+        // `default` が無い・並びに無い名・字でないなら、並びの初めの名。
+        for rest in ["", r#","default":"gone""#, r#","default":7"#] {
+            assert_eq!(
+                default(&format!("{{{sources}{rest}}}")).as_deref(),
+                Some("e2e"),
+                "{rest}"
+            );
+        }
+    }
+
+    #[test]
     fn データソースの一覧の_title_は字の在る時だけ_aliases_は今の名が在り前の名が無い物だけ() {
         let body = r#"{
             "sources": [
-                {"name": "castlist", "kind": "builtin"},
+                {"name": "castlist", "kind": "external"},
                 {"name": "request-intervals", "kind": "external", "title": {"ja": "リクエストの間隔と cache", "en": "Cache gaps"}},
                 {"name": "ci-runs", "title": {"en": "CI runs", "ja": 7}},
                 {"name": "bare", "title": {}}
@@ -1823,7 +1837,7 @@ mod tests {
     fn データソースの一覧の_tables_は表の名の並びで読み_形の悪い名は捨て_無いか並びでなければ無い()
     {
         let body = br#"{"sources":[
-            {"name":"castlist","kind":"builtin","tables":[{"name":"usage","label":{"ja":"Usage"}},{"name":"events"}]},
+            {"name":"castlist","kind":"external","tables":[{"name":"usage","label":{"ja":"Usage"}},{"name":"events"}]},
             {"name":"e2e","kind":"external"},
             {"name":"tracker","tables":[{"name":"issues"},{"name":"Bad"},{"label":{}},{"name":"issues"}]},
             {"name":"odd","tables":"issues"}
@@ -2715,6 +2729,10 @@ mod tests {
             (Failure::Connect, "hexascope のサーバーにつながりません"),
             (Failure::Source, "サーバーが castlist に聞けません"),
             (
+                Failure::SourceUnreadable,
+                "サーバーが castlist の答えを断りました（形・型・大きさ・問いとの照らしのどれか）",
+            ),
+            (
                 Failure::Busy,
                 "サーバーが混んでいるか、時間がかかりすぎました",
             ),
@@ -2725,7 +2743,7 @@ mod tests {
                 "長い期間を断るデータソースがあります。短い期間で読み直してください",
             ),
         ] {
-            assert_eq!(why.text(), text, "{why:?}");
+            assert_eq!(why.text_for("castlist"), text, "{why:?}");
         }
         assert_eq!(
             Failure::SourceRefused(422).title_for("ci-runs"),
@@ -2776,8 +2794,6 @@ mod tests {
         let error =
             |code: &str| format!(r#"{{"message":"m","code":"{code}","values":{{}}}}"#).into_bytes();
         for (code, why) in [
-            // castlist の翻訳の 502（今までどおり、届かない）。
-            ("errors.upstream", Failure::Source),
             ("errors.source.upstream", Failure::Source),
             ("errors.source.type", Failure::SourceUnreadable),
             ("errors.source.invalid", Failure::SourceUnreadable),

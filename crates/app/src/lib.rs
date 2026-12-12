@@ -31,9 +31,9 @@ pub use app::App;
 pub use i18n::Lang;
 pub use space::{Dots, EDGE, FILL, Renderer, Scene};
 pub use state::{
-    Aligned, Aligns, CASTLIST, Chosen, Config, Docs, Failure, Listed, Listing, Period, Pinned,
-    REFRESH_MS, Request, Rewrite, SETTLE_MS, Screen, Slots, SpaceSlots, Spacings, Start, Status,
-    Step, letters, read, read_config, read_docs, read_sources, scale_id, usage,
+    Aligned, Aligns, Chosen, Config, Docs, Failure, Listed, Listing, Period, Pinned, REFRESH_MS,
+    Request, Rewrite, SETTLE_MS, Screen, Slots, SpaceSlots, Spacings, Start, Status, Step, blank,
+    letters, read, read_config, read_docs, read_sources, scale_id,
 };
 
 // 試験（tests/）が使う。

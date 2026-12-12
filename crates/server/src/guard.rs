@@ -7,7 +7,7 @@
 //!
 //! castlist・pagetray・callboard の守りと同じ決まり（hexascope も browser に画面を出す所なので、同じ守りを自分の入口に持つ）。
 //! 違いは 2 つ: hexascope は書く道を持たないので、`GET`・`HEAD` のほかの method は、道に届く前に断る。
-//! 時間切れの長さは、道ごとに決める（castlist を何頁も読む `/api/frame` だけ長い）。
+//! 時間切れの長さは、道ごとに決める（データソースの頁を辿る `/api/frame` だけ長い）。
 //! 断る答えは [`reply`] の形。[`guard`] が断った要求は、記録に 1 行残す（問い合わせごとの行は出さない。
 //! hexascope は volume を持たず、記録は stdout だけなので）。
 use std::sync::Arc;

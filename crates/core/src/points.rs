@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 
 use crate::frame::{Agg, Column, Frame, Role};
-use crate::rows::NO_NAME;
+
+/// 名の列の、値の無い行の名（名の無い印。画面は、この字だけをその言語の字にして出す）。
+pub const NO_NAME: &str = "（無し）";
 
 /// 束ねた点の表（列ごとの配列。点の数は、どの列も同じ）。
 #[derive(Clone, Debug, Default, PartialEq)]

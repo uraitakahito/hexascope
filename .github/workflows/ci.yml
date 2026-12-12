@@ -57,8 +57,8 @@ jobs:
           HEXASCOPE_EXPECT_WEB: built
   e2e:
     if: github.event_name != 'schedule'
-    # hexascope の画面を、出した版の castlist を相手に、本物のブラウザ（Chromium）で見る（e2e/ の Playwright の試験）。
-    # 相手の castlist は、出した版の image（arm64）から取り出した binary なので、同じ種類の機械で流す。
+    # hexascope の画面を、偽のデータソース（e2e/frame-stub.mjs）を相手に、本物のブラウザ（Chromium）で見る（e2e/ の Playwright の試験）。
+    # 動かす機械（Apple silicon）と同じ CPU の種類（arm64）で流す。
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
@@ -76,8 +76,6 @@ jobs:
         run: ci/build-web.sh
       - name: 試験が起こす hexascope（画面を埋め込んだ物）を作る
         run: cargo build --locked --bin hexascope-server
-      - name: 相手の castlist の binary を、出した版の image から取り出す
-        run: ci/castlist-binary.sh "$RUNNER_TEMP/castlist-server"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: e2e/package.json
@@ -97,12 +95,9 @@ jobs:
       - name: Chromium と、それが要る library を入れる
         working-directory: e2e
         run: pnpm exec playwright install --with-deps --only-shell chromium
-      - name: 画面の試験（開く・console と CSP・配る物・canvas・castlist に届かない時・URL の引数）
+      - name: 画面の試験（開く・console と CSP・配る物・canvas・データソースに届かない時・URL の引数）
         working-directory: e2e
-        run: |
-          HEXASCOPE_E2E_SERVER=../target/debug/hexascope-server \
-          HEXASCOPE_E2E_CASTLIST="$RUNNER_TEMP/castlist-server" \
-          pnpm test
+        run: HEXASCOPE_E2E_SERVER=../target/debug/hexascope-server pnpm test
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -172,7 +167,11 @@ jobs:
           sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
       - name: image に、入ってよい物だけが入っているか（中身の一覧・設定・秘密の走査）
         run: ci/check-image.sh hexascope:ci
-      - name: 空の image の中で起き、build した画面を配り、castlist に届き、断るべき物を断り、止めて起こし直せるか
+      # データソースの代わり（e2e/frame-stub.mjs）を、container の外で起こすのに使う。
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: e2e/.node-version
+      - name: 空の image の中で起き、build した画面を配り、データソースに届き、断るべき物を断り、止めて起こし直せるか
         run: ci/smoke-image.sh hexascope:ci
   advisories:
     runs-on: ubuntu-latest

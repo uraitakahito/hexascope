@@ -1,4 +1,4 @@
-# hexascope の server。多次元のデータを見る画面を配る所（入口の守り・/healthz・画面の file・castlist の使用量の行を frame にして返し、外のデータソースの frame を中継する /api/frame・データソースの一覧 /api/sources・画面に渡す設定 /api/config）。
+# hexascope の server。多次元のデータを見る画面を配る所（入口の守り・/healthz・画面の file・データソースの frame を中継する /api/frame・データソースの一覧 /api/sources・画面に渡す設定 /api/config）。
 # data は持たない。
 # binary は hexascope-server（src/main.rs）。
 [package]
@@ -15,13 +15,12 @@ name = "hexascope-server"
 path = "src/main.rs"
 
 [dependencies]
-# castlist を呼ぶ client（castlist の定義から作った物）と、それに渡す HTTP の client。
-# TLS の無い HTTP/1.1（hyper の作りの build_http）だけを使うので、features は default-client だけ（rustls・s2n は入れない）。
+# 次の 3 つ（castlist_client・aws-smithy-http-client・aws-smithy-types）は、0.32.0 から server の code が使わない。
+# lock と、許しの文の一覧を変えないために、行だけを残してある（外す時は、lock と一覧を一緒に直す）。
 castlist_client = { path = "../castlist-client" }
 aws-smithy-http-client = { version = "1.5.3", default-features = false, features = ["default-client"] }
-# castlist に渡す・返す時刻の型。
 aws-smithy-types = "1.9.4"
-# castlist の行から答えを組む計算と、それを受け渡しの frame にする /api/frame の翻訳。
+# 受け渡しの frame（`hexascope/1`）の型と確かめ。
 hexascope-core = { path = "../core" }
 # query は、/api/frame の引数（from・to）を読むため。
 axum = { version = "0.8.9", default-features = false, features = ["http1", "query", "tokio"] }
@@ -41,7 +40,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 # /healthz の今の時刻と、/api/frame の引数の時刻（RFC 3339）。
 time = { version = "0.3", features = ["formatting", "parsing"] }
-# sync は、castlist を読む順（1 度に 1 つ）の semaphore。
+# sync は、データソースを読む順（1 度に 1 つ）の semaphore。
 tokio = { version = "1.54", features = ["fs", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 # `Accept-Encoding: gzip` の問いに、画面の file と /api/frame などの答えを gzip で返す層。縮め方は gzip だけ。
 tower-http = { version = "0.7", default-features = false, features = ["compression-gzip"] }

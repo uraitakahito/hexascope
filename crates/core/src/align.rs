@@ -189,7 +189,7 @@ pub fn step_at_least(min: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rows::Answer;
+    use crate::sample::Answer;
 
     const LOG: Spacing = Spacing::Log;
     const LIN: Spacing = Spacing::Linear;

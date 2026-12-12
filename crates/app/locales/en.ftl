@@ -33,8 +33,11 @@ period-year = 1y
 ## 知らせの帯と、読めない時の画面
 
 notice-failure = { $title } ({ $text }). Showing rows read at { $time }.
-notice-source-unlisted = Cannot read the data source list, so showing castlist instead of { $source } from #source. Reload to read the list again.
-notice-source-dropped = { $source } from #source is not in the data source list, so showing castlist.
+# 既定のデータソースを言う字（名をまだ知らない時と、知っている時）。
+source-default = the default data source
+source-default-named = the default data source ({ $name })
+notice-source-unlisted = Cannot read the data source list, so showing { $default } instead of { $source } from #source. Reload to read the list again.
+notice-source-dropped = { $source } from #source is not in the data source list, so showing { $default }.
 notice-cut-pages = Partial: stopped at the page limit. Shorten the period to read all rows.
 notice-cut-time = Partial: stopped at the { $source } time limit. Shorten the period or reload later.
 notice-cut-size = Partial: stopped at the size limit. Shorten the period to read all rows.
@@ -64,7 +67,7 @@ failure-status = The server answered { $status }
 failure-unreadable = Cannot read the server's answer
 retry = Retry
 center-loading = Loading { $source } rows…
-center-empty = No usage rows in this period.
+center-empty = No rows in this period.
 center-empty-source = No { $source } rows in this period.
 center-seeking = Looking for the join "{ $join }"…
 center-loading-joined = Reading the tables of the join "{ $join }"…

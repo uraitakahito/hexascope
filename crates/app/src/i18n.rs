@@ -286,9 +286,17 @@ pub fn name(name: &str) -> String {
 mod tests {
     use super::*;
 
+    /// 試験の道具: 行の無い見本の使用量の frame の写し。
+    fn usage() -> View {
+        View::from_frame(&hexascope_core::usage_frame(
+            &hexascope_core::Answer::default(),
+            None,
+        ))
+    }
+
     #[test]
     fn 欄の名と刻み方の名() {
-        let usage = crate::state::usage();
+        let usage = &usage();
         assert_eq!(
             usage
                 .choices()
@@ -376,7 +384,7 @@ mod tests {
 
     #[test]
     fn 欄の説明はデータソースの_description_を今の言語_ほかの言語の順に引き_無ければ無い() {
-        let usage = crate::state::usage();
+        let usage = &usage();
         assert!(
             description(usage, "peakTotalInputTokens").is_some_and(|text| {
                 text.contains("total input tokens") && text.contains("足した値ではなく")
@@ -399,10 +407,7 @@ mod tests {
     fn 言語を置くと_同じ鍵がその言語の字になる() {
         set(Lang::En);
         assert_eq!(t("top-reload"), "Reload");
-        assert_eq!(
-            label(crate::state::usage(), "costPerResponse"),
-            "Cost/request (USD)"
-        );
+        assert_eq!(label(&usage(), "costPerResponse"), "Cost/request (USD)");
         set(Lang::Ja);
         assert_eq!(t("top-reload"), "読み直す");
         assert_eq!(Lang::ALL.map(Lang::id), ["ja", "en"]);

@@ -803,7 +803,7 @@ pub fn labels(items: &[Label], rect: Rect) -> Vec<usize> {
 mod tests {
     use super::*;
     use crate::dim::Spacing;
-    use crate::rows::Answer;
+    use crate::sample::Answer;
 
     /// 使用量の frame の軸（列は id で引く。列の並びは答えに依らない）。
     fn a(axis: impl AxisRef) -> Axis {

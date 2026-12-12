@@ -1,4 +1,4 @@
-# hexascope の芯: 受け渡しの frame（hexascope/1）と、castlist の行から組む答えと、それを組む純な計算（期間を窓に分ける・行を列に移す・ラベルを引く・答えを frame にする）と、
+# hexascope の芯: 受け渡しの frame（hexascope/1）と、
 # 画面の計算（行をまとめる・点を座標と目盛りの字と色と大きさに写す・3D の空間の目と写しと点の位置）。
 # 画面を持たず、async でもない。server（crates/server）と、画面（crates/app。WebAssembly）の両方が使う。
 [package]
@@ -9,10 +9,14 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# 試験の見本の frame の作り手（src/sample.rs）。画面の試験（crates/app の dev-dependencies）だけが有効にする。本番の build には入れない。
+sample = []
+
 [dependencies]
-# 答えの JSON の形（server が書き、画面が読む）。
+# 受け渡しの frame の JSON の形（読み書き）。
 serde = { version = "1", features = ["derive"] }
-# 期間の窓の時刻（server と同じ版）。parsing は、画面の計算が、行の時刻（RFC 3339）を読むため。
+# 行の時刻（RFC 3339）を読み、目盛りの字にする（server と同じ版）。
 time = { version = "0.3", features = ["formatting", "parsing"] }
 # 受け渡しの frame（hexascope/1）を、知らない欄を捨てながら、欄ごとに確かめて読む（server と画面と同じ版）。
 # raw_value は、値の列を JSON の木にせず、本文の字のまま列ごとに読むため（行の多い frame の memory）。

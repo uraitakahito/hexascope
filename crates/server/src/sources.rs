@@ -1,4 +1,4 @@
-//! 外のデータソース（設定 `HEXASCOPE_SOURCES`）: データソースの一覧の道 `GET /api/sources`（castlist の表の一覧も）と、`GET /api/frame?source=<名>` の中継。
+//! 外のデータソース（設定 `HEXASCOPE_SOURCES`）: データソースの一覧の道 `GET /api/sources` と、`GET /api/frame` の中継（入口は `rows.rs`）。
 //!
 //! 外のデータソースは、受け渡しの frame（`hexascope/1`）をそのまま返す物。hexascope は、聞かれるたびにデータソースを `GET` し、返った本文を
 //! [`Frame::parse`] で確かめてから、字を変えずに画面に返す。行は覚えない（控えも cache も持たない）。覚えるのは、データソースごとに
@@ -16,13 +16,13 @@
 //!   上限いっぱいでも越えない時だけ読む）は `size`、続きを読む内に来た全体の期限は `time`。期限のほかの訳で続きが読めなければ 502
 //!   （途中までの行を、切れた印の無いまま見せない）。データソースが自分で切った頁（`truncated`）で止め、その印と訳はそのまま伝える。
 //!
-//! 守り（castlist の翻訳と同じ考え方）:
+//! 守り:
 //! - `GET` だけを送る。送る header は `Host`（設定 `HEXASCOPE_SOURCE_HOSTS` に書いた字。書かなければ聞く先の `<host>:<port>` のまま）と
 //!   `Accept` だけで、browser から来た header は何も渡さない。移した先（3xx）へは、ついて行かない。接続は使い回さない。
 //! - 読む全体（並んで待つ時間・つなぐ・答えを読み終えるまで）に期限（[`crate::SOURCE_BUDGET`]）を置く。期限は問いを受けた時から
 //!   数え、並ぶ内に過ぎれば 503。1 頁目を読む内に過ぎれば 502 だが、並んで待った長さが読んだ長さより長ければ、期限を使ったのは
 //!   並びなので 503（前の問いが期限まで順を握ると、同じころに並んだ後ろの問いは、自分の期限の間際に順を受け取る）。
-//! - 外のデータソースを読むのは、データソースみなで 1 度に 1 つ（castlist の翻訳と同じ形の並びを、外のデータソースみなで 1 つ持つ。castlist の並びとは別。
+//! - 外のデータソースを読むのは、データソースみなで 1 度に 1 つ（並びを、データソースみなで 1 つ持つ。
 //!   [`crate::SOURCE_MAX_WAITING`] を超えた問いは、すぐ 503）。読む順は、頁をみな読み終えるまで握る。読む内に memory に持つ
 //!   外のデータソースの頁と、読んだ frame を、1 つの問いの分に抑えるため。継いだ答えは、送り先が本文を読み終えるまで握るが、
 //!   限りの長さ（[`crate::SOURCE_DRAIN`]）を過ぎれば、本文を誤りで終えて頁を捨て、順を次へ回す（読まない送り先が、外のデータソースへの
@@ -39,7 +39,6 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
-use hexascope_core::bridge::TABLES;
 use hexascope_core::frame::{Frame, SourceTable, Text as Title, slug};
 use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper_util::rt::TokioIo;
@@ -50,7 +49,7 @@ use tokio::time::Instant;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::config::{CASTLIST_SOURCE, Settings, Source};
+use crate::config::{Settings, Source};
 use crate::errors::{Text, reply};
 use crate::rows::{Params, Queue, Refusal, Turn, json, utc, window};
 use crate::{Config, SOURCE_MAX_WAITING};
@@ -58,37 +57,17 @@ use crate::{Config, SOURCE_MAX_WAITING};
 /// データソースの一覧の道の path。
 pub(crate) const PATH: &str = "/api/sources";
 
-/// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "builtin" | "external"}, …]}`。castlist が先で、外のデータソースは
-/// 設定に書いた順。castlist の項の `kind` は、組み込みの翻訳が答える時 `builtin`、名 `castlist` を外のデータソースに書いた時 `external`
-/// （その時は、ほかの外のデータソースと同じく、表の一覧と題は読めた frame から）。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。
-/// 表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）は、組み込みの castlist はいつも持つ。外のデータソースの表は
-/// 設定に書かず、データソースが frame の手がかり `tables` で述べる: 一度読めた後は、最後に読めた frame が述べた表の一覧を持つ（述べない
-/// データソースは、書かないまま）。外のデータソースは、一度読めた後は、その frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ）も持つ。
-/// 前の名（設定 `HEXASCOPE_SOURCE_ALIASES`）があれば、`aliases`（`{"前の名": "今の名", …}`）も書く。どちらも任意の欄。
+/// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "external"}, …], "default": "<既定のデータソースの名>"}`。
+/// `sources` は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。
+/// 表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）は設定に書かず、データソースが frame の
+/// 手がかり `tables` で述べる: 一度読めた後は、最後に読めた frame が述べた表の一覧を持つ（述べないデータソースは、書かないまま）。
+/// 一度読めた後は、その frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ）も持つ。
+/// 前の名（設定 `HEXASCOPE_SOURCE_ALIASES`）があれば、`aliases`（`{"前の名": "今の名", …}`）も書く。`title`・`tables`・`aliases` は任意の欄。
 pub(crate) fn list(settings: &Settings, sources: &Sources) -> Response {
-    let tables: Vec<_> = TABLES
+    let sources: Vec<_> = sources
+        .list
         .iter()
-        .map(|table| {
-            serde_json::json!({
-                "name": table.name,
-                "label": {"ja": table.ja, "en": table.en},
-            })
-        })
-        .collect();
-    // castlist が頭。外のデータソースに名 castlist が在れば、その項（kind は external）を頭に置き、組み込みの項は書かない。
-    let castlist = |name: &str| name == CASTLIST_SOURCE;
-    let builtin = (!sources.has(CASTLIST_SOURCE)).then(|| {
-        serde_json::json!({
-            "name": CASTLIST_SOURCE,
-            "kind": "builtin",
-            "tables": tables,
-        })
-    });
-    let head = sources.list.iter().filter(|u| castlist(&u.source.name));
-    let rest = sources.list.iter().filter(|u| !castlist(&u.source.name));
-    let sources: Vec<_> = builtin
-        .into_iter()
-        .chain(head.chain(rest).map(|upstream| {
+        .map(|upstream| {
             let mut item = serde_json::json!({
                 "name": upstream.source.name,
                 "kind": "external",
@@ -100,9 +79,12 @@ pub(crate) fn list(settings: &Settings, sources: &Sources) -> Response {
                 item["tables"] = tables;
             }
             item
-        }))
+        })
         .collect();
-    let mut answer = serde_json::json!({ "sources": sources });
+    let mut answer = serde_json::json!({
+        "sources": sources,
+        "default": settings.default_source,
+    });
     if !settings.aliases.is_empty() {
         answer["aliases"] = settings
             .aliases
@@ -150,13 +132,6 @@ impl Sources {
                 .collect(),
             queue: Queue::new(SOURCE_MAX_WAITING),
         }
-    }
-
-    /// 名のデータソースが在るか。
-    pub(crate) fn has(&self, name: &str) -> bool {
-        self.list
-            .iter()
-            .any(|upstream| upstream.source.name == name)
     }
 
     /// 名のデータソースを中継する。知らない名なら 404。
@@ -402,7 +377,7 @@ impl Upstream {
         Some(out.into())
     }
 
-    /// 最後に読めた frame が述べた表の一覧（castlist の項の `tables` と同じ形）。述べた frame をまだ読めていなければ `None`。
+    /// 最後に読めた frame が述べた表の一覧（`[{"name": …, "label": {…}}, …]`）。述べた frame をまだ読めていなければ `None`。
     fn tables(&self) -> Option<serde_json::Value> {
         let tables = self.tables.lock().unwrap_or_else(|e| e.into_inner());
         if tables.is_empty() {
