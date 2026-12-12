@@ -2,6 +2,22 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.31.0
+
+外のデータソースの頁（`next`）を server が辿り、表の一覧をデータソースの frame から読み、castlist を外のデータソースとして読めるようにした版。castlist 5.1.0 が、自分で受け渡しの frame を返すようになった（`GET /api/frames/usage`）のに合わせるため。設定を替えなければ、今までどおり組み込みの castlist の翻訳が読み、**呼ぶ先の castlist の要る版は 4.1.0 からのまま**（呼ぶ操作と読む欄を替えていないため。この版から、試験の相手は castlist 5.1.0 で、4.1.0 を相手にした試験は流していない。castlist を外のデータソースとして読む時だけ、5.1.0 から）。口（8080）は 0.30.0 と同じ。受け渡しの形（`hexascope/1`）には、任意の手がかり `tables` と、途中までの訳 `size`・`pages`・`time` を足した（古い hexascope は捨てて読む）。
+
+- **外のデータソースの頁を辿る**: 外のデータソースの答えに `next`（頁の印）があれば、server が同じ問い（`from`・`to`・`table`）に `next` を付けて続きを聞き、`next` の無い頁まで辿って、列ごとに継いだ 1 つの frame を返す（今までは辿らず、1 頁目だけを返した。画面は頁を知らない。辿るかどうかの設定は無い）。2 頁目からは、列の記述と表の名が 1 頁目と同じかも見る。続きの頁が読めない・合わない・聞けない時は、1 頁目と同じ 502（読めた頁の行も返さない）。データソースが自分で切った頁（`truncated: true`）に当たれば、そこで止め、その印と訳と `next` をそのまま返す。
+- **辿る上限と「途中まで」**: 行 10 万・頁 64・継いだ本文 24 MiB・読む全体 15 秒のどれかに届けば、頁の境で止め、そこまでの行を 200 で返す（`truncated: true`、訳 `truncatedBy` は `pages`・`size`・`time`、止めた所の `next`）。頁 1 つは今までどおり 4 MiB まで（越えれば 502）。**列の多い行は、行の上限より先に継いだ大きさの上限に届く**（castlist の使用量と同じ 22 列・1 行 266 byte ほどなら、8 万 2 千行ほどで `size` で切れる。期間を短くすれば全部を読める）。container の memory（200 MiB）は替えなくてよい。
+- **並んで待つ問いは 8 つまで**（今までは 4 つ。頁を辿る問いが順を長く握るため。9 つ目は待たせずに 503）。
+- **順を待って期限が来た時は 503**: 1 頁目を読む内に期限（15 秒）が来ても、並んで待った長さが読んだ長さより長ければ、502 `BadGateway` でなく 503 `Unavailable` を返す（期限を使ったのは並びなので。今までは、後ろに並んだ表が 502 になり、画面が「届きません」と出した）。
+- **画面: 大きさで切れた時の字**: 答えが途中までで訳が `size` なら、「途中まで: 読む大きさの上限で止めました。期間を短くすると、全部を読めます。」と出す（`data-truncated` の値にも `size`）。
+- **表の一覧はデータソースが述べる（手がかり `tables`）**: データソースは、どの表の frame にも、手がかりの任意の欄 `tables`（`name` と任意の `label`。並びの初めが既定の表）に自分の表を並べられる。画面は、それで結びの表を照らす。`/api/sources` の外のデータソースの項にも、server が最後に読めた frame の `tables` を書く（まだ読めていなければ書かない。memory に持つだけで、起こし直すと消える）。組み込みの castlist の翻訳は、frame には書かない（3 つの表の一覧は、今までどおり `/api/sources` の castlist の項で渡す）。Schema（`hexascope-1.schema.json`）にも足した。
+- **castlist を外のデータソースとして読める**: 設定 `HEXASCOPE_SOURCES` に名 `castlist` を書くと（例 `castlist=http://castlist.box:8080/api/frames/usage`。今までは使えない名だった）、`source` の無い問いと `source=castlist` の問いを、組み込みの翻訳でなく、書いた先に中継する。castlist は `Host` で名を確かめるので、`HEXASCOPE_SOURCE_HOSTS` に `castlist=127.0.0.1` も書く。その時、`HEXASCOPE_CASTLIST_URL` は書かなくてよく、`HEXASCOPE_CASTLIST_GLOSSARY_URL`・`HEXASCOPE_CASTLIST_LINKS` は効かない（用語集と link は、castlist の側の設定で castlist が frame に書く。agent type の解説の結びも同じで、castlist の `CASTLIST_FRAME_AGENT_DOCS_URL` を `HEXASCOPE_AGENT_DOCS_URL` と同じ字にする）。`/api/sources` の castlist の項の `kind` は `external` になる。名を書かなければ、今までどおり（戻す時は、名 `castlist` の項を消して起こし直す）。
+- **castlist の定義を 5.1.0 に**: castlist の client を castlist 5.1.0 の定義（`ci/gen.sh`・`ci/upstream.env`）で作り直した。組み込みの翻訳が呼ぶ操作（`ListUsage`・`ListEvents`・`ListWork`）と読む欄は替わらない。e2e と image の試験の相手は castlist 5.1.0。
+- **開発: 並べ比べ**: 2 つの hexascope（組み込みの翻訳と、castlist を外のデータソースとして読む物）の frame を、3 つの表 × 3 つの期間 × `source` の有無で比べる道具 `ci/compare-frames.sh` を足し、e2e で流す（本の「開発」の「並べ比べ」）。
+- **文書**: 頭の説明を、多次元のデータを見る画面としての言い方に替え、概要と「動かす」から、特定の使い方だけの話を外した。
+- **動かし方**: image の版を替えて起こし直す（`ghcr.io/uraitakahito/hexascope:v0.31.0`）。設定は 0.30.0 と同じで動く（castlist は 4.1.0 からのまま。試験の相手は 5.1.0）。castlist を外のデータソースとして読むなら、**先に castlist を 5.1.0 に上げ**、`HEXASCOPE_SOURCES` と `HEXASCOPE_SOURCE_HOSTS` に上の字を足して起こし直す。data が無いので、写しも移行も要らない。
+
 ## 0.30.0
 
 castlist の呼び名「アクター」を「セッション」に替えた版（t-2gjz）。castlist 4.1.0 が、答えのセッションを新しい名の欄で返し、前の名（`actor`）の操作と欄を `@deprecated` にしたのに合わせるため。**呼ぶ先の castlist は 4.1.0 から**要る（0.29.x までは 2.5.0 から）。口（8080）・受け渡しの形（`hexascope/1`）は 0.29.1 と同じ。
