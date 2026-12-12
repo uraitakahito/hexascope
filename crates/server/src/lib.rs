@@ -87,6 +87,20 @@ pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
 /// 約 95 MiB）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
 pub const SOURCE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
+/// 外のデータソースの頁を辿って継ぐ行の上限。届いたら、頁の境で止め、そこまでの行に切れた印（`truncatedBy: "pages"`）を付ける。
+/// castlist の出来事の表の上限（[`EVENTS_MAX_ROWS`]）と同じ。
+pub const SOURCE_MAX_ROWS: usize = 100_000;
+
+/// 外のデータソースの 1 つの問いで辿る頁の上限。届いたら、行の上限と同じに止める。
+pub const SOURCE_MAX_PAGES: usize = 64;
+
+/// 外のデータソースの頁を継いだ本文の大きさの上限。次の頁が上限（[`SOURCE_MAX_BYTES`]）いっぱいでも越えない時だけ、続きを読む。
+/// 越えるなら、頁の境で止め、切れた印（`truncatedBy: "size"`）を付ける。
+pub const SOURCE_MAX_JOINED: usize = 48 * 1024 * 1024;
+
+/// 外のデータソースを読む順を、並んで待てる問いの数。頁を辿る問いは順を長く握るので、castlist の翻訳の並び（[`MAX_WAITING`]）より多い。
+pub const SOURCE_MAX_WAITING: usize = 8;
+
 /// 守りの層と、中継の道の上限の設定（既定は、それぞれの定数。試験は短く・小さくする）。
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -106,6 +120,12 @@ pub struct Config {
     pub source_budget: Duration,
     /// 外のデータソースの答えの本文の上限（既定は [`SOURCE_MAX_BYTES`]）。
     pub source_max_bytes: usize,
+    /// 外のデータソースの頁を辿って継ぐ行の上限（既定は [`SOURCE_MAX_ROWS`]）。
+    pub source_max_rows: usize,
+    /// 外のデータソースの 1 つの問いで辿る頁の上限（既定は [`SOURCE_MAX_PAGES`]）。
+    pub source_max_pages: usize,
+    /// 外のデータソースの頁を継いだ本文の大きさの上限（既定は [`SOURCE_MAX_JOINED`]）。
+    pub source_max_joined: usize,
     /// 出来事の表を読む全体にかけてよい長さ（並んで待つ時間も含む。既定は [`EVENTS_BUDGET`]）。仕事の表も同じ値で読む。
     pub events_budget: Duration,
     /// 出来事の表で、1 つの問いで読む頁の上限（既定は [`EVENTS_MAX_PAGES`]）。仕事の表も同じ値（窓をまたいで合わせた数）。
@@ -125,6 +145,9 @@ impl Default for Config {
             licenses_dir: PathBuf::from(DEFAULT_LICENSES_DIR),
             source_budget: SOURCE_BUDGET,
             source_max_bytes: SOURCE_MAX_BYTES,
+            source_max_rows: SOURCE_MAX_ROWS,
+            source_max_pages: SOURCE_MAX_PAGES,
+            source_max_joined: SOURCE_MAX_JOINED,
             events_budget: EVENTS_BUDGET,
             events_max_pages: EVENTS_MAX_PAGES,
             events_max_rows: EVENTS_MAX_ROWS,
