@@ -317,6 +317,28 @@ pub struct Hints {
     /// 名を付けた結び（形の悪い物と、自分の表を含まない物は捨ててある）。同じ `id` の結びは片づけず、書かれたまま持つ
     /// （ほかの frame の結びと合わせて、[`crate::join::gather`] が 1 度だけ片づける）。
     pub joined: Vec<Joined>,
+    /// データソースの表の一覧（並びの初めが既定の表）。書かれていなければ空。形の悪い項と、2 度目の名は捨ててある。
+    pub tables: Vec<SourceTable>,
+}
+
+/// データソースの表 1 つ（手がかりの `tables` の項）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceTable {
+    /// 表の名（frame の `table` と同じ字）。
+    pub name: String,
+    /// 見せる名。
+    pub label: Text,
+}
+
+impl SourceTable {
+    /// 表 1 つの JSON（手がかりの `tables` と `/api/sources` の `tables` の項の形。見せる名は、在る言語だけ。無ければ書かない）。
+    pub fn json(&self) -> Value {
+        let mut item = serde_json::json!({"name": self.name});
+        if !self.label.is_empty() {
+            item["label"] = serde_json::json!(TextOut(&self.label));
+        }
+        item
+    }
 }
 
 /// 画面の割り当ての場所ごとの、列の番号。`size` は `measure` の列だけ。
@@ -1132,6 +1154,10 @@ impl Serialize for HintsOut<'_> {
             let joined: Vec<Value> = hints.joined.iter().map(joined_json).collect();
             map.serialize_entry("joined", &joined)?;
         }
+        if !hints.tables.is_empty() {
+            let tables: Vec<Value> = hints.tables.iter().map(SourceTable::json).collect();
+            map.serialize_entry("tables", &tables)?;
+        }
         map.end()
     }
 }
@@ -1796,7 +1822,37 @@ fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&s
                 .collect(),
             _ => Vec::new(),
         },
+        tables: source_tables(obj.get("tables")),
     }
+}
+
+/// 手がかりの `tables`（データソースの表の一覧）を読む。並びでなければ空。名（[`slug`] の形）の無い項と、2 度目の名は捨てる。見せる名は、
+/// 字で書かれた言語だけを取る（形が違っても、表は残す）。
+fn source_tables(value: Option<&Value>) -> Vec<SourceTable> {
+    let Some(Value::Array(list)) = value else {
+        return Vec::new();
+    };
+    let mut tables: Vec<SourceTable> = Vec::new();
+    for item in list {
+        let Some(Value::String(name)) = item.get("name") else {
+            continue;
+        };
+        if !item.is_object() || !slug(name) || tables.iter().any(|table| &table.name == name) {
+            continue;
+        }
+        let text = |key: &str| match item.get("label")?.get(key)? {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        };
+        tables.push(SourceTable {
+            name: name.clone(),
+            label: Text {
+                ja: text("ja"),
+                en: text("en"),
+            },
+        });
+    }
+    tables
 }
 
 /// 結び 1 つを読む。形が違えば無い（その結びだけを捨てる）。結びの中の知らない欄は捨てる。
@@ -3392,6 +3448,89 @@ mod tests {
             let frame = read(v).unwrap_or_else(|e| panic!("{hints}: {e}"));
             assert_eq!(frame.hints, Hints::default(), "{hints}");
         }
+    }
+
+    #[test]
+    fn 手がかりの_tables_はデータソースの表の一覧で_形の悪い項と_2_度目の名を捨てて読む() {
+        let table = |name: &str, ja: Option<&str>, en: Option<&str>| SourceTable {
+            name: name.to_owned(),
+            label: Text {
+                ja: ja.map(str::to_owned),
+                en: en.map(str::to_owned),
+            },
+        };
+        let mut v = minimal();
+        v["hints"] = json!({"tables": [
+            {"name": "usage", "label": {"ja": "使用量", "en": "Usage"}},
+            {"name": "events", "label": {"en": "Events"}, "rows": 3},
+            {"name": "work"},
+            // 捨てる項: 名の形が違う・名が無い・項が物でない・2 度目の名。
+            {"name": "Bad"},
+            {"label": {"ja": "名の無い表"}},
+            "usage",
+            {"name": "usage", "label": {"ja": "2 度目"}},
+            // 見せる名の形が違えば、見せる名だけを捨てる（表は残す）。
+            {"name": "odd", "label": "Odd"},
+            {"name": "half", "label": {"ja": 1, "en": "Half"}},
+        ]});
+        let frame = read(v).unwrap();
+        assert_eq!(
+            frame.hints.tables,
+            vec![
+                table("usage", Some("使用量"), Some("Usage")),
+                table("events", None, Some("Events")),
+                table("work", None, None),
+                table("odd", None, None),
+                table("half", None, Some("Half")),
+            ]
+        );
+        // 書いた frame を読み直しても同じ（見せる名の無い表は、`label` を書かない）。
+        let written = serde_json::to_value(&frame).unwrap();
+        assert_eq!(
+            written["hints"]["tables"][0],
+            json!({"name": "usage", "label": {"ja": "使用量", "en": "Usage"}})
+        );
+        assert_eq!(written["hints"]["tables"][2], json!({"name": "work"}));
+        assert_eq!(read(written).unwrap().hints.tables, frame.hints.tables);
+
+        // 並びでない・みな捨てた・書かれていない時は、空（表の一覧を述べないデータソース）。
+        for tables in [
+            json!("usage"),
+            json!({"name": "usage"}),
+            json!([1, {"name": "Bad"}]),
+        ] {
+            let mut v = minimal();
+            v["hints"] = json!({"tables": tables.clone()});
+            assert_eq!(read(v).unwrap().hints, Hints::default(), "{tables}");
+        }
+        assert_eq!(read(minimal()).unwrap().hints.tables, vec![]);
+    }
+
+    #[test]
+    fn json_schema_の手がかりの_tables_の型は_芯と同じ名を受け_断る() {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../docs/src/protocol/hexascope-1.schema.json"
+        ))
+        .unwrap();
+        let tables = &schema["properties"]["hints"]["properties"]["tables"];
+        assert_eq!(tables["type"], "array", "Schema の hints に tables が無い");
+        let item = &tables["items"];
+        assert_eq!(item["required"], json!(["name"]));
+        let pattern = item["properties"]["name"]["pattern"]
+            .as_str()
+            .expect("Schema の tables の name に pattern が無い");
+        let re = regex::Regex::new(pattern).unwrap();
+        for name in ["usage", "runs-2", "2026", "a"] {
+            assert!(slug(name) && re.is_match(name), "{name}");
+        }
+        for name in ["", "Usage", "-usage", "usage_events", "使用量", "a b"] {
+            assert!(!slug(name) && !re.is_match(name), "{name:?}");
+        }
+        // 見せる名は、結びの見せる名と同じ形（`ja`・`en` の字）。
+        assert_eq!(
+            item["properties"]["label"],
+            schema["properties"]["hints"]["properties"]["joined"]["items"]["properties"]["label"]
+        );
     }
 
     #[test]

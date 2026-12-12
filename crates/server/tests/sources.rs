@@ -110,7 +110,7 @@ async fn データソースの一覧は_castlist_と設定のデータソース�
     );
     assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
     let got: Value = serde_json::from_str(&body).unwrap();
-    // castlist が先で、外のデータソースは書いた順。castlist だけが表の一覧（初めが既定の表）を持つ。
+    // castlist が先で、外のデータソースは書いた順。読む前に表の一覧（初めが既定の表）を持つのは castlist だけ。
     assert_eq!(
         got,
         json!({"sources": [
@@ -185,6 +185,78 @@ async fn 一覧は_読めた_frame_の題を_データソースごとに覚え�
     .await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(list().await, titled);
+}
+
+/// 手がかりの `tables` で表の一覧（回が既定の表、見せる名の無い job が 2 つ目）を述べる frame。
+fn tabled() -> Response {
+    let mut frame: Value = serde_json::from_str(MINIMAL).unwrap();
+    frame["hints"] = json!({"tables": [
+        {"name": "runs", "label": {"ja": "回", "en": "Runs"}},
+        {"name": "jobs"},
+    ]});
+    json(StatusCode::OK, &frame.to_string())
+}
+
+#[tokio::test]
+async fn 一覧は_読めた_frame_が述べる表の一覧を_データソースごとに覚えて返し_読めなかった答えでは替えない()
+ {
+    let fake = source(tabled).await;
+    let app = app(
+        &format!("{},b2=http://127.0.0.1:9", ci(&fake)),
+        Config::default(),
+    );
+    let list = || async {
+        let (status, _, body) = send(&app, get("/api/sources")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    // まだ読んでいなければ、表の一覧は無い（hexascope の設定には書かない）。
+    assert_eq!(
+        list().await,
+        json!({"sources": [
+            castlist(),
+            {"name": NAME, "kind": "external"},
+            {"name": "b2", "kind": "external"},
+        ]})
+    );
+    let (status, _, body) = send(&app, get(&frame(NAME))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // 読めた後は、その frame が述べた表の一覧（castlist の項と同じ形。見せる名は在る物だけ）。読んでいない b2 は無いまま。
+    let told = json!({"sources": [
+        castlist(),
+        {
+            "name": NAME,
+            "kind": "external",
+            "title": {"ja": "CI の回", "en": "CI runs"},
+            "tables": [
+                {"name": "runs", "label": {"ja": "回", "en": "Runs"}},
+                {"name": "jobs"},
+            ],
+        },
+        {"name": "b2", "kind": "external"},
+    ]});
+    assert_eq!(list().await, told);
+    // 問いと合わない frame（期間が違う）では、覚えた表の一覧を替えない。
+    let (status, _, _) = send(
+        &app,
+        get(&format!(
+            "/api/frame?source={NAME}&from=2026-12-02T00:00:00Z&to=2026-12-08T00:00:00Z"
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(list().await, told);
+}
+
+#[tokio::test]
+async fn 表の一覧を述べない_frame_のデータソースは_一覧に_tables_を書かない() {
+    let fake = source(minimal).await;
+    let app = app(&ci(&fake), Config::default());
+    let (status, _, body) = send(&app, get(&frame(NAME))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, _, body) = send(&app, get("/api/sources")).await;
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(got["sources"][1].get("tables"), None, "{body}");
 }
 
 #[tokio::test]

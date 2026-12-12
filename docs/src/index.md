@@ -229,7 +229,7 @@ container logs hexascope | grep 'castlist を読んだ table=events' | tail -n 4
 ], "aliases": {"<前の名>": "<今の名>"}}
 ```
 
-castlist（組み込みのデータソース。`kind` は `builtin`）が先で、外のデータソース（`external`）は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` はデータソースの表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist だけが持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目、仕事の表 `work` が 3 つ目）。外のデータソースの表は hexascope が知らないので書かない。
+castlist（組み込みのデータソース。`kind` は `builtin`）が先で、外のデータソース（`external`）は設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。`application/json` で、`Cache-Control: no-store`。`tables` はデータソースの表の一覧（形は [受け渡し](protocol.md) の「表と結び」。並びの初めが既定の表）で、castlist はいつも持つ（使用量の表 `usage` が既定、出来事の表 `events` が 2 つ目、仕事の表 `work` が 3 つ目）。外のデータソースの表は、設定に書かず、データソースが frame の手がかり `tables` で述べる: server がそのデータソースから最後に読めた（問いと合った）、表の一覧を述べた frame の物を書く。まだ読めていないデータソースと、表の一覧を述べないデータソースには書かない（題と同じく、memory に持つだけで、起こし直すと消える）。
 
 外のデータソースの `title` は、server がそのデータソースから最後に読めた（問いと合った）、題の在る frame の題（`source.title`。字の在る言語だけ）。まだ読めていないデータソースと、題の無い frame しか読めていないデータソースには書かない。memory に持つだけで、起こし直すと消える。castlist の項には書かない。画面は、切り替えの button に題を出す（[画面](ui.md) の「データソース」）。`aliases` は設定 `HEXASCOPE_SOURCE_ALIASES` の前の名から今の名への組（`{"前の名": "今の名", …}`）で、設定が無ければ書かない。server は前の名で中継しない（`/api/frame?source=<前の名>` は 404 `errors.source.unknown`）。画面が、入口の URL の `#source=<前の名>` を今の名で開く。
 

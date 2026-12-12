@@ -384,7 +384,8 @@ pub struct App {
     asked_at: Option<i64>,
     /// データソースの一覧（`/api/sources` の名。castlist が頭）。まだ届いていなければ無い（届くまでは castlist だけとみなす）。
     sources: Option<Vec<String>>,
-    /// データソースの一覧の、表の一覧を書いたデータソースの表の名（`/api/sources` の `tables`。並びの初めが既定の表）。結びの表を照らす。
+    /// 表の一覧の分かるデータソースの表の名（並びの初めが既定の表）: データソースの一覧（`/api/sources` の `tables`）と、届いた frame の手がかり
+    /// （`hints.tables`）から覚える。結びの表を照らす。
     tables: Vec<(String, Vec<String>)>,
     /// 今のデータソース（外のデータソースの名）。castlist なら無い。
     source: Option<String>,
@@ -555,8 +556,8 @@ impl App {
     }
 
     /// データソースの名で、データソースの一覧（結びの表を照らす。[`Joined::known`]・[`hexascope_core::frame::JoinTable::names`]）を引く: 一覧に
-    /// 在るデータソース（一覧がまだ無ければ castlist だけ）は、その表の一覧（`/api/sources` の `tables`。書かれていなければ、表の一覧を
-    /// 知らないデータソース）。
+    /// 在るデータソース（一覧がまだ無ければ castlist だけ）は、その表の一覧（`/api/sources` の `tables` か、届いた frame の手がかりの
+    /// `tables`。どちらにも書かれていなければ、表の一覧を知らないデータソース）。
     fn tables_of<'s>(&'s self) -> impl Fn(&str) -> Option<Option<&'s [String]>> + 's {
         move |name| {
             let known = self
@@ -582,6 +583,7 @@ impl App {
     /// いるなら、みな読めたら結んで出す。
     pub fn loaded(&mut self, frame: &Frame) {
         self.titled(&frame.source.name, &frame.source.title);
+        self.tabled(frame);
         let Some(Round {
             key,
             asked,
@@ -965,9 +967,17 @@ impl App {
                 self.titled(&listed.name, title);
             }
         }
+        // 一覧に表の無いデータソース（server がまだ表の一覧を述べる frame を読んでいない）は、届いた frame から覚えた物を残す。
+        let mut told = std::mem::take(&mut self.tables);
         self.tables = list
             .iter()
-            .filter_map(|l| Some((l.name.clone(), l.tables.clone()?)))
+            .filter_map(|l| {
+                let tables = l.tables.clone().or_else(|| {
+                    let at = told.iter().position(|(name, _)| name == &l.name)?;
+                    Some(told.swap_remove(at).1)
+                })?;
+                Some((l.name.clone(), tables))
+            })
             .collect();
         let names: Vec<String> = list.into_iter().map(|l| l.name).collect();
         self.sources_loading = false;
@@ -983,6 +993,19 @@ impl App {
     pub fn listing_loaded(&mut self, listing: Listing) {
         self.aliases = listing.aliases;
         self.sources_loaded(listing.sources);
+    }
+
+    /// 届いた frame が手がかりで述べた表の一覧（`hints.tables`）を、そのデータソースの表の一覧として覚える（述べていなければ、何もしない）。
+    fn tabled(&mut self, frame: &Frame) {
+        if frame.hints.tables.is_empty() {
+            return;
+        }
+        let tables: Vec<String> = frame.hints.tables.iter().map(|t| t.name.clone()).collect();
+        let name = &frame.source.name;
+        match self.tables.iter_mut().find(|(n, _)| n == name) {
+            Some((_, known)) => *known = tables,
+            None => self.tables.push((name.clone(), tables)),
+        }
     }
 
     /// データソース `name` の題を覚える（字の無い題は覚えない）。

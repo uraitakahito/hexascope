@@ -2,7 +2,8 @@
 //!
 //! 外のデータソースは、受け渡しの frame（`hexascope/1`）をそのまま返す物。hexascope は、聞かれるたびにデータソースを `GET` し、返った本文を
 //! [`Frame::parse`] で確かめてから、字を変えずに画面に返す。行は覚えない（控えも cache も持たない）。覚えるのは、データソースごとに
-//! 最後に読めた frame の題（`source.title`）だけで、一覧の道 `/api/sources` の `title` に出す（起こし直すと消える）。
+//! 最後に読めた frame の題（`source.title`）と、frame が述べた表の一覧（手がかりの `tables`）だけで、一覧の道 `/api/sources` の
+//! `title` と `tables` に出す（起こし直すと消える）。
 //!
 //! 頁を辿る: 答えに `next`（頁の印）があれば、同じ問い（`from`・`to`・`table`）に `next` を付けて続きを聞き、列ごとに継いで 1 つの frame
 //! にして返す（画面は頁を知らなくてよい）。
@@ -39,7 +40,7 @@ use axum::body::{Body, Bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use hexascope_core::bridge::TABLES;
-use hexascope_core::frame::{Frame, Text as Title, slug};
+use hexascope_core::frame::{Frame, SourceTable, Text as Title, slug};
 use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper_util::rt::TokioIo;
 use time::OffsetDateTime;
@@ -59,8 +60,9 @@ pub(crate) const PATH: &str = "/api/sources";
 
 /// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "builtin" | "external"}, …]}`。castlist が先で、外のデータソースは
 /// 設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。
-/// castlist だけが表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）を持つ。外のデータソースの表は
-/// hexascope が知らないので書かない。外のデータソースは、一度読めた後は、その frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ）を持つ。
+/// 表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）は、castlist はいつも持つ。外のデータソースの表は
+/// 設定に書かず、データソースが frame の手がかり `tables` で述べる: 一度読めた後は、最後に読めた frame が述べた表の一覧を持つ（述べない
+/// データソースは、書かないまま）。外のデータソースは、一度読めた後は、その frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ）も持つ。
 /// 前の名（設定 `HEXASCOPE_SOURCE_ALIASES`）があれば、`aliases`（`{"前の名": "今の名", …}`）も書く。どちらも任意の欄。
 pub(crate) fn list(settings: &Settings, sources: &Sources) -> Response {
     let tables: Vec<_> = TABLES
@@ -84,6 +86,9 @@ pub(crate) fn list(settings: &Settings, sources: &Sources) -> Response {
         });
         if let Some(title) = upstream.title() {
             item["title"] = title;
+        }
+        if let Some(tables) = upstream.tables() {
+            item["tables"] = tables;
         }
         item
     }))
@@ -131,6 +136,7 @@ impl Sources {
                     max_joined: config.source_max_joined,
                     drain: config.source_drain,
                     title: Mutex::new(Title::default()),
+                    tables: Mutex::new(Vec::new()),
                 })
                 .collect(),
             queue: Queue::new(SOURCE_MAX_WAITING),
@@ -164,6 +170,8 @@ struct Upstream {
     drain: Duration,
     /// 最後に読めた frame の題（読めていなければ空）。
     title: Mutex<Title>,
+    /// 最後に読めた、表の一覧を述べた frame の表の一覧（手がかりの `tables`。読めていない・述べていなければ空）。
+    tables: Mutex<Vec<SourceTable>>,
 }
 
 /// データソースに聞けなかった訳（記録に書く。答えには出さない）。
@@ -278,6 +286,9 @@ impl Upstream {
                 if !frame.source.title.is_empty() {
                     *self.title.lock().unwrap_or_else(|e| e.into_inner()) = frame.source.title;
                 }
+                if !frame.hints.tables.is_empty() {
+                    *self.tables.lock().unwrap_or_else(|e| e.into_inner()) = frame.hints.tables;
+                }
                 first_table = frame.table;
             }
             rows += frame.columns.first().map_or(0, |column| column.len());
@@ -373,6 +384,15 @@ impl Upstream {
             }
         }
         Some(out.into())
+    }
+
+    /// 最後に読めた frame が述べた表の一覧（castlist の項の `tables` と同じ形）。述べた frame をまだ読めていなければ `None`。
+    fn tables(&self) -> Option<serde_json::Value> {
+        let tables = self.tables.lock().unwrap_or_else(|e| e.into_inner());
+        if tables.is_empty() {
+            return None;
+        }
+        Some(tables.iter().map(SourceTable::json).collect())
     }
 
     /// 読んだ frame が問いと合わない所（無ければ `None`）: データソースの名が設定の名と違う・`from`・`to` が問いと違う時刻
