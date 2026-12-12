@@ -110,7 +110,7 @@ async fn データソースの一覧は_castlist_と設定のデータソース�
     );
     assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
     let got: Value = serde_json::from_str(&body).unwrap();
-    // castlist が先で、外のデータソースは書いた順。castlist だけが表の一覧（初めが既定の表）を持つ。
+    // castlist が先で、外のデータソースは書いた順。読む前に表の一覧（初めが既定の表）を持つのは castlist だけ。
     assert_eq!(
         got,
         json!({"sources": [

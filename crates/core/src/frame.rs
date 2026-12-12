@@ -330,6 +330,17 @@ pub struct SourceTable {
     pub label: Text,
 }
 
+impl SourceTable {
+    /// 表 1 つの JSON（手がかりの `tables` と `/api/sources` の `tables` の項の形。見せる名は、在る言語だけ。無ければ書かない）。
+    pub fn json(&self) -> Value {
+        let mut item = serde_json::json!({"name": self.name});
+        if !self.label.is_empty() {
+            item["label"] = serde_json::json!(TextOut(&self.label));
+        }
+        item
+    }
+}
+
 /// 画面の割り当ての場所ごとの、列の番号。`size` は `measure` の列だけ。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Slots {
@@ -1143,6 +1154,10 @@ impl Serialize for HintsOut<'_> {
             let joined: Vec<Value> = hints.joined.iter().map(joined_json).collect();
             map.serialize_entry("joined", &joined)?;
         }
+        if !hints.tables.is_empty() {
+            let tables: Vec<Value> = hints.tables.iter().map(SourceTable::json).collect();
+            map.serialize_entry("tables", &tables)?;
+        }
         map.end()
     }
 }
@@ -1807,8 +1822,37 @@ fn hints(value: Option<&Value>, fields: &[Field], source: &str, table: Option<&s
                 .collect(),
             _ => Vec::new(),
         },
-        tables: Vec::new(),
+        tables: source_tables(obj.get("tables")),
     }
+}
+
+/// 手がかりの `tables`（データソースの表の一覧）を読む。並びでなければ空。名（[`slug`] の形）の無い項と、2 度目の名は捨てる。見せる名は、
+/// 字で書かれた言語だけを取る（形が違っても、表は残す）。
+fn source_tables(value: Option<&Value>) -> Vec<SourceTable> {
+    let Some(Value::Array(list)) = value else {
+        return Vec::new();
+    };
+    let mut tables: Vec<SourceTable> = Vec::new();
+    for item in list {
+        let Some(Value::String(name)) = item.get("name") else {
+            continue;
+        };
+        if !item.is_object() || !slug(name) || tables.iter().any(|table| &table.name == name) {
+            continue;
+        }
+        let text = |key: &str| match item.get("label")?.get(key)? {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        };
+        tables.push(SourceTable {
+            name: name.clone(),
+            label: Text {
+                ja: text("ja"),
+                en: text("en"),
+            },
+        });
+    }
+    tables
 }
 
 /// 結び 1 つを読む。形が違えば無い（その結びだけを捨てる）。結びの中の知らない欄は捨てる。
