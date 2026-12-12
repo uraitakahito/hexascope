@@ -21,8 +21,6 @@
 - agent type の解説（点の吹き出しと右の盤。[画面](ui.md) の「agent type の解説」）。解説の文は roster の docs の頁「[agent type](https://uraitakahito.github.io/roster/agents/)」が持ち、画面が、その `agents.json` を直に読む。
 - 画面と一緒に配る物（wasm に入る crate・font・Rust の std）の許しの文（`GET /licenses/<名>`。[画面](ui.md) の「配る file と CSP」）。
 
-要る castlist の版は 4.1.0 から（答えのセッションを、4.1.0 で足した新しい名の欄 `sessionId`・`sessionName`・`sessions` で読む。t-2gjz。0.29.x までは 2.5.0 から）。4.1.0 より前の castlist はこれらの欄を返さないので、どの表も読めない答えとして 502 になる。ほかに使う物: `ListUsage` と、行の額の内訳（2.3.0 から。下の「額の内訳」）と、欄の名 `apiRequestCount`・`peakTotalInputTokens`（2.5.0 から。t-m4kv）、項目「total input tokens の和」と「1 リクエストあたりの total input tokens」の行の `totalInputTokens`（2.4.0 から）、仕事の表（`?table=work`）の `ListWork`（3.1.0 から）。castlist に聞く先は、環境変数 `HEXASCOPE_CASTLIST_URL` に書く（無ければ起きない）。
-
 ## `/api/frame`
 
 `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>`。castlist の `ListUsage`（`GET /api/usage`）を、聞かれるたびに読んで、受け渡しの frame（[受け渡し](protocol.md) の `hexascope/1`。表 `usage`）にして返す、castlist の翻訳。画面は、これを読む。hexascope は何も覚えない（控えも cache も持たない）。castlist には `GET` しか送らない。列と手がかりは [`protocol/example-usage.json`](protocol/example-usage.json) と同じ。
