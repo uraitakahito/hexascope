@@ -15,11 +15,6 @@ name = "hexascope-server"
 path = "src/main.rs"
 
 [dependencies]
-# 次の 3 つ（castlist_client・aws-smithy-http-client・aws-smithy-types）は、0.32.0 から server の code が使わない。
-# lock と、許しの文の一覧を変えないために、行だけを残してある（外す時は、lock と一覧を一緒に直す）。
-castlist_client = { path = "../castlist-client" }
-aws-smithy-http-client = { version = "1.5.3", default-features = false, features = ["default-client"] }
-aws-smithy-types = "1.9.4"
 # 受け渡しの frame（`hexascope/1`）の型と確かめ。
 hexascope-core = { path = "../core" }
 # query は、/api/frame の引数（from・to）を読むため。
@@ -27,7 +22,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "quer
 # 守りの層が、本文を上限まで読む・HEAD の答えの本文の大きさを見る。外のデータソースの答えの本文を、上限まで数えながら読む。
 http-body = "1"
 http-body-util = "0.1"
-# 外のデータソースに聞く HTTP/1.1 の client（1 度ごとにつなぐ。TLS は無い）。どちらも lock に前からある版と features（axum・smithy の client が使う物）。
+# 外のデータソースに聞く HTTP/1.1 の client（1 度ごとにつなぐ。TLS は無い）。どちらも lock に前からある版（axum が使う物）。hyper の client の features は、ここでだけ入れる。
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 # 外のデータソースに送る引数（from・to・table・next）を、URL の字にする。lock に前からある版（axum の query が使う物）。
@@ -60,7 +55,3 @@ tower = { version = "0.5", features = ["util"] }
 [lints.clippy]
 await_holding_lock = "deny"
 disallowed_methods = "deny"
-
-[lints.rust]
-# castlist 4.1.0 で @deprecated になった前の名（アクター）の操作・欄の読み残しを、誤りにする（t-2gjz）。
-deprecated = "deny"
