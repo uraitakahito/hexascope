@@ -5139,6 +5139,34 @@ fn データソースの一覧の表の一覧で_表の名の無い結びの項�
     assert_eq!(app.status().kinds, JOIN);
 }
 
+#[test]
+fn frame_の手がかりの表の一覧で_データソースの一覧に表の無いデータソースの結びを照らす() {
+    // データソースの一覧（server がまだ frame を読んでいない）は tracker の表を知らない。frame が自分で表の一覧を述べる。
+    let mut named = issues();
+    named["table"] = json!("issues");
+    named["hints"]["tables"] = json!([
+        {"name": "issues", "label": {"ja": "課題", "en": "Issues"}},
+        {"name": "events"},
+    ]);
+    let mut app = App::starting("#source=tracker");
+    app.sources_loaded(three());
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&stub_frame(named.clone()));
+    // 届いた frame の表の一覧の初めが issues なので、表の名の無い結びの項と同じ表。
+    assert_eq!(app.status().kinds, JOIN);
+    // 表の無い一覧が後から届いても、frame から覚えた表の一覧は残る。
+    app.sources_loaded(three());
+    assert_eq!(app.status().kinds, JOIN);
+
+    // 初めが別の表（events）なら、既定の表ではないので、今までどおり捨てる。
+    named["hints"]["tables"] = json!([{"name": "events"}, {"name": "issues"}]);
+    let mut app = App::starting("#source=tracker");
+    app.sources_loaded(three());
+    assert!(app.poll(NOW).is_some());
+    app.loaded(&stub_frame(named));
+    assert_eq!(app.status().kinds, "");
+}
+
 /// 外のデータソースの一覧を渡して `hash` で開き、castlist の初めの答えを出した画面。
 fn sourced(hash: &str) -> Harness<'static, App> {
     let mut app = App::starting(hash);

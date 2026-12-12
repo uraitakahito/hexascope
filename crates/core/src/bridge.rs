@@ -308,6 +308,8 @@ pub fn usage_frame(answer: &Answer, agent_docs: Option<&str>) -> Frame {
         }),
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
         joined: vec![usage_events(), usage_work()],
+        // 表の一覧は、組み込みでは `/api/sources` の `tables`（[`TABLES`]）で渡す。
+        tables: Vec::new(),
     };
     Frame {
         source: source(),
@@ -492,6 +494,8 @@ pub fn events_frame(events: &Events) -> Frame {
         explain: None,
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
         joined: vec![usage_events()],
+        // 表の一覧は、組み込みでは `/api/sources` の `tables`（[`TABLES`]）で渡す。
+        tables: Vec::new(),
     };
     Frame {
         source: source(),
@@ -707,6 +711,8 @@ pub fn work_frame(works: &Works) -> Frame {
         explain: None,
         views: Some(vec![ViewName::Scatter, ViewName::Space]),
         joined: vec![usage_work()],
+        // 表の一覧は、組み込みでは `/api/sources` の `tables`（[`TABLES`]）で渡す。
+        tables: Vec::new(),
     };
     Frame {
         source: source(),
