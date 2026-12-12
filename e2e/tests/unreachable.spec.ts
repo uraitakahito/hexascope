@@ -1,8 +1,8 @@
-// castlist に届かない時の画面。相手は、だれも待ち受けていない port に向けて起こした hexascope（playwright.config.ts の 4 つ目）。
+// 既定のデータソースに届かない時の画面。相手は、だれも待ち受けていない port に向けて起こした hexascope（playwright.config.ts の 4 つ目）。
 import { expect, test } from '@playwright/test';
 import { DOWN, body, collectProblems } from './helpers';
 
-test('castlist に届かない時は、初めの読みが 502 で、data-state が error になる', async ({ page }) => {
+test('データソースに届かない時は、初めの読みが 502 で、data-state が error になる', async ({ page }) => {
   const problems = collectProblems(page);
   const rows = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/frame');
   await page.goto(`${DOWN}/`);

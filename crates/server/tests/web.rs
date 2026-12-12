@@ -14,8 +14,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Request, StatusCode, header};
-use common::castlist::{Ledger, row_at, usage_routes};
-use common::{Fake, Stalled, app, app_with, refused, with_host};
+use common::{Stalled, app, app_with, echo, listed, refused, settings, with_host};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -319,13 +318,8 @@ async fn accept_encoding_gzip_の問いには_配る_file_を_gzip_で返し_無
 
 #[tokio::test]
 async fn api_frame_も_gzip_で返す() {
-    let ledger = Ledger::new(
-        (0..50)
-            .map(|n| row_at(&format!("u-{n}"), &format!("2026-11-22T10:{n:02}:00Z")))
-            .collect(),
-    );
-    let fake = Fake::start(usage_routes(ledger).0).await;
-    let app = fake.app();
+    let fake = echo(Duration::ZERO).await;
+    let app = hexascope::app(&settings(&listed(&fake)));
     let path = "/api/frame?from=2026-11-22T00:00:00Z&to=2026-11-23T00:00:00Z";
     let (status, plain_headers, plain) = get(&app, path).await;
     assert_eq!(status, StatusCode::OK);
@@ -345,10 +339,10 @@ async fn api_frame_も_gzip_で返す() {
         body.len(),
         plain.len()
     );
-    // 中身は同じ行（asOf は、偽の castlist が問いごとに替えるので、行の値だけ比べる）。
-    let values = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).unwrap()["values"].clone();
-    assert_eq!(values(&gunzip(&body)), values(&plain));
-    assert_eq!(values(&plain)[0].as_array().unwrap().len(), 50);
+    // 戻すと、縮めない本文と同じ（データソースの答えの字のまま）。
+    assert_eq!(gunzip(&body), plain.to_vec());
+    let frame: Value = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(frame["values"][0].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]

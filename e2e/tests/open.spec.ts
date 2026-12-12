@@ -1,4 +1,5 @@
-// 入口（/）を、本物の castlist を相手に、本物のブラウザで開く。見本の行は seed.setup.ts が castlist に置く。
+// 入口（/）を、本物の hexascope-server を相手に、本物のブラウザで開く。見本の行は、データソースの代わり（e2e/frame-stub.mjs の
+// records）が返す。
 // 画面は canvas 1 枚（egui）で DOM を持たないので、見るのは `document.body` の `data-` の欄と、canvas の写しと、console。
 import { expect, test } from '@playwright/test';
 import { SAMPLE, body, collectProblems, expectCounts, expectSlots, openReady, pngColors } from './helpers';
@@ -13,7 +14,7 @@ test('入口を開くと、見本の行を読んで、既定の割り当てで�
   await expectCounts(page, SAMPLE.month);
   await expectSlots(page, 'time', 'cost', 'model', 'outputTokens');
   await expect(body(page)).toHaveAttribute('data-truncated', 'false');
-  // 最後に読めた時刻は、castlist の答えの時刻（RFC 3339 の UTC）。
+  // 最後に読めた時刻は、データソースの答えの時刻（RFC 3339 の UTC）。
   await expect(body(page)).toHaveAttribute('data-as-of', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
 
   // 画面が読むのは /api/frame だけ。期間は 31 日（from と to は、秒までの UTC）。

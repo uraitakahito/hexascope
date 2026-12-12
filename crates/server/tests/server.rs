@@ -1,6 +1,6 @@
 //! 受け入れの試験: 本物の binary（hexascope-server）を空いた port で起こし、生の HTTP/1.1 で叩く。
-//! castlist を読む道（`/api/frame`）の中身は、偽の castlist を process の中に立てる道筋の試験（`frame.rs`・`events.rs`）で見る。
-//! ここで見るのは、castlist を読んだ時の記録の行だけ。
+//! データソースを読む道（`/api/frame`）の中身は、偽のデータソースを process の中に立てる道筋の試験（`frame.rs`・`sources.rs`・
+//! `source_pages.rs`）で見る。ここで見るのは、起きる・起きないと、起きた時の行と、記録の行。
 // 試験の道具は同期で書く（async の中ではないので、糸を塞いでも困らない）。
 #![allow(clippy::disallowed_methods)]
 mod common;
@@ -28,8 +28,8 @@ fn command(env: &[(&str, &str)]) -> Command {
     command
 }
 
-/// castlist に聞く先の、試験の値。`env` に castlist に聞く先が無い試験は `/api/frame` を呼ばないので、書くだけで、つながない。
-const CASTLIST: (&str, &str) = ("HEXASCOPE_CASTLIST_URL", "http://127.0.0.1:9");
+/// データソースの一覧の、試験の値。`env` にデータソースの一覧が無い試験は `/api/frame` を呼ばないので、書くだけで、つながない。
+const SOURCES: (&str, &str) = ("HEXASCOPE_SOURCES", "spare=http://127.0.0.1:9");
 
 /// 起こした hexascope-server。落とす時に止める。
 struct Server {
@@ -54,12 +54,12 @@ impl Server {
         Self::start_with(&[])
     }
 
-    /// 待ち受ける所と castlist に聞く先（`env` に無ければ [`CASTLIST`]）に、`env` を足して起こす。
+    /// 待ち受ける所とデータソースの一覧（`env` に無ければ [`SOURCES`]）に、`env` を足して起こす。
     fn start_with(env: &[(&str, &str)]) -> Self {
         let mut env = env.to_vec();
         env.push(("HEXASCOPE_LISTEN", "127.0.0.1:0"));
-        if !env.iter().any(|(name, _)| *name == CASTLIST.0) {
-            env.push(CASTLIST);
+        if !env.iter().any(|(name, _)| *name == SOURCES.0) {
+            env.push(SOURCES);
         }
         let mut child = command(&env)
             .stdout(Stdio::piped())
@@ -155,7 +155,7 @@ impl Server {
 #[test]
 fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分から終わる() {
     let server = Server::start();
-    // 起きた時の行に、版と、待ち受けた所と、castlist に聞く先と、解説の JSON の URL（無ければ -）と、外のデータソースの名（無ければ -）が出る。
+    // 起きた時の行に、版と、待ち受けた所と、解説の JSON の URL（無ければ -）と、データソースの名と、既定のデータソースの名が、この順で出る。
     assert!(
         server
             .line
@@ -166,7 +166,20 @@ fn 起きて_healthz_に答え_外の_host_を断り_止める合図で自分か
     assert!(
         server
             .line
-            .ends_with(" castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=- sources=-"),
+            .ends_with(" agent_docs=- sources=spare default=spare"),
+        "{}",
+        server.line
+    );
+    // 記録の頭（時刻と水準）の後は、決まった欄だけ（前の版の castlist= などは無い）。
+    let (_, told) = server.line.split_once("hexascope ").expect("版の欄");
+    let names: Vec<&str> = told
+        .split_whitespace()
+        .skip(1)
+        .map(|word| word.split_once('=').map_or(word, |(name, _)| name))
+        .collect();
+    assert_eq!(
+        names,
+        ["listen", "agent_docs", "sources", "default"],
         "{}",
         server.line
     );
@@ -285,7 +298,7 @@ fn refuses(env: &[(&str, &str)]) -> (Option<i32>, String) {
 #[test]
 fn 待ち受ける所が読めない値なら_訳を出して起きない() {
     for listen in ["なんでも", "127.0.0.1", "127.0.0.1:99999"] {
-        let (code, out) = refuses(&[("HEXASCOPE_LISTEN", listen), CASTLIST]);
+        let (code, out) = refuses(&[("HEXASCOPE_LISTEN", listen), SOURCES]);
         assert_eq!(code, Some(1), "{listen}");
         assert!(out.contains("ERROR"), "{listen}: {out}");
         assert!(out.contains("HEXASCOPE_LISTEN"), "{listen}: {out}");
@@ -295,12 +308,17 @@ fn 待ち受ける所が読めない値なら_訳を出して起きない() {
 }
 
 #[test]
-fn castlist_に聞く先が無ければ_訳を出して起きない() {
+fn データソースが_1_つも無ければ_訳を出して起きない() {
     for env in [
         &[("HEXASCOPE_LISTEN", "127.0.0.1:0")][..],
         &[
             ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
-            ("HEXASCOPE_CASTLIST_URL", ""),
+            ("HEXASCOPE_SOURCES", ""),
+        ][..],
+        // 前の版の聞く先だけを書いた起こし方（データソースの一覧が無い）。
+        &[
+            ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+            ("HEXASCOPE_CASTLIST_URL", "http://127.0.0.1:9"),
         ][..],
     ] {
         let (code, out) = refuses(env);
@@ -308,7 +326,7 @@ fn castlist_に聞く先が無ければ_訳を出して起きない() {
         assert!(out.contains("ERROR"), "{out}");
         assert!(
             out.contains(
-                "HEXASCOPE_CASTLIST_URL が無い（聞く先を http://<host>:<port> の形で書く。HEXASCOPE_SOURCES に名 castlist を書けば、要らない）"
+                "HEXASCOPE_SOURCES が無い（データソースを 1 つは書く。例 HEXASCOPE_SOURCES=castlist=http://127.0.0.1:8802/api/frames/usage）"
             ),
             "{out}"
         );
@@ -317,56 +335,91 @@ fn castlist_に聞く先が無ければ_訳を出して起きない() {
 }
 
 #[test]
-fn castlist_に聞く先が読めない値なら_訳を出して起きない() {
-    for url in [
-        "なんでも",
-        "127.0.0.1:8802",
-        "https://127.0.0.1:8802",
-        "http://127.0.0.1",
-        "http://127.0.0.1:8802/api",
-    ] {
-        let (code, out) = refuses(&[
-            ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
-            ("HEXASCOPE_CASTLIST_URL", url),
-        ]);
-        assert_eq!(code, Some(1), "{url}: {out}");
-        assert!(out.contains("ERROR"), "{url}: {out}");
-        assert!(
-            out.contains(&format!(
-                "HEXASCOPE_CASTLIST_URL は http://<host>:<port> の形（{url}）"
-            )),
-            "{url}: {out}"
-        );
-        assert!(!out.contains(" listen="), "{out}");
-    }
-}
-
-#[test]
-fn link_の設定を書けば_起きた時の行に_列の_id_が出て_url_は出さない() {
-    let server = Server::start_with(&[(
-        "HEXASCOPE_CASTLIST_LINKS",
-        r#"{"key": [{"url": "https://tracker.example/tasks/{key}"}], "session": [{"url": "https://tracker.example/people/{sessionId}"}]}"#,
-    )]);
+fn 既定のデータソースが一覧に無い名なら_訳を出して起きない() {
+    let (code, out) = refuses(&[
+        ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+        SOURCES,
+        ("HEXASCOPE_DEFAULT_SOURCE", "nope"),
+    ]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("ERROR"), "{out}");
     assert!(
-        server.line.ends_with(
-            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=key,session sources=-"
-        ),
-        "{}",
-        server.line
+        out.contains("HEXASCOPE_DEFAULT_SOURCE の名 nope は、HEXASCOPE_SOURCES に無い"),
+        "{out}"
     );
-    assert!(!server.line.contains("tracker.example"), "{}", server.line);
+    assert!(!out.contains(" listen="), "{out}");
 }
 
 #[test]
-fn 外のデータソースを書けば_起きた時の行に_書いた順の名が出て_聞く先は出さない() {
+fn 前の版の_castlist_の設定は_読めない値でも読まずに起き_読まないことを_stderr_に_1_行ずつ知らせる()
+{
+    let run = |env: &[(&str, &str)]| {
+        let mut child = command(env)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("hexascope-server を起こす");
+        let mut out = String::new();
+        BufReader::new(child.stdout.take().expect("stdout"))
+            .read_line(&mut out)
+            .expect("stdout を読む");
+        let _ = child.kill();
+        let _ = child.wait();
+        let mut err = String::new();
+        child
+            .stderr
+            .take()
+            .expect("stderr")
+            .read_to_string(&mut err)
+            .expect("stderr を読む");
+        (out, err)
+    };
+    let base = [
+        ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
+        ("HEXASCOPE_SOURCES", "ci-runs=http://127.0.0.1:9/frames/ci"),
+    ];
+    // 前の版では起きなかった値（形の違う聞く先・用語集の URL・JSON でない link）を書いても、起きる。
+    let old = [
+        ("HEXASCOPE_CASTLIST_URL", "なんでも"),
+        ("HEXASCOPE_CASTLIST_GLOSSARY_URL", "ftp://x"),
+        ("HEXASCOPE_CASTLIST_LINKS", "{"),
+    ];
+    let (out, err) = run(&[&base[..], &old[..]].concat());
+    // 起きた時の行は、書かなかった時と同じ欄（前の名の値は、どこにも出さない）。
+    assert!(
+        out.trim_end()
+            .ends_with(" agent_docs=- sources=ci-runs default=ci-runs"),
+        "{out}"
+    );
+    for (name, value) in old {
+        assert_eq!(
+            err.lines()
+                .filter(|line| *line
+                    == format!(
+                        "{name} は読まない（0.32.0 から。データソースは HEXASCOPE_SOURCES に書く）"
+                    ))
+                .count(),
+            1,
+            "{name}: {err}"
+        );
+        assert!(!out.contains(value), "{name}: {out}");
+    }
+    // 書かなければ、知らせない。
+    let (out, err) = run(&base);
+    assert!(out.contains(" listen=127.0.0.1:"), "{out}");
+    assert!(!err.contains("読まない"), "{err}");
+}
+
+#[test]
+fn データソースを書けば_起きた時の行に_書いた順の名と既定の名が出て_聞く先は出さない() {
     let server = Server::start_with(&[(
         "HEXASCOPE_SOURCES",
         "ci-runs=http://127.0.0.1:9/frames/ci,b2=http://localhost:9",
     )]);
     assert!(
-        server.line.ends_with(
-            " castlist=http://127.0.0.1:9 agent_docs=- castlist_glossary=- castlist_links=- sources=ci-runs,b2"
-        ),
+        server
+            .line
+            .ends_with(" agent_docs=- sources=ci-runs,b2 default=ci-runs"),
         "{}",
         server.line
     );
@@ -378,9 +431,12 @@ fn 外のデータソースを書けば_起きた時の行に_書いた順の名
             "ci-runs=http://ci-frames.box:9/frames/ci,b2=http://localhost:9",
         ),
         ("HEXASCOPE_SOURCE_HOSTS", "ci-runs=127.0.0.1"),
+        ("HEXASCOPE_DEFAULT_SOURCE", "b2"),
     ]);
     assert!(
-        hosts.line.ends_with(" sources=ci-runs(host=127.0.0.1),b2"),
+        hosts
+            .line
+            .ends_with(" sources=ci-runs(host=127.0.0.1),b2 default=b2"),
         "{}",
         hosts.line
     );
@@ -391,20 +447,18 @@ fn 外のデータソースを書けば_起きた時の行に_書いた順の名
     let body: serde_json::Value = serde_json::from_str(body).unwrap();
     assert_eq!(
         body,
-        serde_json::json!({"sources": [
-            {"name": "castlist", "kind": "builtin", "tables": [
-                {"name": "usage", "label": {"ja": "使用量", "en": "Usage"}},
-                {"name": "events", "label": {"ja": "出来事", "en": "Events"}},
-                {"name": "work", "label": {"ja": "仕事", "en": "Work"}},
-            ]},
-            {"name": "ci-runs", "kind": "external"},
-            {"name": "b2", "kind": "external"},
-        ]})
+        serde_json::json!({
+            "sources": [
+                {"name": "ci-runs", "kind": "external"},
+                {"name": "b2", "kind": "external"},
+            ],
+            "default": "ci-runs",
+        })
     );
 }
 
 #[test]
-fn 外のデータソースの一覧が読めない値なら_訳を出して起きない() {
+fn データソースの一覧が読めない値なら_訳を出して起きない() {
     for (value, want) in [
         (
             "ci",
@@ -425,7 +479,6 @@ fn 外のデータソースの一覧が読めない値なら_訳を出して起�
     ] {
         let (code, out) = refuses(&[
             ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
-            CASTLIST,
             ("HEXASCOPE_SOURCES", value),
         ]);
         assert_eq!(code, Some(1), "{value}: {out}");
@@ -448,7 +501,7 @@ fn 前の版の_four_keys_と_callboard_の設定は_読まずに起きる() {
     // 前の版が読んだ名は、読めない値を書いても読まない（前の起こし方の行のままでも起きる）。起きた時の行にも出さない。
     let mut child = command(&[
         ("HEXASCOPE_LISTEN", "127.0.0.1:0"),
-        CASTLIST,
+        SOURCES,
         ("HEXASCOPE_FOUR_KEYS_URL", "https://127.0.0.1:8807"),
         ("HEXASCOPE_CALLBOARD_LINK_URL", "http://Callboard.box:8803"),
     ])
@@ -464,53 +517,4 @@ fn 前の版の_four_keys_と_callboard_の設定は_読まずに起きる() {
     assert!(out.contains(" listen=127.0.0.1:"), "{out}");
     assert!(!out.contains("four_keys="), "{out}");
     assert!(!out.contains("callboard_link="), "{out}");
-}
-
-#[test]
-fn castlist_を読んだ時に_表と頁の数と行の数と時間を記録に残す() {
-    use common::castlist::{Ledger, SE, event_row, row_at, usage_routes};
-    // 偽の castlist は、この試験の糸の外（tokio の糸）で動かす。1 頁 2 行。
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .unwrap();
-    let ledger = Ledger::new(vec![row_at("u-1", "2026-11-22T01:00:00Z")])
-        .events(
-            (1..=3)
-                .map(|n| {
-                    event_row(
-                        &format!("e-{n}"),
-                        SE,
-                        "se.1",
-                        "entered",
-                        &format!("2026-11-22T0{n}:00:00Z"),
-                    )
-                })
-                .collect(),
-        )
-        .cap(2);
-    let fake = runtime.block_on(common::Fake::start(usage_routes(ledger).0));
-    let url = fake.url();
-    let server = Server::start_with(&[("HEXASCOPE_CASTLIST_URL", &url)]);
-    let window = "from=2026-11-22T00:00:00Z&to=2026-11-23T00:00:00Z";
-
-    let (status, answer) = server.get(&format!("/api/frame?table=events&{window}"), "127.0.0.1");
-    assert_eq!(status, 200, "{answer}");
-    // 出来事の表: 2 頁・3 行を読んだ。並んで待った長さと、読んだ長さ（ms）も出す。
-    let line = server.logged(&["castlist を読んだ", "table=events", "pages=2", "rows=3"]);
-    for word in [
-        " wait_ms=",
-        " read_ms=",
-        " from=2026-11-22T00:00:00Z",
-        " to=2026-11-23T00:00:00Z",
-        " truncated_by=-",
-    ] {
-        assert!(line.contains(word), "{word}: {line}");
-    }
-    assert!(line.contains(" INFO "), "{line}");
-
-    let (status, answer) = server.get(&format!("/api/frame?{window}"), "127.0.0.1");
-    assert_eq!(status, 200, "{answer}");
-    server.logged(&["castlist を読んだ", "table=usage", "pages=1", "rows=1"]);
 }

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 const DOCS: &str = "https://uraitakahito.github.io/roster/agents.json";
 
 fn app(agent_docs: Option<&str>) -> Router {
-    let mut settings = settings("http://127.0.0.1:9");
+    let mut settings = settings("spare=http://127.0.0.1:9");
     settings.agent_docs = agent_docs.map(str::to_owned);
     hexascope::app(&settings)
 }
@@ -47,9 +47,9 @@ fn app_from(pairs: &[(&str, &str)]) -> Router {
     hexascope::app(&settings)
 }
 
-/// 前の版が読んだ four-keys に聞く先（だれも待っていない所）と callboard への link の頭（今は読まない）。
+/// データソース 1 つと、前の版が読んだ four-keys に聞く先（だれも待っていない所）と callboard への link の頭（今は読まない）。
 const OLD: [(&str, &str); 3] = [
-    ("HEXASCOPE_CASTLIST_URL", "http://127.0.0.1:9"),
+    ("HEXASCOPE_SOURCES", "spare=http://127.0.0.1:9"),
     ("HEXASCOPE_FOUR_KEYS_URL", "http://127.0.0.1:1"),
     ("HEXASCOPE_CALLBOARD_LINK_URL", "http://callboard.box:8080"),
 ];

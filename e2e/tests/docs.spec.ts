@@ -1,5 +1,6 @@
 // agent type の解説（roster の docs の agents.json）。hexascope は解説を持たず、画面が設定の URL から直に読む。
-// 相手は、解説の JSON の URL（docs の代わりの e2e/docs-stub.mjs）を設定した hexascope（playwright.config.ts の 5 つ目）と、
+// 相手は、解説の JSON の URL（docs の代わりの e2e/docs-stub.mjs）を設定した hexascope（playwright.config.ts の 5 つ目。読む見本の
+// frame が、解説を結ぶ列と同じ URL を手がかり explain で述べる。e2e/frame-stub.mjs の道 /records-configured）と、
 // 設定の無い hexascope（baseURL）。
 import { expect, test } from '@playwright/test';
 import { DOCS_STUB, HEXASCOPE, WITH_DOCS, body, collectProblems, openReady } from './helpers';

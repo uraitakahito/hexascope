@@ -12,8 +12,15 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
-use hexascope_app::{App, Lang, i18n, usage};
-use hexascope_core::{Answer, Frame, usage_frame};
+use hexascope_app::{App, Lang, i18n};
+use hexascope_core::{Answer, Frame, View, usage_frame};
+
+/// 試験の道具: 行の無い見本の使用量の frame の写し（欄の id と刻み方を読む試験の列）。
+fn usage() -> &'static View {
+    static USAGE: std::sync::LazyLock<View> =
+        std::sync::LazyLock::new(|| View::from_frame(&usage_frame(&Answer::default(), None)));
+    &USAGE
+}
 
 /// 2026-11-28T12:34:56.789Z（UNIX の時刻。ミリ秒）。
 const NOW: i64 = 1_795_869_296_789;

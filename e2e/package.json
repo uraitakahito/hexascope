@@ -1,7 +1,7 @@
 {
   "name": "hexascope-e2e",
   "private": true,
-  "description": "hexascope の画面を、本物の castlist を相手に、本物のブラウザで見る試験（Playwright）。binary には入らない。",
+  "description": "hexascope の画面を、データソースの代わり（frame-stub.mjs）を相手に、本物のブラウザで見る試験（Playwright）。binary には入らない。",
   "type": "module",
   "packageManager": "pnpm@11.26.0",
   "engines": {
