@@ -57,7 +57,7 @@ container run -d --name hexascope -p 127.0.0.1:8804:8080 -m 200M -c 1 -e HEXASCO
 - `HEXASCOPE_CASTLIST_GLOSSARY_URL` は、用語集の道具（OpenMetadata）の口。開くのは見る人のブラウザなので、host の口（`127.0.0.1:8808`）で書く（container の名ではない）。OpenMetadata が起きていない機械では書かない（書くと、開けない link が出る）。
 - `HEXASCOPE_CASTLIST_LINKS` は、値から、その値の記録の画面（課題のやりとりなど）へ結ぶ link の型。開くのは見る人のブラウザなので、型の host は host の口で書く（container の名ではない）。値は JSON なので、起こす行では `'…'` で囲む（`-e 'HEXASCOPE_CASTLIST_LINKS={"key":[…]}'`）。行き先の画面が起きていない機械では書かない（書くと、開けない link が出る）。
 - `HEXASCOPE_AGENT_DOCS_URL` は、agent type の解説（roster の docs の `agents.json`）。読むのは画面（ブラウザ）で、container は読まない（[画面](ui.md) の「agent type の解説」）。書かなければ、解説を出さないだけで、ほかは同じ（0.15.0 から）。
-- **castlist は 4.1.0 から**（答えのセッションを、4.1.0 で足した新しい名の欄 `sessionId`・`sessionName`・`sessions` で読む。t-2gjz。0.29.x までは 2.5.0 から）。4.1.0 より古い castlist に向けると、hexascope は起きるが、castlist の表の `/api/frame` はどれも 502 になり、画面は「castlist に届きません」と出す。
+- **castlist は 4.1.0 から**（答えのセッションを、4.1.0 で足した新しい名の欄 `sessionId`・`sessionName`・`sessions` で読む。0.29.x までは 2.5.0 から）。4.1.0 より古い castlist に向けると、hexascope は起きるが、castlist の表の `/api/frame` はどれも 502 になり、画面は「castlist に届きません」と出す。
 
 > [!WARNING]
 > `-p` には必ず `127.0.0.1:` を書く。`-p 8804:8080` と書くと LAN に開く。
