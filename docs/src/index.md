@@ -5,7 +5,7 @@
 たとえば、castlist（セッションの台帳）の AI の使用量（トークンと額）・出来事・仕事を、セッションや model ごとに比べる。
 
 > [!IMPORTANT]
-> **hexascope はデータを持たない**（表示と分析に特化する。Product Manager の決まり、2026-12-04）。hexascope が持つのは、画面の言葉（`crates/app/locales/*.ftl`）・計算の仕方・URL の設定だけ。値とその意味（使用量の行・agent type の解説など）は、ほかの持ち主（castlist・roster の docs）から、開いている間だけ読んで出す（控えも cache も写しも持たない）。新しい項目や解説を足す時も、この決まりを守る（持ち主の側に置き、hexascope は読む）。
+> **hexascope はデータを持たない**（表示と分析に特化する）。hexascope が持つのは、画面の言葉（`crates/app/locales/*.ftl`）・計算の仕方・URL の設定だけ。値とその意味（使用量の行・agent type の解説など）は、ほかの持ち主（castlist・roster の docs）から、開いている間だけ読んで出す（控えも cache も写しも持たない）。新しい項目や解説を足す時も、この決まりを守る（持ち主の側に置き、hexascope は読む）。
 
 - 画面は Rust と WebAssemblyで作り、hexascope のサーバーが配る。
 - データは castlist（セッションの台帳）から読む。設定で、受け渡しの frame をそのまま返す外のデータソースも足せる（下の「外のデータソース」）。hexascope は data を持たない（DB も volume も無い）。止めても、起こし直しても、失う物は無い。

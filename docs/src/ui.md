@@ -120,7 +120,7 @@
 | セッション | `session` | カテゴリ | 並びの番号 |
 | agent type | `agent` | カテゴリ | 並びの番号 |
 | 金額 (USD) | `cost` | 数 | log。目盛りは `$1.2k` の形 |
-| 1 リクエストあたりの金額 (USD) | `costPerResponse` | 数 | log。点の金額 ÷ 点のリクエスト数（リクエストは model への API リクエスト 1 つ。人のプロンプトではない。t-jyst）。目盛りは `$0.0005` の形、点の字は小数 3 桁（`$0.106`。0.001 ドルより小さければ 4 桁）。リクエスト数が 0 の点（castlist の行では起きない）は値が無く、字は「—」・log の軸では下の端・表で並べるといちばん小さい |
+| 1 リクエストあたりの金額 (USD) | `costPerResponse` | 数 | log。点の金額 ÷ 点のリクエスト数（リクエストは model への API リクエスト 1 つ。人のプロンプトではない）。目盛りは `$0.0005` の形、点の字は小数 3 桁（`$0.106`。0.001 ドルより小さければ 4 桁）。リクエスト数が 0 の点（castlist の行では起きない）は値が無く、字は「—」・log の軸では下の端・表で並べるといちばん小さい |
 | cache 読みの金額 (USD) | `cacheReadCost` | 数 | log。金額の内訳（下の「金額の内訳」）のうち、cache の読みの額。目盛りは金額と同じ形、点の字は金額と同じで、0.0001 ドルより小さければ 6 桁（`$0.000005`） |
 | cache 書きの金額 (USD) | `cacheWriteCost` | 数 | log。金額の内訳のうち、cache の書きの額（5 分の書きの額と 1 時間の書きの額の和） |
 | 出力の金額 (USD) | `outputCost` | 数 | log。金額の内訳のうち、出力の額 |
@@ -252,7 +252,7 @@ http://127.0.0.1:<port>/#view=space&x=model&scatter.color=role
 | `z` | 空間の Z 軸の項目の id（散布図には Z が無いので、`view` に依らず空間の割り当てに効く） | `outputTokens` |
 | `color` | 色の項目の id（同じく） | 散布図は `model`、空間は `cost` |
 | `size` | 大きさの項目の id（同じく） | 散布図は `outputTokens`、空間は `apiRequestCount` |
-| （名を替えた項目） | `x`・`y`・`z`・`color`・`size` に、castlist の名替え（castlist 2.5.0・hexascope 0.20.0。t-m4kv）の前の id を書いた URL（`turns`・`maxContext`）は、今の id（`apiRequestCount`・`peakTotalInputTokens`）で読む（前の URL の link を開けるよう、ずっと残す） | — |
+| （名を替えた項目） | `x`・`y`・`z`・`color`・`size` に、castlist の名替え（castlist 2.5.0・hexascope 0.20.0）の前の id を書いた URL（`turns`・`maxContext`）は、今の id（`apiRequestCount`・`peakTotalInputTokens`）で読む（前の URL の link を開けるよう、ずっと残す） | — |
 | `space.<名>`・`scatter.<名>` | 頭に画面の id を付けた項目・刻み方・そろえの引数（`space.x`・`scatter.color`・`space.yscale`・`scatter.align` など）。`view` に依らず、その画面の割り当てに効く（開かない方の図の割り当てを書く。画面で条件を替えると、開かない方の図の物はこの形で書く）。開く図と同じ頭も効く。頭の無い引数と同じ置き場なら、後に書いた方。`space.z`・`space.zscale` は `z`・`zscale` と同じ。`scatter.z`・`scatter.zscale`・知らない頭・項目と刻み方とそろえでない名は読み飛ばす | 頭の無い引数のとおり |
 | `xscale`・`yscale` | X・Y 軸の刻み方。`log`・`linear`（等間隔）。`x`・`y` と同じく、`view` で開く画面の割り当てに効く。項目が決まった後に当てるので、`x`・`y` の前に書いても効く。数でない項目の軸には効かない | 項目の既定（下の「軸の刻み方」） |
 | `zscale` | 空間の Z 軸の刻み方（同じく。`z` と同じく、`view` に依らず空間に効く） | 項目の既定 |
