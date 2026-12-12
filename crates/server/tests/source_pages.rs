@@ -516,6 +516,98 @@ async fn 継いだ答えを流し終えるまで_次の問いは読み始めな�
 }
 
 #[tokio::test]
+async fn 流し終えない送り先の継いだ答えは_限りの長さで切り_次の問いへ順を回す() {
+    // 既定: 継いだ答えを流し終えるまでに待つのは 5 秒。
+    assert_eq!(hexascope::SOURCE_DRAIN, Duration::from_secs(5));
+    assert_eq!(Config::default().source_drain, hexascope::SOURCE_DRAIN);
+
+    let fake = three_pages().await;
+    let router = app(
+        &fake,
+        Config {
+            source_drain: Duration::from_millis(300),
+            ..Config::default()
+        },
+    );
+    // 1 つ目: 答えの頭までを受け、本文は読まずに持ち続ける（頭だけ読んで止まった送り先の形）。
+    let first = router.clone().oneshot(get(&ask())).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+
+    // 2 つ目は、1 つ目が本文を持ったままでも、限りの長さの後に順が回り、終わりまで読める。
+    let started = Instant::now();
+    let (status, _, body) = send(&router, get(&ask())).await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(repos(&body).len(), 6);
+    assert!(
+        took >= Duration::from_millis(200) && took < Duration::from_millis(1500),
+        "{took:?}"
+    );
+
+    // 1 つ目の本文は、誤りで終わる（切れた答えを、終わりまで届いた物に見せない）。
+    let rest = http_body_util::BodyExt::collect(first.into_body()).await;
+    assert!(rest.is_err(), "限りの長さを過ぎた本文が、終わりまで読めた");
+}
+
+#[tokio::test]
+async fn 続きの頁だけが_hexascope_の知らない型の列を足したら_値をずらして継がず_502() {
+    // 2 頁目だけ、頭に知らない型の列がある（列の記述も値の並びも 4 つ）。hexascope は知らない型の列を捨てて読むので、
+    // 読んだ後の列は 1 頁目と同じに見える。継ぐのは本文の値の並びの位置なので、そのまま継ぐと値が 1 列ずれる。
+    let more_fields = FIELDS.replacen(
+        '[',
+        r#"[{"name": "later", "type": "duration-v2", "role": "dimension"},"#,
+        1,
+    );
+    let second = page_of(
+        &more_fields,
+        [
+            // 値の並びを 1 つ足す（`[{time}]` の所に、並びを 2 つ書く）。
+            r#""x"], ["2026-12-02T09:00:00.000Z""#,
+            r#""repo-2a""#,
+            "2.5",
+        ],
+        "",
+    );
+    assert_eq!(Frame::parse(&second).unwrap().fields.len(), 3);
+    let fake = pages(vec![
+        (None, ok(two_rows(1, r#""next": "p2","#))),
+        (Some("p2"), ok(second)),
+    ])
+    .await;
+    let (status, headers, body) = send(&app(&fake, Config::default()), get(&ask())).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    let (_, code) = refused(&headers, &body, "BadGateway");
+    assert_eq!(code, "errors.source.invalid", "{body}");
+}
+
+#[tokio::test]
+async fn 問いに表の名が無い時も_続きの頁の表が_1_頁目と違えば_502() {
+    for (name, second) in [("別の表", r#""table": "jobs","#), ("表の名が無い", "")] {
+        let fake = pages(vec![
+            (None, ok(two_rows(1, r#""table": "runs", "next": "p2","#))),
+            (Some("p2"), ok(two_rows(2, second))),
+        ])
+        .await;
+        let (status, headers, body) = send(&app(&fake, Config::default()), get(&ask())).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{name}: {body}");
+        let (_, code) = refused(&headers, &body, "BadGateway");
+        assert_eq!(code, "errors.source.mismatch", "{name}: {body}");
+        assert!(!body.contains("repo-1a"), "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn 頁が_1_つの答えは_values_を_2_度書いた本文でも_今までどおりそのまま返す() {
+    // 同じ欄が 2 度あれば後ろの物を読む（`Frame::parse`）。継がない答えは、列を切り出さず、本文に手を入れない。
+    let twice = two_rows(1, r#""values": [],"#);
+    assert!(Frame::parse(&twice).is_ok());
+    let fake = pages(vec![(None, ok(twice.clone()))]).await;
+    let (status, _, body) = send(&app(&fake, Config::default()), get(&ask())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, twice);
+}
+
+#[tokio::test]
 async fn 頁が_1_つの答えは_本文を流し終える前に_次の問いへ順を回す() {
     let fake = pages(vec![(None, ok(two_rows(1, "")))]).await;
     let router = app(&fake, Config::default());
