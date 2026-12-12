@@ -7,7 +7,7 @@ resolver = "3"
 
 [workspace.package]
 # 版はここだけに書く（release の検査が、この file の初めの `version = "…"` の行を tag と突き合わせる。ci/check-release-version.sh）。
-version = "0.31.0"
+version = "0.32.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
