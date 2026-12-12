@@ -84,7 +84,7 @@ pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub const SOURCE_BUDGET: Duration = Duration::from_secs(15);
 
 /// 外のデータソースの答えの本文の上限。読みながら数え、越えれば切って 502。castlist の翻訳の答え（上限ちょうどで memory の山が
-/// 約 95 MiB）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
+/// 約 110 MiB。2026-12-12）と同時に読んでも、container の memory（200 MiB）に余りを残すよう、小さめにする（review-33）。
 pub const SOURCE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// 外のデータソースの頁を辿って継ぐ行の上限。届いたら、頁の境で止め、そこまでの行に切れた印（`truncatedBy: "pages"`）を付ける。
@@ -96,7 +96,8 @@ pub const SOURCE_MAX_PAGES: usize = 64;
 
 /// 外のデータソースの頁を継いだ本文の大きさの上限。次の頁が上限（[`SOURCE_MAX_BYTES`]）いっぱいでも越えない時だけ、続きを読む。
 /// 越えるなら、頁の境で止め、切れた印（`truncatedBy: "size"`）を付ける。castlist の翻訳の答えと同時に持っても、memory の山が
-/// 150 MiB を越えない大きさ（試験 `rows_memory`）。継いだ答えは、流し終えるまで読む順を握るので、同時に持つのは 1 つ分。
+/// 150 MiB を越えない大きさ（試験 `rows_memory`。2026-12-12 に 3 度測った山は、上限で切れる大きな行で 129.7〜148.0 MiB。線までの余りは
+/// 小さいので、上げる時は測り直す）。継いだ答えは、流し終えるまで読む順を握るので、同時に持つのは 1 つ分。
 pub const SOURCE_MAX_JOINED: usize = 24 * 1024 * 1024;
 
 /// 外のデータソースを読む順を、並んで待てる問いの数。頁を辿る問いは順を長く握るので、castlist の翻訳の並び（[`MAX_WAITING`]）より多い。

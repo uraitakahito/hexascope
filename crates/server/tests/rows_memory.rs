@@ -320,7 +320,7 @@ async fn 上限ちょうどの行を_frame_で_1_度返した時の_memory_の�
     println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
     println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
     // 答えの列と frame を同時に持つ間が山。8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める
-    // （2026-12-05 に測った山は 94.8 MiB。review-21）。
+    // （2026-12-12 に 3 度測った山は 108.0〜110.4 MiB。2026-12-05 は 94.8 MiB。review-21）。
     assert!(
         mib(peak) < 150.0,
         "memory の山が 150 MiB を越えた: {:.1} MiB",
@@ -483,7 +483,7 @@ async fn 上限ちょうどの_castlist_と外のデータソースを同時に�
     );
     println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
     println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
-    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33。2026-12-05 に castlist が返るまで外のデータソースを読み続けて測った山は 124.1〜136.1 MiB）。
+    // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（1 つ目の試験と同じ線。review-33。castlist が返るまで外のデータソースを読み続けて測った山は、2026-12-12 の 3 度で 130.1〜132.6 MiB。2026-12-05 は 124.1〜136.1 MiB）。
     assert!(
         mib(peak) < 150.0,
         "memory の山が 150 MiB を越えた: {:.1} MiB",
