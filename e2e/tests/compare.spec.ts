@@ -229,6 +229,21 @@ test.describe('比べ方', () => {
     expect(empty.out).toContain('違う: 比べる側は、途中までで 1 行も読めていない');
   });
 
+  test('途中までの側の行が、全部読めた側より多くても、全部読めた側に無い行は違いとする', async () => {
+    // 全部読めた側（基準の 3 行）は窓の行をみな持つので、途中までの側の行は、みな基準に在るはず。
+    const { code, out } = await compareStubs((frame) => ({
+      ...withRows(frame, [...rowsOf(frame), ['2026-12-11T08:00:00.000Z', 8], ['2026-12-11T09:00:00.000Z', 9]]),
+      next: 'page-2',
+      truncated: true,
+      truncatedBy: 'size',
+    }));
+    expect(code, out).toBe(1);
+    expect(out).toContain('注: 途中までの答えが在る（基準 全部 3 行 / 比べる側 途中まで（size） 5 行）');
+    expect(out).toContain('違う: 比べる側だけに在る行: ["2026-12-11T08:00:00.000Z",8]');
+    expect(out).toContain('違う: 比べる側だけに在る行: ["2026-12-11T09:00:00.000Z",9]');
+    expect(out).toContain('違う 18 個・読めない 0 個');
+  });
+
   test('hints.tables に、聞いた表の名が無ければ、違いとする', async () => {
     const { code, out } = await compareStubs((frame) => ({ ...frame, hints: { ...(frame.hints as object), tables: [{ name: 'usage', label: { ja: '使用量' } }] } }));
     expect(code, out).toBe(1);
