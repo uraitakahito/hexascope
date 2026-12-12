@@ -95,8 +95,9 @@ pub const SOURCE_MAX_ROWS: usize = 100_000;
 pub const SOURCE_MAX_PAGES: usize = 64;
 
 /// 外のデータソースの頁を継いだ本文の大きさの上限。次の頁が上限（[`SOURCE_MAX_BYTES`]）いっぱいでも越えない時だけ、続きを読む。
-/// 越えるなら、頁の境で止め、切れた印（`truncatedBy: "size"`）を付ける。
-pub const SOURCE_MAX_JOINED: usize = 48 * 1024 * 1024;
+/// 越えるなら、頁の境で止め、切れた印（`truncatedBy: "size"`）を付ける。castlist の翻訳の答えと同時に持っても、memory の山が
+/// 150 MiB を越えない大きさ（試験 `rows_memory`）。継いだ答えは、流し終えるまで読む順を握るので、同時に持つのは 1 つ分。
+pub const SOURCE_MAX_JOINED: usize = 24 * 1024 * 1024;
 
 /// 外のデータソースを読む順を、並んで待てる問いの数。頁を辿る問いは順を長く握るので、castlist の翻訳の並び（[`MAX_WAITING`]）より多い。
 pub const SOURCE_MAX_WAITING: usize = 8;
