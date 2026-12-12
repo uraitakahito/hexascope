@@ -527,3 +527,85 @@ async fn 頁が_1_つの答えは_本文を流し終える前に_次の問いへ
     assert_eq!(asked(&fake).len(), 2);
     drop(first);
 }
+
+/// 頁 1 つに `delay` かかる 3 枚の頁（2 行ずつ）。
+async fn slow_pages(delay: Duration) -> Fake {
+    let slow = |body| Reply { delay, ..ok(body) };
+    pages(vec![
+        (None, slow(two_rows(1, r#""next": "p2","#))),
+        (Some("p2"), slow(two_rows(2, r#""next": "p3","#))),
+        (Some("p3"), slow(two_rows(3, ""))),
+    ])
+    .await
+}
+
+/// 同じ問いを 5 つ同時に聞いた答え（結ぶ見え方が、表ごとの問いを同時に出す形）。
+async fn five(app: &Router) -> Vec<(StatusCode, String)> {
+    let asks: Vec<_> = (0..5)
+        .map(|_| {
+            let app = app.clone();
+            tokio::spawn(async move { send(&app, get(&ask())).await })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for ask in asks {
+        let (status, _, body) = ask.await.unwrap();
+        out.push((status, body));
+    }
+    out
+}
+
+#[tokio::test]
+async fn 頁を辿る問いを_5_つ同時に聞いても_期限の内に順が回れば_どれも終わりまで読める() {
+    // 1 つの問いに 0.3 秒（0.1 秒の頁が 3 枚）。5 つを順に読んで 1.5 秒。期限は 15 秒（既定）。
+    let fake = slow_pages(Duration::from_millis(100)).await;
+    let app = app(&fake, Config::default());
+    for (status, body) in five(&app).await {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let frame = Frame::parse(&body).unwrap();
+        assert!(!frame.truncated, "{body}");
+        assert_eq!(repos(&body).len(), 6, "{body}");
+    }
+    assert_eq!(asked(&fake).len(), 15);
+}
+
+#[tokio::test]
+async fn 頁を辿る問いを_5_つ同時に聞いて期限に収まらない時_後ろの問いは_読めた頁までか_503_で返る()
+{
+    // 1 つの問いに 0.6 秒（0.2 秒の頁が 3 枚）。5 つを順に読むと 3 秒で、期限の 1 秒に収まらない。
+    let fake = slow_pages(Duration::from_millis(200)).await;
+    let app = app(
+        &fake,
+        Config {
+            source_budget: Duration::from_secs(1),
+            ..Config::default()
+        },
+    );
+    let (mut whole, mut cut, mut waited) = (0, 0, 0);
+    for (status, body) in five(&app).await {
+        match status {
+            StatusCode::OK => {
+                let frame = Frame::parse(&body).unwrap();
+                if frame.truncated {
+                    // 読めた頁の境で切れ、続きの印を持つ。
+                    assert_eq!(frame.truncated_by.as_deref(), Some("time"), "{body}");
+                    assert!(frame.next.is_some(), "{body}");
+                    assert!(matches!(repos(&body).len(), 2 | 4), "{body}");
+                    cut += 1;
+                } else {
+                    assert_eq!(repos(&body).len(), 6, "{body}");
+                    whole += 1;
+                }
+            }
+            // 順が回る前に期限が来た問い（読めないのは、このデータソースだけ）。
+            StatusCode::SERVICE_UNAVAILABLE => waited += 1,
+            other => panic!("思わぬ答え {other}: {body}"),
+        }
+    }
+    // 前の問いは終わりまで読め、後ろの問いは切れるか並んだまま期限が来る（途中の頁を落として継ぐことは無い）。
+    assert!(whole >= 1, "終わりまで読めた問いが無い");
+    assert!(
+        cut + waited >= 3,
+        "whole {whole}・cut {cut}・waited {waited}"
+    );
+}
