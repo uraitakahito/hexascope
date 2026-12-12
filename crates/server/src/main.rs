@@ -68,7 +68,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         "hexascope {} listen={} castlist={} agent_docs={} castlist_glossary={} castlist_links={} sources={}",
         env!("CARGO_PKG_VERSION"),
         listener.local_addr()?,
-        settings.castlist,
+        settings.castlist.as_deref().unwrap_or("-"),
         settings.agent_docs.as_deref().unwrap_or("-"),
         settings.castlist_glossary.as_deref().unwrap_or("-"),
         if links.is_empty() {

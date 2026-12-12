@@ -1,6 +1,7 @@
 //! 外のデータソース（設定 `HEXASCOPE_SOURCES`）: データソースの一覧の道 `GET /api/sources` と、`GET /api/frame?source=<名>` の中継。
 //! 偽のデータソース（frame をそのまま返す server）を process の中に立て、hexascope の Router を直に呼び、答えと、偽のデータソースが受けた要求
 //! （`fake.seen()`）の両方を見る。castlist の翻訳（`source` が無い・`castlist`）の中身は `frame.rs` で見る。
+//! 設定に名 `castlist` を書いた時（castlist も外の道で読む）は、ここで見る。
 mod common;
 
 use std::pin::Pin;
@@ -618,6 +619,76 @@ async fn source_が無いか_castlist_なら_今の_castlist_の翻訳と同じ�
     assert_eq!(got.rows(), 1);
     assert_eq!(castlist.seen().len(), 2);
     assert_eq!(fake.seen().len(), 0);
+}
+
+/// 名 `castlist` の frame を返す偽のデータソース（[`MINIMAL`] の `source.name` だけを替えた物）。
+fn as_castlist() -> Response {
+    json(StatusCode::OK, &MINIMAL.replace(NAME, "castlist"))
+}
+
+#[tokio::test]
+async fn 設定に_castlist_を書けば_source_が無い問いも_castlist_の問いも_外の道で読み_組み込みには聞かない()
+ {
+    let castlist =
+        Fake::start(usage_routes(Ledger::new(vec![row_at("u-1", "2026-12-02T00:00:00Z")])).0).await;
+    let fake = source(as_castlist).await;
+    let sources = format!("castlist={}{PATH}", fake.url());
+    let app = app_on(&castlist.url(), &sources, Config::default());
+    let plain = format!("/api/frame?from={}&to={}", DAY.0, DAY.1);
+    for path in [plain, frame("castlist")] {
+        let (status, _, body) = send(&app, get(&path)).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        // 外のデータソースの答えを、そのまま返す（組み込みの翻訳の frame ではない）。
+        assert_eq!(body, MINIMAL.replace(NAME, "castlist"), "{path}");
+    }
+    assert_eq!(castlist.seen().len(), 0);
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 2);
+    for seen in &seen {
+        assert_eq!(seen.path(), PATH);
+        // データソースに渡すのは窓（と table・next）だけ。source は渡さない。
+        assert_eq!(seen.query().get("source"), None);
+    }
+
+    // 表の名も、外のデータソースに渡す（組み込みの表の一覧で断らない）。
+    let path = format!("{}&table=nightly", frame("castlist"));
+    let _ = send(&app, get(&path)).await;
+    let seen = fake.seen();
+    assert_eq!(seen.len(), 3);
+    assert_eq!(
+        seen[2].query().get("table").map(String::as_str),
+        Some("nightly")
+    );
+    assert_eq!(castlist.seen().len(), 0);
+}
+
+#[tokio::test]
+async fn 設定に_castlist_を書けば_組み込みの聞く先が無くても起きて読める() {
+    let fake = source(as_castlist).await;
+    // 後ろに書いても、一覧では castlist が頭。
+    let sources = format!("{},castlist={}{PATH}", ci(&fake), fake.url());
+    let settings = Settings::read(|name| match name {
+        "HEXASCOPE_SOURCES" => Some(sources.clone()),
+        _ => None,
+    })
+    .expect("HEXASCOPE_CASTLIST_URL が無くても、名 castlist が外のデータソースに在れば起きる");
+    let app = hexascope::app_with(&settings, Config::default());
+    let plain = format!("/api/frame?from={}&to={}", DAY.0, DAY.1);
+    let (status, _, body) = send(&app, get(&plain)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(Frame::parse(&body).unwrap().source.name, "castlist");
+
+    // 一覧: castlist が頭で、外の道の時は kind が external（表の一覧は、読めた frame が述べた時だけ）。名は 1 度だけ。
+    let (status, _, body) = send(&app, get("/api/sources")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let got: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        got,
+        json!({"sources": [
+            {"name": "castlist", "kind": "external", "title": {"ja": "CI の回", "en": "CI runs"}},
+            {"name": "ci-runs", "kind": "external"},
+        ]})
+    );
 }
 
 #[tokio::test]

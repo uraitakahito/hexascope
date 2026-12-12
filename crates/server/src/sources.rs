@@ -59,8 +59,9 @@ use crate::{Config, SOURCE_MAX_WAITING};
 pub(crate) const PATH: &str = "/api/sources";
 
 /// `GET /api/sources` の答え: `{"sources": [{"name": …, "kind": "builtin" | "external"}, …]}`。castlist が先で、外のデータソースは
-/// 設定に書いた順。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。
-/// 表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）は、castlist はいつも持つ。外のデータソースの表は
+/// 設定に書いた順。castlist の項の `kind` は、組み込みの翻訳が答える時 `builtin`、名 `castlist` を外のデータソースに書いた時 `external`
+/// （その時は、ほかの外のデータソースと同じく、表の一覧と題は読めた frame から）。聞く先の URL は出さない（画面はデータソースを直に読まないので要らず、中の host と port を外に見せない）。
+/// 表の一覧 `tables`（`[{"name": …, "label": {"ja": …, "en": …}}, …]`。初めが既定の表）は、組み込みの castlist はいつも持つ。外のデータソースの表は
 /// 設定に書かず、データソースが frame の手がかり `tables` で述べる: 一度読めた後は、最後に読めた frame が述べた表の一覧を持つ（述べない
 /// データソースは、書かないまま）。外のデータソースは、一度読めた後は、その frame の題 `title`（`{"ja": …, "en": …}`。在る言語だけ）も持つ。
 /// 前の名（設定 `HEXASCOPE_SOURCE_ALIASES`）があれば、`aliases`（`{"前の名": "今の名", …}`）も書く。どちらも任意の欄。
@@ -74,25 +75,33 @@ pub(crate) fn list(settings: &Settings, sources: &Sources) -> Response {
             })
         })
         .collect();
-    let sources: Vec<_> = std::iter::once(serde_json::json!({
-        "name": CASTLIST_SOURCE,
-        "kind": "builtin",
-        "tables": tables,
-    }))
-    .chain(sources.list.iter().map(|upstream| {
-        let mut item = serde_json::json!({
-            "name": upstream.source.name,
-            "kind": "external",
-        });
-        if let Some(title) = upstream.title() {
-            item["title"] = title;
-        }
-        if let Some(tables) = upstream.tables() {
-            item["tables"] = tables;
-        }
-        item
-    }))
-    .collect();
+    // castlist が頭。外のデータソースに名 castlist が在れば、その項（kind は external）を頭に置き、組み込みの項は書かない。
+    let castlist = |name: &str| name == CASTLIST_SOURCE;
+    let builtin = (!sources.has(CASTLIST_SOURCE)).then(|| {
+        serde_json::json!({
+            "name": CASTLIST_SOURCE,
+            "kind": "builtin",
+            "tables": tables,
+        })
+    });
+    let head = sources.list.iter().filter(|u| castlist(&u.source.name));
+    let rest = sources.list.iter().filter(|u| !castlist(&u.source.name));
+    let sources: Vec<_> = builtin
+        .into_iter()
+        .chain(head.chain(rest).map(|upstream| {
+            let mut item = serde_json::json!({
+                "name": upstream.source.name,
+                "kind": "external",
+            });
+            if let Some(title) = upstream.title() {
+                item["title"] = title;
+            }
+            if let Some(tables) = upstream.tables() {
+                item["tables"] = tables;
+            }
+            item
+        }))
+        .collect();
     let mut answer = serde_json::json!({ "sources": sources });
     if !settings.aliases.is_empty() {
         answer["aliases"] = settings
@@ -141,6 +150,13 @@ impl Sources {
                 .collect(),
             queue: Queue::new(SOURCE_MAX_WAITING),
         }
+    }
+
+    /// 名のデータソースが在るか。
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.list
+            .iter()
+            .any(|upstream| upstream.source.name == name)
     }
 
     /// 名のデータソースを中継する。知らない名なら 404。

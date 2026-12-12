@@ -47,8 +47,9 @@ pub type CastlistLinks = Vec<(String, Vec<Link>)>;
 
 /// 設定 `HEXASCOPE_CASTLIST_LINKS` の値（列の id → 受け渡しの `links` の項の配列、の JSON の object）を読み、確かめる。
 ///
-/// castlist はまだ frame を返さないので、castlist の列の link の型は、用語集の URL と同じく hexascope を起こす行の設定から、この翻訳が
-/// 書く（castlist が自分で frame を返す日に、castlist へ移す）。hexascope は行き先を知らない: 型も名も設定の値のまま。
+/// この翻訳が frame を作る間は、castlist の列の link の型は、用語集の URL と同じく hexascope を起こす行の設定から、この翻訳が
+/// 書く（castlist 5.1.0 からは castlist が自分でも frame を返し、その frame には castlist が自分の設定から書く。hexascope が
+/// castlist を外のデータソースとして読む時は、この設定は効かない）。hexascope は行き先を知らない: 型も名も設定の値のまま。
 /// 書き違いに起きる時に気づくため、受け渡しの芯が捨てる形（項の形が悪い・5 つ目から）は捨てずに誤りにし、列の id は使用量・出来事・仕事の
 /// frame の列の id のどれかだけ、置き字の列は、その列を持つどの表でも名の欄（dimension）の字か整数の列だけを受ける。`except` は 15 まで（翻訳が名の無い印
 /// [`NO_NAME`] を足すので、受け渡しの上限 16 に収める）。設定は人が 1 か所で書く物なので、受け渡しの芯より狭く読む: 項の知らない鍵・
