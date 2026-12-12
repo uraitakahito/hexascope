@@ -16,8 +16,9 @@
 #   - asOf（答えた時刻）と行の順（行は並べ替えてから比べる）。数の書き方（0 と 0.0）も比べない（値で比べる）。
 #   - hints.tables（表の一覧）。castlist が自分で返す frame だけが持つ（組み込みの翻訳は書かず、hexascope が
 #     /api/sources で述べる）。在る側で、聞いた表の名が入っているかだけを見る。
-#   - 途中までの答え（truncated が true か、next が在る）の行の数。どちらかが途中までなら、行の少ない側の行が、
-#     みな相手に在るか（読めた所までが同じか）で比べ、そう比べたと出す。1 行も読めていない途中までの答えは、違いとする。
+#   - 途中までの答え（truncated が true か、next が在る）の行の数。片方だけが途中までなら、途中までの側の行が、
+#     全部読めた側にみな在るか（読めた所までが同じか）で比べ、そう比べたと出す（両方が途中までなら、行の少ない側の行が、
+#     みな相手に在るか）。1 行も読めていない途中までの答えは、違いとする。
 # 終わり方: 0 = みな同じ・1 = 違う問いが在る（違う所を出す）・2 = 使い方の誤りか、読めない問いが在る。
 set -euo pipefail
 
@@ -97,10 +98,16 @@ def tables($side; $frame):
   (($a | rows | counts) as $ca | ($b | rows | counts) as $cb
    | ($a | rows | length) as $na | ($b | rows | length) as $nb
    | if ($a | cut) or ($b | cut) then
-       (if $na <= $nb then {short: $ca, long: $cb, n: $na, name: "基準"} else {short: $cb, long: $ca, n: $nb, name: "比べる側"} end) as $s
-       | "注\t途中までの答えが在る（基準 \($a | why) \($na) 行 / 比べる側 \($b | why) \($nb) 行）。行の少ない側の行が、みな相手に在るかで比べた",
+       # 片方だけが途中までなら、途中までの側の行が、全部読めた側（窓の行をみな持つ）にみな在るかを見る。
+       # 両方が途中までなら、行の少ない側の行が、みな相手に在るかを見る。
+       (if ($a | cut) and ($b | cut) then
+          (if $na <= $nb then {part: $ca, whole: $cb, n: $na, name: "基準"} else {part: $cb, whole: $ca, n: $nb, name: "比べる側"} end)
+          + {how: "行の少ない側の行が、みな相手に在るかで比べた"}
+        elif ($a | cut) then {part: $ca, whole: $cb, n: $na, name: "基準", how: "途中までの側の行が、みな全部読めた側に在るかで比べた"}
+        else {part: $cb, whole: $ca, n: $nb, name: "比べる側", how: "途中までの側の行が、みな全部読めた側に在るかで比べた"} end) as $s
+       | "注\t途中までの答えが在る（基準 \($a | why) \($na) 行 / 比べる側 \($b | why) \($nb) 行）。\($s.how)",
          (if $s.n == 0 and $na != $nb then "違う\t\($s.name)は、途中までで 1 行も読めていない" else empty end),
-         ($s.short | lacking($s.long) | .[] | "違う\t\($s.name)だけに在る行: \(.)")
+         ($s.part | lacking($s.whole) | .[] | "違う\t\($s.name)だけに在る行: \(.)")
      else
        (if $na != $nb then "違う\t行の数: 基準 \($na) / 比べる側 \($nb)" else empty end),
        ($ca | lacking($cb) | .[] | "違う\t基準だけに在る行: \(.)"),
