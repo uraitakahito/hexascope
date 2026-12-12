@@ -247,4 +247,4 @@ castlist・pagetray・callboard と同じ守りを、hexascope の入口に持�
 - どの答えにも、型の推し量りを止める header（`X-Content-Type-Options: nosniff`）と、referrer を送らせない header（`Referrer-Policy: no-referrer`）を付ける。
 - 1 つの問い合わせは 5 秒まで（`/api/frame` だけは 20 秒まで。過ぎれば 503）、本文は 2 MiB まで（超えれば 413）。
 - 断る答えは、castlist・pagetray・callboard と同じ形の JSON（header `X-Amzn-Errortype` に型の名、本文に `message`・`code`・`values`）。`Host`・`Origin`・method で断った要求は、記録（stdout）に 1 行残す。
-- 動かす時は、host（hexascope を動かす機械）の `127.0.0.1` だけに出す（[動かす](run.md)）。container を起こす・止める・版を上げるのは、roster では DevOps Engineer メンバーだけ（repo の設定の `infra.hexascope` は `tpm`）。
+- 動かす時は、host（hexascope を動かす機械）の `127.0.0.1` だけに出す（[動かす](run.md)）。

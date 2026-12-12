@@ -2,10 +2,6 @@
 
 Apple Container（`container` CLI）で、release の image を動かす。host（hexascope を動かす機械）の `127.0.0.1` だけに出し、LAN にもインターネットにも開かない。
 
-> [!WARNING]
-> hexascope の container を起こす・止める・消す・版を上げるのは、roster では **DevOps Engineer メンバーだけ**がする（repo の `.claude/roles/config.jsonc` の `infra.hexascope` は `tpm`で、`--name hexascope`・`container start hexascope`・`container stop hexascope` などに当たる命令は、ほかのメンバーには断られる）。ほかのメンバーは `roster ask devops` で頼む。
-> 機械を起こし直した後は、Product Manager の `roster setup` も、止まっている hexascope を起こす（`infra.hexascope` の `start`・`healthz` の宣言。roster の docs の運用の「[設定が宣言した container（段 8）](https://uraitakahito.github.io/roster/operations/#設定が宣言した-container段-8)」）。
-
 | 物 | 値 |
 |---|---|
 | image | `ghcr.io/uraitakahito/hexascope:v<version>`（release に digest がある。arm64） |
@@ -69,7 +65,7 @@ container stop hexascope
 container start hexascope
 ```
 
-- host の機械を起こし直すと止まったままになる。`container system start` の後に `container start hexascope` を打ち、「確かめる」をする（roster を使う機械では、Product Manager が roster の project の folder で `roster setup` を打てば、ほかの container と一緒に起こし、`/healthz` も確かめる）。castlist より先に起こしてもよい（castlist が答えなくても起き、画面は「castlist に届きません」と出す。castlist が起きた後に「読み直す」（初めて開いた画面なら「もう 1 度」）を押すか、10 分おきの読み直しを待てば、行が出る）。
+- host の機械を起こし直すと止まったままになる。`container system start` の後に `container start hexascope` を打ち、「確かめる」をする。castlist より先に起こしてもよい（castlist が答えなくても起き、画面は「castlist に届きません」と出す。castlist が起きた後に「読み直す」（初めて開いた画面なら「もう 1 度」）を押すか、10 分おきの読み直しを待てば、行が出る）。
 
 ## 版を上げる
 
@@ -103,7 +99,7 @@ container start hexascope
 
 前の版で、「版を上げる」の 4〜8 をする（data を持たないので、戻す物は無い）。6 の「新しい版」と 7 の「上げた版」は、戻す先の版と読む。
 
-0.5.0 から 0.4.0 以前へ戻す時は、前の名で起こす: image は `ghcr.io/uraitakahito/usagescope:v<version>`（package を消した後は、手元の image の倉にある物。`container image ls` で見る）、設定は `USAGESCOPE_CASTLIST_URL`、container の名は `usagescope`（守りは repo の `.claude/roles/config.jsonc` の `infra.usagescope`。消した後なら先に戻す）。roster の版の file も前の名の `.usagescope-version` に戻す。
+0.5.0 から 0.4.0 以前へ戻す時は、前の名で起こす: image は `ghcr.io/uraitakahito/usagescope:v<version>`（package を消した後は、手元の image の倉にある物。`container image ls` で見る）、設定は `USAGESCOPE_CASTLIST_URL`、container の名は `usagescope`。
 
 ## 確かめる
 

@@ -3,18 +3,17 @@
 image は public で、だれでも取って中を見られる。**出すのは release の workflow（`.github/workflows/release.yml`）だけ**で、手元から `push` しない（手元の build には、commit していない file と、自分の home の path が入りうる）。hexascope に CLI は無いので、release に付ける file も無い。
 
 1. `Cargo.toml` の `[workspace.package]` の `version` を上げ（`Cargo.lock` の `hexascope`・`hexascope-app`・`hexascope-core` の版も替わる）、`CHANGELOG.md` に `## <version>` の節を足し、`README.md` の「v<版> を出した」の字を替える PR を merge する（tag は打ち直さないので、tag の前に替える）。節には、呼ぶ先（castlist）の要る版を書く。
-2. main のその commit に tag を打って push する: `git tag v<version>` を打ち、別の回に `roster push --tag v<version>` で push する（roster のメンバーは素の `git push` を打たない。`roster push --tag` は tag の commit が origin の main に在る時だけ push する）。roster を使わない時は、`git tag v<version>` の後に `git push origin v<version>`。
+2. main のその commit に tag を打って push する: `git tag v<version>` の後に `git push origin v<version>`。
 3. workflow の `check`（書き込みの権限が無い）が、tag が `Cargo.toml` の初めの `version = "…"` と合い CHANGELOG.md にその節があるか（`ci/check-release-version.sh`）・tag が main の上にあるか・image の中身の一覧・設定・秘密の走査（下の「image に入る物」）・動くか（`ci/smoke-image.sh`）を見る。**1 つでも落ちれば、`push` は動かず、image は出ない。**
 4. `push`（`packages: write` と、release を書くための `contents: write`）が、確かめたその image（作り直さない）を `ghcr.io/uraitakahito/hexascope:v<version>` に置き、release に digest と中身の一覧を書く。同じ tag がもう ghcr.io にあれば置かない。
 5. release の中身の一覧が「`hexascope-server` と `licenses`（file 6 つ。下の「image に入る物」）だけ」であることを見る（この時、image はもう public。違っていたら、すぐ下の「機微な物が出てしまった時」をする）。
 6. 同じ tag の push で、docs の workflow（`.github/workflows/docs.yml`）が本を GitHub Pages（https://uraitakahito.github.io/hexascope/）に出す。出たのを見る。
-7. roster で、`.hexascope-version` を新しい版にする PR を出す（DevOps Engineer メンバーが、この版で起こす。roster の docs の「開発」）。
-8. DevOps Engineer メンバーに、[動かす](run.md) の「版を上げる」を頼む（roster では `roster ask devops`）。castlist の版も上げる release なら、先に castlist を上げてから hexascope を上げる（新しい操作を呼ぶ hexascope を、古い castlist に向けると、`/api/frame` が 502 になる）。
+7. 動かしている所で、[動かす](run.md) の「版を上げる」をする。castlist の版も上げる release なら、先に castlist を上げてから hexascope を上げる（新しい操作を呼ぶ hexascope を、古い castlist に向けると、`/api/frame` が 502 になる）。
 
 - 出した tag は打ち直さない（digest が変わり、書き留めた値と合わなくなる）。直す時は、次の版を出す。
 - **rc**: tag に `-rc.` の付く物（`v<版>-rc.<n>`。`Cargo.toml` の版も `CHANGELOG.md` の節も `<版>-rc.<n>`）は、GitHub の pre-release にする。作り方と確かめは、ほかの tag と同じ。
 - image は `Containerfile` で作る（build の段で、画面を WebAssembly にし（`ci/build-web.sh`）、それを埋め込んだ server の crate `crates/server`（package `hexascope`）の binary `hexascope-server` を作って、`/hexascope-server` に置く）。確かめは `ci/smoke-image.sh <image>`。
-- **戻す時**: 前の版の image で起こし直すだけ（data を持たないので、戻す物は無い）。roster の `.hexascope-version` を先に戻す（新しい版のままだと、次に起こし直す時に、また新しい版で起こしてしまう）。0.4.0 以前（前の名 usagescope の版）へ戻す時は、[動かす](run.md) の「戻す」の、前の名で起こす手順による。
+- **戻す時**: 前の版の image で起こし直すだけ（data を持たないので、戻す物は無い）。0.4.0 以前（前の名 usagescope の版）へ戻す時は、[動かす](run.md) の「戻す」の、前の名で起こす手順による。
 - **機微な物が出てしまった時**: GitHub の package の画面で、その版を消す。秘密なら、すぐ替える（消しても、pull した人の手元には残る前提で動く）。直して次の版を出し、`ci/` の決まりに、同じ物を止める形を足す。
 - **置いた時から public**: この repo は public で、image に repo を指す label を付けて置くので、package は初めの release から、だれでも pull できる見込み（castlist・pagetray・callboard はそうだった）。人が見られるのは、tag を打つ前だけ。だから、3 の確かめを push の前に置いてあり、決まりを緩める PR（`ci/` の file・`.dockerignore`・`Containerfile`）は、よく見てから merge する。
 
