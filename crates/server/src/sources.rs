@@ -239,6 +239,14 @@ impl Upstream {
                     let waited = entered.saturating_duration_since(started);
                     let read = deadline.saturating_duration_since(entered);
                     return if waited > read {
+                        // 答えは 503 でも、データソースに聞き始めて間に合わなかったことは記録に残す（並んだだけの問いと見分ける）。
+                        tracing::warn!(
+                            source = self.source.name,
+                            api = self.source.url(),
+                            waited = ?waited,
+                            read = ?read,
+                            "データソースに聞けない（期限の多くを並びで使った）"
+                        );
                         self.unavailable("errors.source.waited")
                     } else {
                         self.failed(&Fault::Slow)
