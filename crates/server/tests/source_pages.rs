@@ -395,8 +395,8 @@ async fn 行と頁の上限に届いたら_頁の境で止め_そこまでの行
 #[tokio::test]
 async fn 継いだ大きさの上限は_次の頁が上限いっぱいでも越えない時だけ読み_越えるなら_size_の印で止める()
  {
-    // 既定: 継いだ大きさは 24 MiB（1 頁の上限 4 MiB の 6 枚）。
-    assert_eq!(hexascope::SOURCE_MAX_JOINED, 24 * 1024 * 1024);
+    // 既定: 継いだ大きさは 48 MiB（1 頁の上限 4 MiB の 12 枚）。
+    assert_eq!(hexascope::SOURCE_MAX_JOINED, 48 * 1024 * 1024);
     assert_eq!(
         Config::default().source_max_joined,
         hexascope::SOURCE_MAX_JOINED
