@@ -7,7 +7,7 @@ hexascope は、どのデータソースの行でも、同じ形で受け取っ�
 
 - 版: `hexascope/1`（frame の `protocol` の欄）。決まりの変え方は、下の「版」。
 - 形を機械で確かめる JSON Schema: [`protocol/hexascope-1.schema.json`](protocol/hexascope-1.schema.json)。
-- 例: [`protocol/example-usage.json`](protocol/example-usage.json)（AI の使用量の行。hexascope の中の castlist の翻訳が出す形）。結びの例: [`protocol/example-issues.json`](protocol/example-issues.json)・[`protocol/example-events.json`](protocol/example-events.json)（1 つのデータソースの 2 つの表。下の「表と結び」）。
+- 例: [`protocol/example-usage.json`](protocol/example-usage.json)（AI の使用量の行。castlist の frame の口が返す形の例）。結びの例: [`protocol/example-issues.json`](protocol/example-issues.json)・[`protocol/example-events.json`](protocol/example-events.json)（1 つのデータソースの 2 つの表。下の「表と結び」）。
 
 ## 道
 
@@ -18,10 +18,10 @@ GET <データソースの道>?from=<RFC 3339>&to=<RFC 3339>[&next=<頁の印>][
 ```
 
 - `from`・`to`: 時刻の窓 `[from, to)`（始めは含み、終わりは含まない）。hexascope は UTC のミリ秒にそろえて送る。データソースは、その窓に入る行を返す（どの時刻の列で窓に入れるかはデータソースが決め、`time` の役の列に書く）。
-- `next`: 前の答えの `next`（頁の印）。中身はデータソースが決め、hexascope は読まずにそのまま返す。答えに `next` があれば、hexascope は同じ `from`・`to`・`table` に `next` を付けて続きを聞き、列ごとに継ぐ（[概要](index.md) の「外のデータソース」の「頁を辿る」）。
+- `next`: 前の答えの `next`（頁の印）。中身はデータソースが決め、hexascope は読まずにそのまま返す。答えに `next` があれば、hexascope は同じ `from`・`to`・`table` に `next` を付けて続きを聞き、列ごとに継ぐ（[概要](index.md) の「頁を辿る」）。
 - `table`: データソースが表をいくつか持つ時の、表の名。無ければデータソースの既定の表。答えの frame の `table` で名乗る（下の「表と結び」）。
 - 答え: `200` と `Content-Type: application/json`（引数 `; charset=…` は可）の frame 1 つ。誤りは `2xx` でない答え（本文は問わない。hexascope は `200` のほかの答えと、型の違う答えを、みな読めないとする）。frame は問いに合わせる: `source.name` は設定のデータソースの名、`from`・`to` は問いの `from`・`to` と同じ時刻（字はデータソースがそろえてよい）、問いに `table` があれば frame の `table` も同じ名。合わなければ、hexascope はその答えを読めないとする。hexascope は `GET` しか送らず、`Origin` と browser から来た header は渡さない。`Host` は、設定に書いた聞く先の `<host>:<port>` のまま。
-- 守り（hexascope の側）: 時間・同時に読む数（外のデータソースみなで 1 つ）・答えの大きさ（データソースごと）の上限を持ち、超えればそのデータソースだけを「読めない」（502・503）にする。外のデータソースの 1 頁の答えは 1 度で読み切り、頁の途中では切らない。答えに `next` があれば頁を辿り、頁の数・行の数・継いだ大きさ・時間の上限で、頁の境で止める（`truncated` と `truncatedBy` の `pages`・`size`・`time`、止めた所の `next` で知らせる）。データソースが自分で切った時は、データソースが `truncated` で知らせる。castlist の翻訳も、castlist の頁を辿るので、頁の数・行の数で切る（`truncated`）。上限の数は [概要](index.md) の「上限」と「外のデータソース」。
+- 守り（hexascope の側）: 時間・同時に読む数（データソースみなで 1 つ）・答えの大きさ（データソースごと）の上限を持ち、超えればそのデータソースだけを「読めない」（502・503）にする。データソースの 1 頁の答えは 1 度で読み切り、頁の途中では切らない。答えに `next` があれば頁を辿り、頁の数・行の数・継いだ大きさ・時間の上限で、頁の境で止める（`truncated` と `truncatedBy` の `pages`・`size`・`time`、止めた所の `next` で知らせる）。データソースが自分で切った時は、データソースが `truncated` で知らせる。上限の数は [概要](index.md) の「上限」。
 
 ## frame
 
@@ -146,16 +146,16 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
   ```
 
   画面は、届いた frame の `tables` を、その場でそのデータソースの表の一覧として使う。
-- hexascope の server は、データソースの表の一覧を、`GET /api/sources` の答えのデータソースごとの任意の欄 `tables` でも画面に渡す（開いたばかりの画面が、frame を読む前から知るため。castlist の項はいつも書く。外のデータソースの項は、server が最後に読めた、表の一覧を述べた frame の物。まだ読めていなければ書かない。答えの形は [概要](index.md) の「`/api/sources`」）:
+- hexascope の server は、データソースの表の一覧を、`GET /api/sources` の答えのデータソースごとの任意の欄 `tables` でも画面に渡す（開いたばかりの画面が、frame を読む前から知るため。server が、そのデータソースから最後に読めた、表の一覧を述べた frame の物。まだ読めていなければ書かない。答えの形は [概要](index.md) の「`/api/sources`」）:
 
   ```json
   {"sources": [
-    {"name": "castlist", "kind": "builtin", "tables": [{"name": "usage", "label": {"ja": "使用量", "en": "Usage"}}, {"name": "events", "label": {"ja": "出来事", "en": "Events"}}, {"name": "work", "label": {"ja": "仕事", "en": "Work"}}]},
+    {"name": "castlist", "kind": "external", "tables": [{"name": "usage", "label": {"ja": "使用量", "en": "Usage"}}, {"name": "events", "label": {"ja": "出来事", "en": "Events"}}, {"name": "work", "label": {"ja": "仕事", "en": "Work"}}]},
     {"name": "tracker", "kind": "external", "tables": [{"name": "issues", "label": {"ja": "課題", "en": "Issues"}}, {"name": "events", "label": {"ja": "出来事", "en": "Events"}}]}
-  ]}
+  ], "default": "castlist"}
   ```
 
-  `tables` の各項は、`name`（表の名。frame の `table` と同じ字）と `label`（見せる名。`ja`・`en`。任意）。並びの初めが既定の表。frame でも一覧でも `tables` の無いデータソースは、hexascope が表の一覧を知らないデータソースで、既定の表と、結びが名指す表を、そのまま聞く。画面は、一覧の `tables` が在ればそれを、無ければ前に届いた frame から覚えた物を使う。答えには、ほかに任意の欄の `title`（外のデータソースの項。server が最後に読めた frame の題）と `aliases`（答えの頭。データソースの前の名）が在りうる（[概要](index.md) の「`/api/sources`」）。
+  `tables` の各項は、`name`（表の名。frame の `table` と同じ字）と `label`（見せる名。`ja`・`en`。任意）。並びの初めが既定の表。frame でも一覧でも `tables` の無いデータソースは、hexascope が表の一覧を知らないデータソースで、既定の表と、結びが名指す表を、そのまま聞く。画面は、一覧の `tables` が在ればそれを、無ければ前に届いた frame から覚えた物を使う。答えには、ほかに既定のデータソースの名 `default`（答えの頭）と、任意の欄の `title`（server が最後に読めた frame の題）と `aliases`（答えの頭。データソースの前の名）が在る（[概要](index.md) の「`/api/sources`」）。
 - 版は `hexascope/1` のまま（データソースの答えの頭の形は替わらない。1 つの答えに frame をいくつも入れる形は `hexascope/2`。下の「版」）。
 
 ### 結び
@@ -222,12 +222,4 @@ hexascope は、`bucket` の枠と `key` の列がみな同じ行を、1 つの�
 - `hexascope/1` の中では、**任意の欄と、決まった欄の語を足すだけ**にする。hexascope は知らない欄を捨て、列の `type`・`role`・`agg` に知らない語があれば**その列だけを捨てる**（frame は読む。`agg` の比が捨てた列を指せば、比の列も捨てる）。捨てる列も、`name`（字と重なり）と `values` の長さ（ほかの列と同じか）は確かめ、合わなければ誤り（frame を読めない）。ほかの欄は見ない。手がかりの知らない語も捨てる。だから、古い hexascope も新しいデータソースを読め、新しい hexascope も古いデータソースを読める。
 - JSON Schema は、今の版の語で閉じてある（データソースの作り手が、今の hexascope が読む形かを確かめるため）。語を足した時は、Schema も一緒に足す。
 - 欄の意味を替える・欄を要る物にする・答えの頭の形を替える（1 つの答えに frame をいくつも入れる など）時は、`hexascope/2` にする。hexascope は受ける版の一覧を持ち、受けない版のデータソースだけを「読めない」にする。
-- 列の `entity` と手がかりの `joined`（上の「表と結び」）は、`hexascope/1` に足した語。今の版の hexascope の画面は、読んだ frame が述べた結びを左の盤の点の種類に出し、選ぶと結びの表を読んで結ぶ（[画面](ui.md) の「点の種類」）。画面が手がかりを読むのはデータソースの既定の表の frame と結びの表の frame だけ。表は、データソースの表の一覧（`/api/sources` の `tables` と、frame の手がかりの `tables`）で照らす（上の「だれが述べるか・捨てる結び」。どちらにも `tables` の無いデータソースは、表の一覧を知らないデータソース）。手がかりの `tables` も、`hexascope/1` に足した語（古い hexascope は捨てて読む。書かないデータソースは、今までどおり）。hexascope の中の castlist の翻訳は、使用量の表・出来事の表・仕事の表の frame に書く（下の「hexascope の中の翻訳」）。後の版で足す見込みの物: 時の枠（ISO の週など）で結ぶ形・表をまたぐ比・結んだ点の初めの割り当て（今は、画面の一般の決め方で埋める）。
-
-## hexascope の中の翻訳
-
-castlist は、5.1.0 から、この形で自分でも答える（`GET /api/frames/usage`）。hexascope の設定 `HEXASCOPE_SOURCES` に名 `castlist` を書けば、hexascope はそれを外のデータソースとして中継する（[動かす](run.md) の「設定」）。書かなければ、hexascope の server の中の翻訳が、castlist の `ListUsage` の行を、この形（表 `usage`。castlist の既定の表）にして画面に渡す（例: [`protocol/example-usage.json`](protocol/example-usage.json)）。`?table=events` なら、castlist の `ListEvents` の出来事を表 `events` に、`?table=work` なら、castlist の `ListWork` の仕事の出来事を表 `work` にして渡す。
-
-server は、その frame を `GET /api/frame?from=<RFC 3339>&to=<RFC 3339>` で返す（[概要](index.md) の「`/api/frame`」。`?source=<名>` を付けると、設定 `HEXASCOPE_SOURCES` の外のデータソースの frame を、確かめてからそのまま返す。[概要](index.md) の「外のデータソース」）。castlist の読み方（窓・頁）と上限は、[概要](index.md) の「`/api/frame`」と「上限」。セッションの id（`sessionId`）は castlist のセッションの id、解説の結び（`hints.explain`）は hexascope の設定 `HEXASCOPE_AGENT_DOCS_URL` の URL（設定が無ければ書かない）。
-
-castlist の 2 つの表は、セッションで結べる本物の組: 使用量の表のセッションの id の列 `sessionId` と、出来事の表のセッションの id の列 `sessionId` は、どちらも `entity: "session"` を持ち、どちらの frame の手がかりにも、同じ結び `usage-events`（`tables` は `castlist` の `usage` と `events`・`on` は `session`・`require` は `{"left": 0}`。使用量のセッションをみな残し、セッションごとの出来事の数を付ける）を書く。鍵はセッションの id で、セッションの名（`session`）ではない（出し手の違うセッションは同じ名を持ちうるので、名で結ぶと別のセッションを 1 つに束ねる）。どちらも castlist の表なので、データソースをまたぐ結び（片方のデータソースが落ちる など）は、この組では起きない。出来事の表の列・上限・窓は、[概要](index.md) の「出来事の表」。仕事の表（`work`）も同じ形で、使用量の表と結び `usage-work`（`tables` は `castlist` の `usage` と `work`・`on` は `session`・`require` は `{"left": 0}`）で結ぶ（列・上限・窓は [概要](index.md) の「仕事の表」）。`/api/sources` の castlist の項は、表の一覧 `tables`（`usage`・`events`・`work`。初めが既定の表）を持つ。
+- 列の `entity` と手がかりの `joined`（上の「表と結び」）は、`hexascope/1` に足した語。今の版の hexascope の画面は、読んだ frame が述べた結びを左の盤の点の種類に出し、選ぶと結びの表を読んで結ぶ（[画面](ui.md) の「点の種類」）。画面が手がかりを読むのはデータソースの既定の表の frame と結びの表の frame だけ。表は、データソースの表の一覧（`/api/sources` の `tables` と、frame の手がかりの `tables`）で照らす（上の「だれが述べるか・捨てる結び」。どちらにも `tables` の無いデータソースは、表の一覧を知らないデータソース）。手がかりの `tables` も、`hexascope/1` に足した語（古い hexascope は捨てて読む。書かないデータソースは、今までどおり）。後の版で足す見込みの物: 時の枠（ISO の週など）で結ぶ形・表をまたぐ比・結んだ点の初めの割り当て（今は、画面の一般の決め方で埋める）。

@@ -1,6 +1,6 @@
 //! hexascope の server を起こす binary（hexascope-server）。
 //! - 設定は環境変数（[`hexascope::config`]）。形が違う・待ち受けられないなら、訳を出して起きない。
-//! - 記録は stdout だけ（hexascope は data も volume も持たない）。
+//! - 記録は stdout だけ（hexascope は data も volume も持たない）。使い方と、読まない設定の知らせは stderr に出す。
 //! - 止める合図（SIGTERM・SIGINT）で新しい問い合わせを断り、走っている物を終えてから閉じる。
 use std::process::ExitCode;
 

@@ -2,6 +2,24 @@
 
 版ごとに、画面と、呼ぶ先（castlist。0.16.1 までは four-keys も）の要る版と、動かし方（設定・image）が変わったかを書く。release の workflow は、tag の版の節（`## <版>`）が無いと何も出さない（`ci/check-release-version.sh`）。
 
+## 0.32.0
+
+組み込みの castlist の翻訳を外し、データをみなデータソース（受け渡しの形 `hexascope/1` の frame を返す口）から読むようにした版。hexascope は、初めから持つデータソースも、列の意味も持たない。castlist も、castlist 5.1.0 からの frame の口（`GET /api/frames/usage`。表は `usage`・`events`・`work`）を、ほかと同じデータソースとして設定に書く。**設定を替えないと起きない**（`HEXASCOPE_SOURCES` が要る。下の「動かし方」）。**castlist をデータソースにするなら、castlist は 5.1.0 から**要る。口（8080）・受け渡しの形（`hexascope/1`）は 0.31.0 と同じ。
+
+- **データソースだけを読む**: server は、設定 `HEXASCOPE_SOURCES` に書いたデータソースの frame を中継するだけになった（castlist の API を自分で呼んで frame に直す翻訳は無い）。用語の項・値からの link・解説の結びは、データソースが frame に書く（列の `term`・`links`、手がかり `hints.explain`）。castlist では、castlist の設定 `CASTLIST_FRAME_GLOSSARY_URL`・`CASTLIST_FRAME_LINKS`・`CASTLIST_FRAME_AGENT_DOCS_URL`。
+- **消えた設定**: `HEXASCOPE_CASTLIST_URL`・`HEXASCOPE_CASTLIST_GLOSSARY_URL`・`HEXASCOPE_CASTLIST_LINKS` は読まない。環境に残っていても起きるが、起きる時に `<名> は読まない（0.32.0 から。データソースは HEXASCOPE_SOURCES に書く）` と 1 行ずつ出す。移り方: `HEXASCOPE_CASTLIST_URL=<castlist>` は `HEXASCOPE_SOURCES` の `castlist=<castlist>/api/frames/usage` と `HEXASCOPE_SOURCE_HOSTS` の `castlist=127.0.0.1` に（castlist の frame の口は、`Host` が `127.0.0.1`・`localhost` でない問いを断る）。`HEXASCOPE_CASTLIST_GLOSSARY_URL` は castlist の `CASTLIST_FRAME_GLOSSARY_URL` に、`HEXASCOPE_CASTLIST_LINKS` は castlist の `CASTLIST_FRAME_LINKS` に。agent type の解説の結びは、castlist の `CASTLIST_FRAME_AGENT_DOCS_URL` に `HEXASCOPE_AGENT_DOCS_URL` と同じ字を書く。
+- **`HEXASCOPE_SOURCES` が要る**: データソースを 1 つも書かなければ、訳を出して起きない（今までは、書かなければ組み込みの castlist だけを読んだ）。
+- **新しい設定 `HEXASCOPE_DEFAULT_SOURCE`**: 既定のデータソース（`source` の無い問いを回す先。画面が初めに開く物）の名。書かなければ、`HEXASCOPE_SOURCES` に初めに書いた名。`HEXASCOPE_SOURCES` に無い名を書くと、訳を出して起きない（`HEXASCOPE_SOURCE_ALIASES` の前の名は書けない）。`HEXASCOPE_SOURCE_HOSTS`・`HEXASCOPE_SOURCE_ALIASES`・`HEXASCOPE_AGENT_DOCS_URL`・`HEXASCOPE_LISTEN` は今までどおり。
+- **`/api/sources` の形**: 項は設定に書いた順に並び（今までは castlist が先）、`kind` は `external` だけ（`builtin` は無い）。既定のデータソースの名を、新しい欄 `default` に書く。`aliases` は今までどおり。
+- **`/api/frame` は、`source` が無ければ既定のデータソースへ中継する**（今までは組み込みの翻訳が答えた）。上限（行・頁・継いだ大きさ・時間）と頁の辿り方は、どのデータソースも同じ。
+- **消えた誤りの code**: `errors.rows.busy`・`errors.rows.waited`・`errors.upstream`・`errors.table.unknown` は返さない。並びが一杯・順待ちで期限・聞けない時は、どのデータソースでも `errors.source.busy`・`errors.source.waited`・`errors.source.upstream` で返る。知らない表は、データソースが断り、`errors.source.refused` で返る（`table` の名の形が悪い時の 400 `errors.source.table` は今までどおり）。
+- **起動の行**: `castlist=`・用語集・link の欄が無くなり、`sources=` の後ろに `default=<既定のデータソースの名>` が付いた。「castlist を読んだ」の記録の行も無い（データソースの記録の行は今までどおり）。
+- **振る舞いの変わり**: 組み込みの翻訳だけがしていた事は無くなり、データソースの決まりになる。長い期間を 31 日の窓に分けて読むことはしない（期間はそのままデータソースに渡す。366 日まで）。`from` が `to` より前でない問いに、空の frame を返す特別な扱いは無い（データソースに渡す）。知らない `table` を server が自分で 404（`errors.table.unknown`）にすることは無い（データソースが断る）。
+- **継いだ本文の上限を 48 MiB に上げた**（今までは 24 MiB）: 列の多い行（22 列・1 行 266 byte ほど）は、今までは 8 万 2 千行ほどで `size` で切れた。この版からは、行の上限（10 万行）に先に届く（8 頁・109,600 行・27.9 MiB を読み、`pages` で切れる）。1 行がもっと長いデータソースは、今までどおり `size` で切れる（48 MiB まで）。上限いっぱいまで継いだ時の server の memory の山は 64 MiB ほど（2026-12-12 に測った。試験 `rows_memory` の線は 150 MiB）で、container の memory（200 MiB）は替えなくてよい。
+- **画面: 既定のデータソース**: 「castlist（組み込み）」の扱いは、既定のデータソース（`/api/sources` の `default`）の扱いになった。`#source` の無い URL は既定のデータソースを開き、URL の `source=` は既定のデータソースなら書かない。一覧に無い `#source` の名と、一覧が読めない時は、既定のデータソースを出して帯で知らせる（「…既定のデータソース（名）を出しています。」）。切り替えの並びは設定に書いた順。行が無い時の字は「この期間に、行は有りません。」。届かない時の題は、どのデータソースでも「（データソースの名）に届きません」。
+- **開発**: 生成した castlist の client（`crates/castlist-client/`）・定義の写し（`model/`）・`ci/gen.sh`・`ci/upstream.env`・`ci/castlist-binary.sh`・並べ比べ（`ci/compare-frames.sh`）と、CI の job `model` は無い。ブラウザの試験と image の試しは、castlist でなく、見本の frame を返す `e2e/frame-stub.mjs` を相手にする。main の必須の check は `test`・`web`・`e2e`・`image`・`advisories`・`docs` の 6 つ。castlist の版を上げる手順は無い。server の依存から、生成した client と Smithy の runtime（`aws-smithy-*`）が外れた（`Cargo.lock` の package は 451 から 366）。image に入る `hexascope-server.third-party.txt` も、その分短い。
+- **動かし方**: image の版を替え（`ghcr.io/uraitakahito/hexascope:v0.32.0`）、**設定を替えて**起こし直す。castlist を読んでいたなら、先に castlist を 5.1.0 以上に上げ、`HEXASCOPE_CASTLIST_*` を上の「消えた設定」のとおり `HEXASCOPE_SOURCES`・`HEXASCOPE_SOURCE_HOSTS` と castlist の設定に移す（本の「動かす」の「0.31.x から上げる」）。`HEXASCOPE_SOURCES` の初めに castlist を書けば、前の URL（`#source` の無い物・`#source=castlist`）はそのまま開ける。data が無いので、写しも移行も要らない。
+
 ## 0.31.0
 
 外のデータソースの頁（`next`）を server が辿り、表の一覧をデータソースの frame から読み、castlist を外のデータソースとして読めるようにした版。castlist 5.1.0 が、自分で受け渡しの frame を返すようになった（`GET /api/frames/usage`）のに合わせるため。設定を替えなければ、今までどおり組み込みの castlist の翻訳が読み、**呼ぶ先の castlist の要る版は 4.1.0 からのまま**（呼ぶ操作と読む欄を替えていないため。この版から、試験の相手は castlist 5.1.0 で、4.1.0 を相手にした試験は流していない。castlist を外のデータソースとして読む時だけ、5.1.0 から）。口（8080）は 0.30.0 と同じ。受け渡しの形（`hexascope/1`）には、任意の手がかり `tables` と、途中までの訳 `size`・`pages`・`time` を足した（古い hexascope は捨てて読む）。
