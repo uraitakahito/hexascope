@@ -3,12 +3,16 @@
 //! 上限ちょうど（4 MiB に近い）の frame を返す外のデータソースの中継を 1 度に 1 つずつ呼び続けた時の山を出す（中継は 20 ms ほどで終わるので、
 //! 1 度だけでは castlist の山と重ならない。review-34）。
 //! 外のデータソースへ投げた度数も、`--nocapture` の出力に出す。
+//! 残りの 2 つは、頁（`next`）で返す外のデータソースを hexascope が上限まで辿った時の山（行の上限に届く小さな行と、継いだ大きさの
+//! 上限に届く大きな行）と、castlist の翻訳が返るまで、その頁を辿る中継を呼び続けた時の山。
 //!
 //! 遅いので、ふだんの `cargo test` と CI では流さない（`#[ignore]`）。流し方（出す binary と同じ release の作りで測る）:
 //!
 //! ```sh
 //! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの行を_frame_で_1_度返した時の_memory_の山
 //! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの_castlist_と外のデータソースを同時に読んだ時の_memory_の山
+//! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 頁で返す外のデータソースを上限まで辿った時の_memory_の山
+//! cargo test --locked --release -p hexascope --test rows_memory -- --ignored --nocapture --exact 上限ちょうどの_castlist_と_頁を辿る外のデータソースを同時に読んだ時の_memory_の山
 //! ```
 //!
 //! 偽の castlist と偽の外のデータソースは、この試験の process の中に立てる（測る binary とは別の process なので、偽のデータソースの memory は数に入らない）。
@@ -293,7 +297,7 @@ async fn 上限ちょうどの行を_frame_で_1_度返した時の_memory_の�
 
     let frame = Frame::parse(std::str::from_utf8(&body).unwrap()).unwrap();
     assert_eq!(frame.rows(), PAGES * PER_PAGE);
-    assert_eq!(frame.fields.len(), 19);
+    assert_eq!(frame.fields.len(), 22);
     assert!(!frame.truncated);
     assert!(frame.hints.explain.is_some());
 
@@ -335,10 +339,16 @@ const WINDOW: (&str, &str) = ("2026-10-29T00:00:00Z", "2026-11-29T00:00:00Z");
 
 /// `n` 行の frame（時刻・セッション・model・agent type・額・トークン。数の多い列ばかりの、小さな行）。
 fn big_frame(n: usize) -> String {
+    frame_of(n, 0, None)
+}
+
+/// `n` 行の frame。`pad` はセッションの名に足す字の数（行を大きくする）、`next` は次の頁の印。
+fn frame_of(n: usize, pad: usize, next: Option<&str>) -> String {
+    let pad = "x".repeat(pad);
     let values = json!([
         (0..n).map(at).collect::<Vec<_>>(),
         (0..n)
-            .map(|i| format!("se.{}", i % SESSIONS))
+            .map(|i| format!("se.{}{pad}", i % SESSIONS))
             .collect::<Vec<_>>(),
         (0..n)
             .map(|i| ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"][i % 3])
@@ -365,6 +375,7 @@ fn big_frame(n: usize) -> String {
             {"name": "tokens", "type": "integer", "role": "measure"},
         ],
         "values": values,
+        "next": next,
     })
     .to_string()
 }
@@ -478,4 +489,189 @@ async fn 上限ちょうどの_castlist_と外のデータソースを同時に�
         "memory の山が 150 MiB を越えた: {:.1} MiB",
         mib(peak)
     );
+}
+
+/// 頁の印の置き字（偽のデータソースが、頁ごとに次の印へ書き替える）。
+const NEXT: &str = "@next@";
+
+/// 上限（[`SOURCE_LIMIT`]）を越えない、いちばん多い行（100 行きざみ）の、次の頁の印を持つ頁（行の数と本文）。
+fn page_at_limit(pad: usize) -> (usize, String) {
+    let sample = frame_of(100, pad, Some(NEXT)).len() - frame_of(0, pad, Some(NEXT)).len();
+    let mut n = (SOURCE_LIMIT - frame_of(0, pad, Some(NEXT)).len()) / sample * 100;
+    let mut body = frame_of(n, pad, Some(NEXT));
+    // 印は、置き字より長くなる（`p` と頁の番号。8 桁まで）。
+    while body.len() + 8 > SOURCE_LIMIT {
+        n -= 100;
+        body = frame_of(n, pad, Some(NEXT));
+    }
+    (n, body)
+}
+
+/// どこまでも次の頁を返す偽の外のデータソース（どの頁も `page` の行。印は `p<頁の番号>`）。聞かれた頁の数を数える。
+async fn endless(page: String) -> (Fake, Arc<AtomicUsize>) {
+    let page = Arc::new(page);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    let routes = Router::new().route(
+        "/frames/paged",
+        get(
+            move |axum::extract::RawQuery(query): axum::extract::RawQuery| {
+                let n = query
+                    .as_deref()
+                    .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("next=p")))
+                    .map_or(0, |n| n.parse::<usize>().unwrap());
+                counted.fetch_add(1, Ordering::SeqCst);
+                let body = page.replacen(NEXT, &format!("p{}", n + 1), 1);
+                async move { json(StatusCode::OK, &body) }
+            },
+        ),
+    );
+    (Fake::start(routes).await, asked)
+}
+
+/// 頁を辿る中継の問い。
+fn paged_path() -> String {
+    format!(
+        "/api/frame?source={SOURCE}&from={}&to={}",
+        WINDOW.0, WINDOW.1
+    )
+}
+
+/// 頁で返す外のデータソースの 2 つの形: 小さな行（行の上限 10 万に先に届く）と、大きな行（継いだ大きさの上限に先に届く）。
+/// 返すのは、形の名・セッションの名に足す字の数・切れる訳。
+const SHAPES: [(&str, usize, &str); 2] = [("小さな行", 0, "pages"), ("大きな行", 2000, "size")];
+
+/// 継いだ答えを確かめ、行の数を返す: hexascope が上限で切り、次の頁の印を付けている。
+fn cut_rows(body: &[u8], per_page: usize, by: &str) -> usize {
+    let frame = Frame::parse(std::str::from_utf8(body).unwrap()).unwrap();
+    assert!(frame.truncated);
+    assert_eq!(frame.truncated_by.as_deref(), Some(by));
+    assert!(frame.next.is_some());
+    assert_eq!(frame.rows() % per_page, 0, "切るのは頁の境");
+    match by {
+        "pages" => assert!(frame.rows() >= hexascope::SOURCE_MAX_ROWS),
+        _ => assert!(
+            body.len() + SOURCE_LIMIT > hexascope::SOURCE_MAX_JOINED - SOURCE_LIMIT,
+            "継いだ大きさの上限の近くまで読む: {} byte",
+            body.len()
+        ),
+    }
+    frame.rows()
+}
+
+/// 頁を辿る中継だけの山。castlist は呼ばない（偽の castlist は、起こすために立てるだけ）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "memory の測り。遅いので、手で流す（file の頭の命令）"]
+async fn 頁で返す外のデータソースを上限まで辿った時の_memory_の山() {
+    assert_eq!(hexascope::SOURCE_MAX_BYTES, SOURCE_LIMIT);
+    let (castlist, _) = castlist_at_limit().await;
+    let castlist = castlist.url();
+    for (name, pad, by) in SHAPES {
+        let (per_page, page) = page_at_limit(pad);
+        let page_bytes = page.len();
+        let (source, asked) = endless(page).await;
+        let sources = format!("{SOURCE}={}/frames/paged", source.url());
+        let castlist = castlist.clone();
+        let (pid, before, took, body, peak) = tokio::task::spawn_blocking(move || {
+            let served = start(&castlist, Some(DOCS), Some(&sources));
+            let (took, body) = fetch(served.port, &paged_path());
+            let peak = stop(served.pid);
+            (served.pid, served.before, took, body, peak)
+        })
+        .await
+        .unwrap();
+        let rows = cut_rows(&body, per_page, by);
+
+        println!("hexascope-server (pid {pid})・{name}");
+        println!(
+            "  頁: {per_page} 行・{:.2} MiB（{page_bytes} byte）を {} 頁",
+            mib(page_bytes as u64),
+            asked.load(Ordering::SeqCst)
+        );
+        println!(
+            "  継いだ答え: {rows} 行・{:.1} MiB（{} byte）・切れた訳 {by}・{took:.2?}",
+            mib(body.len() as u64),
+            body.len()
+        );
+        println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
+        println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
+        // 8804 の container の memory は 200 MiB なので、余りを残して 150 MiB で止める（ほかの試験と同じ線）。
+        assert!(
+            mib(peak) < 150.0,
+            "{name}: memory の山が 150 MiB を越えた: {:.1} MiB",
+            mib(peak)
+        );
+    }
+}
+
+/// castlist の翻訳の山と、頁を辿る中継の山を重ねて測る。castlist への問いが返るまで、頁を辿る中継を 1 度に 1 つずつ呼び続ける。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "memory の測り。遅いので、手で流す（file の頭の命令）"]
+async fn 上限ちょうどの_castlist_と_頁を辿る外のデータソースを同時に読んだ時の_memory_の山() {
+    assert_eq!(hexascope::SOURCE_MAX_BYTES, SOURCE_LIMIT);
+    for (name, pad, by) in SHAPES {
+        let (castlist, _) = castlist_at_limit().await;
+        let castlist = castlist.url();
+        let (per_page, page) = page_at_limit(pad);
+        let (source, _) = endless(page).await;
+        let sources = format!("{SOURCE}={}/frames/paged", source.url());
+        let (pid, before, (castlist_took, castlist_body), relays, slowest, body, peak) =
+            tokio::task::spawn_blocking(move || {
+                let served = start(&castlist, Some(DOCS), Some(&sources));
+                let port = served.port;
+                let castlist = std::thread::spawn(move || {
+                    fetch(
+                        port,
+                        &format!("/api/frame?from={}&to={}", WINDOW.0, WINDOW.1),
+                    )
+                });
+                let mut relays = 0_usize;
+                let mut slowest = Duration::ZERO;
+                let body = loop {
+                    let (took, body) = fetch(port, &paged_path());
+                    relays += 1;
+                    slowest = slowest.max(took);
+                    if castlist.is_finished() {
+                        break body;
+                    }
+                };
+                let castlist = castlist.join().unwrap();
+                let peak = stop(served.pid);
+                (
+                    served.pid,
+                    served.before,
+                    castlist,
+                    relays,
+                    slowest,
+                    body,
+                    peak,
+                )
+            })
+            .await
+            .unwrap();
+
+        let frame = Frame::parse(std::str::from_utf8(&castlist_body).unwrap()).unwrap();
+        assert_eq!(frame.rows(), PAGES * PER_PAGE);
+        assert!(!frame.truncated);
+        let rows = cut_rows(&body, per_page, by);
+
+        println!("hexascope-server (pid {pid})・{name}");
+        println!(
+            "  castlist の翻訳: {} 行・{:.1} MiB・{castlist_took:.2?}",
+            PAGES * PER_PAGE,
+            mib(castlist_body.len() as u64)
+        );
+        println!(
+            "  頁を辿る中継: {rows} 行・{:.1} MiB（{} byte）・切れた訳 {by}・{relays} 度（castlist の翻訳が返るまで。いちばん長い 1 度は {slowest:.2?}）",
+            mib(body.len() as u64),
+            body.len()
+        );
+        println!("  起きた直後の RSS: {:.1} MiB", mib(before * 1024));
+        println!("  memory の山（peak RSS）: {:.1} MiB", mib(peak));
+        assert!(
+            mib(peak) < 150.0,
+            "{name}: memory の山が 150 MiB を越えた: {:.1} MiB",
+            mib(peak)
+        );
+    }
 }
