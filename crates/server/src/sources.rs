@@ -48,7 +48,7 @@ use serde_json::value::RawValue;
 
 use crate::config::{CASTLIST_SOURCE, Settings, Source};
 use crate::errors::{Text, reply};
-use crate::rows::{Params, Queue, Refusal, json, utc, window};
+use crate::rows::{Params, Queue, Refusal, Turn, json, utc, window};
 use crate::{Config, SOURCE_MAX_WAITING};
 
 /// データソースの一覧の道の path。
@@ -206,7 +206,8 @@ impl Upstream {
             );
         }
         // 読む順は、頁をみな読み、確かめ終えるまで握る（読む内の頁と frame を、同時に 2 つの問いの分は持たない）。
-        let _turn = match queue.enter(deadline).await {
+        // 継いだ答えは、本文を流し終えるまで握る（下）。
+        let turn = match queue.enter(deadline).await {
             Ok(turn) => turn,
             Err(Refusal::Busy) => return self.unavailable("errors.source.busy"),
             Err(Refusal::Waited) => return self.unavailable("errors.source.waited"),
@@ -270,7 +271,9 @@ impl Upstream {
         match (pages.len(), &end) {
             // 1 頁だけで、hexascope が切っていない答えは、本文をそのまま返す。
             (1, End::Whole | End::Source(_)) => json(pages.remove(0).body),
-            _ => match joined(&pages, next.as_deref(), &end) {
+            // 継いだ答え（[`SOURCE_MAX_JOINED`](crate::SOURCE_MAX_JOINED) まで）は、読む順を本文に持たせ、流し終える（か、
+            // 送り先が切る）まで握る。遅い送り先がいくつ並んでも、server が持つ継いだ答えは 1 つ分。
+            _ => match joined(&pages, next.as_deref(), &end, turn) {
                 Some(body) => json(body),
                 None => self.unreadable("1 頁目の欄を切り出せない"),
             },
@@ -529,8 +532,9 @@ impl<'de: 'a, 'a> Deserialize<'de> for Members<'a> {
 }
 
 /// 頁を継いだ frame の本文: 1 頁目の欄（`values`・`next`・`truncated`・`truncatedBy` のほか）をそのまま書き、`values` は列ごとに
-/// 頁の中身の字を順に流す（字を写さない）。`next` は止めた所の頁の印、切れた印は止めた訳から書く。
-fn joined(pages: &[Page], next: Option<&str>, end: &End) -> Option<Body> {
+/// 頁の中身の字を順に流す（字を写さない）。`next` は止めた所の頁の印、切れた印は止めた訳から書く。`turn`（読む順）は、本文が
+/// 持つ。
+fn joined(pages: &[Page], next: Option<&str>, end: &End, turn: Turn) -> Option<Body> {
     const COMMA: Bytes = Bytes::from_static(b",");
     let first = std::str::from_utf8(&pages.first()?.body).ok()?;
     let Members(members) = serde_json::from_str(first).ok()?;
@@ -583,11 +587,17 @@ fn joined(pages: &[Page], next: Option<&str>, end: &End) -> Option<Body> {
     }
     tail.push('}');
     chunks.push_back(Bytes::from(tail));
-    Some(Body::new(Chunks(chunks)))
+    Some(Body::new(Chunks {
+        chunks,
+        _turn: turn,
+    }))
 }
 
-/// 切れ端を順に流す本文。
-struct Chunks(VecDeque<Bytes>);
+/// 切れ端を順に流す本文。読む順を持ち、流し終えて捨てられる（か、送り先が切って捨てられる）時に、次の問いへ回す。
+struct Chunks {
+    chunks: VecDeque<Bytes>,
+    _turn: Turn,
+}
 
 impl http_body::Body for Chunks {
     type Data = Bytes;
@@ -598,18 +608,18 @@ impl http_body::Body for Chunks {
         _cx: &mut Context<'_>,
     ) -> Poll<Option<Result<http_body::Frame<Bytes>, Infallible>>> {
         Poll::Ready(
-            self.0
+            self.chunks
                 .pop_front()
                 .map(|chunk| Ok(http_body::Frame::data(chunk))),
         )
     }
 
     fn is_end_stream(&self) -> bool {
-        self.0.is_empty()
+        self.chunks.is_empty()
     }
 
     fn size_hint(&self) -> http_body::SizeHint {
-        http_body::SizeHint::with_exact(self.0.iter().map(|chunk| chunk.len() as u64).sum())
+        http_body::SizeHint::with_exact(self.chunks.iter().map(|chunk| chunk.len() as u64).sum())
     }
 }
 
